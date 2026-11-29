@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useBackButton } from "../platform/backButton";
 import { useContactsStore } from "../store/contacts";
 import { useE2EStore } from "../store/e2e";
 import { isMobileDevice } from "../utils/device";
@@ -41,12 +42,15 @@ export default function ContactsPrompt() {
     if (loaded && alreadyHad === null) setAlreadyHad(!!syncedAt);
   }, [loaded, syncedAt, alreadyHad]);
 
-  if (!open || alreadyHad !== false || restoring) return null;
-
+  const visible = open && alreadyHad === false && !restoring;
   const close = () => {
     markAsked();
     setOpen(false);
   };
+  // «Назад» — как «Не сейчас»: больше не спрашиваем, кнопки остаются в Настройках.
+  useBackButton(close, visible);
+
+  if (!visible) return null;
 
   return (
     <div className={s.backdrop} role="dialog" aria-modal="true" aria-label="Найти знакомых">

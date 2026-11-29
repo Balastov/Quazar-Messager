@@ -11,7 +11,7 @@
   padding: 12px 14px;
   border-radius: 16px;
   background: var(--qz-glass-bg-strong);
-  border: 1px solid rgba(168, 85, 247, 0.35);
+  border: 1px solid rgba(var(--qz-accent-rgb), 0.35);
   backdrop-filter: var(--qz-glass-filter);
   -webkit-backdrop-filter: var(--qz-glass-filter);
   box-shadow: var(--qz-glass-shine), var(--qz-shadow);
@@ -35,7 +35,7 @@
 
 .text strong {
   font-size: calc(12px * var(--qz-text-scale));
-  color: #f3e8ff;
+  color: var(--qz-text);
 }
 
 .text span {
@@ -61,8 +61,8 @@
 }
 
 .allow {
-  background: linear-gradient(135deg, #c084fc, #7c3aed);
-  color: #fff;
+  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
+  color: var(--qz-on-accent);
 }
 
 .later {
@@ -71,5 +71,5 @@
 }
 
 .later:hover {
-  color: #fff;
+  color: var(--qz-text-strong);
 }

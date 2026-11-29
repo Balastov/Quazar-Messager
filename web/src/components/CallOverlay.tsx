@@ -295,6 +295,7 @@ export default function CallOverlay() {
   return (
     <div
       ref={rootRef}
+      data-qz-dark=""
       className={stageFull && showVideoStage ? `${s.root} ${s.rootFull}` : s.root}
       role="dialog"
       aria-label={isVideo ? "Видеозвонок" : "Звонок"}

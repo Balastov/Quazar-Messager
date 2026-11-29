@@ -48,7 +48,7 @@
   align-self: center;
   border: none;
   background: transparent;
-  color: #c4b5fd;
+  color: var(--qz-violet-text);
   font-size: calc(14px * var(--qz-text-scale));
   padding: 8px 12px;
   cursor: pointer;

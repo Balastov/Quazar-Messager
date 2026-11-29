@@ -13,7 +13,7 @@
 .badge svg,
 .badgeCompact svg {
   flex-shrink: 0;
-  color: #c4b5fd;
+  color: var(--qz-violet-text);
 }
 
 .text {
@@ -40,11 +40,11 @@
   flex-shrink: 0;
   border-radius: 10px;
   border: 1px solid var(--qz-border);
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(var(--qz-ink), 0.05);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #c4b5fd;
+  color: var(--qz-violet-text);
 }
 
 .input,
@@ -74,7 +74,7 @@
   height: 34px;
   border: 1px solid transparent;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--qz-ink), 0.04);
   color: var(--qz-text-muted);
   display: inline-flex;
   align-items: center;
@@ -84,13 +84,13 @@
 
 .iconBtn:hover {
   color: var(--qz-text);
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--qz-ink), 0.08);
 }
 
 .iconActive {
   border-color: var(--qz-accent);
-  background: rgba(168, 85, 247, 0.2);
-  color: #fff;
+  background: rgba(var(--qz-accent-rgb), 0.2);
+  color: var(--qz-text-strong);
 }
 
 .label {
@@ -129,11 +129,11 @@
 
 .save {
   background: var(--qz-outgoing);
-  color: #fff;
+  color: var(--qz-on-accent);
 }
 
 .clearBtn {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--qz-ink), 0.1);
   color: var(--qz-text);
 }
 

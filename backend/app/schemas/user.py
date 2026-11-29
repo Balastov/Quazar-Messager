@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
@@ -60,6 +61,10 @@ class UserLogin(BaseModel):
         return normalize_phone(v)
 
 
+# Темы оформления: «Квазар» (базовая), «Тёмная материя» (спокойная тёмная), «Пульсар» (светлая).
+Theme = Literal["quazar", "dark_matter", "pulsar"]
+
+
 class UpdateProfile(BaseModel):
     """Правка профиля: не присланное поле не меняется; пустая строка почты или имени — убрать."""
 
@@ -68,6 +73,7 @@ class UpdateProfile(BaseModel):
     first_name: str | None = None
     last_name: str | None = None
     phone_discoverable: bool | None = None
+    theme: Theme | None = None
 
     @field_validator("username")
     @classmethod
@@ -134,3 +140,4 @@ class MeOut(UserOut):
     has_password: bool = True
     # None — ещё не выбирал: клиент покажет окно с выбором.
     phone_discoverable: bool | None = None
+    theme: Theme = "quazar"

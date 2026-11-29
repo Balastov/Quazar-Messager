@@ -9,7 +9,7 @@
 .closed {
   margin: 0;
   font-size: calc(13px * var(--qz-text-scale));
-  color: #fbbf24;
+  color: var(--qz-warn);
 }
 
 .take {

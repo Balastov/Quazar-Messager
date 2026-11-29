@@ -46,8 +46,8 @@
   gap: 6px;
   padding: 12px;
   border-radius: 14px;
-  border: 1px solid var(--qz-glass-border, rgba(255, 255, 255, 0.12));
-  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--qz-glass-border, rgba(var(--qz-ink), 0.12));
+  background: rgba(var(--qz-ink), 0.04);
 }
 
 .optionHead {
@@ -62,8 +62,8 @@
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(110, 231, 160, 0.16);
-  color: #6ee7a0;
+  background: rgba(var(--qz-success-text-rgb), 0.16);
+  color: var(--qz-success-text);
 }
 
 .primary {
@@ -74,8 +74,8 @@
   font-size: calc(13px * var(--qz-text-scale));
   font-weight: 600;
   cursor: pointer;
-  color: #fff;
-  background: linear-gradient(135deg, #c084fc, #7c3aed);
+  color: var(--qz-on-accent);
+  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
 }
 
 .root code {

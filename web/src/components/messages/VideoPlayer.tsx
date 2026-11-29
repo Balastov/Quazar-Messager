@@ -74,7 +74,7 @@ export function VideoPlayer({ name, size, load, onClose, goneText = "Файл у
   const closeOnBackdrop = (e: React.MouseEvent) => e.target === e.currentTarget && onClose();
 
   return createPortal(
-    <div className={s.lightbox} role="dialog" aria-label={`Видео ${name}`} onClick={closeOnBackdrop} {...stopMessageGestures}>
+    <div className={s.lightbox} data-qz-dark="" role="dialog" aria-label={`Видео ${name}`} onClick={closeOnBackdrop} {...stopMessageGestures}>
       <div className={s.bar}>
         <span className={s.title}>{name}</span>
         {saveError && <span className={s.barError}>Не удалось сохранить</span>}

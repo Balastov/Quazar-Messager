@@ -60,9 +60,9 @@
   padding: 13px 18px;
   border: none;
   border-radius: var(--qz-radius-pill);
-  background: linear-gradient(135deg, #c084fc 0%, #a855f7 45%, #7c3aed 100%);
+  background: linear-gradient(135deg, var(--qz-accent-text) 0%, var(--qz-accent) 45%, var(--qz-accent-2) 100%);
   box-shadow: var(--qz-accent-glow);
-  color: #fff;
+  color: var(--qz-on-accent);
   font: inherit;
   font-size: calc(15px * var(--qz-text-scale));
   font-weight: 600;

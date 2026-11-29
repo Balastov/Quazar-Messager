@@ -21,13 +21,12 @@ export function pickWallpaper(src: WallpaperSources): string | null {
   return src.personalUrl;
 }
 
-/** Значение --qz-wallpaper: картинка с тем же затемнением, что у стандартного фона. */
+/**
+ * Значение --qz-wallpaper: картинка под дымкой темы (--qz-wallpaper-shade: затемнение в тёмных
+ * темах, светлая дымка в «Пульсаре»), чтобы текст поверх неё читался.
+ */
 export function wallpaperCss(url: string): string {
-  return [
-    "linear-gradient(180deg, rgba(7, 6, 15, 0.18), rgba(7, 6, 15, 0.45))",
-    `url(${JSON.stringify(url)}) center / cover no-repeat`,
-    "#07060f",
-  ].join(", ");
+  return ["var(--qz-wallpaper-shade)", `url(${JSON.stringify(url)}) center / cover no-repeat`, "var(--qz-bg)"].join(", ");
 }
 
 /** Картинка для фона: уменьшить до 2560 px и пережать (как фото в чате). */

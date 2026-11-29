@@ -113,15 +113,15 @@
   border: none;
   border-radius: var(--qz-radius-pill);
   background: var(--qz-outgoing);
-  color: #fff;
+  color: var(--qz-on-accent);
   font-size: calc(13px * var(--qz-text-scale));
   font-weight: 600;
   cursor: pointer;
 }
 
 .ackDone {
-  background: rgba(110, 231, 160, 0.14);
-  color: #6ee7a0;
+  background: rgba(var(--qz-success-text-rgb), 0.14);
+  color: var(--qz-success-text);
   cursor: default;
 }
 
@@ -202,7 +202,7 @@ button.ackCount:hover {
 
 .offHours {
   font-size: calc(11px * var(--qz-text-scale));
-  color: #fbbf24;
+  color: var(--qz-warn);
 }
 
 .workClock {
@@ -367,7 +367,7 @@ button.ackCount:hover {
 
 .busyBadge {
   font-size: calc(11px * var(--qz-text-scale));
-  color: #fbbf24;
+  color: var(--qz-warn);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -386,17 +386,17 @@ button.ackCount:hover {
 
 .signDnd {
   border-color: rgba(248, 113, 113, 0.5);
-  color: #fecaca;
+  color: var(--qz-danger-text);
 }
 
 .signWelcome {
-  border-color: rgba(110, 231, 160, 0.5);
-  color: #bbf7d0;
+  border-color: rgba(var(--qz-success-text-rgb), 0.5);
+  color: var(--qz-success-pale);
 }
 
 .signAway {
   border-color: rgba(251, 191, 36, 0.5);
-  color: #fde68a;
+  color: var(--qz-warn-text);
 }
 
 .signPresets {
@@ -548,18 +548,18 @@ button.ackCount:hover {
 .mention {
   padding: 0 3px;
   border-radius: 4px;
-  background: rgba(108, 99, 255, 0.18);
-  color: #c4b5fd;
+  background: rgba(var(--qz-indigo-rgb), 0.18);
+  color: var(--qz-violet-text);
   font-weight: 600;
 }
 
 .mentionMe {
   background: rgba(251, 191, 36, 0.22);
-  color: #fde68a;
+  color: var(--qz-warn-text);
 }
 
 .mentionedMessage {
-  box-shadow: inset 3px 0 0 #fbbf24;
+  box-shadow: inset 3px 0 0 var(--qz-warn);
   background: rgba(251, 191, 36, 0.06);
 }
 
@@ -573,7 +573,7 @@ button.ackCount:hover {
   padding: 4px;
   border: 1px solid var(--qz-border);
   border-radius: 12px;
-  background: #151126;
+  background: var(--qz-popover-bg);
   box-shadow: var(--qz-shadow);
   display: flex;
   flex-direction: column;
@@ -629,8 +629,8 @@ button.ackCount:hover {
 .botBadge {
   padding: 1px 6px;
   border-radius: 4px;
-  background: rgba(168, 85, 247, 0.25);
-  color: #ddd6fe;
+  background: rgba(var(--qz-accent-rgb), 0.25);
+  color: var(--qz-accent-pale);
   font-size: calc(10px * var(--qz-text-scale));
   font-weight: 700;
   text-transform: uppercase;
@@ -643,7 +643,7 @@ button.ackCount:hover {
   padding: 10px 12px;
   border: 1px solid var(--qz-border);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--qz-ink), 0.03);
 }
 
 .hookUrl {

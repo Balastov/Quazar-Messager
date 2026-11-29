@@ -21,7 +21,7 @@
 }
 
 .button:hover:not(:disabled) {
-  background: rgba(168, 85, 247, 0.2);
+  background: rgba(var(--qz-accent-rgb), 0.2);
 }
 
 .button:disabled {
@@ -32,7 +32,7 @@
 .primary {
   border-color: transparent;
   background: var(--qz-outgoing);
-  color: #fff;
+  color: var(--qz-on-accent);
 }
 
 .primary:hover:not(:disabled) {
@@ -43,7 +43,7 @@
 .danger {
   border-color: rgba(248, 113, 113, 0.5);
   background: rgba(248, 113, 113, 0.14);
-  color: #fecaca;
+  color: var(--qz-danger-text);
 }
 
 .error {

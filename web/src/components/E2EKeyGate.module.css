@@ -16,8 +16,8 @@
   max-width: 440px;
   max-height: 100%;
   overflow-y: auto;
-  background: #1a1d27;
-  border: 1px solid #2a2d3a;
+  background: var(--qz-legacy-surface);
+  border: 1px solid var(--qz-legacy-surface-2);
   border-radius: 16px;
   padding: 20px;
   display: flex;
@@ -34,13 +34,13 @@
 .title {
   margin: 0;
   font-size: calc(18px * var(--qz-text-scale));
-  color: #e0e0e0;
+  color: var(--qz-legacy-text);
 }
 
 .close {
   background: none;
   border: none;
-  color: #9ca3af;
+  color: var(--qz-legacy-muted);
   font-size: calc(18px * var(--qz-text-scale));
   cursor: pointer;
   padding: 4px;
@@ -50,11 +50,11 @@
   margin: 0;
   font-size: calc(13px * var(--qz-text-scale));
   line-height: 1.45;
-  color: #9ca3af;
+  color: var(--qz-legacy-muted);
 }
 
 .warn {
-  color: #fbbf24;
+  color: var(--qz-warn);
 }
 
 .section {
@@ -62,34 +62,34 @@
   flex-direction: column;
   gap: 8px;
   padding-top: 4px;
-  border-top: 1px solid #2a2d3a;
+  border-top: 1px solid var(--qz-legacy-surface-2);
 }
 
 .sectionTitle {
   margin: 8px 0 0;
   font-size: calc(14px * var(--qz-text-scale));
-  color: #e0e0e0;
+  color: var(--qz-legacy-text);
 }
 
 .hint {
   margin: 0;
   font-size: calc(12px * var(--qz-text-scale));
   line-height: 1.4;
-  color: #9ca3af;
+  color: var(--qz-legacy-muted);
 }
 
 .input {
   padding: 10px 12px;
-  background: #0f1117;
-  border: 1px solid #2a2d3a;
+  background: var(--qz-legacy-bg);
+  border: 1px solid var(--qz-legacy-surface-2);
   border-radius: 10px;
-  color: #e0e0e0;
+  color: var(--qz-legacy-text);
   font-size: calc(14px * var(--qz-text-scale));
   outline: none;
 }
 
 .input:focus {
-  border-color: #6c63ff;
+  border-color: var(--qz-indigo);
 }
 
 .primary,
@@ -103,18 +103,18 @@
 }
 
 .primary {
-  background: #6c63ff;
-  color: #fff;
+  background: var(--qz-indigo);
+  color: var(--qz-on-accent);
 }
 
 .secondary {
-  background: #2a2d3a;
-  color: #e0e0e0;
+  background: var(--qz-legacy-surface-2);
+  color: var(--qz-legacy-text);
 }
 
 .danger {
   background: #7f1d1d;
-  color: #fecaca;
+  color: var(--qz-danger-text);
 }
 
 .primary:disabled,
@@ -130,13 +130,13 @@
 
 .statusOk {
   font-size: calc(13px * var(--qz-text-scale));
-  color: #6ee7a0;
+  color: var(--qz-success-text);
   line-height: 1.4;
 }
 
 .statusErr {
   font-size: calc(13px * var(--qz-text-scale));
-  color: #f87171;
+  color: var(--qz-danger);
   line-height: 1.4;
 }
 
@@ -154,7 +154,7 @@
   align-self: center;
   background: none;
   border: none;
-  color: #9ca3af;
+  color: var(--qz-legacy-muted);
   font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
   padding: 4px 8px;
@@ -172,12 +172,12 @@
   gap: 10px;
   padding: 10px 12px;
   border-radius: 14px;
-  background: rgba(26, 29, 39, 0.96);
-  border: 1px solid #2a2d3a;
+  background: rgba(var(--qz-legacy-surface-rgb), 0.96);
+  border: 1px solid var(--qz-legacy-surface-2);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   font-size: calc(13px * var(--qz-text-scale));
   line-height: 1.4;
-  color: #e0e0e0;
+  color: var(--qz-legacy-text);
 }
 
 .bannerWarn {
@@ -212,7 +212,7 @@
 
 .bannerSecondary {
   background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid rgba(var(--qz-ink), 0.25);
 }
 
 .link {
@@ -220,7 +220,7 @@
   padding: 0;
   border: none;
   background: none;
-  color: #c4b5fd;
+  color: var(--qz-violet-text);
   font: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -232,8 +232,8 @@
   border: none;
   border-radius: 8px;
   padding: 6px 10px;
-  background: #6c63ff;
-  color: #fff;
+  background: var(--qz-indigo);
+  color: var(--qz-on-accent);
   font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
 }
@@ -251,13 +251,13 @@
 .hint code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: calc(12px * var(--qz-text-scale));
-  color: #c4b5fd;
+  color: var(--qz-violet-text);
 }
 
 .more summary {
   cursor: pointer;
   font-size: calc(12px * var(--qz-text-scale));
-  color: #c4b5fd;
+  color: var(--qz-violet-text);
 }
 
 .more[open] summary {
@@ -284,9 +284,9 @@
   align-items: flex-start;
   gap: 4px;
   padding: 10px 12px;
-  border: 1px solid rgba(108, 99, 255, 0.45);
+  border: 1px solid rgba(var(--qz-indigo-rgb), 0.45);
   border-radius: 10px;
-  background: rgba(108, 99, 255, 0.08);
+  background: rgba(var(--qz-indigo-rgb), 0.08);
 }
 
 .backupOffer p {

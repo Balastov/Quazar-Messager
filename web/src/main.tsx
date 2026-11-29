@@ -9,6 +9,8 @@ import { isPresenting } from "./notifications/presenting";
 import { useUiStore } from "./store/ui";
 import { applyGlassTransparency } from "./styles/glass";
 import { applyTextSize } from "./styles/textSize";
+import { applyTheme, cachedTheme, parseTheme } from "./styles/themes";
+import { useAuthStore } from "./store/auth";
 import "./index.css";
 import { startDesktop } from "./platform/bootstrap";
 import { startAndroidPush } from "./platform/androidPush";
@@ -18,6 +20,18 @@ import DesktopUpdates from "./components/DesktopUpdates";
 import AndroidUpdates from "./components/AndroidUpdates";
 import Quiet from "./components/Quiet";
 import { DesktopDownloads } from "./components/DesktopDownload";
+
+// Тема — до первой отрисовки: с прошлого запуска, потом — из профиля (одна на аккаунт).
+applyTheme(cachedTheme());
+let shownTheme = useAuthStore.getState().user?.theme;
+if (shownTheme) applyTheme(parseTheme(shownTheme));
+useAuthStore.subscribe((st) => {
+  const theme = st.user?.theme;
+  if (theme && theme !== shownTheme) {
+    shownTheme = theme;
+    applyTheme(parseTheme(theme));
+  }
+});
 
 applyGlassTransparency(useUiStore.getState().glassTransparency);
 applyTextSize(useUiStore.getState().textSize);

@@ -24,7 +24,7 @@
   width: 42px;
   height: 42px;
   object-fit: contain;
-  filter: drop-shadow(0 0 12px rgba(168, 85, 247, 0.5));
+  filter: drop-shadow(0 0 12px rgba(var(--qz-accent-rgb), 0.5));
 }
 
 .navItems {
@@ -62,8 +62,8 @@
 }
 
 .itemActive {
-  color: #fff;
-  background: linear-gradient(160deg, rgba(192, 132, 252, 0.95), rgba(124, 58, 237, 0.9));
+  color: var(--qz-on-accent);
+  background: linear-gradient(160deg, rgba(var(--qz-accent-text-rgb), 0.95), rgba(var(--qz-accent-2-rgb), 0.9));
   box-shadow: var(--qz-accent-glow);
 }
 
@@ -125,7 +125,7 @@
   border: none;
   border-top: 1px solid var(--qz-border);
   background: none;
-  color: #c4b5fd;
+  color: var(--qz-violet-text);
   font: inherit;
   font-size: calc(13px * var(--qz-text-scale));
   text-align: left;
@@ -175,8 +175,8 @@
 }
 
 .bottomItemActive {
-  color: #fff;
-  background: linear-gradient(160deg, rgba(192, 132, 252, 0.95), rgba(124, 58, 237, 0.9));
+  color: var(--qz-on-accent);
+  background: linear-gradient(160deg, rgba(var(--qz-accent-text-rgb), 0.95), rgba(var(--qz-accent-2-rgb), 0.9));
   box-shadow: var(--qz-accent-glow);
 }
 
@@ -222,6 +222,6 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #fbbf24;
+  background: var(--qz-warn);
   box-shadow: 0 0 6px rgba(251, 191, 36, 0.7);
 }

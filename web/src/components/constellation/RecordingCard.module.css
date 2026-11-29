@@ -5,7 +5,7 @@
   padding: 12px 14px;
   border-radius: 14px;
   border: 1px solid var(--qz-border);
-  background: rgba(108, 99, 255, 0.08);
+  background: rgba(var(--qz-indigo-rgb), 0.08);
 }
 
 .title {
@@ -47,8 +47,8 @@
 }
 
 .primary {
-  background: #6c63ff;
-  color: #fff;
+  background: var(--qz-indigo);
+  color: var(--qz-on-accent);
 }
 
 .secondary {
@@ -65,7 +65,7 @@
 
 .error {
   font-size: calc(13px * var(--qz-text-scale));
-  color: #fca5a5;
+  color: var(--qz-danger-text-2);
 }
 
 .transcript { display: grid; gap: 8px; border-top: 1px solid var(--qz-border); padding-top: 10px; margin-top: 4px; }

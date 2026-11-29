@@ -143,6 +143,10 @@ async def update_me(
         if body.phone_discoverable is None:
             raise HTTPException(status_code=422, detail="Выберите «Да» или «Нет»")
         current_user.phone_discoverable = body.phone_discoverable
+    if "theme" in fields:
+        if body.theme is None:
+            raise HTTPException(status_code=422, detail="Выберите тему")
+        current_user.theme = body.theme
 
     try:
         await db.commit()
@@ -151,16 +155,18 @@ async def update_me(
         raise HTTPException(status_code=400, detail="Никнейм или почта уже заняты") from None
     await db.refresh(current_user)
 
-    await _broadcast_user_updated(current_user, db)
+    # Сменили только тему — это видно лишь своим устройствам, собеседникам слать нечего.
+    await _broadcast_user_updated(current_user, db, peers=fields != {"theme"})
     return current_user
 
 
-async def _broadcast_user_updated(user: User, db: AsyncSession) -> None:
-    partner_ids = await get_direct_chat_partner_ids(user.id, db)
-    await manager.broadcast_to_users(
-        partner_ids,
-        {"type": "user_updated", "user": UserOut.model_validate(user).model_dump(mode="json")},
-    )
+async def _broadcast_user_updated(user: User, db: AsyncSession, peers: bool = True) -> None:
+    if peers:
+        partner_ids = await get_direct_chat_partner_ids(user.id, db)
+        await manager.broadcast_to_users(
+            partner_ids,
+            {"type": "user_updated", "user": UserOut.model_validate(user).model_dump(mode="json")},
+        )
     # Own devices keep the real phone/email; peers receive only the public profile.
     await manager.send_to_user(
         user.id,

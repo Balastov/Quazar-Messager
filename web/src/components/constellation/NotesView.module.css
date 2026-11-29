@@ -79,7 +79,7 @@
   border: 1px solid rgba(251, 191, 36, 0.45);
   border-radius: 12px;
   background: rgba(251, 191, 36, 0.12);
-  color: #fde68a;
+  color: var(--qz-warn-text);
   font-size: calc(13px * var(--qz-text-scale));
 }
 
@@ -129,7 +129,7 @@
 
 .revisionActive {
   border-color: var(--qz-border-strong);
-  background: rgba(168, 85, 247, 0.16);
+  background: rgba(var(--qz-accent-rgb), 0.16);
 }
 
 .revisionBody {
@@ -178,12 +178,12 @@
 
 .add {
   background: rgba(52, 211, 153, 0.14);
-  color: #bbf7d0;
+  color: var(--qz-success-pale);
 }
 
 .del {
   background: rgba(248, 113, 113, 0.14);
-  color: #fecaca;
+  color: var(--qz-danger-text);
   text-decoration: line-through;
   text-decoration-color: rgba(254, 202, 202, 0.4);
 }

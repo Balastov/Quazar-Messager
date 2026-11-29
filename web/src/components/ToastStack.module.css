@@ -18,13 +18,13 @@
   align-items: stretch;
   width: 100%;
   padding: 0;
-  border: 1px solid rgba(168, 140, 255, 0.28);
+  border: 1px solid rgba(var(--qz-border-rgb), 0.28);
   border-radius: 16px;
   background: var(--qz-glass-bg-strong);
   backdrop-filter: var(--qz-glass-filter);
   -webkit-backdrop-filter: var(--qz-glass-filter);
-  box-shadow: var(--qz-glass-shine), 0 12px 40px rgba(0, 0, 0, 0.4), 0 0 24px rgba(168, 85, 247, 0.15);
-  color: #f4f1ff;
+  box-shadow: var(--qz-glass-shine), 0 12px 40px rgba(0, 0, 0, 0.4), 0 0 24px rgba(var(--qz-accent-rgb), 0.15);
+  color: var(--qz-text);
   text-align: left;
   cursor: pointer;
   overflow: hidden;
@@ -32,13 +32,13 @@
 }
 
 .toast:hover {
-  border-color: rgba(168, 85, 247, 0.55);
+  border-color: rgba(var(--qz-accent-rgb), 0.55);
 }
 
 .accent {
   width: 4px;
   flex-shrink: 0;
-  background: linear-gradient(180deg, #c084fc, #7c3aed);
+  background: linear-gradient(180deg, var(--qz-accent-text), var(--qz-accent-2));
 }
 
 .content {

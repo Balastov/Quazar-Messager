@@ -1,4 +1,7 @@
 import { useRef } from "react";
+import { usersApi } from "../../api/users";
+import { useAuthStore } from "../../store/auth";
+import { parseTheme, THEMES, type ThemeId } from "../../styles/themes";
 import { useUiStore } from "../../store/ui";
 import { useWallpaperStore } from "../../store/wallpaper";
 import { usePhoneLayout } from "../../navigation/usePhoneLayout";
@@ -21,9 +24,55 @@ export default function AppearanceSection() {
   const standardSize = defaultTextSize(usePhoneLayout());
   const textSize = textSizeChoice ?? standardSize;
   const textFill = ((textSize - TEXT_SIZE_MIN) / (TEXT_SIZE_MAX - TEXT_SIZE_MIN)) * 100;
+  const theme = parseTheme(useAuthStore((st) => st.user?.theme));
+
+  /** Тема одна на аккаунт: включаем сразу, сохраняем на сервере; не вышло — возвращаем прежнюю. */
+  const pickTheme = (id: ThemeId) => {
+    const auth = useAuthStore.getState();
+    if (!auth.user || id === theme) return;
+    const previous = auth.user.theme;
+    auth.setUser({ ...auth.user, theme: id });
+    void run(async () => {
+      try {
+        await usersApi.updateMe({ theme: id });
+      } catch (err) {
+        const user = useAuthStore.getState().user;
+        if (user) useAuthStore.getState().setUser({ ...user, theme: previous });
+        throw err;
+      }
+    });
+  };
 
   return (
     <>
+      <section className={s.card}>
+        <div className={s.toggleLabel}>Тема</div>
+        <div className={s.themeGrid} role="radiogroup" aria-label="Тема">
+          {THEMES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="radio"
+              aria-checked={t.id === theme}
+              className={t.id === theme ? `${s.themeOption} ${s.themeOptionActive}` : s.themeOption}
+              onClick={() => pickTheme(t.id)}
+            >
+              <span className={s.themePreview} style={{ background: t.preview.background }} aria-hidden>
+                <span className={s.themeBubbleIn} style={{ background: t.preview.incoming, color: t.preview.text }}>
+                  Привет!
+                </span>
+                <span className={s.themeBubbleOut} style={{ background: t.preview.outgoing, color: t.preview.ownText }}>
+                  Привет 👋
+                </span>
+              </span>
+              <span className={s.themeName}>{t.name}</span>
+              <span className={s.themeHint}>{t.hint}</span>
+            </button>
+          ))}
+        </div>
+        <p className={s.hint}>Одна на все ваши устройства.</p>
+      </section>
+
       <section className={s.card}>
         <div className={s.sliderHead}>
           <label htmlFor="text-size" className={s.toggleLabel}>

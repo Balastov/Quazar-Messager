@@ -131,7 +131,7 @@
   flex-shrink: 0;
   border-radius: 14px;
   border: 1px solid var(--qz-border);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--qz-ink), 0.04);
   color: var(--qz-text-muted);
   display: inline-flex;
   align-items: center;
@@ -140,9 +140,9 @@
 }
 
 .bookBtn:hover {
-  color: #fff;
+  color: var(--qz-text-strong);
   border-color: var(--qz-border-strong);
-  background: rgba(168, 85, 247, 0.15);
+  background: rgba(var(--qz-accent-rgb), 0.15);
 }
 
 .pickerHint {
@@ -163,7 +163,7 @@
 .chipActive {
   flex-shrink: 0;
   border: 1px solid var(--qz-border);
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--qz-ink), 0.03);
   color: var(--qz-text-muted);
   border-radius: var(--qz-radius-pill);
   padding: 7px 12px;
@@ -173,9 +173,9 @@
 }
 
 .chipActive {
-  color: #fff;
+  color: var(--qz-on-accent);
   border-color: transparent;
-  background: linear-gradient(135deg, #c084fc, #7c3aed);
+  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
   box-shadow: var(--qz-accent-glow);
 }
 
@@ -222,13 +222,13 @@
 }
 
 .item:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--qz-ink), 0.04);
 }
 
 .itemActive {
-  background: rgba(168, 85, 247, 0.14);
-  border-color: rgba(168, 85, 247, 0.45);
-  box-shadow: inset 3px 0 0 #a855f7;
+  background: rgba(var(--qz-accent-rgb), 0.14);
+  border-color: rgba(var(--qz-accent-rgb), 0.45);
+  box-shadow: inset 3px 0 0 var(--qz-accent);
 }
 
 .meta {
@@ -255,7 +255,7 @@
 
 .nameUnread {
   font-weight: 700;
-  color: #fff;
+  color: var(--qz-text-strong);
 }
 
 .preview,
@@ -268,7 +268,7 @@
 }
 
 .previewUnread {
-  color: #d8b4fe;
+  color: var(--qz-accent-light);
   font-weight: 500;
 }
 
@@ -369,7 +369,7 @@
 }
 
 .userResult:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--qz-ink), 0.04);
 }
 
 .userMeta {

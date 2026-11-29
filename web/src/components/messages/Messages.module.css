@@ -51,11 +51,11 @@
 
 .menuEmoji:hover {
   transform: scale(1.18);
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--qz-ink), 0.08);
 }
 
 .menuEmojiActive {
-  background: rgba(168, 85, 247, 0.35);
+  background: rgba(var(--qz-accent-rgb), 0.35);
 }
 
 .menuItem,
@@ -72,7 +72,7 @@
 
 .menuItem:hover,
 .menuItemDanger:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--qz-ink), 0.08);
 }
 
 .menuItemDanger {
@@ -110,7 +110,7 @@
   border: none;
   border-radius: 50%;
   background: rgba(15, 17, 23, 0.55);
-  color: #fff;
+  color: var(--qz-text-strong);
   font-size: calc(13px * var(--qz-text-scale));
   line-height: 1;
   cursor: pointer;
@@ -140,10 +140,10 @@
 @keyframes flash {
   0%,
   30% {
-    box-shadow: 0 0 0 3px rgba(192, 132, 252, 0.85);
+    box-shadow: 0 0 0 3px rgba(var(--qz-accent-text-rgb), 0.85);
   }
   100% {
-    box-shadow: 0 0 0 3px rgba(192, 132, 252, 0);
+    box-shadow: 0 0 0 3px rgba(var(--qz-accent-text-rgb), 0);
   }
 }
 
@@ -158,7 +158,7 @@
   max-width: 100%;
   padding: 4px 8px;
   border: none;
-  border-left: 3px solid #c084fc;
+  border-left: 3px solid var(--qz-accent-text);
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.07);
   color: inherit;
@@ -175,16 +175,16 @@
 .quoteAuthor {
   font-size: calc(12px * var(--qz-text-scale));
   font-weight: 600;
-  color: #d8b4fe;
+  color: var(--qz-accent-light);
 }
 
 .quoteOwn .quoteAuthor {
-  color: #fff;
+  color: var(--qz-on-accent);
 }
 
 .quoteText {
   font-size: calc(12px * var(--qz-text-scale));
-  color: rgba(255, 255, 255, 0.75);
+  color: rgba(var(--qz-ink), 0.75);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -208,15 +208,15 @@
   border-radius: 999px;
   border: 1px solid var(--qz-border);
   background: rgba(15, 17, 23, 0.35);
-  color: #fff;
+  color: var(--qz-on-accent);
   font-size: calc(13px * var(--qz-text-scale));
   line-height: 1;
   cursor: pointer;
 }
 
 .chipMine {
-  border-color: rgba(216, 180, 254, 0.8);
-  background: rgba(168, 85, 247, 0.4);
+  border-color: rgba(var(--qz-accent-light-rgb), 0.8);
+  background: rgba(var(--qz-accent-rgb), 0.4);
 }
 
 .chip:disabled,
@@ -246,7 +246,7 @@
 }
 
 .editedButton:hover {
-  color: #fff;
+  color: var(--qz-text-strong);
 }
 
 /* --- Полоса «Ответ / Редактирование» над полем ввода --- */
@@ -267,7 +267,7 @@
   width: 20px;
   text-align: center;
   font-size: calc(16px * var(--qz-text-scale));
-  color: #c084fc;
+  color: var(--qz-accent-text);
 }
 
 .contextBody {
@@ -277,13 +277,13 @@
   flex-direction: column;
   gap: 1px;
   padding-left: 8px;
-  border-left: 2px solid #c084fc;
+  border-left: 2px solid var(--qz-accent-text);
 }
 
 .contextTitle {
   font-size: calc(12px * var(--qz-text-scale));
   font-weight: 600;
-  color: #d8b4fe;
+  color: var(--qz-accent-light);
 }
 
 .contextText {
@@ -306,11 +306,11 @@
 }
 
 .contextClose:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.08);
+  color: var(--qz-text-strong);
+  background: rgba(var(--qz-ink), 0.08);
 }
 
 /* «печатает…» */
 .typing {
-  color: #c4b5fd;
+  color: var(--qz-violet-text);
 }

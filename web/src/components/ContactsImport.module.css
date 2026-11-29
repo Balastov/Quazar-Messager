@@ -21,15 +21,15 @@
 
 .primary {
   border: none;
-  color: #fff;
-  background: linear-gradient(135deg, #c084fc, #7c3aed);
+  color: var(--qz-on-accent);
+  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
   box-shadow: var(--qz-accent-glow);
 }
 
 .secondary {
   color: var(--qz-text);
   border: 1px solid var(--qz-border);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--qz-ink), 0.06);
 }
 
 .primary:disabled,
@@ -44,12 +44,12 @@
 
 .status {
   font-size: calc(13px * var(--qz-text-scale));
-  color: #6ee7a0;
+  color: var(--qz-success-text);
 }
 
 .error {
   font-size: calc(13px * var(--qz-text-scale));
-  color: #f87171;
+  color: var(--qz-danger);
 }
 
 .howto {
@@ -60,7 +60,7 @@
 
 .howto summary {
   cursor: pointer;
-  color: #c4b5fd;
+  color: var(--qz-violet-text);
 }
 
 .howto ol {

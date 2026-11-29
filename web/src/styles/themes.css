@@ -1,0 +1,192 @@
+/*
+ * Темы оформления (Настройки → Оформление → «Тема»), одна на аккаунт — styles/themes.ts.
+ * «Квазар» — значения по умолчанию в theme.css. Здесь — то, чем от него отличаются остальные:
+ * <html data-theme="dark_matter | pulsar">.
+ */
+
+/* «Тёмная материя»: спокойная графитово-синяя, ниже контраст и насыщенность — для работы весь день. */
+:root[data-theme="dark_matter"] {
+  color-scheme: dark;
+  --qz-bg: #101218;
+  --qz-bg-elevated: rgba(24, 27, 36, 0.8);
+  --qz-bg-glass: rgba(26, 29, 38, 0.62);
+  --qz-bg-soft: rgba(215, 220, 235, 0.04);
+  --qz-border-rgb: 140, 150, 180;
+  --qz-border: rgba(140, 150, 180, 0.16);
+  --qz-border-strong: rgba(140, 150, 180, 0.34);
+  --qz-text: #d6d9e1;
+  --qz-text-strong: #e6e8ee;
+  --qz-text-muted: #8a91a3;
+  --qz-text-dim: #656c7e;
+  --qz-ink: 215, 220, 235;
+
+  --qz-accent: #7b8cde;
+  --qz-accent-rgb: 123, 140, 222;
+  --qz-accent-2: #5f70c4;
+  --qz-accent-2-rgb: 95, 112, 196;
+  --qz-accent-soft: rgba(123, 140, 222, 0.16);
+  --qz-accent-glow: 0 0 16px rgba(123, 140, 222, 0.22);
+  --qz-accent-text: #a8b4e8;
+  --qz-accent-text-rgb: 168, 180, 232;
+  --qz-accent-light: #b8c2ec;
+  --qz-accent-light-rgb: 184, 194, 236;
+  --qz-accent-pale: #d2d8f1;
+  --qz-violet-text: #aab3e3;
+  --qz-violet-text-rgb: 170, 179, 227;
+  --qz-lilac: #bfc7ea;
+  --qz-lilac-rgb: 191, 199, 234;
+  --qz-lilac-2-rgb: 208, 214, 238;
+  --qz-indigo: #7b8cde;
+  --qz-indigo-rgb: 123, 140, 222;
+  --qz-gradient-accent: linear-gradient(135deg, #7383d2 0%, #6474c6 50%, #5262b0 100%);
+
+  --qz-online: #4fb892;
+  --qz-danger: #e07b7b;
+  --qz-warn: #d6a640;
+  --qz-success-text: #8fcfb2;
+  --qz-success-text-rgb: 143, 207, 178;
+  --qz-success-pale: #c2e6d5;
+  --qz-success-pale-rgb: 194, 230, 213;
+  --qz-danger-text: #eec2c2;
+  --qz-danger-text-2: #e4a6a6;
+  --qz-warn-text: #ead49c;
+
+  --qz-incoming: rgba(36, 40, 52, 0.92);
+  --qz-outgoing: linear-gradient(135deg, #5d6cb6 0%, #4d5ba1 100%);
+
+  --qz-legacy-bg: #12141a;
+  --qz-legacy-surface: #1b1e27;
+  --qz-legacy-surface-2: #282c38;
+  --qz-legacy-border: #343948;
+  --qz-legacy-text: #d6d9e1;
+  --qz-legacy-muted: #8a91a3;
+  --qz-surface-raised: #272b37;
+  --qz-surface-deep: #14161d;
+  --qz-legacy-bg-rgb: 18, 20, 26;
+  --qz-legacy-surface-rgb: 27, 30, 39;
+  --qz-well-rgb: 14, 16, 21;
+  --qz-radio-gap: rgba(24, 27, 36, 0.9);
+  --qz-info-text: #a9c4ee;
+  --qz-popover-bg: #1d2029;
+  --qz-room-bg: rgba(27, 30, 39, 0.92);
+  --qz-room-occupied-bg: rgba(38, 43, 58, 0.95);
+
+  --qz-glass-tint: 18, 20, 27;
+  --qz-glass-border: rgba(215, 220, 235, 0.09);
+  --qz-glass-sheen: linear-gradient(155deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0) 45%);
+  --qz-glass-shine: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  --qz-glass-filter: blur(var(--qz-glass-blur)) saturate(120%);
+
+  --qz-wallpaper:
+    radial-gradient(ellipse 80% 60% at 15% 0%, rgba(90, 105, 150, 0.22), transparent 70%),
+    radial-gradient(ellipse 70% 60% at 100% 100%, rgba(70, 82, 120, 0.18), transparent 70%),
+    linear-gradient(180deg, #13161d 0%, #0e1015 100%);
+  --qz-wallpaper-shade: linear-gradient(180deg, rgba(14, 16, 21, 0.35), rgba(14, 16, 21, 0.62));
+  --qz-statusbar-bg: linear-gradient(to bottom, rgba(14, 16, 21, 0.7), rgba(14, 16, 21, 0.35));
+}
+
+/* «Пульсар»: светлый «Квазар» — тот же фиолетовый, белые карточки и пузыри, тёмный текст. */
+:root[data-theme="pulsar"] {
+  color-scheme: light;
+  --qz-bg: #f4f2fa;
+  --qz-bg-elevated: rgba(255, 255, 255, 0.86);
+  --qz-bg-glass: rgba(255, 255, 255, 0.72);
+  --qz-bg-soft: rgba(40, 28, 80, 0.04);
+  --qz-border-rgb: 110, 80, 200;
+  --qz-border: rgba(110, 80, 200, 0.16);
+  --qz-border-strong: rgba(110, 80, 200, 0.36);
+  --qz-text: #1f1834;
+  --qz-text-strong: #140e26;
+  --qz-text-muted: #6a6285;
+  --qz-text-dim: #938bab;
+  --qz-ink: 40, 28, 80;
+
+  --qz-accent: #9333ea;
+  --qz-accent-rgb: 147, 51, 234;
+  --qz-accent-2: #7c3aed;
+  --qz-accent-2-rgb: 124, 58, 237;
+  --qz-accent-soft: rgba(147, 51, 234, 0.12);
+  --qz-accent-glow: 0 0 18px rgba(147, 51, 234, 0.22);
+  --qz-accent-text: #7e22ce;
+  --qz-accent-text-rgb: 126, 34, 206;
+  --qz-accent-light: #9333ea;
+  --qz-accent-light-rgb: 147, 51, 234;
+  --qz-accent-pale: #6b21a8;
+  --qz-violet-text: #6d28d9;
+  --qz-violet-text-rgb: 109, 40, 217;
+  --qz-lilac: #6d4bd1;
+  --qz-lilac-rgb: 109, 75, 209;
+  --qz-lilac-2-rgb: 124, 92, 220;
+  --qz-indigo: #5b52e6;
+  --qz-indigo-rgb: 91, 82, 230;
+
+  --qz-online: #10b981;
+  --qz-danger: #dc2626;
+  --qz-warn: #d97706;
+  --qz-success-text: #047857;
+  --qz-success-text-rgb: 4, 120, 87;
+  --qz-success-pale: #065f46;
+  --qz-success-pale-rgb: 6, 95, 70;
+  --qz-danger-text: #b91c1c;
+  --qz-danger-text-2: #dc2626;
+  --qz-warn-text: #92400e;
+
+  --qz-incoming: #ffffff;
+
+  --qz-legacy-bg: #f6f4fb;
+  --qz-legacy-surface: #ffffff;
+  --qz-legacy-surface-2: #efeaf8;
+  --qz-legacy-border: #ddd5ee;
+  --qz-legacy-text: #1f1834;
+  --qz-legacy-muted: #6a6285;
+  --qz-surface-raised: #ece6f7;
+  --qz-surface-deep: #f1edf8;
+  --qz-legacy-bg-rgb: 246, 244, 251;
+  --qz-legacy-surface-rgb: 255, 255, 255;
+  --qz-well-rgb: 255, 255, 255;
+  --qz-radio-gap: #fff;
+  --qz-info-text: #1d4ed8;
+  --qz-preview-well: rgba(40, 28, 80, 0.05);
+  --qz-popover-bg: #ffffff;
+  --qz-room-bg: rgba(255, 255, 255, 0.92);
+  --qz-room-occupied-bg: rgba(243, 236, 255, 0.95);
+
+  --qz-shadow: 0 16px 40px rgba(60, 40, 120, 0.14);
+  --qz-glass-tint: 255, 255, 255;
+  --qz-glass-border: rgba(110, 80, 200, 0.14);
+  --qz-glass-sheen: linear-gradient(155deg, rgba(255, 255, 255, 0.7) 0%, rgba(255, 255, 255, 0.2) 40%, rgba(255, 255, 255, 0) 60%);
+  --qz-glass-shine: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 0 24px rgba(147, 51, 234, 0.04);
+  --qz-glass-filter: blur(var(--qz-glass-blur)) saturate(160%);
+
+  --qz-wallpaper:
+    radial-gradient(ellipse 70% 55% at 10% 0%, rgba(168, 85, 247, 0.24), transparent 70%),
+    radial-gradient(ellipse 60% 55% at 100% 100%, rgba(99, 102, 241, 0.16), transparent 70%),
+    linear-gradient(180deg, #faf8ff 0%, #efebf8 100%);
+  --qz-wallpaper-shade: linear-gradient(180deg, rgba(250, 248, 255, 0.55), rgba(244, 242, 250, 0.78));
+  /* iOS-приложение и PWA: текст статус-бара всегда белый — под ним полоса цвета акцента. */
+  --qz-statusbar-bg: linear-gradient(to bottom, rgba(88, 28, 135, 0.92), rgba(88, 28, 135, 0.6));
+}
+
+/*
+ * Всегда тёмное: просмотр фото и видео, звонок — как в Telegram в любой теме.
+ * Внутри — значения «Квазара», чтобы светлый текст и подложки темы туда не попали.
+ */
+[data-qz-dark] {
+  color-scheme: dark;
+  --qz-text: #f4f1ff;
+  --qz-text-strong: #fff;
+  --qz-text-muted: #9b93b8;
+  --qz-text-dim: #6f678c;
+  --qz-ink: 255, 255, 255;
+  --qz-border-rgb: 168, 140, 255;
+  --qz-border: rgba(168, 140, 255, 0.18);
+  --qz-border-strong: rgba(168, 140, 255, 0.45);
+  --qz-glass-tint: 14, 10, 30;
+  --qz-glass-border: rgba(255, 255, 255, 0.13);
+  --qz-incoming: rgba(40, 34, 62, 0.88);
+  /* Производные стекла считаются там, где объявлены, — повторяем, чтобы взялся тёмный оттенок. */
+  --qz-glass-bg: var(--qz-glass-sheen), rgba(var(--qz-glass-tint), var(--qz-glass-a));
+  --qz-glass-bg-strong: var(--qz-glass-sheen), rgba(var(--qz-glass-tint), calc(0.45 + var(--qz-glass-a) * 0.5));
+  --qz-glass-inner: rgba(var(--qz-glass-tint), calc(var(--qz-glass-a) * 0.7));
+  --qz-glass-backdrop: rgba(var(--qz-glass-tint), calc(var(--qz-glass-a) * 0.45));
+}

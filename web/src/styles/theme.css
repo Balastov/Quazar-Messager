@@ -16,6 +16,63 @@
   --qz-danger: #f87171;
   --qz-incoming: rgba(40, 34, 62, 0.88);
   --qz-outgoing: linear-gradient(135deg, #9d4edd 0%, #7b2cbf 55%, #5a189a 100%);
+  /*
+   * Цвета, которые раньше стояли в компонентах буквами. В «Квазаре» каждая переменная равна ровно
+   * прежнему цвету; темы (styles/themes.css) переопределяют их.
+   */
+  /* Нейтральная «подложка поверх фона»: белая на тёмном, тёмная на светлом — rgba(var(--qz-ink), a). */
+  --qz-ink: 255, 255, 255;
+  /* Самый яркий текст (заголовки, активные пункты). */
+  --qz-text-strong: #fff;
+  /* Текст на заливке акцентом или своём пузыре — белый в любой теме. */
+  --qz-on-accent: #fff;
+  --qz-accent-rgb: 168, 85, 247;
+  --qz-accent-2-rgb: 124, 58, 237;
+  /* Акцентный текст и тонкие акцентные линии разной светлоты. */
+  --qz-accent-text: #c084fc;
+  --qz-accent-text-rgb: 192, 132, 252;
+  --qz-accent-light: #d8b4fe;
+  --qz-accent-light-rgb: 216, 180, 254;
+  --qz-accent-pale: #e9d5ff;
+  --qz-violet-text: #c4b5fd;
+  --qz-violet-text-rgb: 196, 181, 253;
+  --qz-lilac: #d8c8ff;
+  --qz-lilac-rgb: 216, 200, 255;
+  --qz-lilac-2-rgb: 233, 222, 255;
+  --qz-border-rgb: 168, 140, 255;
+  --qz-indigo: #6c63ff;
+  --qz-indigo-rgb: 108, 99, 255;
+  /* Статусы: заливки rgba(…) остаются, светлый текст на них — через переменные. */
+  --qz-success-text: #6ee7a0;
+  --qz-success-text-rgb: 110, 231, 160;
+  --qz-success-pale: #bbf7d0;
+  --qz-success-pale-rgb: 209, 250, 229;
+  --qz-danger-text: #fecaca;
+  --qz-danger-text-2: #fca5a5;
+  --qz-warn: #fbbf24;
+  --qz-warn-text: #fde68a;
+  /* Поверхности в старых окнах (шифрование, профиль, фон чата) и аватарах. */
+  --qz-legacy-bg: #0f1117;
+  --qz-legacy-surface: #1a1d27;
+  --qz-legacy-surface-2: #2a2d3a;
+  --qz-legacy-border: #34384a;
+  --qz-legacy-text: #e0e0e0;
+  --qz-legacy-muted: #9ca3af;
+  --qz-surface-raised: #2a2540;
+  --qz-surface-deep: #120e20;
+  --qz-legacy-bg-rgb: 15, 17, 23;
+  --qz-legacy-surface-rgb: 26, 29, 39;
+  /* Поля и «колодцы» поверх стекла (выбор микрофона, технические подробности). */
+  --qz-well-rgb: 7, 6, 15;
+  --qz-radio-gap: rgba(20, 14, 34, 0.9);
+  --qz-info-text: #93c5fd;
+  /* Подложка примеров в настройках (размер текста). */
+  --qz-preview-well: rgba(0, 0, 0, 0.18);
+  /* Всплывающие карточки и подсказки (стук в комнату, упоминания). */
+  --qz-popover-bg: #17122a;
+  /* Комнаты на карте офиса. */
+  --qz-room-bg: rgba(26, 21, 46, 0.92);
+  --qz-room-occupied-bg: rgba(36, 28, 66, 0.95);
   --qz-radius-sm: 12px;
   --qz-radius: 18px;
   --qz-radius-lg: 24px;
@@ -68,6 +125,11 @@
     linear-gradient(180deg, rgba(7, 6, 15, 0.12), rgba(7, 6, 15, 0.38)),
     url("/bg-desktop.jpg") center / cover no-repeat,
     #07060f;
+  /* Дымка поверх своего фона (личного, чата, Звезды) — utils/wallpaper.ts. */
+  --qz-wallpaper-shade: linear-gradient(180deg, rgba(7, 6, 15, 0.18), rgba(7, 6, 15, 0.45));
+  /* Полоса под статус-баром (body::before): в iOS текст статус-бара всегда белый — ей нужна тёмная подложка. */
+  --qz-statusbar-bg: linear-gradient(to bottom, rgba(7, 6, 15, 0.6), rgba(7, 6, 15, 0.3));
+  --qz-gradient-accent: linear-gradient(135deg, #c084fc 0%, #a855f7 45%, #7c3aed 100%);
 }
 
 @media (max-width: 767px) {
@@ -116,7 +178,7 @@ body::before {
   height: calc(var(--qz-safe-top) + var(--qz-edge-fade));
   z-index: 10000;
   pointer-events: none;
-  background: linear-gradient(to bottom, rgba(7, 6, 15, 0.6), rgba(7, 6, 15, 0.3));
+  background: var(--qz-statusbar-bg);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
   backdrop-filter: blur(14px) saturate(140%);
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--qz-edge-fade)), transparent);
@@ -146,7 +208,7 @@ textarea {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(168, 140, 255, 0.25);
+  background: rgba(var(--qz-border-rgb), 0.25);
   border-radius: 999px;
 }
 
@@ -159,8 +221,8 @@ textarea {
 }
 
 .qzGradientBtn {
-  background: linear-gradient(135deg, #c084fc 0%, #a855f7 45%, #7c3aed 100%);
-  color: #fff;
+  background: var(--qz-gradient-accent);
+  color: var(--qz-on-accent);
   border: none;
   box-shadow: var(--qz-accent-glow);
 }

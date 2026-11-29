@@ -17,7 +17,7 @@
   padding: 11px 14px;
   border-radius: 12px;
   border: 1px solid var(--qz-border);
-  background: rgba(7, 6, 15, 0.65);
+  background: rgba(var(--qz-well-rgb), 0.65);
   color: var(--qz-text);
   font-size: calc(15px * var(--qz-text-scale));
   outline: none;
@@ -36,7 +36,7 @@
 }
 
 .warn {
-  color: #fbbf24;
+  color: var(--qz-warn);
 }
 
 .button {

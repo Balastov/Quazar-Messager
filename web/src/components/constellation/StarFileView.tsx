@@ -139,7 +139,7 @@ function StarFileOther({ starId, file }: { starId: string; file: StarFile }) {
       {open &&
         url &&
         createPortal(
-          <div className={ci.lightbox} onClick={() => setOpen(false)} role="dialog" aria-label={file.name}>
+          <div className={ci.lightbox} data-qz-dark="" onClick={() => setOpen(false)} role="dialog" aria-label={file.name}>
             <img src={url} alt="" className={ci.full} />
           </div>,
           document.body

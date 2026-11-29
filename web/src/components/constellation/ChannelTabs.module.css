@@ -59,8 +59,8 @@
 }
 
 .addBookmark:hover {
-  color: #fff;
-  background: rgba(168, 85, 247, 0.2);
+  color: var(--qz-text-strong);
+  background: rgba(var(--qz-accent-rgb), 0.2);
 }
 
 .bar {
@@ -95,7 +95,7 @@
 
 .chip:hover {
   border-color: var(--qz-border-strong);
-  background: rgba(168, 85, 247, 0.16);
+  background: rgba(var(--qz-accent-rgb), 0.16);
 }
 
 .chipTitle {
@@ -146,9 +146,9 @@
 }
 
 .kindActive {
-  color: #fff;
+  color: var(--qz-text-strong);
   border-color: var(--qz-border-strong);
-  background: rgba(168, 85, 247, 0.2);
+  background: rgba(var(--qz-accent-rgb), 0.2);
 }
 
 .files {
@@ -180,7 +180,7 @@
 
 .fileActive {
   border-color: var(--qz-border-strong);
-  background: rgba(168, 85, 247, 0.16);
+  background: rgba(var(--qz-accent-rgb), 0.16);
 }
 
 .fileName {

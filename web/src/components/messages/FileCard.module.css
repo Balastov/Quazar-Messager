@@ -8,7 +8,7 @@
   padding: 8px 12px 8px 8px;
   border: 1px solid var(--qz-border);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(var(--qz-ink), 0.05);
   color: var(--qz-text);
   text-align: left;
   cursor: pointer;
@@ -17,13 +17,13 @@
 
 .card:hover {
   border-color: var(--qz-border-strong);
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--qz-ink), 0.08);
 }
 
 .own {
   border-color: rgba(255, 255, 255, 0.25);
   background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+  color: var(--qz-on-accent);
 }
 
 .icon {
@@ -31,7 +31,7 @@
   height: 40px;
   flex-shrink: 0;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--qz-ink), 0.08);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -67,7 +67,7 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.25);
+  border: 2px solid rgba(var(--qz-ink), 0.25);
   border-top-color: currentColor;
   animation: spin 0.8s linear infinite;
 }
@@ -101,8 +101,8 @@
 
 .play {
   font-size: calc(16px * var(--qz-text-scale));
-  background: var(--qz-accent, #6c63ff);
-  color: #fff;
+  background: var(--qz-accent, var(--qz-indigo));
+  color: var(--qz-on-accent);
 }
 
 .save {
@@ -114,14 +114,14 @@
   justify-content: center;
   border: none;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--qz-ink), 0.08);
   color: inherit;
   font-size: calc(15px * var(--qz-text-scale));
   cursor: pointer;
 }
 
 .save:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(var(--qz-ink), 0.16);
 }
 
 .save:disabled {

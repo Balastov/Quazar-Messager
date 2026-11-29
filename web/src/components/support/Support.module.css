@@ -14,7 +14,7 @@
   justify-content: center;
   border-radius: 50%;
   overflow: hidden;
-  background: #0f1117;
+  background: var(--qz-legacy-bg);
   box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.35);
 }
 
@@ -46,13 +46,13 @@
 .cardKind {
   font-size: calc(13px * var(--qz-text-scale));
   font-weight: 700;
-  color: #fff;
+  color: var(--qz-text-strong);
 }
 
 .cardText {
   font-size: calc(14px * var(--qz-text-scale));
   line-height: 1.4;
-  color: #fff;
+  color: var(--qz-text-strong);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -78,13 +78,13 @@
 }
 
 .statusQueued {
-  background: rgba(255, 255, 255, 0.16);
-  color: #fff;
+  background: rgba(var(--qz-ink), 0.16);
+  color: var(--qz-text-strong);
 }
 
 .statusWork {
   background: rgba(251, 191, 36, 0.22);
-  color: #fde68a;
+  color: var(--qz-warn-text);
 }
 
 .statusDone {
@@ -193,7 +193,7 @@
   border: none;
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.65);
-  color: #fff;
+  color: var(--qz-text-strong);
   font-size: calc(11px * var(--qz-text-scale));
   line-height: 1;
   cursor: pointer;

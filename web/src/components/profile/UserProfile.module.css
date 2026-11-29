@@ -78,11 +78,11 @@
 }
 
 .away {
-  color: #fbbf24;
+  color: var(--qz-warn);
 }
 
 .busy {
-  color: #f87171;
+  color: var(--qz-danger);
 }
 
 .facts {
@@ -130,7 +130,7 @@
   padding: 12px 6px;
   border-radius: 16px;
   border: 1px solid var(--qz-border);
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--qz-ink), 0.03);
   color: var(--qz-text);
   font: inherit;
   font-size: calc(13px * var(--qz-text-scale));
@@ -140,7 +140,7 @@
 
 .action:hover:not(:disabled) {
   border-color: var(--qz-border-strong);
-  background: rgba(168, 85, 247, 0.15);
+  background: rgba(var(--qz-accent-rgb), 0.15);
 }
 
 .action:disabled {
@@ -151,7 +151,7 @@
 .actionPrimary {
   border-color: transparent;
   background: var(--qz-outgoing);
-  color: #fff;
+  color: var(--qz-on-accent);
 }
 
 .actionPrimary:hover:not(:disabled) {

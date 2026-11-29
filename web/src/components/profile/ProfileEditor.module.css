@@ -54,9 +54,9 @@
 }
 
 .ok {
-  color: #6ee7a0;
+  color: var(--qz-success-text);
 }
 
 .bad {
-  color: #f87171;
+  color: var(--qz-danger);
 }

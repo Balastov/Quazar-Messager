@@ -41,7 +41,7 @@
 .tabActive {
   border-radius: var(--qz-radius-pill);
   border: 1px solid var(--qz-border);
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--qz-ink), 0.03);
   color: var(--qz-text-muted);
   padding: 8px 14px;
   font-size: calc(13px * var(--qz-text-scale));
@@ -49,9 +49,9 @@
 }
 
 .tabActive {
-  color: #fff;
+  color: var(--qz-on-accent);
   border-color: transparent;
-  background: linear-gradient(135deg, #c084fc, #7c3aed);
+  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
   box-shadow: var(--qz-accent-glow);
 }
 
@@ -59,7 +59,7 @@
   margin: 0 16px 12px;
   padding: 12px 14px;
   border-radius: 14px;
-  background: rgba(168, 85, 247, 0.12);
+  background: rgba(var(--qz-accent-rgb), 0.12);
   border: 1px solid var(--qz-border);
   color: var(--qz-text-muted);
   font-size: calc(13px * var(--qz-text-scale));
@@ -92,7 +92,7 @@
 }
 
 .item:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--qz-ink), 0.04);
 }
 
 .meta {
@@ -124,7 +124,7 @@
   height: 36px;
   border-radius: 12px;
   border: 1px solid var(--qz-border);
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--qz-ink), 0.03);
   color: var(--qz-text-muted);
   display: inline-flex;
   align-items: center;
@@ -133,7 +133,7 @@
 }
 
 .iconBtn:hover {
-  color: #fff;
+  color: var(--qz-text-strong);
   border-color: var(--qz-border-strong);
 }
 

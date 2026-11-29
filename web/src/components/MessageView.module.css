@@ -87,7 +87,7 @@
 }
 
 .back:active {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--qz-ink), 0.08);
 }
 
 @media (min-width: 768px) {
@@ -140,8 +140,8 @@
 }
 
 .iconBtn:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.05);
+  color: var(--qz-text-strong);
+  background: rgba(var(--qz-ink), 0.05);
   border-color: var(--qz-border);
 }
 
@@ -149,16 +149,16 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #34d399;
+  background: var(--qz-online);
   display: inline-block;
 }
 
 .e2eDotWarn {
-  background: #fbbf24;
+  background: var(--qz-warn);
 }
 
 .e2eDotDanger {
-  background: #f87171;
+  background: var(--qz-danger);
 }
 
 .bannerInfo,
@@ -175,23 +175,23 @@
 
 .bannerInfo {
   background: rgba(59, 130, 246, 0.15);
-  color: #93c5fd;
+  color: var(--qz-info-text);
 }
 
 .bannerWarning {
   background: rgba(251, 191, 36, 0.12);
-  color: #fbbf24;
+  color: var(--qz-warn);
 }
 
 .bannerDanger {
   background: rgba(248, 113, 113, 0.12);
-  color: #fca5a5;
+  color: var(--qz-danger-text-2);
 }
 
 .bannerDismiss,
 .bannerAction {
   border: none;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--qz-ink), 0.08);
   color: inherit;
   border-radius: 999px;
   padding: 4px 10px;
@@ -230,7 +230,7 @@
   align-self: flex-start;
   background: var(--qz-glass-sheen), rgba(var(--qz-glass-tint), calc(0.25 + var(--qz-glass-a) * 0.6));
   border: 1px solid var(--qz-glass-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(var(--qz-ink), 0.16);
   backdrop-filter: blur(14px) saturate(160%);
   -webkit-backdrop-filter: blur(14px) saturate(160%);
   border-bottom-left-radius: 6px;
@@ -263,19 +263,19 @@
   align-self: flex-end;
   background: var(--qz-outgoing);
   border-bottom-right-radius: 6px;
-  box-shadow: 0 8px 24px rgba(124, 58, 237, 0.28);
+  box-shadow: 0 8px 24px rgba(var(--qz-accent-2-rgb), 0.28);
 }
 
 .text {
   font-size: calc(14px * var(--qz-text-scale));
   line-height: 1.4;
-  color: #fff;
+  color: var(--qz-text-strong);
 }
 
 .link {
   color: inherit;
   text-decoration: underline;
-  text-decoration-color: rgba(255, 255, 255, 0.55);
+  text-decoration-color: rgba(var(--qz-ink), 0.55);
   text-underline-offset: 2px;
   overflow-wrap: anywhere;
 }
@@ -285,8 +285,8 @@
 }
 
 .otherBubble .link {
-  color: #d8c8ff;
-  text-decoration-color: rgba(216, 200, 255, 0.5);
+  color: var(--qz-lilac);
+  text-decoration-color: rgba(var(--qz-lilac-rgb), 0.5);
 }
 
 /* Картинка почти во весь пузырь, время — под ней. */
@@ -306,7 +306,7 @@
 
 .textMuted {
   font-size: calc(13px * var(--qz-text-scale));
-  color: rgba(255, 255, 255, 0.65);
+  color: rgba(var(--qz-ink), 0.65);
   font-style: italic;
 }
 
@@ -316,19 +316,19 @@
   align-items: center;
   gap: 5px;
   font-size: calc(11px * var(--qz-text-scale));
-  color: rgba(255, 255, 255, 0.65);
+  color: rgba(var(--qz-ink), 0.65);
   /* «20.11 14:05» в узком пузыре не переносим на две строки. */
   white-space: nowrap;
 }
 
 .statusSent {
-  color: rgba(255, 255, 255, 0.55);
+  color: rgba(var(--qz-ink), 0.55);
   letter-spacing: -1px;
 }
 
 /* Одна серая — отправлено, две серые — доставлено, две фирменные зелёные — прочитано. */
 .statusDelivered {
-  color: rgba(255, 255, 255, 0.55);
+  color: rgba(var(--qz-ink), 0.55);
   letter-spacing: -1px;
 }
 
@@ -381,7 +381,7 @@
 }
 
 .attachBtn:hover:not(:disabled) {
-  color: #fff;
+  color: var(--qz-text-strong);
 }
 
 .attachBtn:disabled {
@@ -425,8 +425,8 @@
 
 .stickerBtn:hover,
 .stickerBtnActive {
-  color: #fff;
-  background: rgba(168, 85, 247, 0.22);
+  color: var(--qz-text-strong);
+  background: rgba(var(--qz-accent-rgb), 0.22);
 }
 
 .stickerBtn:disabled {
@@ -472,8 +472,8 @@
 
 .micBtn,
 .sendBtn {
-  background: linear-gradient(135deg, #c084fc, #7c3aed);
-  color: #fff;
+  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
+  color: var(--qz-on-accent);
   box-shadow: var(--qz-accent-glow);
 }
 
@@ -489,18 +489,18 @@
 }
 
 .presenceAway {
-  color: #fbbf24;
+  color: var(--qz-warn);
 }
 
 .presenceBusy {
-  color: #f87171;
+  color: var(--qz-danger);
 }
 
 /* Автор чужого сообщения в группе. */
 .author {
   font-size: calc(12px * var(--qz-text-scale));
   font-weight: 600;
-  color: #d8b4fe;
+  color: var(--qz-accent-light);
 }
 
 /* Превью ссылки над полем ввода. */
@@ -509,7 +509,7 @@
 }
 .readStatusButton { display:inline-flex; align-items:center; justify-content:center; min-width:26px; min-height:26px; padding:2px;
   border:none; border-radius:5px; background:transparent; font:inherit; cursor:pointer; }
-.readStatusButton:hover { background:rgba(255,255,255,.08); }
+.readStatusButton:hover { background:rgba(var(--qz-ink), .08); }
 .readStatusButton:focus-visible { outline:2px solid var(--qz-online); outline-offset:2px; }
 
 /* Лоток картинок над полем ввода: уйдут одним сообщением по «Отправить». */
@@ -537,7 +537,7 @@
   height: 64px;
   border-radius: 10px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--qz-ink), 0.06);
 }
 
 .attachThumb img {
@@ -557,7 +557,7 @@
   border: none;
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.6);
-  color: #fff;
+  color: var(--qz-text-strong);
   font-size: calc(16px * var(--qz-text-scale));
   line-height: 22px;
   cursor: pointer;
@@ -575,7 +575,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px dashed var(--qz-border-strong, rgba(255, 255, 255, 0.3));
+  border: 1px dashed var(--qz-border-strong, rgba(var(--qz-ink), 0.3));
   border-radius: 10px;
   background: transparent;
   color: var(--qz-text-muted);
@@ -583,7 +583,7 @@
 }
 
 .attachAdd:hover:not(:disabled) {
-  color: #fff;
+  color: var(--qz-text-strong);
 }
 
 .attachCount {

@@ -6,7 +6,7 @@
   min-height: 34px; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--qz-border);
   background: var(--qz-bg-soft); color: var(--qz-text); font: inherit; font-size: calc(12px * var(--qz-text-scale)); cursor: pointer;
 }
-.button:hover { border-color: var(--qz-border-strong); background: rgba(168, 85, 247, .12); }
+.button:hover { border-color: var(--qz-border-strong); background: rgba(var(--qz-accent-rgb), .12); }
 .activeButton, .primary { background: rgba(52, 211, 153, .14); color: var(--qz-online); border-color: rgba(52, 211, 153, .45); }
 .danger { background: rgba(248, 113, 113, .1); color: var(--qz-danger); border-color: rgba(248, 113, 113, .3); }
 .button:disabled, .activeButton:disabled, .primary:disabled, .danger:disabled { opacity: .45; cursor: not-allowed; }
@@ -25,10 +25,10 @@
 .countdownPaused { opacity: .45; }
 /* Кнопки плеера в «Орбите фокуса»: фиолетово-серые, «Завершить» — красная. */
 .playerButton { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 34px; height: 34px;
-  padding: 0; border-radius: 50%; border: 1px solid rgba(168, 85, 247, .32); background: rgba(124, 58, 237, .12);
-  color: #c4b5fd; cursor: pointer; transition: border-color .15s ease, background .15s ease, box-shadow .15s ease; }
-.playerButton:hover:not(:disabled) { border-color: rgba(168, 85, 247, .6); background: rgba(124, 58, 237, .22);
-  box-shadow: 0 0 10px rgba(168, 85, 247, .25); }
+  padding: 0; border-radius: 50%; border: 1px solid rgba(var(--qz-accent-rgb), .32); background: rgba(var(--qz-accent-2-rgb), .12);
+  color: var(--qz-violet-text); cursor: pointer; transition: border-color .15s ease, background .15s ease, box-shadow .15s ease; }
+.playerButton:hover:not(:disabled) { border-color: rgba(var(--qz-accent-rgb), .6); background: rgba(var(--qz-accent-2-rgb), .22);
+  box-shadow: 0 0 10px rgba(var(--qz-accent-rgb), .25); }
 .playerStop { border-color: rgba(248, 113, 113, .4); background: rgba(248, 113, 113, .08); color: var(--qz-danger); }
 .playerStop:hover:not(:disabled) { border-color: rgba(248, 113, 113, .7); background: rgba(248, 113, 113, .16);
   box-shadow: 0 0 10px rgba(248, 113, 113, .25); }

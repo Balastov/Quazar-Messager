@@ -6,7 +6,7 @@
   flex-direction: column;
   padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0);
   background: rgba(5, 4, 12, 0.92);
-  color: #fff;
+  color: var(--qz-text-strong);
   cursor: zoom-out;
   /* Свайпы листают фото, а не прокручивают страницу под ним. */
   touch-action: pan-y pinch-zoom;
@@ -24,7 +24,7 @@
 .counter {
   padding: 4px 12px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--qz-ink), 0.1);
   font-size: calc(14px * var(--qz-text-scale));
   font-variant-numeric: tabular-nums;
 }
@@ -34,14 +34,14 @@
   height: 36px;
   border: none;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: rgba(var(--qz-ink), 0.1);
+  color: var(--qz-text-strong);
   font-size: calc(15px * var(--qz-text-scale));
   cursor: pointer;
 }
 
 .close:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(var(--qz-ink), 0.2);
 }
 
 .stage {
@@ -70,7 +70,7 @@
 .spinner {
   width: 30px;
   height: 30px;
-  border: 2px solid rgba(255, 255, 255, 0.25);
+  border: 2px solid rgba(var(--qz-ink), 0.25);
   border-top-color: #fff;
   border-radius: 50%;
   animation: spin 0.9s linear infinite;
@@ -95,14 +95,14 @@
   border: none;
   border-radius: 50%;
   background: rgba(5, 4, 12, 0.55);
-  color: #fff;
+  color: var(--qz-text-strong);
   font-size: calc(32px * var(--qz-text-scale));
   line-height: 1;
   cursor: pointer;
 }
 
 .nav:hover {
-  background: var(--qz-accent, #6c63ff);
+  background: var(--qz-accent, var(--qz-indigo));
 }
 
 .prev {

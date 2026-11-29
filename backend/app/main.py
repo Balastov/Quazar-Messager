@@ -167,6 +167,7 @@ async def lifespan(app: FastAPI):
         await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_name VARCHAR(64)"))
         # Можно ли найти по номеру; NULL — ещё не выбрал (спросим при входе).
         await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_discoverable BOOLEAN"))
+        await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS theme VARCHAR(16) NOT NULL DEFAULT 'quazar'"))
         # Старые ники не латиницей → латиница, прежний ник — в «Имя» (до индекса ниже).
         await migrate_legacy_usernames(conn)
         await migrate_legacy_avatar_urls(conn)

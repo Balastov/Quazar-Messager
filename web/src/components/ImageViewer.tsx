@@ -102,6 +102,7 @@ export default function ImageViewer({ count, load, start, onClose }: Props) {
   return createPortal(
     <div
       className={s.viewer}
+      data-qz-dark=""
       role="dialog"
       aria-label={`Фото ${index + 1} из ${count}`}
       onClick={close}

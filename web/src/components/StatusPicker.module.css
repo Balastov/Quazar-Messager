@@ -22,8 +22,8 @@
   padding: 6px 12px;
   font-size: calc(12px * var(--qz-text-scale));
   font-weight: 600;
-  color: #fff;
-  background: rgba(255, 255, 255, 0.12);
+  color: var(--qz-text-strong);
+  background: rgba(var(--qz-ink), 0.12);
   cursor: pointer;
 }
 
@@ -42,7 +42,7 @@
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--qz-border);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--qz-ink), 0.04);
   color: var(--qz-text);
   font-size: calc(14px * var(--qz-text-scale));
   font-weight: 600;
@@ -51,7 +51,7 @@
 
 .kindBtnActive {
   border-color: var(--qz-border-strong);
-  background: rgba(168, 85, 247, 0.16);
+  background: rgba(var(--qz-accent-rgb), 0.16);
 }
 
 .hint {
@@ -79,10 +79,10 @@
 
 .duration:hover {
   border-color: var(--qz-border-strong);
-  background: rgba(168, 85, 247, 0.16);
+  background: rgba(var(--qz-accent-rgb), 0.16);
 }
 
 .error {
   font-size: calc(12px * var(--qz-text-scale));
-  color: #f87171;
+  color: var(--qz-danger);
 }

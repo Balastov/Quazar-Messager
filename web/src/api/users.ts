@@ -16,7 +16,7 @@ export const usersApi = {
   /** Профиль другого человека: номер — только если он не скрыт. */
   get: (userId: string) => http.get<User>(`/users/${encodeURIComponent(userId)}`).then((r) => r.data),
   /** Никнейм, почта, имя, фамилия; не присланное не меняется, "" — убрать. */
-  updateMe: (body: Partial<Pick<User, "username" | "email" | "first_name" | "last_name" | "phone_discoverable">>) =>
+  updateMe: (body: Partial<Pick<User, "username" | "email" | "first_name" | "last_name" | "phone_discoverable" | "theme">>) =>
     http.patch<User>("/users/me", body).then((r) => r.data),
   /** Свой статус: значок, текст, «до»; пустые значок и текст — снять (ответ null). */
   setCustomStatus: (body: { icon: string | null; text: string; until: string | null }) =>

@@ -20,7 +20,7 @@
 .logoMark {
   width: min(180px, 48vw);
   height: auto;
-  filter: drop-shadow(0 0 28px rgba(168, 85, 247, 0.55));
+  filter: drop-shadow(0 0 28px rgba(var(--qz-accent-rgb), 0.55));
   user-select: none;
   -webkit-user-drag: none;
 }
@@ -30,7 +30,7 @@
   font-size: clamp(28px, 6vw, 34px);
   font-weight: 600;
   letter-spacing: 0.08em;
-  color: #fff;
+  color: var(--qz-text-strong);
 }
 
 .tagline {
@@ -63,8 +63,8 @@
 
 .primary,
 .submit {
-  background: linear-gradient(135deg, #c084fc 0%, #a855f7 45%, #7c3aed 100%);
-  color: #fff;
+  background: linear-gradient(135deg, var(--qz-accent-text) 0%, var(--qz-accent) 45%, var(--qz-accent-2) 100%);
+  color: var(--qz-on-accent);
   border: none;
   box-shadow: var(--qz-accent-glow);
 }
@@ -75,7 +75,7 @@
   -webkit-backdrop-filter: var(--qz-glass-filter);
   box-shadow: var(--qz-glass-shine);
   color: var(--qz-text);
-  border: 1px solid rgba(168, 85, 247, 0.55);
+  border: 1px solid rgba(var(--qz-accent-rgb), 0.55);
 }
 
 .primary:hover,
@@ -253,8 +253,8 @@
   padding: 13px 18px;
   border-radius: var(--qz-radius-pill);
   background: #000;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  color: #fff;
+  border: 1px solid rgba(var(--qz-ink), 0.18);
+  color: var(--qz-text-strong);
   font-size: calc(15px * var(--qz-text-scale));
   font-weight: 600;
   text-decoration: none;
@@ -273,7 +273,7 @@
   height: 24px;
   border-radius: 50%;
   background: #fc3f1d;
-  color: #fff;
+  color: var(--qz-text-strong);
   font-size: calc(15px * var(--qz-text-scale));
   font-weight: 700;
   line-height: 1;

@@ -36,7 +36,7 @@
 .body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .emojiGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 3px; padding: 8px; overflow-y: auto; min-height: 0; }
 .emojiCell { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 4px; border: 0; border-radius: 9px; background: transparent; font-size: calc(25px * var(--qz-text-scale)); cursor: pointer; }
-.emojiCell:hover, .emojiCell:focus-visible { background: rgba(255, 255, 255, .08); outline: 2px solid var(--qz-online); outline-offset: -2px; }
+.emojiCell:hover, .emojiCell:focus-visible { background: rgba(var(--qz-ink), .08); outline: 2px solid var(--qz-online); outline-offset: -2px; }
 .emojiCell img { width: 28px; height: 28px; object-fit: contain; }
 .starSticker { max-width: 100%; max-height: 76px; object-fit: contain; }
 
@@ -53,9 +53,9 @@
 }
 
 .tabActive {
-  color: #fff;
+  color: var(--qz-on-accent);
   border-color: transparent;
-  background: linear-gradient(135deg, #c084fc, #7c3aed);
+  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
 }
 
 .grid {
@@ -83,7 +83,7 @@
 
 .cell:hover,
 .cell:focus-visible {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--qz-ink), 0.08);
   transform: scale(1.06);
   outline: none;
 }
@@ -101,7 +101,7 @@
   padding: 6px 12px 8px;
   font-size: calc(10px * var(--qz-text-scale));
   color: var(--qz-text-dim);
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid rgba(var(--qz-ink), 0.06);
 }
 
 .credit a {

@@ -1,3 +1,4 @@
+import type { ThemeId } from "../styles/themes";
 import type { StarEvent, WorkSchedule } from "./stars";
 import type { RoomActivityEvent } from "./roomActivities";
 import type { Pinned } from "./pinned";
@@ -191,6 +192,8 @@ export interface User {
   email?: string | null;
   /** Только у себя: можно ли найти по номеру; null — ещё не выбирал (спросим окном). */
   phone_discoverable?: boolean | null;
+  /** Только у себя: тема оформления (одна на аккаунт). */
+  theme?: ThemeId;
   phone_verified_at?: string | null;
   /** Нет пароля (аккаунт через Яндекс ID) — важные действия подтверждаются через Яндекс. */
   has_password?: boolean;

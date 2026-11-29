@@ -322,7 +322,7 @@
   padding: 0 6px;
   border-radius: var(--qz-radius-pill);
   background: var(--qz-danger);
-  color: #fff;
+  color: var(--qz-on-accent);
   font-size: calc(11px * var(--qz-text-scale));
   font-weight: 700;
   display: inline-flex;
@@ -463,14 +463,14 @@
 }
 
 .messageLink {
-  color: #d8c8ff;
+  color: var(--qz-lilac);
   text-decoration: underline;
-  text-decoration-color: rgba(216, 200, 255, 0.5);
+  text-decoration-color: rgba(var(--qz-lilac-rgb), 0.5);
   text-underline-offset: 2px;
 }
 
 .messageLink:hover {
-  text-decoration-color: #d8c8ff;
+  text-decoration-color: var(--qz-lilac);
 }
 
 /* Меню сообщения: при наведении мыши; на телефоне — долгое нажатие. */
@@ -635,7 +635,7 @@
 
 .primary {
   background: var(--qz-outgoing);
-  color: #fff;
+  color: var(--qz-on-accent);
 }
 
 .secondary {
@@ -647,7 +647,7 @@
 .danger {
   background: rgba(248, 113, 113, 0.16);
   border: 1px solid rgba(248, 113, 113, 0.45);
-  color: #fecaca;
+  color: var(--qz-danger-text);
 }
 
 .small {
@@ -703,7 +703,7 @@
 }
 
 .warn {
-  color: #fbbf24;
+  color: var(--qz-warn);
 }
 
 .error {
@@ -714,7 +714,7 @@
 
 .ok {
   font-size: calc(13px * var(--qz-text-scale));
-  color: #6ee7a0;
+  color: var(--qz-success-text);
 }
 
 .row {
@@ -748,7 +748,7 @@
   padding: 20px;
   border-radius: var(--qz-radius-lg);
   border: 1px solid var(--qz-border);
-  background: #120e20;
+  background: var(--qz-surface-deep);
   box-shadow: var(--qz-shadow);
   box-sizing: border-box;
 }
@@ -922,7 +922,7 @@
   padding: 12px 14px;
   border-radius: var(--qz-radius);
   border: 1px solid rgba(251, 191, 36, 0.5);
-  background: #1a1d27;
+  background: var(--qz-legacy-surface);
   box-shadow: var(--qz-shadow);
   font-size: calc(14px * var(--qz-text-scale));
   box-sizing: border-box;
@@ -1146,7 +1146,7 @@
   margin-top: -5.5px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.6);
-  background: radial-gradient(circle at 35% 30%, #fff, rgba(209, 250, 229, 0.85) 60%, rgba(52, 211, 153, 0.8));
+  background: radial-gradient(circle at 35% 30%, #fff, rgba(var(--qz-success-pale-rgb), 0.85) 60%, rgba(52, 211, 153, 0.8));
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45), 0 0 12px rgba(52, 211, 153, 0.55);
   transition: transform 0.12s;
 }
@@ -1156,7 +1156,7 @@
   height: 15px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.6);
-  background: radial-gradient(circle at 35% 30%, #fff, rgba(209, 250, 229, 0.85) 60%, rgba(52, 211, 153, 0.8));
+  background: radial-gradient(circle at 35% 30%, #fff, rgba(var(--qz-success-pale-rgb), 0.85) 60%, rgba(52, 211, 153, 0.8));
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45), 0 0 12px rgba(52, 211, 153, 0.55);
 }
 
@@ -1285,7 +1285,7 @@
 .voiceBarTitle {
   font-size: calc(14px * var(--qz-text-scale));
   font-weight: 700;
-  color: #6ee7a0;
+  color: var(--qz-success-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1406,8 +1406,8 @@
   border: 1px solid var(--qz-border);
   background-color: rgba(255, 255, 255, 0.015);
   background-image:
-    linear-gradient(to right, rgba(168, 140, 255, 0.07) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(168, 140, 255, 0.07) 1px, transparent 1px);
+    linear-gradient(to right, rgba(var(--qz-border-rgb), 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(var(--qz-border-rgb), 0.07) 1px, transparent 1px);
 }
 
 .room {
@@ -1418,8 +1418,8 @@
   gap: 4px;
   padding: 6px 8px;
   border-radius: 8px;
-  border: 1.5px solid rgba(168, 140, 255, 0.35);
-  background: rgba(26, 21, 46, 0.92);
+  border: 1.5px solid rgba(var(--qz-border-rgb), 0.35);
+  background: var(--qz-room-bg);
   color: var(--qz-text);
   overflow: hidden;
   cursor: pointer;
@@ -1433,13 +1433,13 @@
 }
 
 .roomOccupied {
-  background: rgba(36, 28, 66, 0.95);
+  background: var(--qz-room-occupied-bg);
 }
 
 /* Комната, в которой сейчас вы. */
 .roomMine {
-  border: 2.5px solid #6ee7a0;
-  box-shadow: 0 0 0 3px rgba(110, 231, 160, 0.18), 0 0 18px rgba(110, 231, 160, 0.35);
+  border: 2.5px solid var(--qz-success-text);
+  box-shadow: 0 0 0 3px rgba(var(--qz-success-text-rgb), 0.18), 0 0 18px rgba(var(--qz-success-text-rgb), 0.35);
 }
 
 .roomFull {
@@ -1470,14 +1470,14 @@
 
 @keyframes roomFocus {
   50% {
-    box-shadow: 0 0 0 4px rgba(108, 99, 255, 0.55), 0 0 22px rgba(108, 99, 255, 0.45);
+    box-shadow: 0 0 0 4px rgba(var(--qz-indigo-rgb), 0.55), 0 0 22px rgba(var(--qz-indigo-rgb), 0.45);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .roomFocused {
     animation: none;
-    box-shadow: 0 0 0 3px rgba(108, 99, 255, 0.55);
+    box-shadow: 0 0 0 3px rgba(var(--qz-indigo-rgb), 0.55);
   }
 }
 
@@ -1542,7 +1542,7 @@
   height: 20px;
   border-radius: 50%;
   border: none;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--qz-ink), 0.08);
   color: var(--qz-text-muted);
   font-size: calc(11px * var(--qz-text-scale));
   cursor: pointer;
@@ -1602,7 +1602,7 @@
   padding: 12px 14px;
   border-radius: var(--qz-radius);
   border: 1px solid var(--qz-border-strong);
-  background: #17122a;
+  background: var(--qz-popover-bg);
   box-shadow: var(--qz-shadow);
   box-sizing: border-box;
 }
@@ -1679,8 +1679,8 @@
 }
 
 .screenSwitchActive {
-  border-color: rgba(168, 85, 247, 0.6);
-  background: rgba(168, 85, 247, 0.22);
+  border-color: rgba(var(--qz-accent-rgb), 0.6);
+  background: rgba(var(--qz-accent-rgb), 0.22);
   font-weight: 600;
 }
 
@@ -1874,9 +1874,9 @@
   gap: 8px;
   padding: 22px 16px;
   border-radius: var(--qz-radius);
-  border: 1px solid rgba(168, 85, 247, 0.45);
+  border: 1px solid rgba(var(--qz-accent-rgb), 0.45);
   background: var(--qz-glass-sheen), var(--qz-glass-inner);
-  box-shadow: var(--qz-glass-shine), 0 0 28px rgba(168, 85, 247, 0.2);
+  box-shadow: var(--qz-glass-shine), 0 0 28px rgba(var(--qz-accent-rgb), 0.2);
   text-align: center;
 }
 
@@ -1890,8 +1890,8 @@
 }
 
 .screenActive {
-  border-color: rgba(168, 85, 247, 0.6);
-  background: rgba(168, 85, 247, 0.22);
+  border-color: rgba(var(--qz-accent-rgb), 0.6);
+  background: rgba(var(--qz-accent-rgb), 0.22);
 }
 
 /* Галочка с пояснением в диалогах */
@@ -1925,9 +1925,9 @@
   padding: 0 14px;
   min-height: 40px;
   border-radius: 999px;
-  border: 1px solid rgba(168, 85, 247, 0.45);
-  background: rgba(168, 85, 247, 0.14);
-  color: #e9d5ff;
+  border: 1px solid rgba(var(--qz-accent-rgb), 0.45);
+  background: rgba(var(--qz-accent-rgb), 0.14);
+  color: var(--qz-accent-pale);
   font-size: calc(14px * var(--qz-text-scale));
   font-weight: 600;
 }
@@ -1942,11 +1942,11 @@
 }
 
 .presenceAway {
-  color: #fbbf24;
+  color: var(--qz-warn);
 }
 
 .presenceBusy {
-  color: #f87171;
+  color: var(--qz-danger);
 }
 
 /* --- Кнопки управления на Планете: стеклянные круги с иконками --- */
@@ -1961,9 +1961,9 @@
   justify-content: center;
   border-radius: 50%;
   border: 1px solid var(--qz-glass-border);
-  background: var(--qz-glass-sheen), rgba(255, 255, 255, 0.05);
+  background: var(--qz-glass-sheen), rgba(var(--qz-ink), 0.05);
   box-shadow: var(--qz-glass-shine);
-  color: #e9e3ff;
+  color: var(--qz-text);
   cursor: pointer;
   transition: transform 0.15s, box-shadow 0.2s, background 0.2s, color 0.2s, border-color 0.2s;
 }
@@ -1977,7 +1977,7 @@
 .ctrl:focus-visible {
   transform: translateY(-1px);
   border-color: var(--qz-border-strong);
-  box-shadow: var(--qz-glass-shine), 0 0 18px rgba(168, 85, 247, 0.45);
+  box-shadow: var(--qz-glass-shine), 0 0 18px rgba(var(--qz-accent-rgb), 0.45);
   outline: none;
 }
 
@@ -1992,17 +1992,17 @@
 
 /* Включено (шумоподавление, показ экрана): фиолетовое свечение, как у звезды. */
 .ctrlOn {
-  color: #fff;
-  border-color: rgba(192, 132, 252, 0.7);
+  color: var(--qz-on-accent);
+  border-color: rgba(var(--qz-accent-text-rgb), 0.7);
   background:
-    radial-gradient(circle at 50% 35%, rgba(216, 180, 254, 0.35), transparent 65%),
-    linear-gradient(160deg, rgba(168, 85, 247, 0.55), rgba(124, 58, 237, 0.45));
-  box-shadow: var(--qz-glass-shine), 0 0 16px rgba(168, 85, 247, 0.55);
+    radial-gradient(circle at 50% 35%, rgba(var(--qz-accent-light-rgb), 0.35), transparent 65%),
+    linear-gradient(160deg, rgba(var(--qz-accent-rgb), 0.55), rgba(var(--qz-accent-2-rgb), 0.45));
+  box-shadow: var(--qz-glass-shine), 0 0 16px rgba(var(--qz-accent-rgb), 0.55);
 }
 
 /* Выключено (микрофон): красный, чтобы было видно с первого взгляда. */
 .ctrlOff {
-  color: #fecaca;
+  color: var(--qz-danger-text);
   border-color: rgba(248, 113, 113, 0.6);
   background: var(--qz-glass-sheen), rgba(248, 113, 113, 0.22);
 }
@@ -2036,7 +2036,7 @@
 }
 
 .membersBtnActive {
-  color: #fff;
+  color: var(--qz-on-accent);
   border-color: var(--qz-border-strong);
   background: var(--qz-accent-soft);
 }
@@ -2246,7 +2246,7 @@
 }
 
 .memberWhere {
-  color: #c4b5fd;
+  color: var(--qz-violet-text);
 }
 
 .memberCustomStatus {
@@ -2301,7 +2301,7 @@
 }
 
 .memberWrite:hover {
-  color: #fff;
+  color: var(--qz-on-accent);
   background: var(--qz-accent-soft);
 }
 
@@ -2366,7 +2366,7 @@
   border-radius: 999px;
   border: 1px solid rgba(239, 68, 68, 0.5);
   background: rgba(239, 68, 68, 0.14);
-  color: #fecaca;
+  color: var(--qz-danger-text);
   font-size: calc(13px * var(--qz-text-scale));
   font-weight: 600;
 }
@@ -2453,7 +2453,7 @@
   border: 1px solid rgba(239, 68, 68, 0.5);
   border-radius: 999px;
   background: rgba(239, 68, 68, 0.14);
-  color: #fecaca;
+  color: var(--qz-danger-text);
   font-size: calc(12px * var(--qz-text-scale));
   font-weight: 600;
   white-space: nowrap;
@@ -2475,7 +2475,7 @@
   gap: 10px;
   flex-basis: 100%;
   font-size: calc(13px * var(--qz-text-scale));
-  color: #fca5a5;
+  color: var(--qz-danger-text-2);
   text-align: center;
 }
 

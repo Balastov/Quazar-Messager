@@ -78,7 +78,7 @@ export default function ChatImage({ chatId, image, download, maxW = MAX_W, maxH 
       {open &&
         url &&
         createPortal(
-          <div className={s.lightbox} onClick={() => setOpen(false)} role="dialog" aria-label="Картинка" {...stopMessageGestures}>
+          <div className={s.lightbox} data-qz-dark="" onClick={() => setOpen(false)} role="dialog" aria-label="Картинка" {...stopMessageGestures}>
             <img src={url} alt="" className={s.full} />
           </div>,
           document.body

@@ -13,7 +13,8 @@ import { isStaff } from "../../store/stars";
 import { useStarDisplayName } from "./StarProfiles";
 import MessageMenu, { type MenuAction } from "../messages/MessageMenu";
 import Dialog from "./Dialog";
-import { downloadStarFile } from "./StarFileView";
+import { VideoPlayer } from "../messages/VideoPlayer";
+import { downloadStarFile, isStarVideo, starVideoLoader } from "./StarFileView";
 import StarText from "./StarText";
 import { apiError } from "./rules";
 import s from "./Constellation.module.css";
@@ -75,7 +76,7 @@ function hostOf(url: string): string {
   }
 }
 
-/** Полоса закладок: нажатие открывает ссылку или скачивает файл, правая кнопка — изменить или удалить. */
+/** Полоса закладок: нажатие открывает ссылку, видео — в плеере, остальные файлы скачивает; правая кнопка — меню. */
 export function BookmarksBar({
   detail,
   bookmarks,
@@ -89,17 +90,28 @@ export function BookmarksBar({
 }) {
   const [menu, setMenu] = useState<{ bookmark: StarBookmark; x: number; y: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [playing, setPlaying] = useState<StarBookmark | null>(null);
   const staff = isStaff(detail.my_role);
   if (!bookmarks.length) return null;
+
+  const download = (b: StarBookmark) => {
+    setError(null);
+    if (b.file) void downloadStarFile(detail.id, b.file).catch((err) => setError(apiError(err, "Не удалось скачать")));
+  };
 
   const open = (b: StarBookmark) => {
     setError(null);
     if (b.url) window.open(b.url, "_blank", "noopener,noreferrer");
-    else if (b.file) void downloadStarFile(detail.id, b.file).catch((err) => setError(apiError(err, "Не удалось скачать")));
+    else if (b.file && isStarVideo(b.file)) setPlaying(b);
+    else download(b);
   };
 
   const actions = (b: StarBookmark): MenuAction[] => {
-    const list: MenuAction[] = [{ label: b.url ? "Открыть ссылку" : "Скачать файл", onClick: () => open(b) }];
+    const list: MenuAction[] = b.url
+      ? [{ label: "Открыть ссылку", onClick: () => open(b) }]
+      : b.file && isStarVideo(b.file)
+        ? [{ label: "Смотреть", onClick: () => open(b) }, { label: "Скачать файл", onClick: () => download(b) }]
+        : [{ label: "Скачать файл", onClick: () => download(b) }];
     if (b.url) list.push({ label: "Копировать ссылку", onClick: () => void navigator.clipboard?.writeText(b.url!).catch(() => {}) });
     if (b.created_by === myId || staff) {
       list.push({ label: "Изменить…", onClick: () => onEdit(b) });
@@ -152,6 +164,14 @@ export function BookmarksBar({
           reaction={null}
           actions={actions(menu.bookmark)}
           onClose={() => setMenu(null)}
+        />
+      )}
+      {playing?.file && (
+        <VideoPlayer
+          name={playing.file.name}
+          size={playing.file.size}
+          load={starVideoLoader(detail.id, playing.file)}
+          onClose={() => setPlaying(null)}
         />
       )}
     </div>

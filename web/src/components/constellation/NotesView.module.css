@@ -19,7 +19,7 @@
 .meta {
   margin-right: auto;
   color: var(--qz-text-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
 }
 
 .scroll {
@@ -35,7 +35,7 @@
   border: 1px solid var(--qz-border);
   border-radius: 16px;
   background: var(--qz-glass-inner);
-  font-size: 15px;
+  font-size: calc(15px * var(--qz-text-scale));
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
@@ -52,7 +52,7 @@
   background: var(--qz-glass-inner);
   color: var(--qz-text);
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   line-height: 1.6;
   outline: none;
   tab-size: 4;
@@ -65,7 +65,7 @@
 .hint {
   padding: 6px 16px 12px;
   color: var(--qz-text-dim);
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   flex-shrink: 0;
 }
 
@@ -80,7 +80,7 @@
   border-radius: 12px;
   background: rgba(251, 191, 36, 0.12);
   color: #fde68a;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
 }
 
 .banner span {
@@ -113,14 +113,14 @@
   background: transparent;
   color: var(--qz-text);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   text-align: left;
   cursor: pointer;
 }
 
 .revision span {
   color: var(--qz-text-dim);
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
 }
 
 .revision:hover {
@@ -159,7 +159,7 @@
 .diff {
   margin: 0;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--qz-text-scale));
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

@@ -50,26 +50,26 @@
 }
 
 .congratsIcon {
-  font-size: 34px;
+  font-size: calc(34px * var(--qz-text-scale));
   margin-bottom: 4px;
 }
 
 .counter {
   margin-bottom: 4px;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   color: var(--qz-online);
   font-weight: 600;
 }
 
 .title {
   margin: 0 0 6px;
-  font-size: 16px;
+  font-size: calc(16px * var(--qz-text-scale));
   font-weight: 700;
 }
 
 .text {
   margin: 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   line-height: 1.45;
   color: var(--qz-text-muted);
 }
@@ -88,7 +88,7 @@
   background: none;
   color: var(--qz-text-muted);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -103,7 +103,7 @@
   background: var(--qz-online);
   color: #06281c;
   font: inherit;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   font-weight: 700;
   cursor: pointer;
   box-shadow: 0 0 12px rgba(52, 211, 153, 0.35);

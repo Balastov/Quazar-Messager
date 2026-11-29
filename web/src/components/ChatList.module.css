@@ -25,7 +25,7 @@
 }
 
 .title {
-  font-size: 20px;
+  font-size: calc(20px * var(--qz-text-scale));
   font-weight: 700;
   color: #e8eaf2;
   letter-spacing: 1px;
@@ -44,7 +44,7 @@
   border: 1px solid #2a2d3a;
   border-radius: 8px;
   color: #e0e0e0;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   outline: none;
 }
 
@@ -67,7 +67,7 @@
 .hint {
   padding: 10px 14px;
   color: #888;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
 }
 
 .userResult {
@@ -79,7 +79,7 @@
   border: none;
   background: transparent;
   color: #e0e0e0;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   cursor: pointer;
   text-align: left;
 }
@@ -103,7 +103,7 @@
   border: none;
   background: transparent;
   color: #e0e0e0;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   cursor: pointer;
   text-align: left;
   transition: background 0.15s;

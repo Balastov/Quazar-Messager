@@ -74,14 +74,14 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   font-weight: 600;
   color: var(--qz-text);
 }
 .badge {
   padding: 1px 7px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: calc(10px * var(--qz-text-scale));
   font-weight: 600;
   letter-spacing: 0.02em;
   color: #e9d5ff;
@@ -89,7 +89,7 @@
 }
 .hint {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   line-height: 1.45;
   color: var(--qz-text-muted);
 }
@@ -162,11 +162,11 @@
 
 .open {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: #6ee7a0;
 }
 .closed {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: #fbbf24;
 }

@@ -58,7 +58,7 @@ export function ShareSection({ starId, channel }: { starId: string; channel: Sta
       ))}
       {invite ? (
         <div className={s.row}>
-          <code style={{ flex: 1, overflowWrap: "anywhere", fontSize: 13 }}>{invite.code}</code>
+          <code style={{ flex: 1, overflowWrap: "anywhere", fontSize: "calc(13px * var(--qz-text-scale))" }}>{invite.code}</code>
           <button
             type="button"
             className={`${s.secondary} ${s.small}`}

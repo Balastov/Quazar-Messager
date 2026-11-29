@@ -33,7 +33,7 @@
 
 .title {
   margin: 0;
-  font-size: 18px;
+  font-size: calc(18px * var(--qz-text-scale));
   color: #e0e0e0;
 }
 
@@ -41,7 +41,7 @@
   background: none;
   border: none;
   color: #9ca3af;
-  font-size: 18px;
+  font-size: calc(18px * var(--qz-text-scale));
   cursor: pointer;
   padding: 4px;
 }
@@ -49,12 +49,12 @@
 .subtitle {
   margin: 0;
   color: #9ca3af;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
 }
 
 .status {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   font-weight: 600;
 }
 
@@ -81,7 +81,7 @@
 }
 
 .fingerprintLabel {
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: #9ca3af;
@@ -89,7 +89,7 @@
 
 .fingerprint {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 15px;
+  font-size: calc(15px * var(--qz-text-scale));
   line-height: 1.6;
   color: #e0e0e0;
   word-break: break-word;
@@ -97,7 +97,7 @@
 
 .hint {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   line-height: 1.45;
   color: #9ca3af;
 }
@@ -113,7 +113,7 @@
   border: none;
   border-radius: 10px;
   padding: 11px 14px;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -148,7 +148,7 @@
   border: 1px solid rgba(255, 255, 255, 0.15);
   background: transparent;
   color: rgba(255, 255, 255, 0.75);
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -161,14 +161,14 @@
 .scanOk {
   margin: 0;
   color: #6ee7a0;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   font-weight: 600;
 }
 
 .scanBad {
   margin: 0;
   color: #f87171;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   line-height: 1.4;
 }
 
@@ -181,7 +181,7 @@
   border-radius: 12px;
   border: 1px solid rgba(248, 113, 113, 0.35);
   background: rgba(127, 29, 29, 0.18);
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   line-height: 1.5;
 }
 
@@ -199,7 +199,7 @@
 
 .explainTitle {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   font-weight: 700;
 }
 

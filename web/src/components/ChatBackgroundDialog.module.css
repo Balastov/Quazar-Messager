@@ -29,7 +29,7 @@
 
 .title {
   margin: 0;
-  font-size: 18px;
+  font-size: calc(18px * var(--qz-text-scale));
   color: #e0e0e0;
 }
 
@@ -37,7 +37,7 @@
   background: none;
   border: none;
   color: #9ca3af;
-  font-size: 18px;
+  font-size: calc(18px * var(--qz-text-scale));
   cursor: pointer;
   padding: 4px;
 }
@@ -53,20 +53,20 @@
 }
 
 .previewText {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: #9ca3af;
 }
 
 .hint {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   line-height: 1.45;
   color: #9ca3af;
 }
 
 .error {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: #fbbf24;
 }
 
@@ -81,7 +81,7 @@
   border: none;
   border-radius: 10px;
   padding: 11px 14px;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   cursor: pointer;
 }
 

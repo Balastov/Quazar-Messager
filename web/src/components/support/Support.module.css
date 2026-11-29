@@ -44,13 +44,13 @@
 }
 
 .cardKind {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   font-weight: 700;
   color: #fff;
 }
 
 .cardText {
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   line-height: 1.4;
   color: #fff;
   white-space: pre-wrap;
@@ -72,7 +72,7 @@
 .status {
   padding: 2px 9px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   font-weight: 700;
   white-space: nowrap;
 }
@@ -110,7 +110,7 @@
 
 .intro {
   margin: 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   line-height: 1.45;
   color: var(--qz-text-muted);
 }
@@ -136,7 +136,7 @@
   border: 1px solid var(--qz-border);
   background: var(--qz-bg-soft);
   color: var(--qz-text);
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -151,7 +151,7 @@
 }
 
 .kindIcon {
-  font-size: 20px;
+  font-size: calc(20px * var(--qz-text-scale));
   line-height: 1;
 }
 
@@ -159,7 +159,7 @@
   min-height: 120px;
   resize: vertical;
   font-family: inherit;
-  font-size: 15px;
+  font-size: calc(15px * var(--qz-text-scale));
   line-height: 1.4;
 }
 
@@ -194,7 +194,7 @@
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.65);
   color: #fff;
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   line-height: 1;
   cursor: pointer;
 }
@@ -206,7 +206,7 @@
   border: 1px dashed var(--qz-border-strong);
   background: transparent;
   color: var(--qz-text-muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -217,7 +217,7 @@
 
 .note {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   line-height: 1.45;
   color: var(--qz-text-muted);
 }
@@ -247,7 +247,7 @@
 
 .banner {
   padding: 8px 14px;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   line-height: 1.4;
   color: var(--qz-text-muted);
   background: rgba(52, 211, 153, 0.08);
@@ -265,7 +265,7 @@
   padding: 4px 12px;
   background: var(--qz-online);
   color: #06281c;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   font-weight: 700;
   cursor: pointer;
 }

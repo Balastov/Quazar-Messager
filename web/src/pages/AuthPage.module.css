@@ -36,7 +36,7 @@
 .tagline {
   margin: 0;
   max-width: 280px;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   line-height: 1.45;
   color: var(--qz-text-muted);
 }
@@ -55,7 +55,7 @@
   width: 100%;
   border-radius: var(--qz-radius-pill);
   padding: 14px 18px;
-  font-size: 15px;
+  font-size: calc(15px * var(--qz-text-scale));
   font-weight: 600;
   cursor: pointer;
   transition: transform 0.15s ease, opacity 0.15s;
@@ -111,7 +111,7 @@
   background: none;
   border: none;
   color: var(--qz-text-muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
   padding: 0;
 }
@@ -122,7 +122,7 @@
 
 .formTitle {
   margin: 0;
-  font-size: 20px;
+  font-size: calc(20px * var(--qz-text-scale));
   font-weight: 600;
 }
 
@@ -139,7 +139,7 @@
   border: 1px solid var(--qz-border);
   background: var(--qz-glass-inner);
   color: var(--qz-text);
-  font-size: 16px;
+  font-size: calc(16px * var(--qz-text-scale));
   outline: none;
 }
 
@@ -150,12 +150,12 @@
 
 .error {
   color: var(--qz-danger);
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
 }
 
 .lead {
   margin: -4px 0 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   line-height: 1.45;
   color: var(--qz-text-muted);
 }
@@ -182,7 +182,7 @@
   top: 50%;
   transform: translateY(-50%);
   color: var(--qz-text-muted);
-  font-size: 16px;
+  font-size: calc(16px * var(--qz-text-scale));
   pointer-events: none;
 }
 
@@ -194,7 +194,7 @@
 .hintOk,
 .hintBad {
   margin: 6px 2px 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   line-height: 1.35;
   color: var(--qz-text-muted);
 }
@@ -211,7 +211,7 @@
   background: none;
   border: none;
   color: var(--qz-text-muted);
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   padding: 6px;
   cursor: pointer;
 }
@@ -232,7 +232,7 @@
   align-items: center;
   gap: 10px;
   color: var(--qz-text-dim);
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
 }
 
 .or::before,
@@ -255,7 +255,7 @@
   background: #000;
   border: 1px solid rgba(255, 255, 255, 0.18);
   color: #fff;
-  font-size: 15px;
+  font-size: calc(15px * var(--qz-text-scale));
   font-weight: 600;
   text-decoration: none;
   transition: transform 0.15s ease, opacity 0.15s;
@@ -274,7 +274,7 @@
   border-radius: 50%;
   background: #fc3f1d;
   color: #fff;
-  font-size: 15px;
+  font-size: calc(15px * var(--qz-text-scale));
   font-weight: 700;
   line-height: 1;
 }

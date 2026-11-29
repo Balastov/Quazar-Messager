@@ -33,7 +33,7 @@
 
 .title {
   margin: 0;
-  font-size: 18px;
+  font-size: calc(18px * var(--qz-text-scale));
   color: #e0e0e0;
 }
 
@@ -41,14 +41,14 @@
   background: none;
   border: none;
   color: #9ca3af;
-  font-size: 18px;
+  font-size: calc(18px * var(--qz-text-scale));
   cursor: pointer;
   padding: 4px;
 }
 
 .lead {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   line-height: 1.45;
   color: #9ca3af;
 }
@@ -67,13 +67,13 @@
 
 .sectionTitle {
   margin: 8px 0 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   color: #e0e0e0;
 }
 
 .hint {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   line-height: 1.4;
   color: #9ca3af;
 }
@@ -84,7 +84,7 @@
   border: 1px solid #2a2d3a;
   border-radius: 10px;
   color: #e0e0e0;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   outline: none;
 }
 
@@ -98,7 +98,7 @@
   border: none;
   border-radius: 10px;
   padding: 10px 14px;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -129,13 +129,13 @@
 }
 
 .statusOk {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: #6ee7a0;
   line-height: 1.4;
 }
 
 .statusErr {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: #f87171;
   line-height: 1.4;
 }
@@ -155,7 +155,7 @@
   background: none;
   border: none;
   color: #9ca3af;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
   padding: 4px 8px;
 }
@@ -175,7 +175,7 @@
   background: rgba(26, 29, 39, 0.96);
   border: 1px solid #2a2d3a;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   line-height: 1.4;
   color: #e0e0e0;
 }
@@ -234,7 +234,7 @@
   padding: 6px 10px;
   background: #6c63ff;
   color: #fff;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -250,13 +250,13 @@
 .lead code,
 .hint code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   color: #c4b5fd;
 }
 
 .more summary {
   cursor: pointer;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   color: #c4b5fd;
 }
 
@@ -269,12 +269,12 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: 6px 18px;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
 }
 
 .panel > .link {
   align-self: center;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
 }
 
 /* «Вы задавали пароль для восстановления» на экране проверки номера. */

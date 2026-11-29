@@ -28,18 +28,18 @@
 }
 
 .name {
-  font-size: 18px;
+  font-size: calc(18px * var(--qz-text-scale));
   font-weight: 700;
 }
 
 .nick {
   margin-top: -4px;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }
 
 .status {
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }
 
@@ -59,7 +59,7 @@
   border: 1px solid var(--qz-border);
   background: rgba(255, 255, 255, 0.03);
   color: var(--qz-text-muted);
-  font-size: 10px;
+  font-size: calc(10px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -82,14 +82,14 @@
 }
 
 .sectionTitle {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   font-weight: 600;
   color: var(--qz-text-muted);
 }
 
 .about {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   line-height: 1.45;
   color: var(--qz-text);
 }
@@ -103,7 +103,7 @@
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--qz-border);
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
 }
 
 .toggle {
@@ -160,7 +160,7 @@
   border: none;
   border-radius: 999px;
   padding: 8px;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   cursor: pointer;
   background: rgba(255, 255, 255, 0.03);
   color: var(--qz-text-muted);
@@ -172,7 +172,7 @@
 }
 
 .mediaEmpty {
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   color: var(--qz-text-dim);
   line-height: 1.4;
 }

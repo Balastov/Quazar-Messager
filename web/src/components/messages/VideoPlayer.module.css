@@ -33,7 +33,7 @@
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   color: #fff;
-  font-size: 22px;
+  font-size: calc(22px * var(--qz-text-scale));
   transition: transform 0.15s ease, background 0.15s ease;
 }
 
@@ -50,7 +50,7 @@
   border-radius: 10px;
   background: rgba(5, 4, 12, 0.6);
   color: #fff;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   font-variant-numeric: tabular-nums;
 }
 
@@ -78,13 +78,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   opacity: 0.85;
 }
 
 .barError {
   flex-shrink: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: var(--qz-danger, #ff6b6b);
 }
 
@@ -98,7 +98,7 @@
   background: rgba(255, 255, 255, 0.1);
   color: #fff;
   font: inherit;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -128,7 +128,7 @@
   flex-direction: column;
   align-items: center;
   gap: 14px;
-  font-size: 15px;
+  font-size: calc(15px * var(--qz-text-scale));
   text-align: center;
   opacity: 0.9;
 }

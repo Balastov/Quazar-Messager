@@ -21,7 +21,7 @@
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 4px;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   font-weight: 600;
   color: var(--qz-text-muted);
 }
@@ -31,7 +31,7 @@
 }
 
 .text {
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -52,13 +52,13 @@
 
 .empty {
   color: var(--qz-text-muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   margin-bottom: 8px;
 }
 
 .error {
   color: var(--qz-danger);
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
 }
 
 /* «было» и «стало» рядом — не слипаются. */

@@ -89,7 +89,7 @@ export default function StarFilesView({
             <IconBack />
           </button>
         )}
-        <span aria-hidden style={{ fontSize: 20 }}>
+        <span aria-hidden style={{ fontSize: "calc(20px * var(--qz-text-scale))" }}>
           📁
         </span>
         <div className={s.channelTitle}>

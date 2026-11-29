@@ -712,7 +712,7 @@ function StarTab({ detail, onClose }: { detail: StarDetail; onClose: () => void 
 
   return (
     <div className={s.list}>
-      <h4 className={s.dialogTitle} style={{ fontSize: 15 }}>
+      <h4 className={s.dialogTitle} style={{ fontSize: "calc(15px * var(--qz-text-scale))" }}>
         Передать Звезду
       </h4>
       <p className={s.hint}>
@@ -750,7 +750,7 @@ function StarTab({ detail, onClose }: { detail: StarDetail; onClose: () => void 
         </button>
       </div>
 
-      <h4 className={s.dialogTitle} style={{ fontSize: 15, marginTop: 8 }}>
+      <h4 className={s.dialogTitle} style={{ fontSize: "calc(15px * var(--qz-text-scale))", marginTop: 8 }}>
         Удалить Звезду
       </h4>
       <p className={s.hint}>

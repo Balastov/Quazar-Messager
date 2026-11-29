@@ -202,7 +202,7 @@ export default function ConstellationView() {
           data-tour="star-join"
           title="Вступить по приглашению"
           aria-label="Вступить по приглашению"
-          style={{ fontSize: 18 }}
+          style={{ fontSize: "calc(18px * var(--qz-text-scale))" }}
         >
           ↪
         </button>

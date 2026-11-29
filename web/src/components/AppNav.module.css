@@ -50,7 +50,7 @@
   border-radius: 16px;
   background: transparent;
   color: var(--qz-text-muted);
-  font-size: 10px;
+  font-size: calc(10px * var(--qz-text-scale));
   font-weight: 500;
   cursor: pointer;
   transition: background 0.15s, color 0.15s, box-shadow 0.15s;
@@ -112,7 +112,7 @@
 }
 
 .statusTitle {
-  font-size: 15px;
+  font-size: calc(15px * var(--qz-text-scale));
   font-weight: 700;
   margin-bottom: 10px;
 }
@@ -127,13 +127,13 @@
   background: none;
   color: #c4b5fd;
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   text-align: left;
   cursor: pointer;
 }
 
 .profileName {
-  font-size: 10px;
+  font-size: calc(10px * var(--qz-text-scale));
   color: var(--qz-text-muted);
   max-width: 72px;
   overflow: hidden;
@@ -170,7 +170,7 @@
   border-radius: 22px;
   background: transparent;
   color: var(--qz-text-muted);
-  font-size: 10px;
+  font-size: calc(10px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -206,7 +206,7 @@
   border-radius: 999px;
   background: var(--qz-online);
   color: #06281c;
-  font-size: 10px;
+  font-size: calc(10px * var(--qz-text-scale));
   font-weight: 700;
   line-height: 18px;
   text-align: center;

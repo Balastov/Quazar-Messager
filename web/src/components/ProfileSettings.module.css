@@ -31,7 +31,7 @@
 
 .title {
   margin: 0;
-  font-size: 18px;
+  font-size: calc(18px * var(--qz-text-scale));
   color: #e0e0e0;
 }
 
@@ -39,7 +39,7 @@
   background: none;
   border: none;
   color: #9ca3af;
-  font-size: 18px;
+  font-size: calc(18px * var(--qz-text-scale));
   cursor: pointer;
   padding: 4px;
 }
@@ -59,14 +59,14 @@
 }
 
 .username {
-  font-size: 17px;
+  font-size: calc(17px * var(--qz-text-scale));
   font-weight: 600;
   color: #f3f4f8;
 }
 
 .phone {
   margin-top: 4px;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: #9ca3af;
 }
 
@@ -80,13 +80,13 @@
 
 .sectionTitle {
   margin: 8px 0 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   color: #e0e0e0;
 }
 
 .hint {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   line-height: 1.45;
   color: #9ca3af;
 }
@@ -107,7 +107,7 @@
   border: none;
   border-radius: 10px;
   padding: 10px 14px;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -180,18 +180,18 @@
 }
 
 .toggleLabel {
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   color: #e0e0e0;
 }
 
 .statusOk {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: #6ee7a0;
   line-height: 1.4;
 }
 
 .statusErr {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: #f87171;
   line-height: 1.4;
 }

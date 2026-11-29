@@ -1,5 +1,5 @@
 .resetPassword { display: flex; flex-direction: column; gap: 8px; padding: 12px; margin: 8px 0;
-  border: 1px solid var(--qz-border); border-radius: 12px; background: var(--qz-bg-soft); font-size: 13px; }
+  border: 1px solid var(--qz-border); border-radius: 12px; background: var(--qz-bg-soft); font-size: calc(13px * var(--qz-text-scale)); }
 .resetPassword form { display: flex; flex-direction: column; gap: 10px; }
 .resetPassword label { display: flex; flex-direction: column; gap: 5px; }
 .resetPassword label:has(input[type="checkbox"]) { flex-direction: row; align-items: center; }
@@ -24,14 +24,14 @@
 
 .title {
   margin: 0;
-  font-size: 24px;
+  font-size: calc(24px * var(--qz-text-scale));
   font-weight: 800;
 }
 
 .sub,
 .hint {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }
 
@@ -57,12 +57,12 @@
 }
 
 .statValue {
-  font-size: 22px;
+  font-size: calc(22px * var(--qz-text-scale));
   font-weight: 800;
 }
 
 .statLabel {
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }
 
@@ -79,7 +79,7 @@
   border-radius: 999px;
   background: none;
   color: var(--qz-text-muted);
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -110,7 +110,7 @@
   border: 1px solid var(--qz-border);
   background: var(--qz-glass-inner);
   color: var(--qz-text);
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
 }
 
 .input {
@@ -160,7 +160,7 @@
 }
 
 .name {
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   font-weight: 600;
   display: flex;
   flex-wrap: wrap;
@@ -174,7 +174,7 @@
 }
 
 .meta {
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   color: var(--qz-text-muted);
   overflow-wrap: anywhere;
 }
@@ -183,7 +183,7 @@
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--qz-accent-soft);
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   font-weight: 600;
 }
 
@@ -204,7 +204,7 @@
   border-radius: 999px;
   background: var(--qz-bg-soft);
   color: var(--qz-text);
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -226,7 +226,7 @@
 
 .comment {
   margin: 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
 }
 
 .evidence {
@@ -236,7 +236,7 @@
   padding: 8px 10px;
   border-radius: 10px;
   background: rgba(0, 0, 0, 0.25);
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
 }
 
 .evThem {
@@ -249,12 +249,12 @@
 
 .empty {
   margin: 8px 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }
 
 .error {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: var(--qz-danger);
 }
 
@@ -297,7 +297,7 @@
 }
 
 .ticketKind {
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   font-weight: 700;
 }
 
@@ -306,7 +306,7 @@
   border-radius: 999px;
   background: var(--qz-online);
   color: #06281c;
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   font-weight: 700;
 }
 
@@ -315,7 +315,7 @@
 }
 
 .ticketText {
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   line-height: 1.4;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -355,12 +355,12 @@
 }
 
 .msgWho {
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   color: rgba(255, 255, 255, 0.7);
 }
 
 .msgText {
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   line-height: 1.4;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -407,7 +407,7 @@
   border-radius: 999px;
   background: rgba(52, 211, 153, 0.12);
   color: var(--qz-online);
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   font-weight: 600;
 }
 
@@ -415,7 +415,7 @@
 
 .sectionTitle {
   margin: 12px 0 0;
-  font-size: 15px;
+  font-size: calc(15px * var(--qz-text-scale));
   font-weight: 700;
 }
 
@@ -453,7 +453,7 @@
 }
 
 .fieldLabel {
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   font-weight: 600;
   color: var(--qz-text-muted);
 }
@@ -476,7 +476,7 @@
 .newsChange textarea {
   resize: vertical;
   font: inherit;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   line-height: 1.4;
 }
 
@@ -491,7 +491,7 @@
 
 .counter {
   grid-column: 1;
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }
 
@@ -507,7 +507,7 @@
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid var(--qz-border);
   font: inherit;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -533,7 +533,7 @@
 }
 
 .ok {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: var(--qz-online);
 }
 

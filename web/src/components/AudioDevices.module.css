@@ -8,7 +8,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }
 
@@ -19,7 +19,7 @@
   border: 1px solid var(--qz-border);
   background: rgba(7, 6, 15, 0.65);
   color: var(--qz-text);
-  font-size: 15px;
+  font-size: calc(15px * var(--qz-text-scale));
   outline: none;
   box-sizing: border-box;
 }
@@ -30,7 +30,7 @@
 
 .hint {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   line-height: 1.45;
   color: var(--qz-text-muted);
 }
@@ -46,6 +46,6 @@
   background: var(--qz-bg-soft);
   color: var(--qz-text);
   padding: 8px 14px;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
 }

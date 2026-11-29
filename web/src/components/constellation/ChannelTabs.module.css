@@ -22,7 +22,7 @@
   background: transparent;
   color: var(--qz-text-muted);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -54,7 +54,7 @@
   background: transparent;
   color: var(--qz-text-muted);
   font: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -89,7 +89,7 @@
   background: var(--qz-glass-inner);
   color: var(--qz-text);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -106,7 +106,7 @@
 
 .chipHost {
   color: var(--qz-text-dim);
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   white-space: nowrap;
 }
 
@@ -141,7 +141,7 @@
   background: transparent;
   color: var(--qz-text-muted);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -169,7 +169,7 @@
   background: transparent;
   color: var(--qz-text);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   text-align: left;
   cursor: pointer;
 }
@@ -192,7 +192,7 @@
 .fileMeta {
   grid-column: 2;
   color: var(--qz-text-dim);
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
 }
 
 /* Вкладка «Закреплённые» */
@@ -217,17 +217,17 @@
   display: flex;
   gap: 8px;
   align-items: baseline;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
 }
 
 .pinHead span {
   color: var(--qz-text-dim);
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
 }
 
 .pinText {
   margin: 4px 0 8px;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   line-height: 1.45;
   overflow-wrap: anywhere;
 }

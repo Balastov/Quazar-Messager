@@ -26,20 +26,20 @@
 }
 
 .icon {
-  font-size: 40px;
+  font-size: calc(40px * var(--qz-text-scale));
   text-align: center;
 }
 
 .title {
   margin: 0;
-  font-size: 18px;
+  font-size: calc(18px * var(--qz-text-scale));
   font-weight: 700;
   text-align: center;
 }
 
 .text {
   margin: 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   line-height: 1.45;
   color: var(--qz-text-muted);
 }
@@ -49,14 +49,14 @@
   border: none;
   background: transparent;
   color: #c4b5fd;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   padding: 8px 12px;
   cursor: pointer;
 }
 
 .note {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   text-align: center;
   color: var(--qz-text-dim);
 }

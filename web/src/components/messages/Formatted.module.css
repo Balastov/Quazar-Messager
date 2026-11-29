@@ -77,7 +77,7 @@ ul.list li.nested {
   max-height: 420px;
   overflow-y: auto;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--qz-text-scale));
   line-height: 1.5;
   white-space: pre;
   word-break: normal;
@@ -92,7 +92,7 @@ ul.list li.nested {
   justify-content: space-between;
   gap: 8px;
   padding: 4px 4px 0 12px;
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   color: rgba(255, 255, 255, 0.5);
 }
 
@@ -122,7 +122,7 @@ ul.list li.nested {
   background: transparent;
   color: rgba(255, 255, 255, 0.55);
   font: inherit;
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   padding: 2px 6px;
   border-radius: 6px;
   cursor: pointer;
@@ -209,7 +209,7 @@ ul.list li.nested {
   background: transparent;
   color: var(--qz-text-muted);
   font: inherit;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -225,7 +225,7 @@ ul.list li.nested {
 
 .barMono {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
 }
 
 /* Заголовки и черта — только в заметках Спутника. */

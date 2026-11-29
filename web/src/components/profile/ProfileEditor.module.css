@@ -12,7 +12,7 @@
 }
 
 .label {
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   font-weight: 600;
   color: var(--qz-text-muted);
 }
@@ -49,7 +49,7 @@
 
 .ok,
 .bad {
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   line-height: 1.45;
 }
 

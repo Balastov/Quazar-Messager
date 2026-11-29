@@ -16,7 +16,7 @@
   border: 1px solid var(--qz-border);
   background: var(--qz-glass-inner);
   color: var(--qz-text);
-  font-size: 26px;
+  font-size: calc(26px * var(--qz-text-scale));
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.35em;
@@ -39,7 +39,7 @@
   background: none;
   color: var(--qz-accent);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
 }
 

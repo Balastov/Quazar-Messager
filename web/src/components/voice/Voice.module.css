@@ -1,7 +1,7 @@
 /* --- Голосовое в пузыре --- */
 
 .voiceWithTranscript { width: min(280px, 62vw); }
-.transcript { margin-top: 8px; font-size: 13px; line-height: 1.45; }
+.transcript { margin-top: 8px; font-size: calc(13px * var(--qz-text-scale)); line-height: 1.45; }
 .transcribeButton {
   border: 1px solid currentColor;
   border-radius: 8px;
@@ -12,7 +12,7 @@
   cursor: pointer;
 }
 .transcribeButton:disabled { cursor: progress; opacity: 0.65; }
-.transcriptLabel { font-size: 11px; opacity: 0.7; margin-bottom: 4px; }
+.transcriptLabel { font-size: calc(11px * var(--qz-text-scale)); opacity: 0.7; margin-bottom: 4px; }
 .transcriptText { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .consentText { margin: 0 0 8px; }
 .transcriptActions { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -100,7 +100,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   color: rgba(255, 255, 255, 0.7);
 }
 
@@ -110,13 +110,13 @@
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.15);
   color: #fff;
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   font-weight: 600;
   cursor: pointer;
 }
 
 .failed {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   font-style: italic;
   color: rgba(255, 255, 255, 0.65);
 }
@@ -140,7 +140,7 @@
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.08);
   color: var(--qz-text-muted);
-  font-size: 16px;
+  font-size: calc(16px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -168,7 +168,7 @@
   flex-shrink: 0;
   min-width: 36px;
   font-variant-numeric: tabular-nums;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   color: var(--qz-text);
 }
 

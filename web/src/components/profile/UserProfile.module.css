@@ -49,18 +49,18 @@
   justify-content: center;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 20px;
+  font-size: calc(20px * var(--qz-text-scale));
   font-weight: 700;
   overflow-wrap: anywhere;
 }
 
 .nick {
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }
 
 .pseudonym {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }
 
@@ -69,7 +69,7 @@
 }
 
 .status {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }
 
@@ -99,7 +99,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 14px;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
 }
 
 .facts > div + div {
@@ -133,7 +133,7 @@
   background: rgba(255, 255, 255, 0.03);
   color: var(--qz-text);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   font-weight: 600;
   cursor: pointer;
 }

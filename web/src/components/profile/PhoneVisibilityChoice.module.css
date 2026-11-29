@@ -6,7 +6,7 @@
 }
 
 .question {
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   font-weight: 600;
   color: var(--qz-text);
 }
@@ -79,7 +79,7 @@
   background: none;
   color: var(--qz-text-muted);
   font: inherit;
-  font-size: 15px;
+  font-size: calc(15px * var(--qz-text-scale));
   font-weight: 600;
   cursor: pointer;
   transition: color 0.2s ease;
@@ -116,7 +116,7 @@
 }
 
 .legendItem {
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   line-height: 1.45;
   color: var(--qz-text-muted);
   transition: color 0.2s ease, opacity 0.2s ease;

@@ -14,12 +14,12 @@
 
 .meta,
 .hint {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: var(--qz-text-muted, #8b8fa3);
 }
 
 .hint {
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
 }
 
 .player {
@@ -40,7 +40,7 @@
 .secondary {
   padding: 6px 12px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   font-weight: 600;
   cursor: pointer;
   border: 1px solid transparent;
@@ -64,10 +64,10 @@
 }
 
 .error {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: #fca5a5;
 }
 
 .transcript { display: grid; gap: 8px; border-top: 1px solid var(--qz-border); padding-top: 10px; margin-top: 4px; }
-.transcriptText { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font-size: 14px;
+.transcriptText { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font-size: calc(14px * var(--qz-text-scale));
   line-height: 1.5; max-height: 400px; overflow-y: auto; }

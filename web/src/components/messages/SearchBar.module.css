@@ -23,14 +23,14 @@
   border: 1px solid var(--qz-border);
   background: var(--qz-glass-inner);
   color: var(--qz-text);
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
 }
 
 .close {
   border: none;
   background: none;
   color: var(--qz-text-muted);
-  font-size: 15px;
+  font-size: calc(15px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -60,12 +60,12 @@
 }
 
 .meta {
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }
 
 .snippet {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -80,7 +80,7 @@
 
 .status {
   padding: 6px 12px 10px;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   color: var(--qz-text-muted);
   display: flex;
   align-items: center;
@@ -93,6 +93,6 @@
   padding: 5px 12px;
   background: rgba(255, 255, 255, 0.08);
   color: var(--qz-text);
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   cursor: pointer;
 }

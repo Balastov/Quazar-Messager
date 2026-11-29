@@ -13,7 +13,7 @@
   background: var(--qz-glass-inner);
   color: var(--qz-text);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -37,7 +37,7 @@
   background: transparent;
   color: var(--qz-text-muted);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -65,7 +65,7 @@
   grid-column: 1 / -1;
   color: var(--qz-text-dim);
   font-family: ui-monospace, Menlo, monospace;
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
 }
 
 .template {

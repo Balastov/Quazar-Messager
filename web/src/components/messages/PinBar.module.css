@@ -51,13 +51,13 @@
 }
 
 .label {
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   font-weight: 700;
   color: #c4b5fd;
 }
 
 .preview {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -102,7 +102,7 @@
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.04);
   color: var(--qz-text);
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   text-align: left;
   cursor: pointer;
 }
@@ -119,6 +119,6 @@
   padding: 6px 10px;
   background: rgba(255, 255, 255, 0.08);
   color: var(--qz-text);
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   cursor: pointer;
 }

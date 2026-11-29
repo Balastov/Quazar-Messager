@@ -39,7 +39,7 @@
   background: none;
   color: var(--qz-text);
   font: inherit;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   text-align: left;
   cursor: pointer;
 }
@@ -96,7 +96,7 @@
 }
 
 .navSubtitle {
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   color: var(--qz-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -174,7 +174,7 @@
   background: none;
   color: #c4b5fd;
   font: inherit;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -203,7 +203,7 @@
 }
 
 .keyWarningTitle {
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   font-weight: 700;
 }
 

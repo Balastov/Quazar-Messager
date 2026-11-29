@@ -45,12 +45,12 @@
   color: var(--qz-text);
   border-radius: 999px;
   padding: 8px 14px;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   cursor: pointer;
 }
 
 .emptyTitle {
-  font-size: 18px;
+  font-size: calc(18px * var(--qz-text-scale));
   font-weight: 600;
   color: var(--qz-text);
 }
@@ -105,7 +105,7 @@
 }
 
 .name {
-  font-size: 15px;
+  font-size: calc(15px * var(--qz-text-scale));
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -113,7 +113,7 @@
 }
 
 .sub {
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   color: var(--qz-text-muted);
   display: flex;
   align-items: center;
@@ -165,7 +165,7 @@
 .bannerWarning,
 .bannerDanger {
   padding: 10px 14px;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   line-height: 1.4;
   display: flex;
   align-items: center;
@@ -196,7 +196,7 @@
   border-radius: 999px;
   padding: 4px 10px;
   cursor: pointer;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
 }
 
 .messages {
@@ -212,7 +212,7 @@
 .hint {
   text-align: center;
   color: var(--qz-text-dim);
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
 }
 
 .ownBubble,
@@ -267,7 +267,7 @@
 }
 
 .text {
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   line-height: 1.4;
   color: #fff;
 }
@@ -305,7 +305,7 @@
 }
 
 .textMuted {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: rgba(255, 255, 255, 0.65);
   font-style: italic;
 }
@@ -315,7 +315,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   color: rgba(255, 255, 255, 0.65);
   /* «20.11 14:05» в узком пузыре не переносим на две строки. */
   white-space: nowrap;
@@ -445,7 +445,7 @@
   background: transparent;
   color: var(--qz-text);
   font: inherit;
-  font-size: 16px;
+  font-size: calc(16px * var(--qz-text-scale));
   line-height: 1.375;
   outline: none;
 }
@@ -498,7 +498,7 @@
 
 /* Автор чужого сообщения в группе. */
 .author {
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   font-weight: 600;
   color: #d8b4fe;
 }
@@ -558,7 +558,7 @@
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.6);
   color: #fff;
-  font-size: 16px;
+  font-size: calc(16px * var(--qz-text-scale));
   line-height: 22px;
   cursor: pointer;
 }
@@ -589,6 +589,6 @@
 .attachCount {
   flex: 0 0 auto;
   margin-left: auto;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }

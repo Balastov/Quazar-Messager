@@ -24,6 +24,9 @@
   --qz-list-w: 320px;
   --qz-peer-w: 300px;
   --qz-font: "Sora", "Segoe UI", sans-serif;
+  /* Множитель всех размеров шрифта (font-size: calc(Npx * var(--qz-text-scale))). Растёт только текст —
+     иконки, отступы и плотность списков те же. */
+  --qz-text-scale: 1;
   --qz-shadow: 0 16px 48px rgba(0, 0, 0, 0.35);
   --qz-safe-top: env(safe-area-inset-top, 0px);
   --qz-safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -73,6 +76,13 @@
       linear-gradient(180deg, rgba(7, 6, 15, 0.12), rgba(7, 6, 15, 0.38)),
       url("/bg-mobile.jpg") center top / cover no-repeat,
       #07060f;
+  }
+}
+
+/* На телефоне текст крупнее — как в мобильных мессенджерах (сообщения и имена ≈16px, превью ≈14px). */
+@media (max-width: 767px) {
+  :root {
+    --qz-text-scale: 1.15;
   }
 }
 

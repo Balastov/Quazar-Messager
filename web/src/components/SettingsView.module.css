@@ -34,7 +34,7 @@
 
 .title {
   margin: 0;
-  font-size: 22px;
+  font-size: calc(22px * var(--qz-text-scale));
   font-weight: 700;
 }
 
@@ -63,25 +63,25 @@
 }
 
 .meta .name {
-  font-size: 17px;
+  font-size: calc(17px * var(--qz-text-scale));
   font-weight: 600;
 }
 
 .meta .phone {
   margin-top: 4px;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }
 
 .sectionTitle {
   margin: 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   font-weight: 600;
 }
 
 .hint {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   line-height: 1.45;
   color: var(--qz-text-muted);
 }
@@ -98,7 +98,7 @@
   border: none;
   border-radius: 12px;
   padding: 10px 14px;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   font-weight: 600;
   cursor: pointer;
 }
@@ -179,7 +179,7 @@
 }
 
 .toggleLabel {
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
 }
 
 .perm {
@@ -194,7 +194,7 @@
   border: 1px solid var(--qz-border);
   background: var(--qz-glass-inner);
   color: var(--qz-text);
-  font-size: 16px;
+  font-size: calc(16px * var(--qz-text-scale));
   outline: none;
 }
 
@@ -204,13 +204,13 @@
 
 .statusOk {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: #6ee7a0;
 }
 
 .statusErr {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: #f87171;
 }
 
@@ -221,7 +221,7 @@
 }
 
 .sliderValue {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   font-weight: 600;
   color: #c4b5fd;
   font-variant-numeric: tabular-nums;
@@ -288,14 +288,14 @@
   display: flex;
   justify-content: space-between;
   margin-top: -6px;
-  font-size: 11px;
+  font-size: calc(11px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }
 
 
 .soundBtn {
   padding: 7px 11px;
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   font-weight: 500;
 }
 
@@ -312,7 +312,7 @@
   border: 1px solid var(--qz-border);
   background: var(--qz-glass-inner);
   color: var(--qz-text);
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
 }
 
 /* Фон приложения: превью и подпись. */
@@ -345,7 +345,7 @@
 
 .details summary {
   cursor: pointer;
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   font-weight: 600;
   color: #fca5a5;
 }
@@ -378,7 +378,7 @@
   background: none;
   color: var(--qz-text-muted);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   text-align: left;
   cursor: pointer;
 }

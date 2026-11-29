@@ -43,7 +43,7 @@
   border: none;
   border-radius: 50%;
   background: transparent;
-  font-size: 20px;
+  font-size: calc(20px * var(--qz-text-scale));
   line-height: 1;
   cursor: pointer;
   transition: transform 0.12s, background 0.12s;
@@ -66,7 +66,7 @@
   border-radius: 10px;
   background: transparent;
   color: var(--qz-text);
-  font-size: 14px;
+  font-size: calc(14px * var(--qz-text-scale));
   cursor: pointer;
 }
 
@@ -87,7 +87,7 @@
 }
 
 .menuHint {
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   color: var(--qz-text-dim);
   white-space: nowrap;
 }
@@ -111,7 +111,7 @@
   border-radius: 50%;
   background: rgba(15, 17, 23, 0.55);
   color: #fff;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   line-height: 1;
   cursor: pointer;
 }
@@ -173,7 +173,7 @@
 }
 
 .quoteAuthor {
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   font-weight: 600;
   color: #d8b4fe;
 }
@@ -183,7 +183,7 @@
 }
 
 .quoteText {
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   color: rgba(255, 255, 255, 0.75);
   white-space: nowrap;
   overflow: hidden;
@@ -209,7 +209,7 @@
   border: 1px solid var(--qz-border);
   background: rgba(15, 17, 23, 0.35);
   color: #fff;
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   line-height: 1;
   cursor: pointer;
 }
@@ -225,7 +225,7 @@
 }
 
 .chipCount {
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   font-weight: 600;
 }
 
@@ -266,7 +266,7 @@
   flex-shrink: 0;
   width: 20px;
   text-align: center;
-  font-size: 16px;
+  font-size: calc(16px * var(--qz-text-scale));
   color: #c084fc;
 }
 
@@ -281,13 +281,13 @@
 }
 
 .contextTitle {
-  font-size: 12px;
+  font-size: calc(12px * var(--qz-text-scale));
   font-weight: 600;
   color: #d8b4fe;
 }
 
 .contextText {
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   color: var(--qz-text-muted);
   white-space: nowrap;
   overflow: hidden;

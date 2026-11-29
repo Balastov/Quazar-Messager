@@ -48,7 +48,7 @@
   justify-content: center;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.06);
-  font-size: 13px;
+  font-size: calc(13px * var(--qz-text-scale));
   font-style: italic;
   color: rgba(255, 255, 255, 0.65);
 }

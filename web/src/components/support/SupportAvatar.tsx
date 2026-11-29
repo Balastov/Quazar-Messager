@@ -9,7 +9,7 @@ export default function SupportAvatar({ size = "md", kind = "support" }: { size?
   return (
     <span className={s.avatar} style={{ width: px, height: px }} aria-hidden>
       {kind === "news" ? <Megaphone size={px * .55} color="var(--qz-online)" />
-        : <img src="/logo-mark.png?v=neon-q-2" alt="" width={px} height={px} />}
+        : <img src="/logo-mark.png?v=bubble-q-1" alt="" width={px} height={px} />}
     </span>
   );
 }

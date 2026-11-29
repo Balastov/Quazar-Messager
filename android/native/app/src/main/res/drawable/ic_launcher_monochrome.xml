@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Одноцветный логотип для «тематических» значков Android 13+ (цвет задаёт система). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M76.14,69.35 A27.56,27.56 0 1,0 63.71,78.65 C 68.09,79.53 72.79,80.94 76.24,82.19 Q 78.43,82.97 78.43,80.78 C 77.8,77.8 77.18,73.11 76.14,69.35z M54.08,36.7 A15.74,15.74 0 1,1 54.08,68.17 A15.74,15.74 0 1,1 54.08,36.7z" />
+</vector>

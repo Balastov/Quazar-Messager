@@ -45,6 +45,7 @@
     ],
     "mac": {
       "category": "public.app-category.social-networking",
+      "icon": "build/icon-mac.png",
       "identity": "-",
       "notarize": false,
       "hardenedRuntime": true,
@@ -59,6 +60,21 @@
         "NSCameraUsageDescription": "Quazar использует камеру для видеозвонков и в комнатах, когда вы её включаете.",
         "NSAudioCaptureUsageDescription": "Quazar передаёт звук компьютера при демонстрации экрана, если вы это разрешили."
       }
+    },
+    "dmg": {
+      "iconSize": 96,
+      "contents": [
+        {
+          "x": 140,
+          "y": 200
+        },
+        {
+          "x": 400,
+          "y": 200,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
     },
     "win": {
       "target": [

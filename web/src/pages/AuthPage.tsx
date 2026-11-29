@@ -82,7 +82,7 @@ export default function AuthPage() {
     <DeviceReceiver onDone={() => navigate(pathAfterLogin(), { replace: true })} />
   </div></div></div>;
   if (screen === "welcome") return <div className={s.root}><div className={s.card}>
-    <img className={s.logoMark} src="/logo-mark.png?v=neon-q-2" alt="" />
+    <img className={s.logoMark} src="/logo-mark.png?v=bubble-q-1" alt="" />
     <h1 className={s.brandName}>Quazar</h1><p className={s.tagline}>Общение. Звонки. Люди. В одном пространстве.</p>
     {returnTo && <p className={s.lead}>Войдите в Quazar — потом вернём вас в {returnTo.name}.</p>}
     <div className={s.actions}><button type="button" className={s.primary} onClick={() => go("login")}>Войти</button>

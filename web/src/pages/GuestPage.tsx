@@ -475,7 +475,7 @@ export default function GuestPage() {
     <div className={s.page}>
       <div className={`${s.card} ${state === "in" && screens.length ? s.cardWithScreen
         : state === "in" && cameras.length ? s.cardWithCameras : ""}`}>
-        <img className={s.logo} src="/logo-mark.png?v=neon-q-2" alt="Quazar" />
+        <img className={s.logo} src="/logo-mark.png?v=bubble-q-1" alt="Quazar" />
         {!info && !error && <p className={s.hint}>Открываем приглашение…</p>}
         {info && (
           <>

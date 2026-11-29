@@ -149,7 +149,7 @@ export default function AppNav() {
     <>
       <aside className={s.side}>
         <div className={s.brand}>
-          <img className={s.logo} src="/logo-mark.png?v=neon-q-2" alt="Quazar" />
+          <img className={s.logo} src="/logo-mark.png?v=bubble-q-1" alt="Quazar" />
           <AppVersion />
         </div>
         <InboxBell variant="side" />

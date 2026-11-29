@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { captureScreen } from "../screenCapture";
+import { captureScreen, screenAudioConstraints } from "../screenCapture";
 import { CallPeer, screenAudioMid } from "../peer";
 
 class Track extends EventTarget {
@@ -105,7 +105,7 @@ describe("screen capture sound", () => {
   });
   it("offers sound for supported screen, window and tab sources without requesting a microphone", async () => {
     const stream = await captureScreen(true, "motion");
-    expect(display).toHaveBeenCalledWith(expect.objectContaining({ audio: true, systemAudio: "include", windowAudio: "window" }));
+    expect(display).toHaveBeenCalledWith(expect.objectContaining({ audio: expect.any(Object), systemAudio: "include", windowAudio: "window" }));
     expect(stream.getAudioTracks()[0]).toBe(sound);
     expect(video.contentHint).toBe("motion");
     expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
@@ -193,5 +193,31 @@ describe("separate audio in 1:1 calls", () => {
     peer.setMuted(true);
     expect(sound.enabled).toBe(true);
     expect(peer.getLocalStream()?.getAudioTracks()).toEqual([]);
+  });
+});
+
+describe("звук трансляции без голосов из Квазара", () => {
+  const nav = (supported: Record<string, boolean>, userAgent: string, platform?: string) =>
+    ({ userAgent, userAgentData: platform ? { platform } : undefined, mediaDevices: { getSupportedConstraints: () => supported } }) as unknown as Navigator;
+  const win = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/142.0 Safari/537.36";
+  const electron = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Quazar/2.13.0 Chrome/142.0 Electron/45.2.1 Safari/537.36";
+
+  it("asks the browser / desktop to cut Quazar's own playback out of system audio (Windows, macOS)", () => {
+    expect(screenAudioConstraints(nav({ restrictOwnAudio: true }, win, "Windows"))).toEqual({ restrictOwnAudio: true });
+    expect(screenAudioConstraints(nav({ restrictOwnAudio: true }, electron, "macOS"))).toEqual({ restrictOwnAudio: true });
+  });
+
+  it("falls back to echo cancellation where that is not possible (old browser, Linux)", () => {
+    expect(screenAudioConstraints(nav({}, win, "Windows"))).toEqual({ echoCancellation: true });
+    expect(screenAudioConstraints(nav({ restrictOwnAudio: true }, "Mozilla/5.0 (X11; Linux x86_64) Chrome/142.0", "Linux"))).toEqual({ echoCancellation: true });
+    expect(screenAudioConstraints(nav({ restrictOwnAudio: true }, "Mozilla/5.0 (X11; Linux x86_64) Chrome/142.0"))).toEqual({ echoCancellation: true });
+  });
+
+  it("never asks for audio when sound sharing is off", async () => {
+    vi.stubGlobal("navigator", { userAgent: win, mediaDevices: { getSupportedConstraints: () => ({ restrictOwnAudio: true }), getDisplayMedia: display } });
+    await captureScreen(false);
+    expect(display).toHaveBeenLastCalledWith(expect.objectContaining({ audio: false }));
+    await captureScreen(true);
+    expect(display).toHaveBeenLastCalledWith(expect.objectContaining({ audio: { restrictOwnAudio: true } }));
   });
 });

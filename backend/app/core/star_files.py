@@ -27,7 +27,12 @@ ORPHAN_FILE_GRACE_SEC = 60 * 60
 # Картинки, которые можно показать прямо в Спутнике; остальное отдаём как octet-stream.
 PREVIEW_MIMES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 # Звук и видео (записи встреч и загруженные файлы) — тоже прямо в браузере, с перемоткой (Range).
-MEDIA_MIMES = {"video/webm", "video/mp4", "audio/webm", "audio/mp4", "audio/ogg", "audio/mpeg"}
+MEDIA_MIMES = {
+    "video/webm", "video/mp4", "video/quicktime", "audio/webm", "audio/mp4", "audio/ogg", "audio/mpeg",
+}
+# Обложка видео: JPEG-кадр, который присылает браузер загрузившего.
+MAX_THUMB_BYTES = 256 * 1024
+THUMB_SUFFIX = ".thumb"
 
 _SAFE_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _MIME = re.compile(r"^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$")
@@ -51,6 +56,10 @@ def file_path(file_id: str) -> Path:
     if not _SAFE_ID.match(file_id):
         raise ValueError("Invalid file id")
     return files_dir() / file_id
+
+
+def thumb_path(file_id: str) -> Path:
+    return file_path(file_id).with_name(file_id + THUMB_SUFFIX)
 
 
 def clean_name(raw: str | None) -> str:
@@ -99,6 +108,7 @@ async def save_stream(file_id: str, chunks: AsyncIterator[bytes], limit: int = M
 def delete_file(file_id: str) -> None:
     try:
         file_path(file_id).unlink(missing_ok=True)
+        thumb_path(file_id).unlink(missing_ok=True)
     except (ValueError, OSError):
         pass
 
@@ -132,7 +142,7 @@ async def sweep(session: AsyncSession) -> int:
     now = time.time()
     removed = 0
     for path in files_dir().iterdir():
-        name = path.name.removesuffix(".part")
+        name = path.name.removesuffix(".part").removesuffix(THUMB_SUFFIX)
         if name in known:
             continue
         try:

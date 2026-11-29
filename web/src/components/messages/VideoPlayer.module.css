@@ -82,6 +82,12 @@
   opacity: 0.85;
 }
 
+.barError {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--qz-danger, #ff6b6b);
+}
+
 .barButton {
   flex-shrink: 0;
   min-width: 36px;

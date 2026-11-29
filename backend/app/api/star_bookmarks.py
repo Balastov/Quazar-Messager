@@ -100,7 +100,7 @@ async def _list(db: AsyncSession, channel_id: str) -> list[BookmarkOut]:
             channel_id=b.channel_id,
             title=b.title,
             url=b.url,
-            file=StarFileOut(id=f.id, name=f.name, mime=f.mime, size=f.size) if f else None,
+            file=StarFileOut.of(f) if f else None,
             emoji=b.emoji,
             created_by=b.created_by,
             created_at=b.created_at,

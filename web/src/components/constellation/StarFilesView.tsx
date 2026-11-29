@@ -4,7 +4,8 @@ import { starsApi, type StarChannel, type StarDetail, type StarFileItem } from "
 import { fileIcon, formatSize } from "../../attachments/file";
 import { formatWhen } from "../../chat/when";
 import { IconBack } from "../icons";
-import { downloadStarFile } from "./StarFileView";
+import { VideoPlayer } from "../messages/VideoPlayer";
+import { downloadStarFile, isStarVideo, starVideoLoader } from "./StarFileView";
 import { apiError } from "./rules";
 import s from "./Constellation.module.css";
 import w from "./Work.module.css";
@@ -37,6 +38,7 @@ export default function StarFilesView({
   const [pickedChannelId, setChannelId] = useState("");
   const channelId = channel?.id ?? pickedChannelId;
   const [files, setFiles] = useState<StarFileItem[]>([]);
+  const [playing, setPlaying] = useState<StarFileItem | null>(null);
   const [usage, setUsage] = useState<{ used: number; quota: number } | null>(null);
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -155,6 +157,11 @@ export default function StarFilesView({
                   В Спутник
                 </button>
               )}
+              {isStarVideo(f) && (
+                <button type="button" className={`${s.secondary} ${s.small}`} onClick={() => setPlaying(f)}>
+                  ▶ Смотреть
+                </button>
+              )}
               <button
                 type="button"
                 className={`${s.primary} ${s.small}`}
@@ -183,6 +190,14 @@ export default function StarFilesView({
             <span style={{ width: `${Math.min(100, (usage.used / Math.max(1, usage.quota)) * 100)}%` }} />
           </div>
         </div>
+      )}
+      {playing && (
+        <VideoPlayer
+          name={playing.name}
+          size={playing.size}
+          load={starVideoLoader(detail.id, playing)}
+          onClose={() => setPlaying(null)}
+        />
       )}
     </>
   );

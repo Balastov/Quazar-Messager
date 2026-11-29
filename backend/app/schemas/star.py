@@ -422,11 +422,25 @@ class LfgOut(BaseModel):
     floor_id: str | None = None
 
 
+class StarVideoOut(BaseModel):
+    """Видео-файл: размеры, длительность (0 — неизвестна) и есть ли обложка (…/files/{id}/thumb)."""
+
+    w: int
+    h: int
+    dur: float
+    thumb: bool
+
+
 class StarFileOut(BaseModel):
     id: str
     name: str
     mime: str
     size: int
+    video: StarVideoOut | None = None
+
+    @classmethod
+    def of(cls, f) -> "StarFileOut":
+        return cls(id=f.id, name=f.name, mime=f.mime, size=f.size, video=f.video or None)
 
 
 class RecordingOut(BaseModel):

@@ -99,7 +99,46 @@ async def upload_file(
     )
     db.add(file)
     await db.commit()
-    return StarFileOut(id=file.id, name=file.name, mime=file.mime, size=file.size)
+    return StarFileOut.of(file)
+
+
+@router.put("/{star_id}/files/{file_id}/video", response_model=StarFileOut)
+async def set_video(
+    star_id: str,
+    file_id: str,
+    request: Request,
+    current_user: CurrentUser,
+    db: Db,
+    w: int = Query(..., ge=1, le=16384),
+    h: int = Query(..., ge=1, le=16384),
+    dur: float = Query(0, ge=0, le=7 * 24 * 3600),
+):
+    """Размеры, длительность и обложка (тело — JPEG, может быть пустым) своего видео — до отправки.
+
+    Их достаёт браузер загрузившего: так в Спутнике сразу видны кадр и длина ролика.
+    """
+    file = await db.get(StarFile, file_id)
+    if not file or file.uploader_id != current_user.id or file.message_id is not None:
+        raise HTTPException(status_code=404, detail="Файл не найден")
+    await _chat(db, star_id, file.channel_id, current_user.id)  # всё ещё участник этого Спутника
+
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > star_files.MAX_THUMB_BYTES:
+            raise HTTPException(status_code=413, detail="Обложка слишком большая")
+    if body and not body.startswith(b"\xff\xd8\xff"):
+        raise HTTPException(status_code=422, detail="Обложка должна быть JPEG")
+    path = star_files.thumb_path(file.id)
+    if body:
+        tmp = path.with_suffix(".part")
+        tmp.write_bytes(body)
+        tmp.replace(path)
+    else:
+        path.unlink(missing_ok=True)
+    file.video = {"w": w, "h": h, "dur": round(dur, 1), "thumb": bool(body)}
+    await db.commit()
+    return StarFileOut.of(file)
 
 
 class StarFilesOut(BaseModel):
@@ -153,6 +192,7 @@ async def list_files(
                 name=f.name,
                 mime=f.mime,
                 size=f.size,
+                video=f.video or None,
                 channel_id=f.channel_id,
                 message_id=f.message_id,
                 uploader=_user_out(u) if u else None,
@@ -222,6 +262,19 @@ async def download_by_link(star_id: str, file_id: str, db: Db, e: int = Query(..
     if not file or file.star_id != star_id and not await shares.is_shared_into(db, file.channel_id, star_id):
         raise HTTPException(status_code=404, detail="Файл не найден")
     return _file_response(file)
+
+
+@router.get("/{star_id}/files/{file_id}/thumb")
+async def video_thumb(star_id: str, file_id: str, current_user: CurrentUser, db: Db):
+    """Обложка видео — тем же, кому доступен сам файл."""
+    file = await _readable_file(db, star_id, file_id, current_user.id)
+    path = star_files.thumb_path(file.id)
+    if not (file.video or {}).get("thumb") or not path.is_file():
+        raise HTTPException(status_code=404, detail="Обложки нет")
+    return FileResponse(
+        path, media_type="image/jpeg",
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400"},
+    )
 
 
 @router.get("/{star_id}/files/{file_id}")

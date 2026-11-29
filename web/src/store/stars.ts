@@ -28,6 +28,7 @@ import {
   type WorkSchedule,
 } from "../api/stars";
 import { usersApi } from "../api/users";
+import { looksLikeVideo, probeVideo } from "../attachments/video";
 import { notifyInfo, notifyStarMessage } from "../notifications/notify";
 import {acknowledgeMessage, isAppFocused} from "../notifications/delivery";
 import { channelLevel, useNotifyStore, wants } from "../notifications/levels";
@@ -1005,7 +1006,14 @@ export const useStarsStore = create<StarsState>((set, get) => {
       const starId = thread?.starId ?? get().activeStarId;
       const channelId = thread?.channelId ?? activeChannelId();
       if (!starId || !channelId) return;
+      // Видео, которое открывается в этом браузере, — с размерами, длительностью и обложкой.
+      const probe = looksLikeVideo({ name: file.name, mime: file.type }) ? await probeVideo(file) : null;
       const uploaded = await starsApi.uploadFile(starId, channelId, file, opts.onProgress);
+      if (probe) {
+        const meta = { w: probe.w, h: probe.h, dur: Math.round(probe.dur * 10) / 10 };
+        // Без обложки видео всё равно откроется — карточкой файла.
+        await starsApi.setFileVideo(starId, uploaded.id, meta, probe.thumb?.bytes ?? null).catch(() => undefined);
+      }
       const message = await starsApi.send(starId, channelId, opts.caption ?? "", undefined, {
         file_id: uploaded.id,
         ...(thread ? { thread_id: thread.rootId } : {}),

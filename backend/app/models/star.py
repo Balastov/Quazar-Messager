@@ -531,6 +531,9 @@ class StarFile(Base):
     mime: Mapped[str] = mapped_column(String(127), nullable=False)
     size: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    # Видео: {"w", "h", "dur", "thumb": bool} — со слов загрузившего (браузер достаёт их при отправке);
+    # обложка — JPEG рядом с файлом (star_files.thumb_path).
+    video: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class StarWebhook(Base):

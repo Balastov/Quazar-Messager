@@ -107,12 +107,21 @@ export interface BookingBusy {
 
 export type CancelScope = "one" | "following" | "all";
 
+/** Видео в Спутнике: размеры, длительность (0 — неизвестна), есть ли обложка (fileThumb). */
+export interface StarVideo {
+  w: number;
+  h: number;
+  dur: number;
+  thumb: boolean;
+}
+
 /** Файл в сообщении Спутника. */
 export interface StarFile {
   id: string;
   name: string;
   mime: string;
   size: number;
+  video?: StarVideo | null;
 }
 
 /** Закладка Спутника: ссылка (url) или отправленный в Звезду файл (file). */
@@ -950,6 +959,18 @@ export const starsApi = {
   /** Остановить запись, которая идёт в комнате (модератор — чужую). */
   stopRoomRecording: (starId: string, channelId: string) =>
     http.post(`${base(starId)}/planets/${channelId}/recording/stop`),
+  /** Размеры, длительность и обложка (JPEG; null — без неё) своего видео — до отправки сообщения. */
+  setFileVideo: (starId: string, fileId: string, meta: { w: number; h: number; dur: number }, thumb: Uint8Array | null) =>
+    http
+      .put<StarFile>(`${base(starId)}/files/${fileId}/video`, thumb ?? new Uint8Array(0), {
+        params: meta,
+        headers: { "Content-Type": "image/jpeg" },
+      })
+      .then((r) => r.data),
+  fileThumb: (starId: string, fileId: string) =>
+    http
+      .get<ArrayBuffer>(`${base(starId)}/files/${fileId}/thumb`, { responseType: "arraybuffer" })
+      .then((r) => new Uint8Array(r.data)),
   downloadFile: (starId: string, fileId: string) =>
     http
       .get<ArrayBuffer>(`${base(starId)}/files/${fileId}`, { responseType: "arraybuffer" })

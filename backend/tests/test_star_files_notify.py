@@ -107,6 +107,49 @@ class StarFilesNotifyTest(StarsTestBase):
         await self.call(api.delete_message, self.star.id, self.sat.id, msg.id, user="alice")
         self.assertFalse(path.is_file())
 
+    async def test_video_meta_and_thumb(self):
+        jpeg = b"\xff\xd8\xff\xe0" + b"frame" * 10
+        up = await self.upload(b"\0\0\0\x14ftypqt  " + b"x" * 32, name="clip.mov", content_type="video/quicktime")
+        set_video = lambda body, user="alice", **q: self.call(  # noqa: E731
+            files_api.set_video, self.star.id, up.id, FakeRequest(body), user=user, **{"w": 1920, "h": 1080, "dur": 42.46, **q}
+        )
+        # Чужой файл, не JPEG, слишком большая обложка — нельзя.
+        await self.expect_error(404, files_api.set_video, self.star.id, up.id, FakeRequest(jpeg), user="bob", w=1, h=1, dur=0)
+        await self.expect_error(422, files_api.set_video, self.star.id, up.id, FakeRequest(b"<svg/>"), user="alice", w=1, h=1, dur=0)
+        await self.expect_error(
+            413, files_api.set_video, self.star.id, up.id, FakeRequest(jpeg + b"x" * star_files.MAX_THUMB_BYTES), user="alice", w=1, h=1, dur=0
+        )
+        out = await set_video(jpeg)
+        self.assertEqual(out.video.model_dump(), {"w": 1920, "h": 1080, "dur": 42.5, "thumb": True})
+
+        msg = await self.say(file_id=up.id)
+        self.assertEqual(msg.file.video.w, 1920)
+        # После отправки менять уже нельзя.
+        await self.expect_error(404, files_api.set_video, self.star.id, up.id, FakeRequest(jpeg), user="alice", w=1, h=1, dur=0)
+        listed = await self.files()
+        self.assertTrue(listed.files[0].video.thumb)
+
+        thumb = await self.call(files_api.video_thumb, self.star.id, up.id, user="bob")
+        self.assertEqual(thumb.media_type, "image/jpeg")
+        mov = await self.call(files_api.download_file, self.star.id, up.id, user="bob")
+        self.assertEqual(mov.media_type, "video/quicktime")  # играет прямо в браузере, с перемоткой
+        await self.expect_error(404, files_api.video_thumb, self.star.id, up.id, user="carol")
+
+        path = star_files.thumb_path(up.id)
+        self.assertTrue(path.is_file())
+        await self.call(api.delete_message, self.star.id, self.sat.id, msg.id, user="alice")
+        self.assertFalse(path.is_file())
+
+    async def test_video_without_thumb(self):
+        up = await self.upload(b"\x1a\x45\xdf\xa3webm", name="a.webm", content_type="video/webm")
+        out = await self.call(files_api.set_video, self.star.id, up.id, FakeRequest(b""), user="alice", w=640, h=360, dur=0)
+        self.assertFalse(out.video.thumb)
+        await self.say(file_id=up.id)
+        await self.expect_error(404, files_api.video_thumb, self.star.id, up.id, user="bob")
+        # Обычный файл — без поля video.
+        doc = await self.upload(b"%PDF")
+        self.assertIsNone(doc.video)
+
     async def test_file_rules(self):
         with self.assertRaises(ValidationError):
             SendStarMessage(text="  ")

@@ -1401,7 +1401,7 @@ async def _recordings_out(db: AsyncSession, ids: list[str]) -> dict[str, "Record
         return {}
     recs = (await db.execute(select(RoomRecording).where(RoomRecording.id.in_(ids)))).scalars().all()
     file_ids = [fid for r in recs for fid in (r.video_file_id, r.audio_file_id)]
-    files = {f.id: StarFileOut(id=f.id, name=f.name, mime=f.mime, size=f.size)
+    files = {f.id: StarFileOut.of(f)
              for f in (await db.execute(select(StarFile).where(StarFile.id.in_(file_ids)))).scalars()}
     return {
         r.id: RecordingOut(id=r.id, status=r.status, started_by=r.started_by, started_at=r.started_at,
@@ -1449,7 +1449,7 @@ async def _messages_out(
     files: dict[str, StarFileOut] = {}
     if file_ids:
         for f in (await db.execute(select(StarFile).where(StarFile.message_id.in_(file_ids)))).scalars():
-            files[f.message_id] = StarFileOut(id=f.id, name=f.name, mime=f.mime, size=f.size)
+            files[f.message_id] = StarFileOut.of(f)
     recordings = await _recordings_out(db, [m.ref_id for m, _ in rows if m.kind == "recording" and m.ref_id])
     ack_ids = [m.id for m, _ in rows if m.ack_required]
     ack_counts: dict[str, int] = {}

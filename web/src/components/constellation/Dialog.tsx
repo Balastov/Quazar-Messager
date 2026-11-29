@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import s from "./Constellation.module.css";
+import { useBackButton } from "../../platform/backButton";
 
 interface Props {
   title: string;
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export default function Dialog({ title, onClose, wide = false, className, children }: Props) {
+  useBackButton(onClose);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();

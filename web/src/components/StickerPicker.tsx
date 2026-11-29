@@ -5,6 +5,7 @@ import { EMOJI } from "../chat/emoji";
 import { useStickersStore } from "../store/stickers";
 import Sticker from "./Sticker";
 import s from "./StickerPicker.module.css";
+import { useBackButton } from "../platform/backButton";
 
 interface Props {
   onPick: (packId: string, sticker: StickerInfo) => void;
@@ -27,6 +28,7 @@ export default function StickerPicker({ onPick, onEmoji, onClose, assets = NONE,
   const rootRef = useRef<HTMLDivElement>(null);
   const id = useId();
   useEffect(() => { void load(); }, [load]);
+  useBackButton(onClose);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
     const onDown = (event: PointerEvent) => {

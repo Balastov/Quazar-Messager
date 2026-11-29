@@ -4,6 +4,7 @@ import { isAxiosError } from "axios";
 import { formatSize } from "../../attachments/file";
 import { fitSize } from "../../attachments/image";
 import { formatDuration } from "../../attachments/voice";
+import { useBackButton } from "../../platform/backButton";
 import { stopMessageGestures } from "./parts";
 import s from "./VideoPlayer.module.css";
 
@@ -53,6 +54,8 @@ export function VideoPlayer({ name, size, load, onClose, goneText = "Файл у
     };
     // load — новая функция на каждый рендер родителя, а видео то же, пока плеер открыт: грузим один раз.
   }, []);
+
+  useBackButton(onClose);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();

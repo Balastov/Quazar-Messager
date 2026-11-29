@@ -4,6 +4,7 @@ import { useChatStore } from "../../store/chat";
 import { messagePreview } from "../../store/stickers";
 import { formatWhen } from "../../chat/when";
 import s from "./SearchBar.module.css";
+import { useBackButton } from "../../platform/backButton";
 
 const EMPTY: never[] = [];
 
@@ -20,6 +21,7 @@ export default function ChatSearchPanel({
   nameOf: (userId: string | null | undefined) => string;
   onClose: () => void;
 }) {
+  useBackButton(onClose);
   const messages = useChatStore((st) => st.messages[chatId] ?? EMPTY);
   const done = useChatStore((st) => !!st.historyDone[chatId]);
   const loadOlder = useChatStore((st) => st.loadOlder);

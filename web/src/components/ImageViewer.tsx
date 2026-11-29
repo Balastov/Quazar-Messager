@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import s from "./ImageViewer.module.css";
+import { useBackButton } from "../platform/backButton";
 
 /** Сдвиг пальцем больше этого (px) — листаем; меньше — фото возвращается на место. */
 const SWIPE_PX = 50;
@@ -43,6 +44,8 @@ export default function ImageViewer({ count, load, start, onClose }: Props) {
     };
     // urls/failed меняются от этих же загрузок — достаточно номера.
   }, [index, count]);
+
+  useBackButton(onClose);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

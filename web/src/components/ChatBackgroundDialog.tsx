@@ -5,6 +5,7 @@ import { AttachmentError } from "../attachments/image";
 import { E2EError } from "../crypto/errors";
 import { useChatStore } from "../store/chat";
 import s from "./ChatBackgroundDialog.module.css";
+import { useBackButton } from "../platform/backButton";
 
 interface Props {
   chatId: string;
@@ -33,6 +34,8 @@ export default function ChatBackgroundDialog({ chatId, isDirect, peerName, onClo
       alive = false;
     };
   }, [chatId, background]);
+
+  useBackButton(onClose);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();

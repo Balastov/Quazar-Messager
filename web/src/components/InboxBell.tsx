@@ -5,6 +5,7 @@ import type { InboxItem } from "../api/inbox";
 import { formatWhen } from "../chat/when";
 import { useInboxStore } from "../store/inbox";
 import s from "./InboxBell.module.css";
+import { useBackButton } from "../platform/backButton";
 
 const ICON: Record<string, string> = {
   booking_invite: "📅",
@@ -49,6 +50,8 @@ export default function InboxBell({ variant }: { variant: "side" | "floating" })
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
   }, [open, variant]);
+
+  useBackButton(() => setOpen(false), open);
 
   useEffect(() => {
     if (!open) return;

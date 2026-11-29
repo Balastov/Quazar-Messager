@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { REACTIONS } from "../../chat/reactions";
 import s from "./Messages.module.css";
+import { useBackButton } from "../../platform/backButton";
 
 export interface MenuAction {
   label: string;
@@ -45,6 +46,8 @@ export default function MessageMenu({ at, reaction, actions, onClose }: Props) {
     );
     setPos({ left, top });
   }, [at.x, at.y]);
+
+  useBackButton(onClose);
 
   useEffect(() => {
     const onDown = (e: PointerEvent) => {

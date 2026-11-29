@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import s from "./RoomActivities.module.css";
+import { useBackButton } from "../../platform/backButton";
 
 /** Полноэкранная доска/видео вместе с управлением разговором. */
 export default function ActivityFrame({ title, children, controls }: { title: string; children: ReactNode; controls: ReactNode }) {
@@ -19,6 +20,7 @@ export default function ActivityFrame({ title, children, controls }: { title: st
     document.addEventListener("fullscreenchange", change);
     return () => document.removeEventListener("fullscreenchange", change);
   }, []);
+  useBackButton(() => setExpanded(false), expanded);
   useEffect(() => {
     if (!expanded) return;
     const escape = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented) setExpanded(false); };

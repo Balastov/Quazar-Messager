@@ -12,6 +12,7 @@ import "./index.css";
 import { startDesktop } from "./platform/bootstrap";
 import { startAndroidPush } from "./platform/androidPush";
 import { startAndroidShare } from "./platform/androidShare";
+import { installBackButton } from "./platform/backButton";
 import DesktopUpdates from "./components/DesktopUpdates";
 import AndroidUpdates from "./components/AndroidUpdates";
 import Quiet from "./components/Quiet";
@@ -31,6 +32,8 @@ startDesktop();
 startAndroidPush();
 // …и «Поделиться» из другого приложения тоже.
 startAndroidShare();
+// …и системная кнопка «Назад»: закрывает открытое, а не сворачивает приложение.
+installBackButton();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

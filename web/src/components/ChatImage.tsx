@@ -5,6 +5,7 @@ import { fitSize, type ImageRef } from "../attachments/image";
 import { loadImageUrl } from "../attachments/cache";
 import { stopMessageGestures } from "./messages/parts";
 import s from "./ChatImage.module.css";
+import { useBackButton } from "../platform/backButton";
 
 const MAX_W = 320;
 const MAX_H = 360;
@@ -44,6 +45,8 @@ export default function ChatImage({ chatId, image, download, maxW = MAX_W, maxH 
       alive = false;
     };
   }, [chatId, image.id, image.key]);
+
+  useBackButton(() => setOpen(false), open);
 
   useEffect(() => {
     if (!open) return;

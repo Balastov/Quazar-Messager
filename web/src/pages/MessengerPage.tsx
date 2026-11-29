@@ -44,6 +44,7 @@ import SwipeBack from "../navigation/SwipeBack";
 import TourHost from "../components/tour/TourHost";
 import ShareDialog from "../components/chat/ShareDialog";
 import { usePhoneLayout } from "../navigation/usePhoneLayout";
+import { useBackButton } from "../platform/backButton";
 
 type CallEventDetail = {
   callId?: string | null;
@@ -72,6 +73,11 @@ export default function MessengerPage() {
 
   const showMobileChat =
     mobileChatOpen && !!activeChatId && (tab === "chats" || tab === "contacts");
+  // «Назад» на телефоне: из чата — к списку (окна поверх чата закрываются раньше — они открыты позже).
+  useBackButton(() => {
+    if (!phone) return false;
+    setMobileChatOpen(false);
+  }, showMobileChat);
 
   useEffect(() => {
     if (consumeMigrationUiFlag()) {

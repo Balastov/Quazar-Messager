@@ -8,6 +8,7 @@ import FileCard from "../messages/FileCard";
 import { VideoCover, VideoPlayer, type LoadVideo } from "../messages/VideoPlayer";
 import ci from "../ChatImage.module.css";
 import w from "./Work.module.css";
+import { useBackButton } from "../../platform/backButton";
 
 const PREVIEW_MAX_BYTES = 10 * 1024 * 1024;
 const urls = new Map<string, Promise<string>>();
@@ -111,6 +112,7 @@ function StarFileOther({ starId, file }: { starId: string; file: StarFile }) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
+  useBackButton(() => setOpen(false), open);
 
   useEffect(() => {
     if (!image) return;

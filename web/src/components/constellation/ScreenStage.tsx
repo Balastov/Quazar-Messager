@@ -5,6 +5,7 @@ import type { ScreenPointer } from "../../api/roomActivities";
 import { containedVideo, pointerColor } from "./roomActivityMath";
 import a from "./RoomActivities.module.css";
 import s from "./Constellation.module.css";
+import { useBackButton } from "../../platform/backButton";
 
 interface Props {
   /** Кто показывает (по данным сервера). */
@@ -87,6 +88,8 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
+
+  useBackButton(() => setExpanded(false), expanded);
 
   useEffect(() => {
     if (!expanded) return;

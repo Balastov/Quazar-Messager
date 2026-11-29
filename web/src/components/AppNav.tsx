@@ -27,6 +27,7 @@ import AppVersion from "./AppVersion";
 import InboxBell from "./InboxBell";
 import DesktopDownloadButton from "./DesktopDownloadButton";
 import { DesktopDownloadContext } from "./DesktopDownloadContext";
+import { useBackButton } from "../platform/backButton";
 
 const ITEMS: { id: AppTab; label: string; Icon: typeof IconChat }[] = [
   { id: "contacts", label: "Контакты", Icon: IconContacts },
@@ -67,6 +68,7 @@ export default function AppNav() {
     return () => window.removeEventListener("resize", place);
   }, [statusOpen]);
 
+  useBackButton(() => setStatusOpen(false), statusOpen);
   // Клик мимо или Esc — закрыть выбор статуса.
   useEffect(() => {
     if (!statusOpen) return;

@@ -7,6 +7,7 @@ import { apiError } from "./rules";
 import s from "../messages/SearchBar.module.css";
 import { useStarDisplayName } from "./StarProfiles";
 import { stripMarkup } from "../../chat/markdown";
+import { useBackButton } from "../../platform/backButton";
 
 /** Поиск по Спутникам Звезды (на сервере): текст сообщений и названия файлов. */
 export default function StarSearchPanel({
@@ -19,6 +20,7 @@ export default function StarSearchPanel({
   channelId: string;
   onClose: () => void;
 }) {
+  useBackButton(onClose);
   const displayName = useStarDisplayName(detail);
   const jumpTo = useStarsStore((st) => st.jumpTo);
   const [query, setQuery] = useState("");

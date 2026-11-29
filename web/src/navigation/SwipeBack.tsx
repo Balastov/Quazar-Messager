@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useBackButton } from "../platform/backButton";
+import { usePhoneLayout } from "./usePhoneLayout";
 import s from "./SwipeBack.module.css";
 
 /** За это время движение должно стать явно горизонтальным, иначе это не жест «назад». */
@@ -13,11 +15,16 @@ function scrollsHorizontally(target: Element, root: HTMLElement): boolean {
   return false;
 }
 
-/** Mobile right swipe. Only prevent a touch after horizontal intent is established. */
+/**
+ * Экран телефонной раскладки (чат, раздел настроек, Спутник…): свайп вправо или системный «Назад» — onBack.
+ * Mobile right swipe. Only prevent a touch after horizontal intent is established.
+ */
 export default function SwipeBack({ onBack, screenId, className = "", children }: {
   onBack(): void; screenId?: string | null; className?: string; children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null), back = useRef(onBack); back.current = onBack;
+  // Системный «Назад» (кнопка, жест, браузер) — то же, что свайп: экран телефонной раскладки.
+  useBackButton(() => back.current(), usePhoneLayout());
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;

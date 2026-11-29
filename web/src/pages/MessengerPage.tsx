@@ -73,11 +73,9 @@ export default function MessengerPage() {
 
   const showMobileChat =
     mobileChatOpen && !!activeChatId && (tab === "chats" || tab === "contacts");
-  // «Назад» на телефоне: из чата — к списку (окна поверх чата закрываются раньше — они открыты позже).
-  useBackButton(() => {
-    if (!phone) return false;
-    setMobileChatOpen(false);
-  }, showMobileChat);
+  // «Назад» на телефоне, когда закрыть больше нечего (чат и окна закрывает SwipeBack и сами окна):
+  // с другой вкладки — в «Чаты», а уже оттуда приложение свернётся.
+  useBackButton(() => useUiStore.getState().setTab("chats"), phone && tab !== "chats", { fallback: true });
 
   useEffect(() => {
     if (consumeMigrationUiFlag()) {

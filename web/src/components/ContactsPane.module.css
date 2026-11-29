@@ -268,7 +268,7 @@
 }
 
 .previewUnread {
-  color: var(--qz-accent-light);
+  color: var(--qz-unread-preview);
   font-weight: 500;
 }
 

@@ -146,6 +146,8 @@
   --qz-well-rgb: 255, 255, 255;
   --qz-radio-gap: #fff;
   --qz-info-text: #1d4ed8;
+  /* Как в Telegram: непрочитанное — тёмным текстом, а не акцентом. */
+  --qz-unread-preview: var(--qz-text);
   --qz-preview-well: rgba(40, 28, 80, 0.05);
   --qz-popover-bg: #ffffff;
   --qz-room-bg: rgba(255, 255, 255, 0.92);

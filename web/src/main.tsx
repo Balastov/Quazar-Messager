@@ -8,6 +8,7 @@ import {pushWasShown} from "./notifications/delivery";
 import { isPresenting } from "./notifications/presenting";
 import { useUiStore } from "./store/ui";
 import { applyGlassTransparency } from "./styles/glass";
+import { applyTextSize } from "./styles/textSize";
 import "./index.css";
 import { startDesktop } from "./platform/bootstrap";
 import { startAndroidPush } from "./platform/androidPush";
@@ -19,10 +20,12 @@ import Quiet from "./components/Quiet";
 import { DesktopDownloads } from "./components/DesktopDownload";
 
 applyGlassTransparency(useUiStore.getState().glassTransparency);
+applyTextSize(useUiStore.getState().textSize);
 useUiStore.subscribe((st, prev) => {
   if (st.glassTransparency !== prev.glassTransparency) {
     applyGlassTransparency(st.glassTransparency);
   }
+  if (st.textSize !== prev.textSize) applyTextSize(st.textSize);
 });
 
 // Ссылка-приглашение в Звезду могла открыться до входа — запоминаем её.

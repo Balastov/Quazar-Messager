@@ -13,7 +13,7 @@ export const SETTINGS_SECTIONS: SectionInfo[] = [
   { id: "profile", title: "Профиль", subtitle: "Фото, имя, статус, рабочее время", Icon: UserRound },
   { id: "premium", title: "Quazar Premium", subtitle: "Больше Звёзд, значок у имени", Icon: Star },
   { id: "account", title: "Аккаунт и вход", subtitle: "Телефон, способы входа, выход", Icon: KeyRound },
-  { id: "appearance", title: "Оформление", subtitle: "Прозрачность, фон", Icon: Palette },
+  { id: "appearance", title: "Оформление", subtitle: "Размер текста, прозрачность, фон", Icon: Palette },
   { id: "notifications", title: "Уведомления и звуки", subtitle: "Уведомления, звуки, проверка связи", Icon: Bell },
   { id: "calls", title: "Звонки", subtitle: "Шумоподавление, микрофон и динамики", Icon: Phone },
   { id: "privacy", title: "Конфиденциальность", subtitle: "Номер телефона, превью ссылок, контакты", Icon: EyeOff },

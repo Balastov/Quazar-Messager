@@ -25,6 +25,8 @@ interface UiState {
   favoriteChatIds: string[];
   /** Прозрачность liquid glass, 0..100 %. */
   glassTransparency: number;
+  /** «Размер текста»: текст сообщений, px (12–22); null — по умолчанию для раскладки. Своё на каждом устройстве. */
+  textSize: number | null;
   /** Звуки Созвездия: вход и выход, стук, приглашения. */
   starSounds: boolean;
   /** «Отошёл» по системному детектору простоя (Chrome/Edge на ПК, с разрешения). */
@@ -47,6 +49,7 @@ interface UiState {
   setMobileChatOpen: (open: boolean) => void;
   setPeerPanelOpen: (open: boolean) => void;
   setGlassTransparency: (value: number) => void;
+  setTextSize: (value: number | null) => void;
   setStarSounds: (on: boolean) => void;
   setSystemIdle: (on: boolean) => void;
   setIdleMinutes: (minutes: number) => void;
@@ -62,6 +65,7 @@ export const useUiStore = create<UiState>()(
       peerPanelOpen: true,
       favoriteChatIds: [],
       glassTransparency: DEFAULT_GLASS_TRANSPARENCY,
+      textSize: null,
       starSounds: true,
       systemIdle: false,
       idleMinutes: 5,
@@ -77,6 +81,7 @@ export const useUiStore = create<UiState>()(
       setMobileChatOpen: (mobileChatOpen) => set({ mobileChatOpen }),
       setPeerPanelOpen: (peerPanelOpen) => set({ peerPanelOpen }),
       setGlassTransparency: (glassTransparency) => set({ glassTransparency }),
+      setTextSize: (textSize) => set({ textSize }),
       setStarSounds: (starSounds) => set({ starSounds }),
       setSystemIdle: (systemIdle) => set({ systemIdle }),
       setIdleMinutes: (idleMinutes) => set({ idleMinutes }),
@@ -95,6 +100,7 @@ export const useUiStore = create<UiState>()(
         tab: state.tab,
         peerPanelOpen: state.peerPanelOpen,
         glassTransparency: state.glassTransparency,
+        textSize: state.textSize,
         starSounds: state.starSounds,
         systemIdle: state.systemIdle,
         idleMinutes: state.idleMinutes,

@@ -382,3 +382,34 @@
   text-align: left;
   cursor: pointer;
 }
+
+/* «Размер текста»: пример переписки и «А» маленькая/большая под ползунком. */
+.textPreview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 12px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.textSizeScale {
+  align-items: center;
+  margin-top: 0;
+}
+
+.textSizeSmall,
+.textSizeLarge {
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* Не от множителя: это подписи шкалы, а не текст интерфейса. */
+.textSizeSmall {
+  font-size: 12px;
+}
+
+.textSizeLarge {
+  font-size: 20px;
+}

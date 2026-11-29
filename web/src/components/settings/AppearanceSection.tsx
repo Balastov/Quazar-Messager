@@ -1,9 +1,12 @@
 import { useRef } from "react";
 import { useUiStore } from "../../store/ui";
 import { useWallpaperStore } from "../../store/wallpaper";
+import { usePhoneLayout } from "../../navigation/usePhoneLayout";
 import { DEFAULT_GLASS_TRANSPARENCY } from "../../styles/glass";
+import { defaultTextSize, TEXT_SIZE_MAX, TEXT_SIZE_MIN } from "../../styles/textSize";
 import { prepareBackground } from "../../utils/wallpaper";
 import { useSettingsRun } from "./useSettingsRun";
+import m from "../MessageView.module.css";
 import s from "../SettingsView.module.css";
 
 export default function AppearanceSection() {
@@ -13,9 +16,58 @@ export default function AppearanceSection() {
   const setPersonalWallpaper = useWallpaperStore((st) => st.setPersonal);
   const wallpaperRef = useRef<HTMLInputElement>(null);
   const { busy, run, setStatus, feedback } = useSettingsRun();
+  const textSizeChoice = useUiStore((st) => st.textSize);
+  const setTextSize = useUiStore((st) => st.setTextSize);
+  const standardSize = defaultTextSize(usePhoneLayout());
+  const textSize = textSizeChoice ?? standardSize;
+  const textFill = ((textSize - TEXT_SIZE_MIN) / (TEXT_SIZE_MAX - TEXT_SIZE_MIN)) * 100;
 
   return (
     <>
+      <section className={s.card}>
+        <div className={s.sliderHead}>
+          <label htmlFor="text-size" className={s.toggleLabel}>
+            Размер текста
+          </label>
+          <span className={s.sliderValue}>{textSize}</span>
+        </div>
+        {/* Пример переписки — весь интерфейс меняется вместе с ползунком. */}
+        <div className={s.textPreview} aria-hidden>
+          <div className={m.otherBubble}>
+            <div className={m.text}>Привет! Так нормально читается?</div>
+            <span className={m.meta}>12:30</span>
+          </div>
+          <div className={m.ownBubble}>
+            <div className={m.text}>Да, теперь в самый раз 👍</div>
+            <span className={m.meta}>12:31</span>
+          </div>
+        </div>
+        <input
+          id="text-size"
+          type="range"
+          min={TEXT_SIZE_MIN}
+          max={TEXT_SIZE_MAX}
+          step={1}
+          value={textSize}
+          onChange={(e) => setTextSize(Number(e.target.value))}
+          className={s.slider}
+          style={{ "--fill": `${textFill}%` } as React.CSSProperties}
+          aria-valuetext={`${textSize} пикселей`}
+        />
+        <div className={`${s.sliderScale} ${s.textSizeScale}`}>
+          <span className={s.textSizeSmall}>А</span>
+          <span className={s.textSizeLarge}>А</span>
+        </div>
+        <p className={s.hint}>Только на этом устройстве: на телефоне и компьютере удобный размер разный.</p>
+        {textSizeChoice !== null && textSizeChoice !== standardSize && (
+          <div className={s.rowBtns}>
+            <button type="button" className={s.secondary} onClick={() => setTextSize(null)}>
+              По умолчанию ({standardSize})
+            </button>
+          </div>
+        )}
+      </section>
+
       <section className={s.card}>
         <div className={s.sliderHead}>
           <label htmlFor="glass-transparency" className={s.toggleLabel}>

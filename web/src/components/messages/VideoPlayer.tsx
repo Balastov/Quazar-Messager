@@ -4,6 +4,7 @@ import { isAxiosError } from "axios";
 import { formatSize } from "../../attachments/file";
 import { fitSize } from "../../attachments/image";
 import { formatDuration } from "../../attachments/voice";
+import { stopMessageGestures } from "./parts";
 import s from "./VideoPlayer.module.css";
 
 /** Что играть и как сохранить: в чатах — расшифрованный blob:, в Спутниках — ссылка на час. */
@@ -70,7 +71,7 @@ export function VideoPlayer({ name, size, load, onClose, goneText = "Файл у
   const closeOnBackdrop = (e: React.MouseEvent) => e.target === e.currentTarget && onClose();
 
   return createPortal(
-    <div className={s.lightbox} role="dialog" aria-label={`Видео ${name}`} onClick={closeOnBackdrop}>
+    <div className={s.lightbox} role="dialog" aria-label={`Видео ${name}`} onClick={closeOnBackdrop} {...stopMessageGestures}>
       <div className={s.bar}>
         <span className={s.title}>{name}</span>
         {saveError && <span className={s.barError}>Не удалось сохранить</span>}

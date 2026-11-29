@@ -189,6 +189,18 @@ export function useMessageMenuTrigger(open: (x: number, y: number) => void, onAl
   };
 }
 
+/**
+ * Для окон на весь экран, открытых из сообщения (фото, видео): React доносит события из портала
+ * до пузыря, и долгое нажатие открыло бы меню сообщения под окном. Останавливаем их на окне.
+ */
+export const stopMessageGestures = {
+  onTouchStart: (e: React.TouchEvent) => e.stopPropagation(),
+  onTouchMove: (e: React.TouchEvent) => e.stopPropagation(),
+  onTouchEnd: (e: React.TouchEvent) => e.stopPropagation(),
+  onTouchCancel: (e: React.TouchEvent) => e.stopPropagation(),
+  onContextMenu: (e: React.MouseEvent) => e.stopPropagation(),
+};
+
 /** Прокрутить ленту к сообщению и ненадолго подсветить его. */
 export function revealMessage(container: HTMLElement | null, messageId: string): boolean {
   const el = container?.querySelector<HTMLElement>(`[data-mid="${CSS.escape(messageId)}"]`);

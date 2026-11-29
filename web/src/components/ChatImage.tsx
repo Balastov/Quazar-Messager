@@ -3,6 +3,7 @@ import { isAxiosError } from "axios";
 import { createPortal } from "react-dom";
 import { fitSize, type ImageRef } from "../attachments/image";
 import { loadImageUrl } from "../attachments/cache";
+import { stopMessageGestures } from "./messages/parts";
 import s from "./ChatImage.module.css";
 
 const MAX_W = 320;
@@ -18,10 +19,12 @@ interface Props {
   maxH?: number;
   /** Ячейка альбома: занимает её целиком, картинка обрезается по краям. */
   fill?: boolean;
+  /** Своё открытие на весь экран (альбом листается целиком) вместо одиночного просмотра. */
+  onOpen?: () => void;
 }
 
 /** Картинка из сообщения: скачивает шифротекст, расшифровывает, по клику — на весь экран. */
-export default function ChatImage({ chatId, image, download, maxW = MAX_W, maxH = MAX_H, fill = false }: Props) {
+export default function ChatImage({ chatId, image, download, maxW = MAX_W, maxH = MAX_H, fill = false, onOpen }: Props) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState<"expired" | "error" | null>(null);
   const [open, setOpen] = useState(false);
@@ -63,7 +66,7 @@ export default function ChatImage({ chatId, image, download, maxW = MAX_W, maxH 
         type="button"
         className={s.thumb}
         style={{ width: box.width, height: box.height }}
-        onClick={() => url && setOpen(true)}
+        onClick={() => url && (onOpen ? onOpen() : setOpen(true))}
         aria-label="Открыть картинку"
         disabled={!url}
       >
@@ -72,7 +75,7 @@ export default function ChatImage({ chatId, image, download, maxW = MAX_W, maxH 
       {open &&
         url &&
         createPortal(
-          <div className={s.lightbox} onClick={() => setOpen(false)} role="dialog" aria-label="Картинка">
+          <div className={s.lightbox} onClick={() => setOpen(false)} role="dialog" aria-label="Картинка" {...stopMessageGestures}>
             <img src={url} alt="" className={s.full} />
           </div>,
           document.body

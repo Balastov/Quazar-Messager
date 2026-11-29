@@ -1,0 +1,125 @@
+.viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0);
+  background: rgba(5, 4, 12, 0.92);
+  color: #fff;
+  cursor: zoom-out;
+  /* Свайпы листают фото, а не прокручивают страницу под ним. */
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+}
+
+.counter {
+  padding: 4px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.close {
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.close:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px 16px;
+  transition: transform 0.2s ease;
+}
+
+.photo {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+  pointer-events: none;
+}
+
+.failed {
+  font-size: 15px;
+  opacity: 0.8;
+}
+
+.spinner {
+  width: 30px;
+  height: 30px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.nav {
+  position: absolute;
+  top: 50%;
+  width: 48px;
+  height: 48px;
+  margin-top: -24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 4px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(5, 4, 12, 0.55);
+  color: #fff;
+  font-size: 32px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.nav:hover {
+  background: var(--qz-accent, #6c63ff);
+}
+
+.prev {
+  left: max(12px, env(safe-area-inset-left, 0px));
+}
+
+.next {
+  right: max(12px, env(safe-area-inset-right, 0px));
+}
+
+/* На телефоне листают пальцем — стрелки поменьше и прозрачнее, чтобы не закрывать фото. */
+@media (pointer: coarse) {
+  .nav {
+    width: 40px;
+    height: 40px;
+    margin-top: -20px;
+    font-size: 26px;
+    background: rgba(5, 4, 12, 0.35);
+  }
+}

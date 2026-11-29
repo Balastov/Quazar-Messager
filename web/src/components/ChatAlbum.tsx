@@ -1,5 +1,8 @@
+import { useState } from "react";
+import { loadImageUrl } from "../attachments/cache";
 import type { ImageRef } from "../attachments/image";
 import ChatImage from "./ChatImage";
+import ImageViewer from "./ImageViewer";
 import s from "./ChatAlbum.module.css";
 
 /**
@@ -12,17 +15,31 @@ export function albumSpans(count: number): number[] {
   return Array.from({ length: count }, () => span);
 }
 
-/** Несколько картинок одного сообщения — сеткой; одна — как обычно, по своим пропорциям. */
+/**
+ * Несколько картинок одного сообщения — сеткой; одна — как обычно, по своим пропорциям.
+ * Любое фото альбома открывается на весь экран, дальше листается свайпом или стрелками.
+ */
 export default function ChatAlbum({ chatId, images }: { chatId: string; images: ImageRef[] }) {
+  const [open, setOpen] = useState<number | null>(null);
   if (images.length === 1) return <ChatImage chatId={chatId} image={images[0]} />;
   const spans = albumSpans(images.length);
   return (
-    <div className={s.grid}>
-      {images.map((image, i) => (
-        <div key={image.id} className={s.cell} style={{ gridColumn: `span ${spans[i]}` }}>
-          <ChatImage chatId={chatId} image={image} fill />
-        </div>
-      ))}
-    </div>
+    <>
+      <div className={s.grid}>
+        {images.map((image, i) => (
+          <div key={image.id} className={s.cell} style={{ gridColumn: `span ${spans[i]}` }}>
+            <ChatImage chatId={chatId} image={image} fill onOpen={() => setOpen(i)} />
+          </div>
+        ))}
+      </div>
+      {open !== null && (
+        <ImageViewer
+          count={images.length}
+          start={open}
+          load={(i) => loadImageUrl(chatId, images[i])}
+          onClose={() => setOpen(null)}
+        />
+      )}
+    </>
   );
 }

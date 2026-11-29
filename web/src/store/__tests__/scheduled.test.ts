@@ -88,7 +88,8 @@ describe("release news delivery", () => {
     await vi.waitFor(() => expect(notifyIncomingMessage).toHaveBeenCalledOnce());
     eventHandlers.forEach(handler => handler(event));
     await new Promise(resolve => setTimeout(resolve, 0));
-    expect(useChatStore.getState().messages.news.map(item => item.id)).toEqual(["release-1"]);
+    // Чат ещё не открывали — сообщение не кладём в кеш, оно придёт вместе с историей при открытии.
+    expect(useChatStore.getState().messages.news).toBeUndefined();
     expect(useUnreadStore.getState().counts.news).toBe(1);
     expect(notifyIncomingMessage).toHaveBeenCalledOnce();
   });

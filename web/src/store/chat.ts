@@ -203,6 +203,25 @@ export function isUnreadable(payload: string): boolean {
   return payload === LOCKED_NEEDS_RESTORE || payload === LOCKED_FOREIGN_KEY;
 }
 
+/**
+ * История с сервера плюс сообщения, пришедшие, пока она грузилась: без повторов (версия с сервера
+ * главнее), по времени отправки.
+ */
+export function mergeHistory(fetched: Message[], ...extra: Message[][]): Message[] {
+  const seen = new Set(fetched.map((m) => m.id));
+  const added: Message[] = [];
+  for (const list of extra) {
+    for (const m of list) {
+      if (seen.has(m.id)) continue;
+      seen.add(m.id);
+      added.push(m);
+    }
+  }
+  if (!added.length) return fetched;
+  const at = (m: Message) => Date.parse(m.created_at) || 0;
+  return [...fetched, ...added].sort((a, b) => at(a) - at(b));
+}
+
 async function openPayload(payload: string, keys: DecryptionKey[]): Promise<string | null> {
   if (!isEncrypted(payload)) return payload;
   for (const key of keys) {
@@ -473,6 +492,20 @@ export const useChatStore = create<ChatState>((set, get) => {
     set({ backgrounds });
   }
 
+  /**
+   * Новые сообщения для чатов, чья история сейчас загружается: вольются в неё, когда она придёт.
+   * Чат, который в этой сессии не открывали, в кеше не появляется вовсе — иначе selectChat решит,
+   * что история уже загружена, и покажет только то, что пришло после запуска.
+   */
+  const pendingLoads = new Map<string, Message[]>();
+  /** id недавних входящих: то же событие ещё раз (переподключение, две вкладки) — не второй бейдж. */
+  const recentIncoming = new Set<string>();
+  const RECENT_INCOMING_MAX = 1000;
+  function rememberIncoming(id: string) {
+    recentIncoming.add(id);
+    if (recentIncoming.size > RECENT_INCOMING_MAX) recentIncoming.delete(recentIncoming.values().next().value!);
+  }
+
   /** Изменить загруженные сообщения чата (если чат ещё не открывали — нечего менять). */
   function updateMessages(chatId: string, fn: (msgs: Message[]) => Message[]) {
     set((s) => {
@@ -529,10 +562,22 @@ export const useChatStore = create<ChatState>((set, get) => {
 
         let inserted = false;
         set((s) => {
-          if (s.messages[event.chat_id]?.some(item => item.id === msg.id)) return s;
+          const cached = s.messages[event.chat_id];
+          const pending = pendingLoads.get(event.chat_id);
+          if (
+            recentIncoming.has(msg.id) ||
+            cached?.some(item => item.id === msg.id) ||
+            pending?.some(item => item.id === msg.id)
+          ) return s;
+          rememberIncoming(msg.id);
           inserted = true;
+          if (!cached) {
+            // История чата ещё не загружена: сообщение придёт вместе с ней.
+            pending?.push(msg);
+            return { chats: touchChat(s.chats, event.chat_id, event.timestamp) };
+          }
           return {
-            messages: { ...s.messages, [event.chat_id]: [...(s.messages[event.chat_id] ?? []), msg] },
+            messages: { ...s.messages, [event.chat_id]: [...cached, msg] },
             chats: touchChat(s.chats, event.chat_id, event.timestamp),
           };
         });
@@ -889,13 +934,20 @@ export const useChatStore = create<ChatState>((set, get) => {
       });
 
       if (!get().messages[chatId]) {
-        const rawMsgs = await messagesApi.list(chatId);
-        const keys = await loadDecryptionKeys();
-        const decrypted = await Promise.all(rawMsgs.map((m) => openMessage(m, keys)));
-        set((s) => ({
-          messages: { ...s.messages, [chatId]: decrypted },
-          historyDone: { ...s.historyDone, [chatId]: rawMsgs.length < HISTORY_PAGE },
-        }));
+        // Пока история грузится, новые сообщения чата копятся здесь (см. pendingLoads).
+        const late: Message[] = pendingLoads.get(chatId) ?? [];
+        pendingLoads.set(chatId, late);
+        try {
+          const rawMsgs = await messagesApi.list(chatId);
+          const keys = await loadDecryptionKeys();
+          const decrypted = await Promise.all(rawMsgs.map((m) => openMessage(m, keys)));
+          set((s) => ({
+            messages: { ...s.messages, [chatId]: mergeHistory(decrypted, late, s.messages[chatId] ?? []) },
+            historyDone: { ...s.historyDone, [chatId]: rawMsgs.length < HISTORY_PAGE },
+          }));
+        } finally {
+          if (pendingLoads.get(chatId) === late) pendingLoads.delete(chatId);
+        }
       }
 
       set({ loadingMessages: false });

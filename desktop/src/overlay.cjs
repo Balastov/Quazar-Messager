@@ -20,7 +20,7 @@ const SCALES = [0.75, 1, 1.25, 1.5];
 const OPACITY = 78;
 const TOAST_KINDS = ['call', 'knock', 'invite', 'meeting', 'info'];
 const TONES = ['primary', 'danger', 'plain'];
-// Сколько длится «Переставить», если «Готово» так и не нажали.
+// Сколько длится «Переместить», если «Готово» так и не нажали.
 const PLACE_MS = 120_000;
 // Что показать при перестановке, если я не в комнате: размер и вид — как в разговоре.
 const SAMPLE = { room: 'Оверлей Quazar', peers: [
@@ -47,7 +47,7 @@ function sanitizeOverlay(value) {
     enabled: value.enabled !== false,
     globalKeys: value.globalKeys !== false,
     corner: custom ? 'custom' : CORNERS.includes(value.corner) ? value.corner : 'top-left',
-    // Своё место (после «Переставить»): левый верхний угол оверлея от угла рабочей области монитора.
+    // Своё место (после «Переместить»): левый верхний угол оверлея от угла рабочей области монитора.
     position: custom ? { x, y } : null,
     // null — я не в комнате и не в звонке: в оверлее только всплывашки.
     room: value.room === null ? null : text(value.room, 80),
@@ -258,7 +258,7 @@ class Overlay {
     this.onAction({ toast: toastId, action: actionId });
   }
 
-  /** «Переставить»: оверлей виден и перетаскивается, пока не нажмут «Готово» (или две минуты). */
+  /** «Переместить»: оверлей виден и перетаскивается, пока не нажмут «Готово» (или две минуты). */
   place(on) {
     on = on === true;
     if (on === this.placing) return;

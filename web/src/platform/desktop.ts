@@ -21,7 +21,7 @@ export interface DesktopBridge {
   listDisplays?(): Promise<{ id: number; name: string; primary: boolean }[]>;
   /** Какие из Ctrl+Shift+M / Ctrl+Shift+D заняты другой программой (с 2.12.0). */
   onOverlayKeys?(callback: (taken: string[]) => void): () => void;
-  /** «Переставить»: оверлей виден и перетаскивается, пока не нажмут «Готово» (с 2.12.0). */
+  /** «Переместить»: оверлей виден и перетаскивается, пока не нажмут «Готово» (с 2.12.0). */
   placeOverlay?(on: boolean): void;
   /** Нажали кнопку во всплывашке оверлея: { toast, action } (с 2.12.0). */
   onOverlayAction?(callback: (value: unknown) => void): () => void;

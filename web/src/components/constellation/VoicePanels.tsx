@@ -5,6 +5,7 @@ import { useVoiceStore } from "../../store/voice";
 import { keyLabel } from "../../voice/keys";
 import { desktop } from "../../platform/desktop";
 import { overlaySupported, useOverlayPrefs, type OverlayCorner } from "../../platform/overlay";
+import CollapsibleSection from "../CollapsibleSection";
 import { BUILTIN_SOUNDS } from "./soundboard";
 import { apiError } from "./rules";
 import s from "./Constellation.module.css";
@@ -68,27 +69,42 @@ export function VoiceKeysSettings() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [capturing, keys, setVoiceKeys]);
 
+  const desktopApp = overlaySupported(desktop());
+  const overlay = useOverlayPrefs();
+  const keysSummary = [keys.ptt ? `рация: ${keyLabel(keys.pttKey)}` : "Ctrl+Shift+M, Ctrl+Shift+D",
+    desktopApp && overlay.globalKeys ? "и в других программах" : ""].filter(Boolean).join(" · ");
+  const overlaySummary = !overlay.enabled
+    ? "выключен"
+    : `включён · ${overlay.corner === "custom" ? "своё место" : CORNERS.find((c) => c.value === overlay.corner)?.label.toLowerCase() ?? ""}`;
+
   return (
     <div className={g.form} style={{ marginTop: 16 }}>
-      <label className={g.check}>
-        <input type="checkbox" checked={keys.ptt} onChange={(e) => void setVoiceKeys({ ...keys, ptt: e.target.checked })} />
-        Рация: говорить, только пока держу клавишу
-      </label>
-      {keys.ptt && (
-        <div className={s.row}>
-          <span className={s.hint}>Клавиша:</span>
-          <button type="button" className={`${s.secondary} ${s.small}`} onClick={() => setCapturing(true)}>
-            {capturing ? "Нажмите клавишу… (Esc — отмена)" : keyLabel(keys.pttKey)}
-          </button>
-        </div>
-      )}
-      {overlaySupported(desktop()) ? (
-        <OverlaySettings />
-      ) : (
-        <p className={s.hint}>
-          Ctrl+Shift+M — микрофон, Ctrl+Shift+D — выключить звук собеседников. Клавиши работают, пока
-          открыта вкладка Quazar.
-        </p>
+      <CollapsibleSection id="voice-keys" title="Горячие клавиши" summary={keysSummary}>
+        <label className={g.check}>
+          <input type="checkbox" checked={keys.ptt} onChange={(e) => void setVoiceKeys({ ...keys, ptt: e.target.checked })} />
+          Рация: говорить, только пока держу клавишу
+        </label>
+        {keys.ptt && (
+          <div className={s.row}>
+            <span className={s.hint}>Клавиша:</span>
+            <button type="button" className={`${s.secondary} ${s.small}`} onClick={() => setCapturing(true)}>
+              {capturing ? "Нажмите клавишу… (Esc — отмена)" : keyLabel(keys.pttKey)}
+            </button>
+          </div>
+        )}
+        {desktopApp ? (
+          <GlobalKeysSettings />
+        ) : (
+          <p className={s.hint}>
+            Ctrl+Shift+M — микрофон, Ctrl+Shift+D — выключить звук собеседников. Клавиши работают, пока
+            открыта вкладка Quazar.
+          </p>
+        )}
+      </CollapsibleSection>
+      {desktopApp && (
+        <CollapsibleSection id="overlay" title="Оверлей" summary={overlaySummary}>
+          <OverlaySettings />
+        </CollapsibleSection>
       )}
     </div>
   );
@@ -127,19 +143,40 @@ function useDisplays(): Display[] {
   return displays;
 }
 
-/** Десктоп: оверлей поверх окон и клавиши в других программах. */
-function OverlaySettings() {
-  const { enabled, globalKeys, corner, onlySpeaking, scale, opacity, display, keysTaken, alerts, placing, setPrefs } = useOverlayPrefs();
-  const bridge = desktop();
-  const displays = useDisplays();
-  // Выбранный монитор отключили — оверлей на основном, так и показываем.
-  const shownDisplay = displays.some((d) => d.id === display) ? String(display) : "";
+/** Десктоп: Ctrl+Shift+M / Ctrl+Shift+D и в других программах. */
+function GlobalKeysSettings() {
+  const { globalKeys, keysTaken, setPrefs } = useOverlayPrefs();
   const taken = keysTaken.map((k) => KEY_NAMES[k]).filter(Boolean);
   return (
     <>
       <label className={g.check}>
+        <input type="checkbox" checked={globalKeys} onChange={(e) => setPrefs({ globalKeys: e.target.checked })} />
+        Клавиши работают и в других программах
+      </label>
+      {globalKeys && taken.length > 0 && (
+        <p className={`${s.hint} ${s.warn}`} role="status">
+          {taken.join(" и ")} {taken.length > 1 ? "заняты" : "занята"} другой программой: в других программах{" "}
+          {taken.length > 1 ? "они не сработают" : "она не сработает"}. В окне Quazar — работает. Закройте ту программу или
+          смените в ней сочетание — Quazar попробует снова, когда вы в следующий раз переключитесь на другое окно.
+        </p>
+      )}
+      <p className={s.hint}>Ctrl+Shift+M — микрофон, Ctrl+Shift+D — выключить звук собеседников.</p>
+    </>
+  );
+}
+
+/** Десктоп: оверлей поверх окон — кто в комнате и кто говорит. */
+function OverlaySettings() {
+  const { enabled, corner, onlySpeaking, scale, opacity, display, alerts, placing, setPrefs } = useOverlayPrefs();
+  const bridge = desktop();
+  const displays = useDisplays();
+  // Выбранный монитор отключили — оверлей на основном, так и показываем.
+  const shownDisplay = displays.some((d) => d.id === display) ? String(display) : "";
+  return (
+    <>
+      <label className={g.check}>
         <input type="checkbox" checked={enabled} onChange={(e) => setPrefs({ enabled: e.target.checked })} />
-        Оверлей поверх окон: кто в комнате и кто говорит
+        Показывать оверлей поверх окон: кто в комнате и кто говорит
       </label>
       {enabled && (
         <>
@@ -173,7 +210,7 @@ function OverlaySettings() {
             {bridge?.placeOverlay && (
               <button type="button" className={`${s.secondary} ${s.small}`} aria-pressed={placing}
                 onClick={() => bridge.placeOverlay!(!placing)}>
-                {placing ? "Готово" : "Переставить"}
+                {placing ? "Готово" : "Переместить"}
               </button>
             )}
           </div>
@@ -194,21 +231,9 @@ function OverlaySettings() {
           </div>
         </>
       )}
-      <label className={g.check}>
-        <input type="checkbox" checked={globalKeys} onChange={(e) => setPrefs({ globalKeys: e.target.checked })} />
-        Клавиши работают и в других программах
-      </label>
-      {globalKeys && taken.length > 0 && (
-        <p className={`${s.hint} ${s.warn}`} role="status">
-          {taken.join(" и ")} {taken.length > 1 ? "заняты" : "занята"} другой программой: в других программах{" "}
-          {taken.length > 1 ? "они не сработают" : "она не сработает"}. В окне Quazar — работает. Закройте ту программу или
-          смените в ней сочетание — Quazar попробует снова, когда вы в следующий раз переключитесь на другое окно.
-        </p>
-      )}
       <p className={s.hint}>
-        Ctrl+Shift+M — микрофон, Ctrl+Shift+D — выключить звук собеседников. Оверлей появляется, когда
-        окно Quazar не впереди; его видно поверх программ и игр в оконном режиме, но не в полноэкранном
-        режиме игр. В показ экрана он не попадает.
+        Оверлей появляется, когда окно Quazar не впереди; его видно поверх программ и игр в оконном режиме,
+        но не в полноэкранном режиме игр. В показ экрана он не попадает.
       </p>
     </>
   );

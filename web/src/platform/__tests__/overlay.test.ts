@@ -149,10 +149,14 @@ describe("десктоп", () => {
     window.quazarDesktop = { setOverlay: vi.fn() } as unknown as DesktopBridge;
     const root2 = createRoot(host);
     act(() => root2.render(createElement(VoiceKeysSettings)));
-    expect(host.textContent).toContain("Оверлей поверх окон");
-    const overlayBox = [...host.querySelectorAll("label")].find((l) => l.textContent?.includes("Оверлей"))!.querySelector("input")!;
+    expect(host.textContent).toContain("Показывать оверлей поверх окон");
+    // Свой раздел: заголовок и итог видны, даже когда раздел свёрнут.
+    const overlaySection = [...host.querySelectorAll("details")].find((d) => d.querySelector("summary")?.textContent?.startsWith("Оверлей"))!;
+    expect(overlaySection.querySelector("summary")!.textContent).toContain("включён");
+    const overlayBox = [...host.querySelectorAll("label")].find((l) => l.textContent?.includes("оверлей поверх окон"))!.querySelector("input")!;
     act(() => Simulate.change(overlayBox, { target: { checked: false } } as never));
     expect(useOverlayPrefs.getState().enabled).toBe(false);
+    expect(overlaySection.querySelector("summary")!.textContent).toContain("выключен");
     expect(host.querySelector("select")).toBeNull();
     act(() => root2.unmount());
   });
@@ -394,7 +398,7 @@ describe("всплывашки в оверлее", () => {
     expect(setOverlay.mock.lastCall![0].toasts.map((t: { id: string }) => t.id)).toEqual(["meeting:b1"]);
     act(() => useOverlayPrefs.getState().setPrefs({ alerts: false }));
     expect(setOverlay).toHaveBeenLastCalledWith(null);
-    // «Переставить»: пока переставляют — оверлей есть и вне комнаты.
+    // «Переместить»: пока переставляют — оверлей есть и вне комнаты.
     act(() => placing(true));
     expect(setOverlay.mock.lastCall![0]).toMatchObject({ room: null, toasts: [] });
     act(() => moved({ display: 7, x: 300, y: 120 }));
@@ -407,7 +411,7 @@ describe("всплывашки в оверлее", () => {
     useOverlayPrefs.setState({ ...PREFS, placing: false });
   });
 
-  it("настройки: «Переставить», своё место и выбор угла, всплывашки — галочкой", () => {
+  it("настройки: «Переместить», своё место и выбор угла, всплывашки — галочкой", () => {
     const placeOverlay = vi.fn();
     window.quazarDesktop = { setOverlay: vi.fn(), placeOverlay, onOverlayAction: () => () => {} } as unknown as DesktopBridge;
     useOverlayPrefs.setState({ ...PREFS, corner: "custom", position: { x: 300, y: 120 }, placing: false });
@@ -416,7 +420,7 @@ describe("всплывашки в оверлее", () => {
     act(() => root.render(createElement(VoiceKeysSettings)));
     const corner = host.querySelector<HTMLSelectElement>('select[aria-label="Где показывать оверлей"]')!;
     expect(corner.value).toBe("custom");
-    const place = [...host.querySelectorAll("button")].find((b) => b.textContent === "Переставить")!;
+    const place = [...host.querySelectorAll("button")].find((b) => b.textContent === "Переместить")!;
     act(() => Simulate.click(place));
     expect(placeOverlay).toHaveBeenLastCalledWith(true);
     act(() => useOverlayPrefs.setState({ placing: true }));

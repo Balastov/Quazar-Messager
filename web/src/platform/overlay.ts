@@ -25,7 +25,7 @@ import { SpeakingMonitor } from "../voice/speaking";
 import type { DesktopBridge } from "./desktop";
 
 export type OverlayCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
-/** custom — своё место после «Переставить». */
+/** custom — своё место после «Переместить». */
 export type OverlayPlace = OverlayCorner | "custom";
 
 export interface OverlayPrefs {
@@ -150,7 +150,7 @@ function loadPrefs(): OverlayPrefs {
 interface OverlayPrefsStore extends OverlayPrefs {
   /** Какие клавиши («mic», «deafen») заняты другой программой — по последней попытке десктопа. */
   keysTaken: string[];
-  /** Оверлей сейчас переставляют («Переставить» — «Готово»). */
+  /** Оверлей сейчас переставляют («Переместить» — «Готово»). */
   placing: boolean;
   setPrefs(patch: Partial<OverlayPrefs>): void;
 }

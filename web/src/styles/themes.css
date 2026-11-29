@@ -173,6 +173,8 @@
  */
 [data-qz-dark] {
   color-scheme: dark;
+  /* Цвет наследуется уже вычисленным (от body — светлой темы), поэтому задаём его здесь заново. */
+  color: var(--qz-text);
   --qz-text: #f4f1ff;
   --qz-text-strong: #fff;
   --qz-text-muted: #9b93b8;

@@ -50,7 +50,7 @@ export function encodeImage(ref: ImageRef): string {
 
 /** Картинка из разобранного (недоверенного) JSON; null — что-то не так. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function imageRef(raw: any): ImageRef | null {
+export function imageRef(raw: any): ImageRef | null {
   if (
     typeof raw?.id !== "string" || !ID_RE.test(raw.id) ||
     typeof raw.key !== "string" ||

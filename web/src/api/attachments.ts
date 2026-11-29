@@ -12,8 +12,12 @@ export const attachmentsApi = {
       })
       .then((r) => r.data),
 
-  download: (chatId: string, id: string) =>
+  /** onProgress получает загруженные байты и размер, если сервер его назвал (0 — нет). */
+  download: (chatId: string, id: string, onProgress?: (loaded: number, total: number) => void) =>
     http
-      .get<ArrayBuffer>(`/chats/${chatId}/attachments/${id}`, { responseType: "arraybuffer" })
+      .get<ArrayBuffer>(`/chats/${chatId}/attachments/${id}`, {
+        responseType: "arraybuffer",
+        onDownloadProgress: onProgress ? (e) => onProgress(e.loaded, e.total ?? 0) : undefined,
+      })
       .then((r) => new Uint8Array(r.data)),
 };

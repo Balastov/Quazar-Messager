@@ -3,6 +3,8 @@
  * Файл шифруется так же, как картинка (attachments/image.ts → encryptFile): в личных чатах
  * сервер не видит ни содержимого, ни названия.
  */
+import { looksLikeVideo, videoMeta, type VideoMeta } from "./video";
+
 export const FILE_PREFIX = "FILE1:";
 /** Столько принимает сервер (и в чатах, и в Спутниках). */
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -16,6 +18,8 @@ export interface FileRef {
   /** Тип со слов отправителя — только для значка; скачиваем всегда как octet-stream. */
   mime: string;
   size: number;
+  /** Видео, которое браузер отправителя смог открыть: размеры, длительность, обложка. */
+  video?: VideoMeta;
 }
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -36,13 +40,16 @@ export function parseFile(payload: string): FileRef | null {
     ) {
       return null;
     }
-    return {
+    const ref: FileRef = {
       id: raw.id,
       key: raw.key,
       name: cleanFileName(raw.name),
       mime: typeof raw.mime === "string" ? raw.mime.slice(0, 127) : "",
       size: raw.size,
     };
+    const video = videoMeta(raw.video);
+    if (video) ref.video = video;
+    return ref;
   } catch {
     return null;
   }
@@ -56,8 +63,8 @@ export function cleanFileName(name: string): string {
   return (clean || "file").slice(0, 255);
 }
 
-export function filePreview(ref: { name: string }): string {
-  return `📎 ${ref.name}`;
+export function filePreview(ref: { name: string; mime?: string; video?: VideoMeta }): string {
+  return `${ref.video || looksLikeVideo(ref) ? "🎬" : "📎"} ${ref.name}`;
 }
 
 /** 1536 → «1,5 КБ». */

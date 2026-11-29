@@ -18,7 +18,8 @@ import {
   type ImageRef,
 } from "../attachments/image";
 import { MAX_SOURCE_BYTES, prepareImage } from "../attachments/compress";
-import { seedImageUrl, seedVoiceUrl } from "../attachments/cache";
+import { seedImageUrl, seedVideo, seedVoiceUrl } from "../attachments/cache";
+import { detectVideoMime, looksLikeVideo, probeVideo, type VideoMeta } from "../attachments/video";
 import { encodeVoice, parseVoice } from "../attachments/voice";
 import { cleanFileName, encodeFile, MAX_FILE_BYTES, parseFile } from "../attachments/file";
 import { encodeForward, unwrapForward } from "../chat/forward";
@@ -966,17 +967,40 @@ export const useChatStore = create<ChatState>((set, get) => {
     sendFile: async (chatId, file, replyToId, onProgress) => {
       if (file.size > MAX_FILE_BYTES) throw new AttachmentError("Файл больше 50 МБ — такой не отправить");
       if (file.size === 0) throw new AttachmentError("Файл пустой");
+      const name = cleanFileName(file.name);
+      const mime = file.type.slice(0, 127);
+      // Видео, которое открывается в этом браузере, — с размерами, длительностью и обложкой.
+      const probe = looksLikeVideo({ name, mime }) ? await probeVideo(file) : null;
       const bytes = new Uint8Array(await file.arrayBuffer());
       const { blob, key } = encryptFile(bytes);
       const { id } = await attachmentsApi.upload(chatId, blob, onProgress);
-      const payload = encodeFile({
-        id,
-        key,
-        name: cleanFileName(file.name),
-        mime: file.type.slice(0, 127),
-        size: bytes.length,
-      });
-      await get().sendMessage(chatId, payload, id, replyToId);
+      const ids = [id];
+      let video: VideoMeta | undefined;
+      if (probe) {
+        video = { w: probe.w, h: probe.h, dur: Math.round(probe.dur * 10) / 10 };
+        if (probe.thumb) {
+          try {
+            const sealed = encryptFile(probe.thumb.bytes);
+            const thumb = await attachmentsApi.upload(chatId, sealed.blob);
+            seedImageUrl(thumb.id, probe.thumb.bytes, "image/jpeg");
+            video.thumb = {
+              id: thumb.id,
+              key: sealed.key,
+              mime: "image/jpeg",
+              w: probe.thumb.w,
+              h: probe.thumb.h,
+              size: probe.thumb.bytes.length,
+            };
+            ids.push(thumb.id);
+          } catch {
+            // Без обложки видео всё равно откроется — карточкой файла.
+          }
+        }
+        const playable = detectVideoMime(bytes);
+        if (playable) seedVideo(id, file, playable);
+      }
+      const payload = encodeFile({ id, key, name, mime, size: bytes.length, ...(video ? { video } : {}) });
+      await get().sendMessage(chatId, payload, ids.length > 1 ? ids : id, replyToId);
     },
 
     editMessage: async (chatId, messageId, plaintext) => {
@@ -1084,11 +1108,29 @@ export const useChatStore = create<ChatState>((set, get) => {
         const { blob, key } = encryptFile(bytes);
         const { id } = await attachmentsApi.upload(targetChatId, blob);
         attachmentId = id;
+        // Обложка видео — тоже вложение исходного чата: переносим и её, а не вышло — пересылаем без неё.
+        const thumb = file?.video?.thumb;
+        let video = file?.video ? { ...file.video, thumb: undefined as ImageRef | undefined } : undefined;
+        if (thumb && video) {
+          try {
+            const thumbBytes = decryptFile(await attachmentsApi.download(message.chat_id, thumb.id), thumb.key);
+            if (thumbBytes) {
+              const sealed = encryptFile(thumbBytes);
+              const up = await attachmentsApi.upload(targetChatId, sealed.blob);
+              seedImageUrl(up.id, thumbBytes, thumb.mime);
+              video = { ...video, thumb: { ...thumb, id: up.id, key: sealed.key } };
+              attachmentId = [id, up.id];
+            }
+          } catch {
+            // без обложки
+          }
+          if (!video.thumb) delete video.thumb;
+        }
         if (image) {
           seedImageUrl(id, bytes, image.mime);
           body = encodeImage({ ...image, id, key });
         } else if (file) {
-          body = encodeFile({ ...file, id, key });
+          body = encodeFile({ ...file, id, key, ...(video ? { video } : {}) });
         } else {
           seedVoiceUrl(id, bytes, voice!.mime);
           body = encodeVoice({ ...voice!, id, key });

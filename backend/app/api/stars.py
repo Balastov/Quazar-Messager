@@ -25,7 +25,7 @@ from app.core.backgrounds import (
     save_background,
 )
 from app.core import doors
-from app.core import bots, markup, notify, presence, revisions, shares, star_assets, star_audit, star_files, workflows
+from app.core import bots, inbox, markup, notify, presence, revisions, shares, star_assets, star_audit, star_files, workflows
 from app.core import floors as floors_svc
 from app.core import voice
 from app.core import premium
@@ -49,7 +49,9 @@ from app.models.star import (
     StarMessageReaction,
     StarMessageRevision,
     StarTag,
+    StarThreadSubscription,
 )
+from app.models.inbox import InboxNotification
 from app.models.user import User
 from app.schemas.star import (
     CreateChannel,
@@ -1525,6 +1527,13 @@ async def _star_message(db: AsyncSession, star_id: str, channel_id: str, message
     return message
 
 
+async def thread_root(db: AsyncSession, star_id: str, channel_id: str, root_id: str) -> StarMessage:
+    root = await _star_message(db, star_id, channel_id, root_id)
+    if root.thread_id or root.kind == "system":
+        raise HTTPException(status_code=422, detail="Ветку можно начать только от обычного сообщения")
+    return root
+
+
 @router.get("/{star_id}/channels/{channel_id}/messages", response_model=list[StarMessageOut])
 async def list_messages(
     star_id: str,
@@ -1596,7 +1605,9 @@ async def send_message(
     await db.flush()
     if file:
         file.message_id = message.id
+    activity = await message_activity(db, star, channel, message)
     await db.commit()
+    await inbox.publish(db, activity)
     out = (await _messages_out(db, [(message, current_user)]))[0]
     await _broadcast(db, star_id, {"type": "star_message", "message": out.model_dump(mode="json")})
     if message.thread_id:
@@ -1641,9 +1652,7 @@ async def prepare_message(
     if body.ack_required and not (channel.announcement and is_admin and not body.thread_id):
         raise HTTPException(status_code=422, detail="Подтверждение — только для объявлений")
     if body.thread_id:
-        root = await _star_message(db, star_id, channel_id, body.thread_id)
-        if root.thread_id or root.kind == "system":
-            raise HTTPException(status_code=422, detail="Ветку можно начать только от обычного сообщения")
+        await thread_root(db, star_id, channel_id, body.thread_id)
     if check_slow_mode:
         await assert_slow_mode(db, channel, me)
     assert_clean_text(star, me, body.text)
@@ -1692,6 +1701,44 @@ async def _mentions(
         found.ids.update(uid for uid in names.values() if presence.status_of(uid) == presence.ONLINE)
     found.ids.discard(me.user_id)
     return sorted(found.ids), found.everyone and staff
+
+
+async def message_activity(
+    db: AsyncSession, star: Star, channel: StarChannel, message: StarMessage
+) -> list[InboxNotification]:
+    mentioned = set(message.mentions or [])
+    followers = set()
+    if message.thread_id:
+        followers.update((await db.scalars(
+            select(StarThreadSubscription.user_id).where(StarThreadSubscription.root_id == message.thread_id)
+        )).all())
+    wanted = (mentioned | followers) - {message.sender_id}
+    if not wanted and not message.mention_all:
+        return []
+
+    if channel.kind == "planet":
+        readers = await room_chat.audience(db, star, channel)
+        contexts = {star.id: readers if message.mention_all else readers & wanted}
+    else:
+        star_ids = await shares.audience_star_ids(db, channel.id, channel.star_id)
+        query = select(StarMember.star_id, StarMember.user_id).where(StarMember.star_id.in_(star_ids))
+        if not message.mention_all:
+            query = query.where(StarMember.user_id.in_(wanted))
+        contexts = {sid: set() for sid in star_ids}
+        for sid, uid in (await db.execute(query)).all():
+            contexts[sid].add(uid)
+
+    sent = {message.sender_id}
+    activity = []
+    for sid, users in contexts.items():
+        recipients = users - sent
+        sent.update(recipients)
+        mentions = recipients if message.mention_all else recipients & mentioned
+        data = {"star_id": sid, "channel_id": channel.id, "message_id": message.id, "thread_id": message.thread_id}
+        body = f"#{channel.name}" if channel.kind == "satellite" else ""
+        activity.extend(inbox.add(db, mentions, "mention", "Вас упомянули", body, data))
+        activity.extend(inbox.add(db, recipients - mentions, "thread_reply", "Новый ответ в ветке", body, data))
+    return activity
 
 
 async def _push_message(

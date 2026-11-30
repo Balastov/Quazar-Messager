@@ -16,11 +16,7 @@ def _now() -> datetime:
 
 
 class InboxNotification(Base):
-    """Уведомление в зелёном колокольчике: не теряется, пока его не откроют.
-
-    kind: booking_invite | booking_cancelled | booking_soon | booking_started.
-    data — куда вести по нажатию (star_id, channel_id, booking_id) и время встречи.
-    """
+    """Уведомление в «Активности». data содержит адрес встречи, канала или сообщения."""
 
     __tablename__ = "inbox_notifications"
     __table_args__ = (Index("ix_inbox_user_created", "user_id", "created_at"),)

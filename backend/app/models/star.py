@@ -237,6 +237,13 @@ class ScheduledStarMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class StarThreadSubscription(Base):
+    __tablename__ = "star_thread_subscriptions"
+
+    root_id: Mapped[str] = mapped_column(ForeignKey("star_messages.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+
+
 class StarMessageReaction(Base):
     """Реакция на сообщение Спутника — одна на человека."""
 

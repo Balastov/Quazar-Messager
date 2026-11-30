@@ -14,6 +14,9 @@ const ICON: Record<string, string> = {
   booking_started: "▶️",
   booking_busy: "⚠️",
   booking_changed: "✏️",
+  mention: "@",
+  thread_reply: "💬",
+  reminder: "⏰",
 };
 
 function ago(iso: string, now = Date.now()): string {
@@ -24,7 +27,7 @@ function ago(iso: string, now = Date.now()): string {
 }
 
 /**
- * Зелёный колокольчик: приглашения на встречи и их изменения, которые не теряются.
+ * Лента «Активность» в зелёном колокольчике.
  * side — в левом меню на компьютере, floating — круглая кнопка справа в шапке главных экранов на телефоне.
  */
 export default function InboxBell({ variant }: { variant: "side" | "floating" }) {
@@ -68,7 +71,7 @@ export default function InboxBell({ variant }: { variant: "side" | "floating" })
     };
   }, [open]);
 
-  const label = unread ? `Уведомления, непрочитанных: ${unread}` : "Уведомления";
+  const label = unread ? `Активность, непрочитанных: ${unread}` : "Активность";
   return (
     <>
       <button
@@ -84,7 +87,7 @@ export default function InboxBell({ variant }: { variant: "side" | "floating" })
         {unread > 0 && <span className={s.count} aria-hidden>{unread > 99 ? "99+" : unread}</span>}
       </button>
       {open && place && createPortal(
-        <div ref={panelRef} className={`${s.panel} ${variant === "floating" ? s.panelFloating : ""}`} style={place} role="dialog" aria-label="Уведомления">
+        <div ref={panelRef} className={`${s.panel} ${variant === "floating" ? s.panelFloating : ""}`} style={place} role="dialog" aria-label="Активность">
           <InboxPanel onDone={() => setOpen(false)} />
         </div>,
         document.body
@@ -98,40 +101,70 @@ function InboxPanel({ onDone }: { onDone: () => void }) {
   const unread = useInboxStore((st) => st.unread);
   const loaded = useInboxStore((st) => st.loaded);
   const hasMore = useInboxStore((st) => st.hasMore);
+  const onlyUnread = useInboxStore((st) => st.onlyUnread);
+  const canLoadMore = hasMore && (!onlyUnread || unread > 0);
   const { load, loadMore, open, markAllRead } = useInboxStore.getState();
   const [error, setError] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
-    if (!loaded) void load().catch(() => setError("Не удалось загрузить уведомления"));
-  }, [loaded, load]);
+    if (!useInboxStore.getState().loaded) {
+      void load().catch(() => setError("Не удалось загрузить активность"));
+    }
+  }, [load]);
 
-  const choose = (item: InboxItem) => {
-    onDone();
-    void open(item);
+  const changeFilter = (unreadOnly: boolean) => {
+    if (loaded && unreadOnly === onlyUnread) return;
+    setError(null);
+    void load(unreadOnly).catch(() => setError("Не удалось загрузить активность"));
+  };
+  const choose = async (item: InboxItem) => {
+    setError(null);
+    try {
+      await open(item);
+      onDone();
+    } catch {
+      setError("Не удалось открыть. Возможно, сообщение удалено или доступ изменился.");
+    }
+  };
+  const showMore = async () => {
+    setError(null);
+    setLoadingMore(true);
+    try {
+      await loadMore();
+    } catch {
+      setError("Не удалось загрузить предыдущие события");
+    } finally {
+      setLoadingMore(false);
+    }
   };
 
   return (
     <>
       <div className={s.head}>
-        <span className={s.title}>Уведомления</span>
+        <span className={s.title}>Активность</span>
         {unread > 0 && (
-          <button type="button" className={s.readAll} onClick={() => void markAllRead().catch(() => {})}>
+          <button type="button" className={s.readAll} onClick={() => void markAllRead().catch(() => setError("Не удалось отметить всё прочитанным"))}>
             Прочитать все
           </button>
         )}
       </div>
+      <div className={s.filters} role="group" aria-label="Фильтр активности">
+        <button type="button" aria-pressed={!onlyUnread} onClick={() => changeFilter(false)}>Все</button>
+        <button type="button" aria-pressed={onlyUnread} onClick={() => changeFilter(true)}>Непрочитанное</button>
+      </div>
       {/* Прокручивается только список — внутри отступов панели, а не вся панель: иначе полоса
           прокрутки заходит в скруглённые углы. Заголовок с «Прочитать все» остаётся на месте. */}
       <div className={s.scroll}>
-      {error && <div className={s.empty}>{error}</div>}
-      {!error && loaded && items.length === 0 && (
-        <div className={s.empty}>Здесь появятся приглашения на встречи, их отмены и напоминания.</div>
+      {error && <div role="alert" className={s.empty}>{error}</div>}
+      {!error && loaded && items.length === 0 && !canLoadMore && (
+        <div className={s.empty}>{onlyUnread ? "Нет непрочитанных событий" : "Здесь появятся упоминания, ответы в отслеживаемых ветках, напоминания и встречи."}</div>
       )}
       {!loaded && !error && <div className={s.empty}>Загрузка…</div>}
       <ul className={s.list}>
         {items.map((item) => (
           <li key={item.id}>
-            <button type="button" className={item.read_at ? s.item : `${s.item} ${s.unread}`} onClick={() => choose(item)}>
+            <button type="button" className={item.read_at ? s.item : `${s.item} ${s.unread}`} onClick={() => void choose(item)}>
               <span className={s.icon} aria-hidden>{ICON[item.kind] ?? "🔔"}</span>
               <span className={s.text}>
                 <span className={s.itemTitle}>{item.title}</span>
@@ -143,8 +176,8 @@ function InboxPanel({ onDone }: { onDone: () => void }) {
           </li>
         ))}
       </ul>
-      {hasMore && (
-        <button type="button" className={s.more} onClick={() => void loadMore().catch(() => {})}>
+      {canLoadMore && (
+        <button type="button" className={s.more} disabled={loadingMore} onClick={() => void showMore()}>
           Показать ещё
         </button>
       )}

@@ -5,7 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import select, update
+from sqlalchemy import select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import inbox
@@ -46,12 +46,21 @@ async def list_inbox(
     db: Db,
     before: datetime | None = None,
     limit: int = Query(30, ge=1, le=100),
+    before_id: str | None = None,
+    unread_only: bool = False,
 ):
     """Свежие первыми; before — для подгрузки более старых."""
     query = select(InboxNotification).where(InboxNotification.user_id == current_user.id)
     if before:
-        query = query.where(InboxNotification.created_at < before)
-    rows = (await db.execute(query.order_by(InboxNotification.created_at.desc()).limit(limit))).scalars().all()
+        if before_id:
+            query = query.where(tuple_(InboxNotification.created_at, InboxNotification.id) < (before, before_id))
+        else:
+            query = query.where(InboxNotification.created_at < before)
+    if unread_only:
+        query = query.where(InboxNotification.read_at.is_(None))
+    rows = (await db.execute(
+        query.order_by(InboxNotification.created_at.desc(), InboxNotification.id.desc()).limit(limit)
+    )).scalars().all()
     return InboxOut(
         items=[InboxItemOut(**inbox.out(r)) for r in rows],
         unread=await inbox.unread_count(db, current_user.id),

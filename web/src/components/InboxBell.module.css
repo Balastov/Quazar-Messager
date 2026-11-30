@@ -100,6 +100,28 @@
   color: var(--qz-text);
 }
 
+.filters {
+  display: flex;
+  gap: 4px;
+  padding: 0 4px 8px;
+}
+
+.filters button {
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 8px;
+  background: transparent;
+  color: var(--qz-text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: calc(13px * var(--qz-text-scale));
+}
+
+.filters button[aria-pressed="true"], .filters button:hover {
+  background: rgba(52, 211, 153, 0.12);
+  color: var(--qz-text);
+}
+
 .readAll,
 .more {
   border: none;

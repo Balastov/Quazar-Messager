@@ -128,6 +128,7 @@ async def send_due_star_scheduled(db: AsyncSession, now: datetime | None = None)
 
 
 async def fire_due_reminders(db: AsyncSession, now: datetime | None = None) -> int:
+    from app.core import inbox
     from app.core.push import send_push_to_user
     from app.ws.hub import manager
 
@@ -143,7 +144,14 @@ async def fire_due_reminders(db: AsyncSession, now: datetime | None = None) -> i
     if not due:
         return 0
     await db.execute(delete(MessageReminder).where(MessageReminder.id.in_([d[0] for d in due])))
+    activity = []
+    for _, user_id, chat_id, message_id in due:
+        activity.extend(inbox.add(
+            db, [user_id], "reminder", "Напоминание о сообщении", "",
+            {"chat_id": chat_id, "message_id": message_id},
+        ))
     await db.commit()
+    await inbox.publish(db, activity)
     for reminder_id, user_id, chat_id, message_id in due:
         await manager.send_to_user(
             user_id,

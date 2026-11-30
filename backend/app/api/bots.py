@@ -24,8 +24,9 @@ from app.api.stars import (
     _satellite,
     _star_message,
     bot_targets,
+    message_activity,
 )
-from app.core import bots, markup, notify, star_audit
+from app.core import bots, inbox, markup, notify, star_audit
 from app.core import stars as rules
 from app.core.database import get_db
 from app.core.deps import get_current_user
@@ -321,14 +322,17 @@ async def bot_send(channel_id: str, body: BotSend, bot: CurrentBot, db: Db):
     )
     bot.last_used_at = _now()
     db.add(message)
+    await db.flush()
+    star = await db.get(Star, bot.star_id)
+    activity = await message_activity(db, star, channel, message)
     await db.commit()
+    await inbox.publish(db, activity)
     out = (await _messages_out(db, [(message, None)]))[0]
     await _broadcast(db, bot.star_id, {"type": "star_message", "message": out.model_dump(mode="json")})
     if message.thread_id:
         from app.api.stars import thread_event
 
         await thread_event(db, bot.star_id, channel_id, message.thread_id)
-    star = await db.get(Star, bot.star_id)
     targets = await notify.star_push_targets(db, star, channel, message)
     notify.push_later(
         targets,

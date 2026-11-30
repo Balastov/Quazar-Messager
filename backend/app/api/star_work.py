@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +26,7 @@ from app.api.stars import (
     _user_out,
     assert_room_access,
     broadcast_member,
+    thread_root,
 )
 from app.core import floors as floors_svc
 from app.core import inbox, presence, recurrence, star_audit, work_hours
@@ -33,7 +34,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.push import send_push_to_user
 from app.core.stars import Perm
-from app.models.star import Star, StarBooking, StarBookingSeries, StarChannel, StarMember, StarMessage, StarMessageAck
+from app.models.star import Star, StarBooking, StarBookingSeries, StarChannel, StarMember, StarMessage, StarMessageAck, StarThreadSubscription
 from app.models.user import User
 from app.schemas.star import StarMessageOut, StarUserOut
 from app.core import pseudonyms
@@ -75,21 +76,54 @@ async def thread_messages(
     current_user: CurrentUser,
     db: Db,
     limit: int = Query(100, ge=1, le=200),
+    focus_id: str | None = None,
 ):
     """Корень ветки и ответы в ней (последние limit), по времени."""
     await _chat(db, star_id, channel_id, current_user.id)
     root = await _star_message(db, star_id, channel_id, root_id)
-    rows = (
-        await db.execute(
-            select(StarMessage, User)
-            .outerjoin(User, User.id == StarMessage.sender_id)
-            .where(StarMessage.thread_id == root_id)
-            .order_by(StarMessage.created_at.desc())
-            .limit(limit)
-        )
-    ).all()
+    query = (
+        select(StarMessage, User)
+        .outerjoin(User, User.id == StarMessage.sender_id)
+        .where(StarMessage.thread_id == root_id)
+    )
+    newest = query.order_by(StarMessage.created_at.desc(), StarMessage.id.desc())
+    rows = (await db.execute(newest.limit(limit))).all()
+    if focus_id and all(message.id != focus_id for message, _ in rows):
+        focus = await db.get(StarMessage, focus_id)
+        if focus and focus.thread_id == root_id:
+            # Переход из «Активности» может указывать на ответ старше последней страницы.
+            rows = (await db.execute(newest.where(
+                tuple_(StarMessage.created_at, StarMessage.id) <= (focus.created_at, focus.id)
+            ).limit(limit))).all()
     sender = (await db.execute(select(User).where(User.id == root.sender_id))).scalar_one_or_none()
-    return _as_star(await _messages_out(db, [(root, sender), *[(m, u) for m, u in reversed(rows)]], current_user.id, star_id=star_id), star_id)
+    messages = await _messages_out(db, [(root, sender), *reversed(rows)], current_user.id, star_id=star_id)
+    messages[0].thread_followed = await db.get(StarThreadSubscription, (root_id, current_user.id)) is not None
+    return _as_star(messages, star_id)
+
+
+class ThreadFollow(BaseModel):
+    followed: bool
+
+
+@router.put("/{star_id}/channels/{channel_id}/threads/{root_id}/subscription", response_model=ThreadFollow)
+async def set_thread_subscription(
+    star_id: str, channel_id: str, root_id: str, body: ThreadFollow, current_user: CurrentUser, db: Db
+):
+    await _chat(db, star_id, channel_id, current_user.id)
+    await thread_root(db, star_id, channel_id, root_id)
+    if body.followed:
+        await db.execute(insert(StarThreadSubscription).values(
+            root_id=root_id, user_id=current_user.id
+        ).on_conflict_do_nothing())
+    else:
+        await db.execute(delete(StarThreadSubscription).where(
+            StarThreadSubscription.root_id == root_id, StarThreadSubscription.user_id == current_user.id
+        ))
+    await db.commit()
+    await manager.send_to_user(current_user.id, {
+        "type": "star_thread_followed", "star_id": star_id, "root_id": root_id, "followed": body.followed,
+    })
+    return body
 
 
 # --- Объявления: «Ознакомлен(а)» -------------------------------------------------

@@ -11,6 +11,7 @@ from unittest import mock
 from sqlalchemy import update
 
 from app.api import pins as pins_api
+from app.api import inbox as inbox_api
 from app.api import search as search_api
 from app.api import star_bookmarks as bm
 from app.api import star_files as files_api
@@ -18,6 +19,7 @@ from app.api import star_notes as notes
 from app.api import star_play as play
 from app.api import star_shares as sh
 from app.api import stars as api
+from app.api import star_work as work
 from app.core.config import settings
 from app.models.star import StarShareInvite
 from app.schemas.star import CreateChannel, SendStarMessage, UpdateChannel
@@ -114,6 +116,21 @@ class StarSharesTest(StarsTestBase):
         self.assertEqual(got[self.uid("carol")]["star_id"], self.guest.id)
         self.assertEqual(got[self.uid("carol")]["message"]["star_id"], self.guest.id)
         self.assertEqual(got[self.uid("bob")]["star_id"], self.home.id)
+
+    async def test_activity_opens_shared_thread_through_the_readers_star(self):
+        await self.share()
+        root = await self.say(self.home.id, "Обсудим", user="alice")
+        await self.call(
+            work.set_thread_subscription, self.guest.id, self.sat.id, root.id,
+            work.ThreadFollow(followed=True), user="carol",
+        )
+        reply = await self.call(
+            api.send_message, self.home.id, self.sat.id, SendStarMessage(text="Ответ", thread_id=root.id), user="alice",
+        )
+        box = await self.call(inbox_api.list_inbox, user="carol", limit=30)
+        self.assertEqual(box.items[0].data, {
+            "star_id": self.guest.id, "channel_id": self.sat.id, "message_id": reply.id, "thread_id": root.id,
+        })
 
     async def test_guest_staff_are_members_here(self):
         await self.share()

@@ -7,8 +7,10 @@ from sqlalchemy import select, update
 
 from app.api import inbox as inbox_api
 from app.api import star_work as work
+from app.api import stars
 from app.core import inbox
 from app.models.inbox import InboxNotification
+from app.schemas.star import SendStarMessage
 from tests.stars_base import StarsTestBase
 
 
@@ -109,6 +111,32 @@ class InboxTest(StarsTestBase):
         await self.call(work.cancel_booking, self.star.id, booking.id, user="alice")
         self.assertEqual([i.kind for i in (await self.inbox("bob")).items], ["booking_cancelled", "booking_invite"])
         self.assertEqual((await self.inbox("alice")).items, [])
+
+    async def test_thread_follow_and_mention_share_one_entry_and_open_at_an_older_reply(self):
+        channel = next(c for c in self.star.channels if c.kind == "satellite")
+        route = (self.star.id, channel.id)
+        root = await self.call(stars.send_message, *route, SendStarMessage(text="Обсудим"), user="alice")
+        thread = (*route, root.id)
+        for _ in range(2):
+            await self.call(work.set_thread_subscription, *thread, work.ThreadFollow(followed=True), user="bob")
+        await self.expect_error(404, work.set_thread_subscription, *thread, work.ThreadFollow(followed=True), user="carol")
+        reply = await self.call(stars.send_message, *route, SendStarMessage(text="Привет @bob", thread_id=root.id), user="alice")
+        later = await self.call(stars.send_message, *route, SendStarMessage(text="Ещё ответ", thread_id=root.id), user="alice")
+        bob = await self.inbox("bob")
+        self.assertEqual([(i.kind, i.data["message_id"]) for i in bob.items], [("thread_reply", later.id), ("mention", reply.id)])
+        self.assertEqual(bob.items[1].data["thread_id"], root.id)
+        self.assertEqual((await self.inbox("alice")).items, [])
+        self.assertEqual((await self.inbox("admin")).items, [])
+        messages = await self.call(work.thread_messages, *thread, user="bob", limit=1, focus_id=reply.id)
+        self.assertEqual([m.id for m in messages], [root.id, reply.id])
+        self.assertTrue(messages[0].thread_followed)
+        await self.call(inbox_api.read_one, bob.items[0].id, user="bob")
+        unread = await self.call(inbox_api.list_inbox, user="bob", limit=1, unread_only=True)
+        self.assertEqual([i.id for i in unread.items], [bob.items[1].id])
+
+        await self.call(work.set_thread_subscription, *thread, work.ThreadFollow(followed=False), user="bob")
+        await self.call(stars.send_message, *route, SendStarMessage(text="После отписки", thread_id=root.id), user="alice")
+        self.assertEqual(len((await self.inbox("bob")).items), 2)
 
     def test_older_than_ten_calendar_days_is_counted_by_moscow_dates(self):
         # 26.11 в 02:00 по Москве (25.11 23:00 UTC): хранится всё с 16.11 00:00 по Москве.

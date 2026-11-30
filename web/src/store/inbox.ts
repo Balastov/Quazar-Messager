@@ -3,6 +3,7 @@ import { inboxApi, type InboxItem } from "../api/inbox";
 import { notifyInbox } from "../notifications/notify";
 import { socket } from "../ws/socket";
 import { useStarsStore } from "./stars";
+import { useUiStore } from "./ui";
 
 const PAGE = 30;
 
@@ -11,9 +12,10 @@ interface InboxState {
   unread: number;
   loaded: boolean;
   hasMore: boolean;
-  load: () => Promise<void>;
+  onlyUnread: boolean;
+  load: (onlyUnread?: boolean) => Promise<void>;
   loadMore: () => Promise<void>;
-  /** Открыть: отметить прочитанным и перейти в комнату брони. */
+  /** Отметить прочитанным и открыть встречу или сообщение. */
   open: (item: InboxItem) => Promise<void>;
   /** Из push/системного уведомления или всплывашки: известны только id и куда вести. */
   openLink: (link: { notificationId?: string | null; starId?: string | null; channelId?: string | null }) => Promise<void>;
@@ -24,25 +26,34 @@ interface InboxState {
 
 export const useInboxStore = create<InboxState>((set, get) => {
   let revision = 0;
+  let liveRevision = 0;
+  let cursor: InboxItem | undefined;
   const readLocally = (ids: string[] | null) => {
     const at = new Date().toISOString();
     set((s) => ({
-      items: s.items.map((i) => (!i.read_at && (ids === null || ids.includes(i.id)) ? { ...i, read_at: at } : i)),
+      items: s.items
+        .map((i) => (!i.read_at && (ids === null || ids.includes(i.id)) ? { ...i, read_at: at } : i))
+        .filter((i) => !s.onlyUnread || !i.read_at),
     }));
   };
 
   socket.on((event) => {
     if (event.type === "inbox_new") {
+      liveRevision++;
       const item = event.notification;
       set((s) => ({
-        items: s.items.some((i) => i.id === item.id) ? s.items : [item, ...s.items],
+        items: s.items.some((i) => i.id === item.id) || (s.onlyUnread && item.read_at) ? s.items : [item, ...s.items],
         unread: event.unread,
       }));
-      void notifyInbox({ id: item.id, kind: item.kind, title: item.title, body: item.body, starId: item.data.star_id, channelId: item.data.channel_id });
+      if (item.kind.startsWith("booking_")) {
+        void notifyInbox({ id: item.id, kind: item.kind, title: item.title, body: item.body, starId: item.data.star_id, channelId: item.data.channel_id });
+      }
     } else if (event.type === "inbox_read") {
+      liveRevision++;
       readLocally(event.ids);
       set({ unread: event.unread });
     } else if (event.type === "inbox_removed") {
+      liveRevision++;
       const gone = new Set(event.ids);
       set((s) => ({ items: s.items.filter((i) => !gone.has(i.id)), unread: event.unread }));
     }
@@ -57,20 +68,31 @@ export const useInboxStore = create<InboxState>((set, get) => {
     unread: 0,
     loaded: false,
     hasMore: false,
+    onlyUnread: false,
 
-    load: async () => {
+    load: async (onlyUnread = get().onlyUnread) => {
       const mine = ++revision;
-      const page = await inboxApi.list();
+      const live = liveRevision;
+      if (onlyUnread !== get().onlyUnread) {
+        cursor = undefined;
+        set({ onlyUnread, items: [], loaded: false, hasMore: false });
+      }
+      const page = await inboxApi.list(onlyUnread);
       if (mine !== revision) return;
+      if (live !== liveRevision) return get().load(onlyUnread);
+      cursor = page.items[page.items.length - 1];
       set({ items: page.items, unread: page.unread, loaded: true, hasMore: page.items.length >= PAGE });
     },
 
     loadMore: async () => {
-      const last = get().items[get().items.length - 1];
+      const last = cursor;
       if (!last || !get().hasMore) return;
       const mine = revision;
-      const page = await inboxApi.list(last.created_at);
-      if (mine !== revision) return;
+      const live = liveRevision;
+      const page = await inboxApi.list(get().onlyUnread, last);
+      if (mine !== revision || cursor !== last) return;
+      if (live !== liveRevision) return get().loadMore();
+      cursor = page.items[page.items.length - 1];
       set((s) => ({
         items: [...s.items, ...page.items.filter((i) => !s.items.some((x) => x.id === i.id))],
         unread: page.unread,
@@ -80,29 +102,48 @@ export const useInboxStore = create<InboxState>((set, get) => {
 
     markRead: async (id) => {
       const item = get().items.find((i) => i.id === id);
+      const mine = revision;
+      liveRevision++;
       if (item && !item.read_at) {
         readLocally([id]);
         set((s) => ({ unread: Math.max(0, s.unread - 1) }));
       }
       try {
         const { unread } = await inboxApi.read(id);
-        set({ unread });
+        if (mine === revision) set({ unread });
       } catch {
-        // Уже удалено или нет связи — счётчик поправит следующая загрузка.
+        if (mine === revision) void get().load().catch(() => {});
       }
     },
 
     markAllRead: async () => {
+      const mine = revision;
+      liveRevision++;
       readLocally(null);
       set({ unread: 0 });
-      const { unread } = await inboxApi.readAll();
-      set({ unread });
+      try {
+        const { unread } = await inboxApi.readAll();
+        if (mine === revision) set({ unread });
+      } catch (error) {
+        if (mine === revision) void get().load().catch(() => {});
+        throw error;
+      }
     },
 
     open: async (item) => {
       void get().markRead(item.id);
-      const { star_id, channel_id } = item.data;
-      if (star_id && channel_id) await useStarsStore.getState().openChannelLink(star_id, channel_id);
+      const { star_id, channel_id, chat_id, message_id, thread_id } = item.data;
+      if (chat_id && message_id) {
+        const { useChatStore } = await import("./chat");
+        const ui = useUiStore.getState();
+        ui.setTab("chats");
+        ui.setMobileChatOpen(true);
+        await useChatStore.getState().openMessage(chat_id, message_id);
+      } else if (star_id && channel_id && message_id) {
+        await useStarsStore.getState().jumpTo({ id: message_id, star_id, channel_id, thread_id });
+      } else if (star_id && channel_id) {
+        await useStarsStore.getState().openChannelLink(star_id, channel_id);
+      }
     },
 
     openLink: async ({ notificationId, starId, channelId }) => {
@@ -112,7 +153,8 @@ export const useInboxStore = create<InboxState>((set, get) => {
 
     reset: () => {
       revision++;
-      set({ items: [], unread: 0, loaded: false, hasMore: false });
+      cursor = undefined;
+      set({ items: [], unread: 0, loaded: false, hasMore: false, onlyUnread: false });
     },
   };
 });

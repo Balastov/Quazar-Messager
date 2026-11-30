@@ -2,6 +2,23 @@
 
 /* --- Ветки --- */
 
+.threadFollow {
+  min-width: max-content;
+  padding: 0 10px;
+  gap: 5px;
+  white-space: nowrap;
+  font-size: calc(12px * var(--qz-text-scale));
+}
+
+.threadFollow[data-following="true"] {
+  color: var(--qz-online);
+}
+
+.threadFollow:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 .threadSummary {
   margin-top: 6px;
   align-self: flex-start;

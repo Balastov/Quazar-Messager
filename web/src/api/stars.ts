@@ -598,6 +598,7 @@ export interface StarMessage {
   star_id: string;
   channel_id: string;
   thread_author_id?: string | null;
+  thread_followed?: boolean | null;
   sender: StarUser | null;
   text: string;
   created_at: string;
@@ -790,6 +791,7 @@ export type StarEvent =
       last_at: string | null;
       participants: string[];
     }
+  | { type: "star_thread_followed"; star_id: string; root_id: string; followed: boolean }
   | { type: "star_ack"; star_id: string; channel_id: string; message_id: string; ack_count: number }
   | { type: "star_work_hours"; star_id: string; enabled: boolean; schedule: WorkSchedule | null }
   | { type: "star_bookings"; star_id: string; channel_id: string }
@@ -1064,10 +1066,14 @@ export const starsApi = {
   /** Открыть гостевую ссылку под своим аккаунтом: Комната появится в приложении на срок ссылки. */
   claimGuestLink: (code: string) =>
     http.post<GuestClaim>(`/guest/${encodeURIComponent(code)}/claim`).then((r) => r.data),
-  thread: (starId: string, channelId: string, rootId: string) =>
+  thread: (starId: string, channelId: string, rootId: string, focusId?: string) =>
     http
-      .get<StarMessage[]>(`${base(starId)}/channels/${channelId}/threads/${rootId}`)
+      .get<StarMessage[]>(`${base(starId)}/channels/${channelId}/threads/${rootId}`, { params: { focus_id: focusId } })
       .then((r) => r.data),
+  followThread: (starId: string, channelId: string, rootId: string, followed: boolean) =>
+    http.put<{ followed: boolean }>(
+      `${base(starId)}/channels/${channelId}/threads/${rootId}/subscription`, { followed }
+    ).then((r) => r.data),
   ack: (starId: string, messageId: string) =>
     http.post<{ ack_count: number }>(`${base(starId)}/messages/${messageId}/ack`).then((r) => r.data),
   acks: (starId: string, messageId: string) =>

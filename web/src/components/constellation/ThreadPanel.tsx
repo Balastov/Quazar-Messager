@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Bell, BellOff } from "lucide-react";
 import type { StarAsset, StarDetail, StarMessage } from "../../api/stars";
 import { useAuthStore } from "../../store/auth";
 import { useStarsStore } from "../../store/stars";
@@ -37,6 +38,9 @@ export default function ThreadPanel({ detail, fullscreen = false }: Props) {
   const myId = useAuthStore((st) => st.user?.id);
   const thread = useStarsStore((st) => st.thread);
   const closeThread = useStarsStore((st) => st.closeThread);
+  const followThread = useStarsStore((st) => st.followThread);
+  const clearThreadFocus = useStarsStore((st) => st.clearThreadFocus);
+  const [followingBusy, setFollowingBusy] = useState(false);
   const sendThreadReply = useStarsStore((st) => st.sendThreadReply);
   const sendFile = useStarsStore((st) => st.sendFile);
   const editMessage = useStarsStore((st) => st.editMessage);
@@ -76,13 +80,32 @@ export default function ThreadPanel({ detail, fullscreen = false }: Props) {
 
   useLayoutEffect(() => {
     const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el && !thread?.focusId) el.scrollTop = el.scrollHeight;
   }, [lastId]);
+
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (thread?.loading || !thread?.focusId || !el?.getClientRects().length) return;
+    if (!revealMessage(el, thread.focusId)) el.scrollTop = el.scrollHeight;
+    clearThreadFocus(thread.focusId);
+  }, [thread?.focusId, thread?.loading, clearThreadFocus]);
 
   if (!thread) return null;
   const channel = detail.channels.find((c) => c.id === thread.channelId);
   const [root, ...replies] = messages;
   const me = detail.members.find((mb) => mb.user.id === myId);
+  const followLabel = thread.following ? "Отписаться от ветки" : "Следить за веткой";
+  const toggleFollowing = async () => {
+    setFollowingBusy(true);
+    setError(null);
+    try {
+      await followThread(!thread.following);
+    } catch (err) {
+      setError(apiError(err, "Не удалось изменить подписку на ветку"));
+    } finally {
+      setFollowingBusy(false);
+    }
+  };
   const timedOut = me?.timeout_until && Date.parse(me.timeout_until) > Date.now() ? me.timeout_until : null;
 
   const nameOf = (userId: string) =>
@@ -203,6 +226,12 @@ export default function ThreadPanel({ detail, fullscreen = false }: Props) {
           <span className={s.channelTitleName}>Ветка</span>
           <span className={s.channelTitleSub}>{channel ? `в «${channel.name}»` : ""}</span>
         </div>
+        <button type="button" className={`${s.iconBtn} ${w.threadFollow}`} onClick={() => void toggleFollowing()}
+          disabled={thread.loading || followingBusy || thread.following === null}
+          aria-label={followLabel} title={followLabel} data-following={thread.following || undefined}>
+          {thread.following ? <BellOff size={17} /> : <Bell size={17} />}
+          <span>{thread.following ? "Отписаться" : "Следить"}</span>
+        </button>
         {!fullscreen && (
           <button type="button" className={s.iconBtn} onClick={closeThread} aria-label="Закрыть ветку" title="Закрыть ветку">
             ✕

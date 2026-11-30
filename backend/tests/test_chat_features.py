@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api import attachments as attachments_api
 from app.api import chats as chats_api
+from app.api import inbox as inbox_api
 from app.api import later as later_api
 from app.api import messages as api
 from app.api import moderation as moderation_api
@@ -466,6 +467,10 @@ class ChatFeaturesTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(self.pushes[0][0], self.uid("alice"))
         self.assertNotIn("молоко", str(self.pushes[0][1]))
+        box = await self.call(inbox_api.list_inbox, user="alice", limit=30)
+        self.assertEqual([(i.kind, i.body, i.data) for i in box.items], [
+            ("reminder", "", {"chat_id": self.chat.id, "message_id": msg.id}),
+        ])
         async with self.Session() as db:
             self.assertEqual((await db.execute(select(MessageReminder))).scalars().all(), [])
 

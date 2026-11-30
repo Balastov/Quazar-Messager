@@ -7,7 +7,12 @@ vi.mock("../../api/inbox", () => ({inboxApi: api}));
 const notifyInbox = vi.hoisted(() => vi.fn());
 vi.mock("../../notifications/notify", () => ({notifyInbox}));
 const openChannelLink = vi.hoisted(() => vi.fn());
-vi.mock("../stars", () => ({useStarsStore: {getState: () => ({openChannelLink})}}));
+const jumpTo = vi.hoisted(() => vi.fn());
+vi.mock("../stars", () => ({useStarsStore: {getState: () => ({openChannelLink, jumpTo})}}));
+const openMessage = vi.hoisted(() => vi.fn());
+vi.mock("../chat", () => ({useChatStore: {getState: () => ({openMessage})}}));
+const chatUi = vi.hoisted(() => ({ setTab: vi.fn(), setMobileChatOpen: vi.fn() }));
+vi.mock("../ui", () => ({useUiStore: {getState: () => chatUi}}));
 const {useInboxStore} = await import("../inbox");
 
 const item = (id: string, read = false) => ({
@@ -60,4 +65,36 @@ it("drops notifications the server cleaned up after ten days", async () => {
   emit({type: "inbox_removed", ids: ["a"], unread: 1});
   expect(useInboxStore.getState().items.map((i) => i.id)).toEqual(["b"]);
   expect(useInboxStore.getState().unread).toBe(1);
+});
+
+it("opens the exact reply in a thread without a duplicate toast", async () => {
+  const reply = { ...item("reply-event"), kind: "thread_reply",
+    data: { star_id: "guest-star", channel_id: "shared-channel", message_id: "reply", thread_id: "root" } };
+  emit({ type: "inbox_new", notification: reply, unread: 1 });
+  api.read.mockResolvedValue({ unread: 0 });
+  await useInboxStore.getState().open(reply);
+  expect(jumpTo).toHaveBeenCalledWith({ id: "reply", star_id: "guest-star", channel_id: "shared-channel", thread_id: "root" });
+  expect(notifyInbox).not.toHaveBeenCalled();
+});
+
+it("opens a personal reminder at the original message", async () => {
+  const reminder = { ...item("reminder-event"), kind: "reminder",
+    data: { chat_id: "chat", message_id: "message" } };
+  api.read.mockResolvedValue({ unread: 0 });
+  await useInboxStore.getState().open(reminder);
+  expect(chatUi.setTab).toHaveBeenCalledWith("chats");
+  expect(chatUi.setMobileChatOpen).toHaveBeenCalledWith(true);
+  expect(openMessage).toHaveBeenCalledWith("chat", "message");
+});
+
+it("paginates unread events even when the last visible item was read elsewhere", async () => {
+  const items = Array.from({ length: 30 }, (_, i) => item(String(i)));
+  api.list.mockResolvedValueOnce({ items, unread: 31 });
+  await useInboxStore.getState().load(true);
+  emit({ type: "inbox_read", ids: ["29"], unread: 30 });
+  expect(useInboxStore.getState().items).toHaveLength(29);
+  api.list.mockResolvedValueOnce({ items: [item("older")], unread: 30 });
+  await useInboxStore.getState().loadMore();
+  expect(api.list).toHaveBeenLastCalledWith(true, items[29]);
+  expect(useInboxStore.getState().items).toContainEqual(item("older"));
 });

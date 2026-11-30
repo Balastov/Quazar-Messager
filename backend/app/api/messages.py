@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import attachments as attachment_files
-from app.core import revisions, support, notify
+from app.core import inbox, revisions, support, notify
 from app.core.blocks import block_state, direct_peer
 from app.core.database import get_db
 from app.core.deps import get_current_user
@@ -211,9 +211,20 @@ async def deliver(
             attachment.message_id = message.id
     if hidden_for:
         db.add(HiddenMessage(user_id=hidden_for, message_id=message.id))
+    mention_targets = set()
+    if chat.type == "group":
+        message.mention_user_ids = await notify.group_mention_ids(db, chat.id, payload, sender_id)
+        mention_targets.update(message.mention_user_ids)
+    elif peer and not hidden_for and peer in (notification_mentions or []):
+        mention_targets.add(peer)
+    activity = inbox.add(
+        db, mention_targets, "mention", "Вас упомянули", "",
+        {"chat_id": chat.id, "message_id": message.id},
+    )
     await db.commit()
     await db.refresh(message)
 
+    await inbox.publish(db, activity)
     await publish_message(db, chat, message, reply_to=reply_to, notification_mentions=notification_mentions, hidden_for=hidden_for)
     if chat.type == "support" and from_person and not card:
         await support.on_user_message(db, chat, message, reply_to)

@@ -65,8 +65,8 @@ async def post(
     """Написать от имени сценария в его Спутник (канал удалили или не Спутник — молча ничего).
 
     not_mention — кого не считать упомянутым (автор формы: «от @он» — подпись, а не зов)."""
-    from app.api.stars import _broadcast, _messages_out, bot_targets
-    from app.core import bots, markup, notify
+    from app.api.stars import _broadcast, _messages_out, bot_targets, message_activity
+    from app.core import bots, inbox, markup, notify
 
     channel = await db.get(StarChannel, workflow.channel_id)
     star = await db.get(Star, workflow.star_id)
@@ -97,7 +97,10 @@ async def post(
     )
     db.add(message)
     workflow.last_run_at = datetime.now(timezone.utc)
+    await db.flush()
+    activity = await message_activity(db, star, channel, message)
     await db.commit()
+    await inbox.publish(db, activity)
     out = (await _messages_out(db, [(message, None)]))[0]
     await _broadcast(db, star.id, {"type": "star_message", "message": out.model_dump(mode="json")})
     targets = await notify.star_push_targets(db, star, channel, message)

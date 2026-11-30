@@ -117,7 +117,11 @@ export interface OpenThread {
   rootId: string;
   messages: StarMessage[];
   loading: boolean;
+  following: boolean | null;
+  focusId?: string;
 }
+
+type MessageTarget = Pick<StarMessage, "id" | "star_id" | "channel_id" | "thread_id">;
 
 interface StarsState {
   loaded: boolean;
@@ -183,7 +187,7 @@ interface StarsState {
   loadBookmarks: (starId: string, channelId: string) => Promise<void>;
   pinMessage: (message: StarMessage, pinned: boolean) => Promise<void>;
   /** Открыть Спутник (или ветку) и прокрутить к сообщению; догружает историю. */
-  jumpTo: (message: Pick<StarMessage, "id" | "star_id" | "channel_id" | "thread_id">) => Promise<void>;
+  jumpTo: (message: MessageTarget) => Promise<void>;
   clearReveal: () => void;
   /** Файл в открытый Спутник (или в открытую ветку). onProgress — доля загрузки 0…1. */
   sendFile: (file: File, opts?: { caption?: string; inThread?: boolean; onProgress?: (share: number) => void }) => Promise<void>;
@@ -193,7 +197,9 @@ interface StarsState {
   clearMapFocus: () => void;
   /** Из уведомления: открыть Звезду на этом Спутнике. */
   openChannelLink: (starId: string, channelId: string) => Promise<void>;
-  openThread: (root: StarMessage) => Promise<void>;
+  openThread: (source: StarMessage | MessageTarget) => Promise<void>;
+  followThread: (followed: boolean) => Promise<void>;
+  clearThreadFocus: (messageId: string) => void;
   closeThread: () => void;
   sendThreadReply: (text: string) => Promise<void>;
   /** «Ознакомлен(а)» под объявлением. */
@@ -325,6 +331,7 @@ export function hasRoomChat(channel: Pick<StarChannel, "kind" | "room_kind"> | u
 }
 
 export const useStarsStore = create<StarsState>((set, get) => {
+  let threadRequest = 0;
   const myId = () => useAuthStore.getState().user?.id ?? null;
 
   /** Лента канала с начала. Ошибку чата комнаты запоминаем для панели, Спутника — бросаем дальше. */
@@ -720,6 +727,10 @@ export const useStarsStore = create<StarsState>((set, get) => {
           )
         );
         break;
+      case "star_thread_followed":
+        set((s) => s.thread?.rootId === event.root_id
+          ? { thread: { ...s.thread, following: event.followed } } : {});
+        break;
       case "star_ack":
         patchMessages(event.channel_id, (list) =>
           list.map((m) => (m.id === event.message_id ? { ...m, ack_count: event.ack_count } : m))
@@ -1042,9 +1053,7 @@ export const useStarsStore = create<StarsState>((set, get) => {
       const target = get().details[message.star_id]?.channels.find((c) => c.id === message.channel_id);
       if (hasRoomChat(target) && !get().roomChatOpen) get().setRoomChatOpen(true);
       if (message.thread_id) {
-        // Ответ в ветке — открываем ветку его корня.
-        // Передаём сам ответ: openThread откроет ветку его корня и загрузит её целиком.
-        await get().openThread(message as StarMessage);
+        await get().openThread(message);
         return;
       }
       for (let i = 0; i < 40; i++) {
@@ -1091,34 +1100,60 @@ export const useStarsStore = create<StarsState>((set, get) => {
       await get().selectChannel(channelId);
     },
 
-    openThread: async (root) => {
-      const target = root.thread_id ?? root.id;
-      if (get().thread?.rootId === target) return;
+    openThread: async (source) => {
+      const target = source.thread_id ?? source.id;
+      const focusId = source.thread_id ? source.id : undefined;
+      const current = get().thread;
+      if (current?.rootId === target && current.starId === source.star_id) {
+        if (!focusId) return;
+        if (current.messages.some((m) => m.id === focusId)) {
+          set({ thread: { ...current, focusId } });
+          return;
+        }
+      }
+      const request = ++threadRequest;
       set({
         thread: {
-          starId: root.star_id,
-          channelId: root.channel_id,
+          starId: source.star_id,
+          channelId: source.channel_id,
           rootId: target,
-          messages: target === root.id ? [root] : [],
+          messages: target === source.id && "text" in source ? [source] : [],
           loading: true,
+          following: null,
+          focusId,
         },
       });
       try {
-        const loaded = await starsApi.thread(root.star_id, root.channel_id, target);
+        const loaded = await starsApi.thread(source.star_id, source.channel_id, target, focusId);
         set((s) => {
-          if (s.thread?.rootId !== target) return {};
+          if (request !== threadRequest || s.thread?.rootId !== target) return {};
           // Пока грузили, могли прийти новые ответы — их не теряем.
           const known = new Set(loaded.map((m) => m.id));
           const fresh = s.thread.messages.filter((m) => !known.has(m.id) && m.id !== target);
-          return { thread: { ...s.thread, messages: [...loaded, ...fresh], loading: false } };
+          return { thread: {
+            ...s.thread, messages: [...loaded, ...fresh], loading: false,
+            following: s.thread.following ?? loaded[0]?.thread_followed ?? false,
+          } };
         });
       } catch (err) {
-        set((s) => (s.thread?.rootId === target ? { thread: null } : {}));
+        if (request !== threadRequest || get().thread?.rootId !== target) return;
+        set({ thread: null });
         throw err;
       }
     },
 
     closeThread: () => set({ thread: null }),
+
+    followThread: async (followed) => {
+      const thread = get().thread;
+      if (!thread) return;
+      const result = await starsApi.followThread(thread.starId, thread.channelId, thread.rootId, followed);
+      set((s) => s.thread?.rootId === thread.rootId
+        ? { thread: { ...s.thread, following: result.followed } } : {});
+    },
+
+    clearThreadFocus: (messageId) => set((s) => s.thread?.focusId === messageId
+      ? { thread: { ...s.thread, focusId: undefined } } : {}),
 
     sendThreadReply: async (text) => {
       const thread = get().thread;

@@ -23,6 +23,7 @@ from app.models.recording import RoomRecording
 from app.models.contact import ContactSync, UserContact
 from app.models.notify import NotifySetting
 from app.models.inbox import InboxNotification
+from app.models.star_task import StarTask
 from app.models.pin import ChatPin, StarPin
 from app.models.star import (
     ScheduledStarMessage,
@@ -100,6 +101,7 @@ __all__ = [
     "StarLfgMember",
     "StarAsset",
     "StarMessageAck",
+    "StarTask",
     "StarThreadSubscription",
     "StarBooking",
     "StarBookingSeries",

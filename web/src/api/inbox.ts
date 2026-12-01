@@ -11,7 +11,9 @@ export type InboxKind =
   | "booking_busy"
   | "mention"
   | "thread_reply"
-  | "reminder";
+  | "reminder"
+  | "task_assigned"
+  | "task_due";
 
 /** Уведомление зелёного колокольчика. */
 export interface InboxItem {
@@ -21,7 +23,7 @@ export interface InboxItem {
   body: string;
   data: {
     star_id?: string; channel_id?: string; booking_id?: string; title?: string; starts_at?: string; ends_at?: string;
-    chat_id?: string; message_id?: string; thread_id?: string | null;
+    chat_id?: string; message_id?: string; thread_id?: string | null; task_id?: string;
   };
   created_at: string;
   read_at: string | null;

@@ -8,7 +8,8 @@ const notifyInbox = vi.hoisted(() => vi.fn());
 vi.mock("../../notifications/notify", () => ({notifyInbox}));
 const openChannelLink = vi.hoisted(() => vi.fn());
 const jumpTo = vi.hoisted(() => vi.fn());
-vi.mock("../stars", () => ({useStarsStore: {getState: () => ({openChannelLink, jumpTo})}}));
+const openTasks = vi.hoisted(() => vi.fn());
+vi.mock("../stars", () => ({useStarsStore: {getState: () => ({openChannelLink, jumpTo, openTasks})}}));
 const openMessage = vi.hoisted(() => vi.fn());
 vi.mock("../chat", () => ({useChatStore: {getState: () => ({openMessage})}}));
 const chatUi = vi.hoisted(() => ({ setTab: vi.fn(), setMobileChatOpen: vi.fn() }));
@@ -85,6 +86,15 @@ it("opens a personal reminder at the original message", async () => {
   expect(chatUi.setTab).toHaveBeenCalledWith("chats");
   expect(chatUi.setMobileChatOpen).toHaveBeenCalledWith(true);
   expect(openMessage).toHaveBeenCalledWith("chat", "message");
+});
+
+it("opens the task that was assigned rather than its source channel", async () => {
+  const task = { ...item("task-event"), kind: "task_assigned",
+    data: { star_id: "work-star", task_id: "task-1" } };
+  api.read.mockResolvedValue({ unread: 0 });
+  await useInboxStore.getState().open(task);
+  expect(openTasks).toHaveBeenCalledWith("work-star", "task-1");
+  expect(openChannelLink).not.toHaveBeenCalled();
 });
 
 it("paginates unread events even when the last visible item was read elsewhere", async () => {

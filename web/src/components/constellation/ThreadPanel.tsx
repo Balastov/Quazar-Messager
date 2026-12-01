@@ -22,6 +22,7 @@ import s from "./Constellation.module.css";
 import g from "./Gaming.module.css";
 import w from "./Work.module.css";
 import { displayName } from "../../utils/profile";
+import { canCreateFromMessage } from "./StarTaskDialog";
 
 const NO_ASSETS: StarAsset[] = [];
 
@@ -29,10 +30,11 @@ interface Props {
   detail: StarDetail;
   /** На телефоне — на весь экран, со стрелкой «назад». */
   fullscreen?: boolean;
+  onCreateTask?: (message: StarMessage) => void;
 }
 
 /** Ветка обсуждения под сообщением Спутника: корень сверху, ответы ниже, своё поле ввода. */
-export default function ThreadPanel({ detail, fullscreen = false }: Props) {
+export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }: Props) {
   const compactComposer = useCompactComposer();
   const [toolsAt, setToolsAt] = useState<{ x: number; y: number } | null>(null);
   const myId = useAuthStore((st) => st.user?.id);
@@ -128,6 +130,9 @@ export default function ThreadPanel({ detail, fullscreen = false }: Props) {
 
   const actions = (msg: StarMessage): MenuAction[] => {
     const list: MenuAction[] = [];
+    if (onCreateTask && !timedOut && canCreateFromMessage(detail, channel, msg)) {
+      list.push({ label: "Создать задачу", onClick: () => onCreateTask(msg) });
+    }
     if (msg.sender?.id === myId && editable(msg) && msg.id !== root?.id) {
       list.push({
         label: "Изменить",

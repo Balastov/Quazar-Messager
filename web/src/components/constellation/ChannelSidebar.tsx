@@ -1,5 +1,6 @@
 import UnreadBadge from "../chat/UnreadBadge";
 import { useState } from "react";
+import { ListTodo } from "lucide-react";
 import type { ChannelKind, StarChannel, StarDetail } from "../../api/stars";
 import { useDoorsStore } from "../../store/doors";
 import { sortChannels, useStarsStore } from "../../store/stars";
@@ -28,6 +29,8 @@ interface Props {
   /** Открыт раздел «Файлы». */
   filesActive?: boolean;
   onOpenFiles: () => void;
+  tasksActive?: boolean;
+  onOpenTasks?: () => void;
   onOpenChannel: (channel: StarChannel) => void;
   onAddChannel: (kind: ChannelKind) => void;
   /** Добавить комнату на этаж (Звёзды «Работа»). */
@@ -51,6 +54,8 @@ export default function ChannelSidebar({
   onOpenMap,
   filesActive = false,
   onOpenFiles,
+  tasksActive = false,
+  onOpenTasks,
   onToggleMembers,
   membersOpen,
 }: Props) {
@@ -94,7 +99,7 @@ export default function ChannelSidebar({
       <div key={c.id}>
         <button
           type="button"
-          className={c.id === activeChannelId && !mapActive && !filesActive ? s.channelActive : s.channel}
+          className={c.id === activeChannelId && !mapActive && !filesActive && !tasksActive ? s.channelActive : s.channel}
           onClick={() => onOpenChannel(c)}
           onDoubleClick={
             kind === "planet"
@@ -195,7 +200,7 @@ export default function ChannelSidebar({
       const people = onFloor.reduce((n, c) => n + (detail.voice?.[c.id]?.length ?? 0), 0);
       const unreadCount = onFloor.reduce((n, c) => n + (unread[c.id]?.count ?? 0), 0);
       // В свёрнутом этаже оставляем открытую сейчас комнату — чтобы не терять, где ты.
-      const shown = open ? onFloor : onFloor.filter((c) => c.id === activeChannelId && !mapActive && !filesActive);
+      const shown = open ? onFloor : onFloor.filter((c) => c.id === activeChannelId && !mapActive && !filesActive && !tasksActive);
       return (
         <div key={floor.id} className={s.floor}>
           <div className={s.floorHeader}>
@@ -367,6 +372,13 @@ export default function ChannelSidebar({
               <span aria-hidden>📁</span>
               <span className={s.channelName}>Файлы</span>
             </button>
+            {onOpenTasks && (
+              <button type="button" className={tasksActive ? s.channelActive : s.channel}
+                aria-current={tasksActive ? "page" : undefined} onClick={onOpenTasks}>
+                <ListTodo size={17} aria-hidden />
+                <span className={s.channelName}>Задачи</span>
+              </button>
+            )}
           </>
         )}
         {detail.kind === "work" && onOpenMap && (

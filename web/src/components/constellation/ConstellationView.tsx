@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import InboxBell from "../InboxBell";
-import type { ChannelKind, StarChannel } from "../../api/stars";
+import type { ChannelKind, StarChannel, StarMessage } from "../../api/stars";
 import { useDoorsStore } from "../../store/doors";
 import { mentionsForStar, unreadForStar, useStarsStore } from "../../store/stars";
 import UnreadBadge from "../chat/UnreadBadge";
 import SwipeBack from "../../navigation/SwipeBack";
 import StarFilesView from "./StarFilesView";
+import StarTaskDialog from "./StarTaskDialog";
+import StarTasksView from "./StarTasksView";
 import { IconConstellation } from "../icons";
 import ChannelDialog from "./ChannelDialog";
 import ChannelSidebar from "./ChannelSidebar";
@@ -25,6 +27,14 @@ import { useUiStore } from "../../store/ui";
 import { StarProfiles } from "./StarProfiles";
 
 type ChannelDialogState = { kind: ChannelKind; channel?: StarChannel; floorId?: string } | null;
+
+const mobileWidth = "(max-width: 767px)";
+const onMobile = () => window.matchMedia(mobileWidth).matches;
+function subscribeViewport(change: () => void) {
+  const media = window.matchMedia(mobileWidth);
+  media.addEventListener("change", change);
+  return () => media.removeEventListener("change", change);
+}
 
 export default function ConstellationView() {
   const loaded = useStarsStore((st) => st.loaded);
@@ -47,6 +57,9 @@ export default function ConstellationView() {
   const dismissNotice = useStarsStore((st) => st.dismissNotice);
   const viewByStar = useStarsStore((st) => st.viewByStar);
   const setView = useStarsStore((st) => st.setView);
+  const openTasks = useStarsStore((st) => st.openTasks);
+  const closeTask = useStarsStore((st) => st.closeTask);
+  const taskFocus = useStarsStore((st) => st.taskFocus);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
@@ -54,9 +67,11 @@ export default function ConstellationView() {
   const membersOpen = useUiStore((st) => st.starMembersOpen);
   const setMembersOpen = useUiStore((st) => st.setStarMembersOpen);
   const [mobileMembers, setMobileMembers] = useState(false);
-  const isMobile = () => window.matchMedia("(max-width: 767px)").matches;
+  const mobile = useSyncExternalStore(subscribeViewport, onMobile);
   const [channelDialog, setChannelDialog] = useState<ChannelDialogState>(null);
   const [loadError, setLoadError] = useState(false);
+  const [taskDraft, setTaskDraft] = useState<{ starId: string; source?: StarMessage } | null>(null);
+  const [taskRevision, setTaskRevision] = useState(0);
 
   useEffect(() => {
     if (loaded) return;
@@ -104,6 +119,12 @@ export default function ConstellationView() {
       ? (detail.channels.find((c) => c.id === voiceChannelId) ?? null)
       : null;
   const filesOpen = !!detail && view === "files";
+  const tasksOpen = !!detail && detail.kind === "work" && detail.my_role !== "visitor" && view === "tasks";
+  const focusedTask = tasksOpen && taskFocus?.starId === detail?.id ? taskFocus?.taskId : undefined;
+  const currentTaskDraft = taskDraft?.starId === detail?.id ? taskDraft : null;
+  const openTaskDraft = (source?: StarMessage) => {
+    if (detail) setTaskDraft({ starId: detail.id, source });
+  };
   const setMapOpen = (open: boolean) => {
     if (detail) setView(detail.id, open ? "map" : "channel");
   };
@@ -115,6 +136,10 @@ export default function ConstellationView() {
   };
 
   const renderContent = (onBack?: () => void) => {
+    if (detail && tasksOpen) {
+      return <StarTasksView key={detail.id} detail={detail} revision={taskRevision} onBack={onBack}
+        onCreate={() => openTaskDraft()} onSelect={(id) => void openTasks(detail.id, id)} />;
+    }
     if (detail && filesOpen) {
       return <StarFilesView detail={detail} onBack={onBack} onOpenChannel={openChannel} />;
     }
@@ -146,6 +171,7 @@ export default function ConstellationView() {
         channel={channel}
         onBack={onBack}
         onEdit={() => setChannelDialog({ kind: "satellite", channel })}
+        onCreateTask={openTaskDraft}
       />
     ) : (
       <PlanetView
@@ -237,6 +263,8 @@ export default function ConstellationView() {
             activeChannelId={channelId}
             mapActive={mapOpen}
             filesActive={filesOpen}
+            tasksActive={tasksOpen}
+            onOpenTasks={detail.kind === "work" ? () => void openTasks(detail.id) : undefined}
             onOpenMap={() => {
               setMapOpen(true);
               setMobileChannelOpen(true);
@@ -251,12 +279,12 @@ export default function ConstellationView() {
             onEditChannel={(c) => setChannelDialog({ kind: c.kind, channel: c })}
             onOpenSettings={(tab) => setSettingsTab(tab ?? "general")}
             membersOpen={membersOpen}
-            onToggleMembers={() => (isMobile() ? setMobileMembers(true) : setMembersOpen(!membersOpen))}
+            onToggleMembers={() => (mobile ? setMobileMembers(true) : setMembersOpen(!membersOpen))}
           />
-          <section className={s.content}>{renderContent()}</section>
+          <section className={s.content}>{(!tasksOpen || !mobile) && renderContent()}</section>
           {threadOpen && (
             <div className={w.threadColumn}>
-              <ThreadPanel detail={detail} />
+              <ThreadPanel detail={detail} onCreateTask={openTaskDraft} />
             </div>
           )}
           {membersOpen && !threadOpen && detail.my_role !== "visitor" && (
@@ -265,14 +293,14 @@ export default function ConstellationView() {
             </div>
           )}
           {mobileChannelOpen && (
-            <SwipeBack className={s.mobileContent} screenId={channelId} onBack={() => setMobileChannelOpen(false)}>
-              {renderContent(() => setMobileChannelOpen(false))}
+            <SwipeBack className={s.mobileContent} screenId={tasksOpen ? "tasks" : channelId} onBack={() => setMobileChannelOpen(false)}>
+              {(!tasksOpen || mobile) && renderContent(() => setMobileChannelOpen(false))}
             </SwipeBack>
           )}
           {/* После экрана канала — чтобы оказаться поверх него. */}
           {threadOpen && (
             <SwipeBack className={s.mobileContent} screenId={threadId} onBack={closeThread}>
-              <ThreadPanel detail={detail} fullscreen />
+              <ThreadPanel detail={detail} fullscreen onCreateTask={openTaskDraft} />
             </SwipeBack>
           )}
           {mobileMembers && (
@@ -325,6 +353,24 @@ export default function ConstellationView() {
           members={detail.members}
           starId={detail.id}
           onClose={() => setChannelDialog(null)}
+        />
+      )}
+      {detail && (focusedTask || currentTaskDraft) && (
+        <StarTaskDialog
+          key={focusedTask ?? currentTaskDraft?.source?.id ?? "new-task"}
+          detail={detail}
+          taskId={focusedTask}
+          source={currentTaskDraft?.source}
+          onClose={() => {
+            setTaskDraft(null);
+            closeTask();
+          }}
+          onSaved={(task) => {
+            setTaskDraft(null);
+            setTaskRevision((value) => value + 1);
+            if (focusedTask) closeTask();
+            else void openTasks(detail.id, task.id);
+          }}
         />
       )}
       {notice && (

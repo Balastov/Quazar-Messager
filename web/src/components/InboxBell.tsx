@@ -17,6 +17,8 @@ const ICON: Record<string, string> = {
   mention: "@",
   thread_reply: "💬",
   reminder: "⏰",
+  task_assigned: "☑",
+  task_due: "⏰",
 };
 
 function ago(iso: string, now = Date.now()): string {
@@ -158,7 +160,7 @@ function InboxPanel({ onDone }: { onDone: () => void }) {
       <div className={s.scroll}>
       {error && <div role="alert" className={s.empty}>{error}</div>}
       {!error && loaded && items.length === 0 && !canLoadMore && (
-        <div className={s.empty}>{onlyUnread ? "Нет непрочитанных событий" : "Здесь появятся упоминания, ответы в отслеживаемых ветках, напоминания и встречи."}</div>
+        <div className={s.empty}>{onlyUnread ? "Нет непрочитанных событий" : "Здесь появятся упоминания, ответы в ветках, назначения задач, напоминания и встречи."}</div>
       )}
       {!loaded && !error && <div className={s.empty}>Загрузка…</div>}
       <ul className={s.list}>

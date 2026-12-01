@@ -795,6 +795,7 @@ export type StarEvent =
   | { type: "star_ack"; star_id: string; channel_id: string; message_id: string; ack_count: number }
   | { type: "star_work_hours"; star_id: string; enabled: boolean; schedule: WorkSchedule | null }
   | { type: "star_bookings"; star_id: string; channel_id: string }
+  | { type: "star_tasks_changed"; star_id: string }
   /** Через 10 минут встреча, на которую меня позвали. */
   | {
       type: "star_booking_soon";

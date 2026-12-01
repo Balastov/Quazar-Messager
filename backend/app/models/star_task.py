@@ -1,0 +1,29 @@
+from datetime import date, datetime
+
+from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+from app.models.star import _now
+
+
+class StarTask(Base):
+    __tablename__ = "star_tasks"
+    __table_args__ = (
+        CheckConstraint("status IN ('open', 'in_progress', 'done')", name="ck_star_task_status"),
+        Index("ix_star_task_list", "star_id", "created_at", "id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    star_id: Mapped[str] = mapped_column(ForeignKey("stars.id", ondelete="CASCADE"), nullable=False)
+    channel_id: Mapped[str | None] = mapped_column(ForeignKey("star_channels.id", ondelete="SET NULL"), index=True)
+    source_message_id: Mapped[str | None] = mapped_column(
+        ForeignKey("star_messages.id", ondelete="SET NULL"), index=True
+    )
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    assignee_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="open")
+    due_on: Mapped[date | None] = mapped_column(Date)
+    remind_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)

@@ -1,0 +1,237 @@
+from datetime import date, datetime, time, timezone
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from sqlalchemy import select, tuple_
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.stars import _broadcast, _forbid, _load_membership, assert_can_post, assert_clean_text
+from app.core import inbox, shares, work_hours
+from app.core.database import get_db
+from app.core.deps import get_current_user
+from app.models.star import Star, StarChannel, StarMember, StarMessage
+from app.models.star_task import StarTask
+from app.models.user import User
+
+router = APIRouter(prefix="/stars/{star_id}/tasks", tags=["star-tasks"])
+CurrentUser = Annotated[User, Depends(get_current_user)]
+Db = Annotated[AsyncSession, Depends(get_db)]
+TaskStatus = Literal["open", "in_progress", "done"]
+TaskTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
+
+
+class CreateTask(BaseModel):
+    request_id: UUID | None = None
+    title: TaskTitle
+    channel_id: str | None = None
+    source_message_id: str | None = None
+    assignee_id: str | None = None
+    due_on: date | None = None
+
+
+class UpdateTask(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: TaskTitle | None = None
+    assignee_id: str | None = None
+    due_on: date | None = None
+    status: TaskStatus | None = None
+
+    @field_validator("title", "status")
+    @classmethod
+    def required_when_sent(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("Поле нельзя оставить пустым")
+        return value
+
+
+class TaskOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    star_id: str
+    channel_id: str | None
+    source_message_id: str | None
+    source_thread_id: str | None = None
+    created_by: str | None
+    assignee_id: str | None
+    title: str
+    status: TaskStatus
+    due_on: date | None
+    created_at: datetime
+
+
+class TaskPage(BaseModel):
+    items: list[TaskOut]
+    has_more: bool
+
+
+async def _work_member(db: AsyncSession, star_id: str, user_id: str) -> tuple[Star, StarMember]:
+    star, member = await _load_membership(db, star_id, user_id)
+    if star.kind != "work":
+        raise HTTPException(404, "Задачи доступны в рабочих Звёздах")
+    return star, member
+
+
+async def _task(db: AsyncSession, star_id: str, task_id: str, *, lock: bool = False) -> StarTask:
+    query = select(StarTask).where(StarTask.id == task_id, StarTask.star_id == star_id)
+    if lock:
+        query = query.with_for_update()
+    task = (await db.scalars(query)).one_or_none()
+    if not task:
+        raise HTTPException(404, "Задача не найдена")
+    return task
+
+
+async def _source(db: AsyncSession, star_id: str, channel_id: str | None, message_id: str | None) -> str | None:
+    if channel_id is None and message_id is None:
+        return None
+    channel = await db.get(StarChannel, channel_id) if channel_id else None
+    if not channel or channel.star_id != star_id or channel.kind != "satellite":
+        raise HTTPException(404, "Спутник не найден")
+    if await shares.guest_star_ids(db, channel.id):
+        raise HTTPException(409, "Создание задач доступно во внутренних Спутниках")
+    if message_id:
+        message = await db.get(StarMessage, message_id)
+        if not message or message.channel_id != channel.id or message.kind == "system":
+            raise HTTPException(404, "Сообщение не найдено")
+        return message.thread_id
+    return None
+
+
+async def _check_assignee(db: AsyncSession, star_id: str, assignee_id: str | None) -> None:
+    if assignee_id and not await db.scalar(
+        select(StarMember.user_id).join(User, User.id == StarMember.user_id)
+        .where(StarMember.star_id == star_id, StarMember.user_id == assignee_id, User.blocked_at.is_(None))
+    ):
+        raise HTTPException(422, "Выберите участника этой Звезды")
+
+
+def _remind_at(star: Star, task: StarTask) -> datetime | None:
+    if not task.due_on or not task.assignee_id or task.status == "done":
+        return None
+    tz = ZoneInfo((star.work_hours or work_hours.DEFAULT_SCHEDULE)["tz"])
+    if task.due_on < datetime.now(tz).date():
+        return None
+    return datetime.combine(task.due_on, time(9), tz).astimezone(timezone.utc)
+
+
+def _out(task: StarTask, thread_id: str | None = None) -> TaskOut:
+    return TaskOut.model_validate(task).model_copy(update={"source_thread_id": thread_id})
+
+
+async def _thread_id(db: AsyncSession, task: StarTask) -> str | None:
+    if task.source_message_id:
+        return await db.scalar(select(StarMessage.thread_id).where(StarMessage.id == task.source_message_id))
+    return None
+
+
+def _assignment(db: AsyncSession, task: StarTask, actor: str):
+    if not task.assignee_id or task.assignee_id == actor:
+        return []
+    return inbox.add(db, [task.assignee_id], "task_assigned", "Вам назначили задачу", task.title,
+                     {"star_id": task.star_id, "task_id": task.id})
+
+
+@router.get("", response_model=TaskPage)
+async def list_tasks(
+    star_id: str, current_user: CurrentUser, db: Db, mine: bool = False,
+    status: TaskStatus | None = None, channel_id: str | None = None,
+    before: datetime | None = None, before_id: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 40,
+):
+    await _work_member(db, star_id, current_user.id)
+    query = (
+        select(StarTask, StarMessage.thread_id)
+        .outerjoin(StarMessage, StarMessage.id == StarTask.source_message_id)
+        .where(StarTask.star_id == star_id)
+    )
+    if mine:
+        query = query.where(StarTask.assignee_id == current_user.id)
+    if status:
+        query = query.where(StarTask.status == status)
+    if channel_id:
+        query = query.where(StarTask.channel_id == channel_id)
+    if before and before_id:
+        query = query.where(tuple_(StarTask.created_at, StarTask.id) < (before, before_id))
+    rows = (await db.execute(query.order_by(StarTask.created_at.desc(), StarTask.id.desc()).limit(limit + 1))).all()
+    return TaskPage(items=[_out(task, thread_id) for task, thread_id in rows[:limit]], has_more=len(rows) > limit)
+
+
+@router.get("/{task_id}", response_model=TaskOut)
+async def get_task(star_id: str, task_id: str, current_user: CurrentUser, db: Db):
+    await _work_member(db, star_id, current_user.id)
+    task = await _task(db, star_id, task_id)
+    return _out(task, await _thread_id(db, task))
+
+
+@router.post("", response_model=TaskOut, status_code=201)
+async def create_task(star_id: str, body: CreateTask, current_user: CurrentUser, db: Db):
+    star, me = await _work_member(db, star_id, current_user.id)
+    assert_can_post(star, me)
+    task_id = str(body.request_id or uuid4())
+
+    async def existing() -> TaskOut | None:
+        task = await db.get(StarTask, task_id)
+        if not task:
+            return None
+        if task.star_id != star_id or task.created_by != current_user.id:
+            raise HTTPException(409, "Не удалось создать задачу с таким идентификатором")
+        return _out(task, await _thread_id(db, task))
+
+    if cached := await existing():
+        return cached
+    thread_id = await _source(db, star_id, body.channel_id, body.source_message_id)
+    assert_clean_text(star, me, body.title)
+    await _check_assignee(db, star_id, body.assignee_id)
+    values = dict(
+        id=task_id, star_id=star_id, created_by=current_user.id, title=body.title, status="open",
+        channel_id=body.channel_id, source_message_id=body.source_message_id,
+        assignee_id=body.assignee_id, due_on=body.due_on,
+    )
+    created = (await db.scalars(
+        insert(StarTask).values(**values, remind_at=_remind_at(star, StarTask(**values)))
+        .on_conflict_do_nothing(index_elements=[StarTask.id]).returning(StarTask)
+    )).one_or_none()
+    if created is None:
+        cached = await existing()
+        if cached is None:
+            raise HTTPException(409, "Задача уже была создана. Повторите запрос")
+        return cached
+    activity = _assignment(db, created, current_user.id)
+    await db.commit()
+    await inbox.publish(db, activity)
+    await _broadcast(db, star_id, {"type": "star_tasks_changed"})
+    return _out(created, thread_id)
+
+
+@router.patch("/{task_id}", response_model=TaskOut)
+async def update_task(star_id: str, task_id: str, body: UpdateTask, current_user: CurrentUser, db: Db):
+    star, me = await _work_member(db, star_id, current_user.id)
+    assert_can_post(star, me)
+    task = await _task(db, star_id, task_id, lock=True)
+    changes = body.model_dump(exclude_unset=True)
+    can_manage = task.created_by == current_user.id or me.role in ("owner", "admin")
+    if not can_manage and (task.assignee_id != current_user.id or changes.keys() - {"status"}):
+        raise _forbid()
+    changes = {field: value for field, value in changes.items() if getattr(task, field) != value}
+    if not changes:
+        return _out(task, await _thread_id(db, task))
+    if "title" in changes:
+        assert_clean_text(star, me, changes["title"])
+    if "assignee_id" in changes:
+        await _check_assignee(db, star_id, changes["assignee_id"])
+    was_done = task.status == "done"
+    for field, value in changes.items():
+        setattr(task, field, value)
+    if changes.keys() & {"assignee_id", "due_on"} or was_done != (task.status == "done"):
+        task.remind_at = _remind_at(star, task)
+    activity = _assignment(db, task, current_user.id) if "assignee_id" in changes else []
+    await db.commit()
+    await inbox.publish(db, activity)
+    await _broadcast(db, star_id, {"type": "star_tasks_changed"})
+    return _out(task, await _thread_id(db, task))

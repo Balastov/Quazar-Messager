@@ -101,8 +101,8 @@ interface Unread {
   mentions?: number;
 }
 
-/** Что открыто в Звезде: карта офиса, раздел «Файлы» или канал. */
-export type StarView = "map" | "files" | "channel";
+/** Что открыто в Звезде. */
+export type StarView = "map" | "files" | "tasks" | "channel";
 
 /** Меня упомянули (@имя, @все) или ответили мне. */
 export function mentionsMe(message: StarMessage, myId: string | null | undefined): boolean {
@@ -152,6 +152,7 @@ interface StarsState {
   mySchedule: WorkSchedule | null | undefined;
   /** Что открыто в каждой Звезде; нет записи — по умолчанию (у рабочих — карта). */
   viewByStar: Record<string, StarView>;
+  taskFocus: { starId: string; taskId: string } | null;
   /** Показать на карте офиса эту Комнату (открыли гостевую ссылку): карта переключит этаж. */
   mapFocus: { starId: string; channelId: string } | null;
   /** Закреплённые в Спутнике (свежие первыми); нет записи — не загружали. */
@@ -192,6 +193,8 @@ interface StarsState {
   /** Файл в открытый Спутник (или в открытую ветку). onProgress — доля загрузки 0…1. */
   sendFile: (file: File, opts?: { caption?: string; inThread?: boolean; onProgress?: (share: number) => void }) => Promise<void>;
   setView: (starId: string, view: StarView) => void;
+  openTasks: (starId: string, taskId?: string) => Promise<void>;
+  closeTask: () => void;
   /** Гостевая ссылка /guest/<код> под своим аккаунтом: Комната появится в приложении на срок ссылки. */
   openGuestLink: (code: string) => Promise<void>;
   clearMapFocus: () => void;
@@ -304,6 +307,7 @@ const initialState = {
   bookings: {} as Record<string, StarBooking[]>,
   mySchedule: undefined as WorkSchedule | null | undefined,
   viewByStar: {} as Record<string, StarView>,
+  taskFocus: null as StarsState["taskFocus"],
   mapFocus: null as { starId: string; channelId: string } | null,
   pins: {} as Record<string, StarMessage[]>,
   bookmarks: {} as Record<string, StarBookmark[]>,
@@ -869,7 +873,7 @@ export const useStarsStore = create<StarsState>((set, get) => {
     },
 
     selectStar: async (starId) => {
-      set({ activeStarId: starId });
+      set((s) => ({ activeStarId: starId, taskFocus: s.activeStarId === starId ? s.taskFocus : null }));
       if (!get().details[starId]) {
         await get().refreshStar(starId);
       }
@@ -1067,6 +1071,24 @@ export const useStarsStore = create<StarsState>((set, get) => {
     clearReveal: () => set({ revealRequest: null }),
 
     setView: (starId, view) => set((s) => ({ viewByStar: { ...s.viewByStar, [starId]: view } })),
+
+    openTasks: async (starId, taskId) => {
+      if (!get().loaded) await get().load();
+      if (get().activeStarId !== starId || !get().details[starId]) await get().selectStar(starId);
+      const detail = get().details[starId];
+      if (!detail || detail.kind !== "work" || detail.my_role === "visitor") {
+        throw new Error("Задачи этой Звезды недоступны");
+      }
+      useUiStore.getState().setTab("stars");
+      set((s) => ({
+        viewByStar: { ...s.viewByStar, [starId]: "tasks" },
+        taskFocus: taskId ? { starId, taskId } : null,
+        thread: null,
+        mobileChannelOpen: true,
+      }));
+    },
+
+    closeTask: () => set({ taskFocus: null }),
 
     openGuestLink: async (code) => {
       const claim = await starsApi.claimGuestLink(code);

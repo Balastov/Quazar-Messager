@@ -1,0 +1,49 @@
+import { http } from "./client";
+
+export type TaskStatus = "open" | "in_progress" | "done";
+
+export interface TaskFields {
+  title: string;
+  assignee_id: string | null;
+  due_on: string | null;
+  status: TaskStatus;
+}
+
+export interface StarTask extends TaskFields {
+  id: string;
+  star_id: string;
+  channel_id: string | null;
+  source_message_id: string | null;
+  source_thread_id: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+interface TaskPage {
+  items: StarTask[];
+  has_more: boolean;
+}
+
+interface CreateTask extends Omit<TaskFields, "status"> {
+  request_id: string;
+  channel_id: string | null;
+  source_message_id: string | null;
+}
+
+const base = (starId: string) => `/stars/${starId}/tasks`;
+
+export const starTasksApi = {
+  list: (
+    starId: string,
+    filters: { mine: boolean; status?: TaskStatus; channel_id?: string },
+    cursor?: Pick<StarTask, "id" | "created_at">,
+  ) => http.get<TaskPage>(base(starId), {
+    params: { ...filters, before: cursor?.created_at, before_id: cursor?.id },
+  }).then((response) => response.data),
+  get: (starId: string, id: string) =>
+    http.get<StarTask>(`${base(starId)}/${id}`).then((response) => response.data),
+  create: (starId: string, body: CreateTask) =>
+    http.post<StarTask>(base(starId), body).then((response) => response.data),
+  update: (starId: string, id: string, changes: Partial<TaskFields>) =>
+    http.patch<StarTask>(`${base(starId)}/${id}`, changes).then((response) => response.data),
+};

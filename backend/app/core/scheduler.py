@@ -170,6 +170,38 @@ async def fire_due_reminders(db: AsyncSession, now: datetime | None = None) -> i
     return len(due)
 
 
+async def fire_due_task_reminders(db: AsyncSession, now: datetime | None = None) -> int:
+    from app.core import inbox
+    from app.models.star import StarMember
+    from app.models.star_task import StarTask
+
+    active_assignee = select(StarMember.user_id).join(User, User.id == StarMember.user_id).where(
+        StarMember.star_id == StarTask.star_id,
+        StarMember.user_id == StarTask.assignee_id,
+        User.blocked_at.is_(None),
+    ).exists()
+    due = (await db.execute(
+        select(StarTask, active_assignee)
+        .where(StarTask.remind_at <= (now or _now()))
+        .order_by(StarTask.remind_at, StarTask.id)
+        .limit(BATCH)
+        .with_for_update(of=StarTask, skip_locked=True)
+    )).all()
+    if not due:
+        return 0
+    activity = []
+    for task, eligible in due:
+        task.remind_at = None
+        if eligible and task.status != "done":
+            activity.extend(inbox.add(
+                db, [task.assignee_id], "task_due", "Срок по задаче", task.title,
+                {"star_id": task.star_id, "task_id": task.id},
+            ))
+    await db.commit()
+    await inbox.publish(db, activity)
+    return len(activity)
+
+
 async def expire_messages(db: AsyncSession, now: datetime | None = None) -> int:
     """Исчезающие сообщения, чьё время вышло, — удалить у всех (с картинками и голосовыми)."""
     from app.api.messages import purge
@@ -237,6 +269,7 @@ async def run_forever(session_factory: async_sessionmaker) -> None:
             send_due_scheduled,
             send_due_star_scheduled,
             fire_due_reminders,
+            fire_due_task_reminders,
             expire_messages,
             start_due_lfg,
             sweep_temporary_planets,

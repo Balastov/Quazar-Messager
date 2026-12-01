@@ -1,0 +1,70 @@
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+from app.api import inbox, star_shares, star_tasks as tasks, stars
+from app.core.scheduler import fire_due_task_reminders
+from app.schemas.star import SendStarMessage
+from tests.stars_base import StarsTestBase
+
+
+class StarTasksTest(StarsTestBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.star = await self.star_with_roles(kind="work")
+        self.channel = next(item for item in self.star.channels if item.kind == "satellite")
+        self.bob = self.users["bob"].id
+
+    async def test_task_from_thread_survives_source_deletion_and_can_be_completed_by_assignee(self):
+        args = (self.star.id, self.channel.id)
+        root = await self.call(stars.send_message, *args, SendStarMessage(text="Релиз"), user="alice")
+        reply = await self.call(stars.send_message, *args, SendStarMessage(text="Проверить сборку", thread_id=root.id), user="alice")
+        body = tasks.CreateTask(
+            request_id=uuid4(), title="Проверить сборку", assignee_id=self.bob,
+            channel_id=self.channel.id, source_message_id=reply.id,
+        )
+        task = await self.call(tasks.create_task, self.star.id, body, user="alice")
+        retry = await self.call(tasks.create_task, self.star.id, body, user="alice")
+        self.assertEqual((retry.id, task.source_thread_id), (task.id, root.id))
+        box = await self.call(inbox.list_inbox, user="bob", limit=20)
+        self.assertEqual([(i.kind, i.data) for i in box.items], [
+            ("task_assigned", {"star_id": self.star.id, "task_id": task.id}),
+        ])
+        await self.expect_error(403, tasks.update_task, self.star.id, task.id, tasks.UpdateTask(title="Другое"), user="bob")
+        await self.expect_error(403, tasks.update_task, self.star.id, task.id, tasks.UpdateTask(status="done"), user="mod")
+        await self.expect_error(404, tasks.get_task, self.star.id, task.id, user="carol")
+        done = await self.call(tasks.update_task, self.star.id, task.id, tasks.UpdateTask(status="done"), user="bob")
+        self.assertEqual(done.status, "done")
+        page = await self.call(tasks.list_tasks, self.star.id, user="bob", mine=True, status="done", channel_id=self.channel.id)
+        self.assertEqual([item.id for item in page.items], [task.id])
+
+        await self.call(stars.delete_message, *args, reply.id, user="alice")
+        retained = await self.call(tasks.get_task, self.star.id, task.id, user="bob")
+        self.assertIsNone(retained.source_message_id)
+        self.assertIsNone(retained.source_thread_id)
+        self.assertEqual(retained.title, body.title)
+
+    async def test_only_internal_satellites_and_members_of_work_stars_can_be_used(self):
+        await self.expect_error(
+            422, tasks.create_task, self.star.id, tasks.CreateTask(title="Чужой", assignee_id=self.users["carol"].id),
+            user="alice",
+        )
+        game = await self.make_star()
+        await self.expect_error(404, tasks.list_tasks, game.id, user="owner")
+        another = await self.make_star(kind="work", user="carol", name="Партнёр")
+        invite = await self.call(star_shares.create_share_invite, self.star.id, self.channel.id, user="owner")
+        await self.call(star_shares.accept_invite, invite.code, star_shares.AcceptBody(star_id=another.id), user="carol")
+        body = tasks.CreateTask(title="Общий спутник", channel_id=self.channel.id)
+        await self.expect_error(409, tasks.create_task, self.star.id, body, user="alice")
+        await self.expect_error(404, tasks.create_task, another.id, body, user="carol")
+
+    async def test_deadline_reminder_is_delivered_once_only_for_open_task(self):
+        future = datetime.now(timezone.utc) + timedelta(days=2)
+        args = (self.star.id, tasks.CreateTask(title="Проверить сроки", assignee_id=self.bob, due_on=future.date()))
+        first = await self.call(tasks.create_task, *args, user="alice")
+        second = await self.call(tasks.create_task, *args, user="alice")
+        await self.call(tasks.update_task, self.star.id, second.id, tasks.UpdateTask(status="done"), user="bob")
+        async with self.Session() as db:
+            self.assertEqual(await fire_due_task_reminders(db, future + timedelta(days=1)), 1)
+            self.assertEqual(await fire_due_task_reminders(db, future + timedelta(days=1)), 0)
+        box = await self.call(inbox.list_inbox, user="bob", limit=20)
+        self.assertEqual([i.data["task_id"] for i in box.items if i.kind == "task_due"], [first.id])

@@ -49,6 +49,7 @@ from app.api.star_community import router as star_community_router
 from app.api.star_play import router as star_play_router
 from app.api.star_work import me_router as star_work_me_router
 from app.api.star_work import router as star_work_router
+from app.api.star_tasks import router as star_tasks_router
 from app.api.star_files import router as star_files_router
 from app.api.recordings import router as recordings_router
 from app.api.notify import router as notify_router
@@ -474,6 +475,7 @@ app.include_router(stars_router)
 app.include_router(star_community_router)
 app.include_router(star_play_router)
 app.include_router(star_work_router)
+app.include_router(star_tasks_router)
 app.include_router(star_files_router)
 app.include_router(recordings_router)
 app.include_router(pins_router)

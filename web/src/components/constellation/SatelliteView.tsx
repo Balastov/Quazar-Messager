@@ -85,6 +85,7 @@ import { FormDialog } from "./Workflows";
 import { BookmarkDialog, BookmarksBar, ChannelTabs, PinnedList, canAddBookmark, type ChannelTab } from "./ChannelTabs";
 import { stripMarkup } from "../../chat/markdown";
 import ProfileLink from "../profile/ProfileLink";
+import { canCreateFromMessage } from "./StarTaskDialog";
 
 const EMPTY: StarMessage[] = [];
 const NO_ASSETS: StarAsset[] = [];
@@ -98,9 +99,10 @@ interface Props {
   room?: boolean;
   /** Чат комнаты: скрыть панель. */
   onClose?: () => void;
+  onCreateTask?: (message: StarMessage) => void;
 }
 
-export default function SatelliteView({ detail, channel, onBack, onEdit, room = false, onClose }: Props) {
+export default function SatelliteView({ detail, channel, onBack, onEdit, room = false, onClose, onCreateTask }: Props) {
   const compactComposer = useCompactComposer();
   const displayName = useStarDisplayName(detail);
   const myId = useAuthStore((st) => st.user?.id);
@@ -364,6 +366,9 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
     if (!announcement || isAdmin) actions.push({ label: "Ответить", hint: altClickHint(), onClick: () => startReply(msg) });
     if (msg.kind !== "system") {
       actions.push({ label: "💬 Ответить в ветке", onClick: () => showThread(msg) });
+    }
+    if (onCreateTask && !timedOutUntil && canCreateFromMessage(detail, channel, msg)) {
+      actions.push({ label: "Создать задачу", onClick: () => onCreateTask(msg) });
     }
     if (canPin && msg.kind !== "system") {
       const pinned = pinnedIds.has(msg.id);

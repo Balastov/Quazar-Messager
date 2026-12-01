@@ -606,7 +606,7 @@ export interface StarMessage {
   reply_to?: StarMessageReply | null;
   reactions?: StarMessageReaction[];
   /** text | system (приветствие) | poll | lfg | file | bot (интеграция) | recording (запись встречи) */
-  kind?: "text" | "system" | "poll" | "lfg" | "file" | "bot" | "recording";
+  kind?: "text" | "system" | "poll" | "lfg" | "file" | "bot" | "recording" | "meeting_recap";
   /** Превью первой ссылки (собрал отправитель). */
   link_preview?: LinkPreview | null;
   /** Сообщение интеграции: имя вебхука и сервис (github, gitlab, jira, grafana, alertmanager, generic). */

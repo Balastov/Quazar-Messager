@@ -994,7 +994,7 @@ export function SatelliteMessage({
     ) : msg.kind === "poll" && msg.poll ? (
       <PollCard message={msg} detail={detail} />
     ) : msg.kind === "recording" && msg.recording ? (
-      <RecordingCard message={msg} />
+      <RecordingCard message={msg} detail={detail} />
     ) : msg.kind === "lfg" && msg.lfg ? (
       <LfgCard message={msg} detail={detail} />
     ) : starSticker ? (

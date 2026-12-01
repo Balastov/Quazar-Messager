@@ -130,11 +130,23 @@ async def _thread_id(db: AsyncSession, task: StarTask) -> str | None:
     return None
 
 
-def _assignment(db: AsyncSession, task: StarTask, actor: str):
+def task_assignment(db: AsyncSession, task: StarTask, actor: str):
     if not task.assignee_id or task.assignee_id == actor:
         return []
     return inbox.add(db, [task.assignee_id], "task_assigned", "Вам назначили задачу", task.title,
                      {"star_id": task.star_id, "task_id": task.id})
+
+
+async def new_task(db: AsyncSession, star: Star, member: StarMember, body: CreateTask, task_id: str) -> StarTask:
+    assert_clean_text(star, member, body.title)
+    await _check_assignee(db, star.id, body.assignee_id)
+    task = StarTask(
+        id=task_id, star_id=star.id, created_by=member.user_id, title=body.title, status="open",
+        channel_id=body.channel_id, source_message_id=body.source_message_id,
+        assignee_id=body.assignee_id, due_on=body.due_on,
+    )
+    task.remind_at = _remind_at(star, task)
+    return task
 
 
 @router.get("", response_model=TaskPage)
@@ -186,15 +198,14 @@ async def create_task(star_id: str, body: CreateTask, current_user: CurrentUser,
     if cached := await existing():
         return cached
     thread_id = await _source(db, star_id, body.channel_id, body.source_message_id)
-    assert_clean_text(star, me, body.title)
-    await _check_assignee(db, star_id, body.assignee_id)
+    task = await new_task(db, star, me, body, task_id)
     values = dict(
-        id=task_id, star_id=star_id, created_by=current_user.id, title=body.title, status="open",
-        channel_id=body.channel_id, source_message_id=body.source_message_id,
-        assignee_id=body.assignee_id, due_on=body.due_on,
+        id=task.id, star_id=task.star_id, created_by=task.created_by, title=task.title, status=task.status,
+        channel_id=task.channel_id, source_message_id=task.source_message_id,
+        assignee_id=task.assignee_id, due_on=task.due_on, remind_at=task.remind_at,
     )
     created = (await db.scalars(
-        insert(StarTask).values(**values, remind_at=_remind_at(star, StarTask(**values)))
+        insert(StarTask).values(**values)
         .on_conflict_do_nothing(index_elements=[StarTask.id]).returning(StarTask)
     )).one_or_none()
     if created is None:
@@ -202,7 +213,7 @@ async def create_task(star_id: str, body: CreateTask, current_user: CurrentUser,
         if cached is None:
             raise HTTPException(409, "Задача уже была создана. Повторите запрос")
         return cached
-    activity = _assignment(db, created, current_user.id)
+    activity = task_assignment(db, created, current_user.id)
     await db.commit()
     await inbox.publish(db, activity)
     await _broadcast(db, star_id, {"type": "star_tasks_changed"})
@@ -230,7 +241,7 @@ async def update_task(star_id: str, task_id: str, body: UpdateTask, current_user
         setattr(task, field, value)
     if changes.keys() & {"assignee_id", "due_on"} or was_done != (task.status == "done"):
         task.remind_at = _remind_at(star, task)
-    activity = _assignment(db, task, current_user.id) if "assignee_id" in changes else []
+    activity = task_assignment(db, task, current_user.id) if "assignee_id" in changes else []
     await db.commit()
     await inbox.publish(db, activity)
     await _broadcast(db, star_id, {"type": "star_tasks_changed"})

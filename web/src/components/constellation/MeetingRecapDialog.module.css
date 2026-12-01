@@ -1,0 +1,65 @@
+.dialog {
+  max-width: 680px;
+}
+
+.actions, .publication, .action {
+  display: grid;
+  gap: 10px;
+}
+
+.publication {
+  border-top: 1px solid var(--qz-border);
+  padding-top: 12px;
+}
+
+.sectionHead, .buttons, .actionMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sectionHead {
+  justify-content: space-between;
+}
+
+.sectionTitle {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.action {
+  padding: 12px;
+  border: 1px solid var(--qz-border);
+  border-radius: var(--qz-radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.fields > * {
+  min-width: 0;
+}
+
+.actionMeta {
+  color: var(--qz-text-muted);
+  font-size: calc(13px * var(--qz-text-scale));
+}
+
+.decisions {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.date {
+  color-scheme: dark;
+}
+
+:global(:root[data-theme="pulsar"]) .date {
+  color-scheme: light;
+}

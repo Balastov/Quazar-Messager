@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { starsApi, type StarFile, type StarMessage } from "../../api/stars";
+import { starsApi, type StarDetail, type StarFile, type StarMessage } from "../../api/stars";
 import { formatSize } from "../../attachments/file";
 import { apiError } from "./rules";
 import { keptUntil, recordingWhen, RETENTION_DAYS } from "./recordingText";
 import r from "./RecordingCard.module.css";
 import RecordingTranscript from "./RecordingTranscript";
+import MeetingRecapDialog from "./MeetingRecapDialog";
 
 /** Скачать файл записи по ссылке на час (без загрузки сотен мегабайт в память вкладки). */
 async function download(starId: string, file: StarFile) {
@@ -18,11 +19,14 @@ async function download(starId: string, file: StarFile) {
 }
 
 /** Запись встречи в чате комнаты: посмотреть, скачать видео или только звук. */
-export default function RecordingCard({ message }: { message: StarMessage }) {
+export default function RecordingCard({ message, detail }: { message: StarMessage; detail: StarDetail }) {
   const rec = message.recording!;
   const [video, setVideo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [recapOpen, setRecapOpen] = useState(false);
+  const hasRecap = detail.kind === "work" && detail.my_role !== "visitor"
+    && (rec.status === "finished" || rec.status === "expired");
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -80,6 +84,12 @@ export default function RecordingCard({ message }: { message: StarMessage }) {
             starId={message.star_id} recordingId={rec.id} />}
         </>
       )}
+      {hasRecap && (
+        <div className={r.actions}>
+          <button type="button" className={r.secondary} onClick={() => setRecapOpen(true)}>Итоги встречи</button>
+        </div>
+      )}
+      {hasRecap && recapOpen && <MeetingRecapDialog detail={detail} recordingId={rec.id} onClose={() => setRecapOpen(false)} />}
       {error && <div className={r.error}>{error}</div>}
     </div>
   );

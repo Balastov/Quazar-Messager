@@ -1608,11 +1608,19 @@ async def send_message(
     activity = await message_activity(db, star, channel, message)
     await db.commit()
     await inbox.publish(db, activity)
-    out = (await _messages_out(db, [(message, current_user)]))[0]
+    return await publish_star_message(db, star, channel, message, current_user, reply_to, file)
+
+
+async def publish_star_message(
+    db: AsyncSession, star: Star, channel: StarChannel, message: StarMessage, sender: User,
+    reply_to: StarMessage | None = None, file: StarFile | None = None,
+) -> StarMessageOut:
+    star_id, channel_id = star.id, channel.id
+    out = (await _messages_out(db, [(message, sender)]))[0]
     await _broadcast(db, star_id, {"type": "star_message", "message": out.model_dump(mode="json")})
     if message.thread_id:
         await thread_event(db, star_id, channel_id, message.thread_id)
-    await _push_message(db, star, channel, message, current_user, reply_to, file)
+    await _push_message(db, star, channel, message, sender, reply_to, file)
     bots.dispatch_later(await bot_targets(db, channel), out.model_dump(mode="json"))
     out.star_id = star_id
     return await pseudonyms.in_star(db, star_id, out)
@@ -1833,31 +1841,41 @@ async def edit_message(
         raise _forbid("Исправить можно только своё сообщение")
     assert_can_post(star, me)
     assert_clean_text(star, me, body.text)
-    if body.text != message.text:
+    await stage_star_message_edit(db, me, channel, message, body.text)
+    await db.commit()
+    await publish_star_message_edit(db, star_id, message)
+    return _as_star(await _messages_out(db, [(message, current_user)], star_id=star_id), star_id)[0]
+
+
+async def stage_star_message_edit(
+    db: AsyncSession, me: StarMember, channel: StarChannel, message: StarMessage, text: str,
+) -> None:
+    if text != message.text:
         await revisions.remember(
             db, StarMessageRevision, message.id, message.edited_at or message.created_at, text=message.text
         )
-    message.text = body.text
+    message.text = text
     # Ссылки в новом тексте другие — старое превью убираем.
     message.link_preview = None
     # Упоминания пересчитываем для подсветки; push о правке не шлём.
-    message.mentions, message.mention_all = await _mentions(db, star_id, me, body.text, channel)
+    message.mentions, message.mention_all = await _mentions(db, me.star_id, me, text, channel)
     message.edited_at = _now()
-    await db.commit()
+
+
+async def publish_star_message_edit(db: AsyncSession, star_id: str, message: StarMessage) -> None:
     await _broadcast(
         db,
         star_id,
         {
             "type": "star_message_edited",
-            "channel_id": channel_id,
-            "message_id": message_id,
+            "channel_id": message.channel_id,
+            "message_id": message.id,
             "text": message.text,
             "edited_at": message.edited_at.isoformat(),
             "mentions": message.mentions or [],
             "mention_all": message.mention_all,
         },
     )
-    return _as_star(await _messages_out(db, [(message, current_user)], star_id=star_id), star_id)[0]
 
 
 class StarRevisionOut(BaseModel):

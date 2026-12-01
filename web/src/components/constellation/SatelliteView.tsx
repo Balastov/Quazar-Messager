@@ -85,6 +85,7 @@ import { FormDialog } from "./Workflows";
 import { BookmarkDialog, BookmarksBar, ChannelTabs, PinnedList, canAddBookmark, type ChannelTab } from "./ChannelTabs";
 import { stripMarkup } from "../../chat/markdown";
 import ProfileLink from "../profile/ProfileLink";
+import { FileText } from "lucide-react";
 import { canCreateFromMessage } from "./StarTaskDialog";
 
 const EMPTY: StarMessage[] = [];
@@ -99,10 +100,11 @@ interface Props {
   room?: boolean;
   /** Чат комнаты: скрыть панель. */
   onClose?: () => void;
+  onOpenRecaps?: () => void;
   onCreateTask?: (message: StarMessage) => void;
 }
 
-export default function SatelliteView({ detail, channel, onBack, onEdit, room = false, onClose, onCreateTask }: Props) {
+export default function SatelliteView({ detail, channel, onBack, onEdit, room = false, onClose, onCreateTask, onOpenRecaps }: Props) {
   const compactComposer = useCompactComposer();
   const displayName = useStarDisplayName(detail);
   const myId = useAuthStore((st) => st.user?.id);
@@ -493,6 +495,8 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
           >
             {level === "none" ? "🔕" : "🔔"}
           </button>
+          {onOpenRecaps && <button type="button" className={s.iconBtn} onClick={onOpenRecaps}
+            aria-label="Подвести итоги" title="Подвести итоги"><FileText size={17} /></button>}
           {onClose && (
             <button type="button" className={s.iconBtn} onClick={onClose} aria-label="Скрыть чат" title="Скрыть чат">
               ✕

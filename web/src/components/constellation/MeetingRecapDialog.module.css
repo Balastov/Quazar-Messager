@@ -63,3 +63,37 @@
 :global(:root[data-theme="pulsar"]) .date {
   color-scheme: light;
 }
+
+.taskStatus {
+  padding: 3px 8px;
+  border-radius: var(--qz-radius-pill);
+  background: var(--qz-bg-soft);
+  color: var(--qz-text-muted);
+  font-size: calc(12px * var(--qz-text-scale));
+}
+
+.taskStatus[data-status="done"] {
+  color: var(--qz-online);
+}
+
+.listItem {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid var(--qz-border);
+  border-radius: var(--qz-radius-sm);
+  color: var(--qz-text);
+  background: var(--qz-bg-soft);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.listItem:hover {
+  border-color: var(--qz-border-strong);
+}
+
+.listItem span {
+  color: var(--qz-text-muted);
+  font-size: calc(12px * var(--qz-text-scale));
+}

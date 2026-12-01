@@ -6,6 +6,7 @@ import { formatWhen } from "../chat/when";
 import { useInboxStore } from "../store/inbox";
 import s from "./InboxBell.module.css";
 import { useBackButton } from "../platform/backButton";
+import MyTasksDialog from "./constellation/MyTasksDialog";
 
 const ICON: Record<string, string> = {
   booking_invite: "📅",
@@ -35,6 +36,7 @@ function ago(iso: string, now = Date.now()): string {
 export default function InboxBell({ variant }: { variant: "side" | "floating" }) {
   const unread = useInboxStore((st) => st.unread);
   const [open, setOpen] = useState(false);
+  const [tasksOpen, setTasksOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<React.CSSProperties | null>(null);
@@ -90,15 +92,19 @@ export default function InboxBell({ variant }: { variant: "side" | "floating" })
       </button>
       {open && place && createPortal(
         <div ref={panelRef} className={`${s.panel} ${variant === "floating" ? s.panelFloating : ""}`} style={place} role="dialog" aria-label="Активность">
-          <InboxPanel onDone={() => setOpen(false)} />
+          <InboxPanel onDone={() => setOpen(false)} onOpenTasks={() => {
+            setOpen(false);
+            setTasksOpen(true);
+          }} />
         </div>,
         document.body
       )}
+      {tasksOpen && <MyTasksDialog onClose={() => setTasksOpen(false)} />}
     </>
   );
 }
 
-function InboxPanel({ onDone }: { onDone: () => void }) {
+function InboxPanel({ onDone, onOpenTasks }: { onDone: () => void; onOpenTasks: () => void }) {
   const items = useInboxStore((st) => st.items);
   const unread = useInboxStore((st) => st.unread);
   const loaded = useInboxStore((st) => st.loaded);
@@ -155,6 +161,7 @@ function InboxPanel({ onDone }: { onDone: () => void }) {
         <button type="button" aria-pressed={!onlyUnread} onClick={() => changeFilter(false)}>Все</button>
         <button type="button" aria-pressed={onlyUnread} onClick={() => changeFilter(true)}>Непрочитанное</button>
       </div>
+      <button type="button" className={s.readAll} onClick={onOpenTasks}>Мои задачи</button>
       {/* Прокручивается только список — внутри отступов панели, а не вся панель: иначе полоса
           прокрутки заходит в скруглённые углы. Заголовок с «Прочитать все» остаётся на месте. */}
       <div className={s.scroll}>

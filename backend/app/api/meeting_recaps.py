@@ -1,13 +1,13 @@
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import select, update
+from sqlalchemy import select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.star_tasks import CreateTask, TaskTitle, new_task, task_assignment
+from app.api.star_tasks import CreateTask, TaskStatus, TaskTitle, new_task, task_assignment
 from app.api.stars import (
     _broadcast, _chat, _forbid, _mentions, assert_can_post, assert_clean_text,
     message_activity, prepare_message, publish_star_message, publish_star_message_edit, stage_star_message_edit,
@@ -15,14 +15,16 @@ from app.api.stars import (
 from app.core import inbox, shares, stars as rules
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.models.meeting_recap import MeetingRecap
+from app.models.meeting_recap import MeetingRecap, RoomMeetingRecap
 from app.models.recording import RoomRecording
-from app.models.star import Star, StarChannel, StarMember, StarMessage
+from app.models.star import Star, StarBooking, StarChannel, StarMember, StarMessage
 from app.models.star_task import StarTask
 from app.models.user import User
 from app.schemas.star import SendStarMessage
 
 router = APIRouter(prefix="/stars/{star_id}/recordings/{rec_id}/recap", tags=["meeting-recaps"])
+room_router = APIRouter(prefix="/stars/{star_id}/rooms/{room_id}/recaps", tags=["meeting-recaps"])
+Recap = MeetingRecap | RoomMeetingRecap
 CurrentUser = Annotated[User, Depends(get_current_user)]
 Db = Annotated[AsyncSession, Depends(get_db)]
 
@@ -53,6 +55,35 @@ class RecapOut(BaseModel):
 class RecapView(BaseModel):
     can_edit: bool
     recap: RecapOut | None = None
+    task_statuses: dict[str, TaskStatus] = Field(default_factory=dict)
+    default_title: str = "Итоги встречи"
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+
+
+class RoomRecapItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    title: str
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    created_at: datetime
+
+
+class RecapBooking(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    title: str
+    starts_at: datetime
+    ends_at: datetime
+
+
+class RoomRecapPage(BaseModel):
+    items: list[RoomRecapItem]
+    bookings: list[RecapBooking]
+    has_more: bool
 
 
 class RecapVersion(BaseModel):
@@ -92,26 +123,109 @@ async def _context(
     return star, member, can_edit, await db.get(MeetingRecap, rec_id)
 
 
-def _require_recap(recap: MeetingRecap | None) -> MeetingRecap:
+async def _room_member(db: AsyncSession, star_id: str, room_id: str, user: User) -> tuple[Star, StarMember]:
+    star, member, channel = await _chat(db, star_id, room_id, user.id)
+    if star.kind != "work" or channel.kind != "planet" or member.role == "visitor":
+        raise HTTPException(404, "Итоги встречи недоступны")
+    return star, member
+
+
+async def _recap_context(
+    db: AsyncSession, star_id: str, rec_id: str, user: User,
+    room_id: str | None, *, edit: bool = False,
+) -> tuple[Star, StarMember, bool, Recap | None, StarBooking | None]:
+    if room_id is None:
+        star, member, can_edit, recap = await _context(db, star_id, rec_id, user, edit=edit)
+        return star, member, can_edit, recap, None
+    try:
+        rec_id = str(UUID(rec_id))
+    except ValueError:
+        raise HTTPException(404, "Итоги встречи не найдены") from None
+    star, member = await _room_member(db, star_id, room_id, user)
+    if edit:
+        # Строка комнаты существует и до сохранения первых итогов.
+        room = await db.scalar(select(StarChannel.id).where(StarChannel.id == room_id).with_for_update())
+        if not room:
+            raise HTTPException(404, "Комната не найдена")
+    recap = await db.get(RoomMeetingRecap, (room_id, rec_id))
+    booking_query = select(StarBooking).where(
+        StarBooking.id == rec_id, StarBooking.star_id == star_id, StarBooking.channel_id == room_id,
+    )
+    if edit:
+        booking_query = booking_query.with_for_update(read=True, key_share=True)
+    booking = await db.scalar(booking_query)
+    if not recap and booking and booking.starts_at > datetime.now(timezone.utc):
+        raise HTTPException(409, "Итоги можно подвести после начала встречи")
+    can_edit = (
+        not recap or recap.created_by == user.id or rules.is_staff(member.role)
+        or (booking is not None and booking.created_by == user.id)
+    )
+    if edit:
+        if not can_edit:
+            raise _forbid("Итоги может менять их автор, организатор встречи или модератор")
+        assert_can_post(star, member)
+    return star, member, can_edit, recap, booking
+
+
+@room_router.get("", response_model=RoomRecapPage)
+async def list_room_recaps(
+    star_id: str, room_id: str, current_user: CurrentUser, db: Db,
+    before: datetime | None = None, before_id: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+):
+    await _room_member(db, star_id, room_id, current_user)
+    query = select(RoomMeetingRecap).where(RoomMeetingRecap.room_id == room_id)
+    if before and before_id:
+        query = query.where(tuple_(RoomMeetingRecap.created_at, RoomMeetingRecap.id) < (before, before_id))
+    items = (await db.scalars(query.order_by(RoomMeetingRecap.created_at.desc(), RoomMeetingRecap.id.desc()).limit(limit + 1))).all()
+    bookings = []
+    if not before:
+        now = datetime.now(timezone.utc)
+        booked_recaps = select(RoomMeetingRecap.id).where(RoomMeetingRecap.room_id == room_id)
+        bookings = (await db.scalars(select(StarBooking).where(
+            StarBooking.star_id == star_id, StarBooking.channel_id == room_id,
+            StarBooking.starts_at <= now, StarBooking.ends_at >= now - timedelta(days=7),
+            StarBooking.id.not_in(booked_recaps),
+        ).order_by(StarBooking.starts_at.desc()).limit(12))).all()
+    return RoomRecapPage(
+        items=[RoomRecapItem.model_validate(item) for item in items[:limit]],
+        bookings=[RecapBooking.model_validate(booking) for booking in bookings],
+        has_more=len(items) > limit,
+    )
+
+
+def _require_recap(recap: Recap | None) -> Recap:
     if not recap:
         raise HTTPException(409, "Сначала сохраните итоги встречи")
     return recap
 
 
-def _check_version(recap: MeetingRecap | None, version: int) -> None:
+def _check_version(recap: Recap | None, version: int) -> None:
     if version != (recap.version if recap else 0):
         raise HTTPException(409, "Итоги уже изменились. Откройте свежую версию")
 
 
 @router.get("", response_model=RecapView)
-async def get_recap(star_id: str, rec_id: str, current_user: CurrentUser, db: Db):
-    _, _, can_edit, recap = await _context(db, star_id, rec_id, current_user)
-    return RecapView(can_edit=can_edit, recap=RecapOut.model_validate(recap) if recap else None)
+@room_router.get("/{rec_id}", response_model=RecapView)
+async def get_recap(star_id: str, rec_id: str, current_user: CurrentUser, db: Db, room_id: str | None = None):
+    _, _, can_edit, recap, booking = await _recap_context(db, star_id, rec_id, current_user, room_id)
+    tasks = {}
+    if recap and (ids := [action["task_id"] for action in recap.actions if action.get("task_id")]):
+        tasks = dict((await db.execute(select(StarTask.id, StarTask.status).where(
+            StarTask.star_id == star_id, StarTask.id.in_(ids)
+        ))).all())
+    meeting = recap if isinstance(recap, RoomMeetingRecap) else booking
+    return RecapView(
+        can_edit=can_edit, recap=RecapOut.model_validate(recap) if recap else None, task_statuses=tasks,
+        default_title=booking.title if booking else "Итоги встречи",
+        starts_at=meeting.starts_at if meeting else None, ends_at=meeting.ends_at if meeting else None,
+    )
 
 
 @router.put("", response_model=RecapOut)
-async def save_recap(star_id: str, rec_id: str, body: SaveRecap, current_user: CurrentUser, db: Db):
-    star, member, _, recap = await _context(db, star_id, rec_id, current_user, edit=True)
+@room_router.put("/{rec_id}", response_model=RecapOut)
+async def save_recap(star_id: str, rec_id: str, body: SaveRecap, current_user: CurrentUser, db: Db, room_id: str | None = None):
+    star, member, _, recap, booking = await _recap_context(db, star_id, rec_id, current_user, room_id, edit=True)
     links = {item["id"]: item.get("task_id") for item in recap.actions} if recap else {}
     actions = [item.model_dump(mode="json") | {"task_id": links.get(str(item.id))} for item in body.actions]
     if len({item.id for item in body.actions}) != len(body.actions):
@@ -122,7 +236,12 @@ async def save_recap(star_id: str, rec_id: str, body: SaveRecap, current_user: C
     for text in (body.title, body.decisions, *(item.title for item in body.actions)):
         assert_clean_text(star, member, text)
     if not recap:
-        recap = MeetingRecap(recording_id=rec_id, version=0)
+        recap = RoomMeetingRecap(
+            room_id=room_id, id=str(UUID(rec_id)), created_by=current_user.id,
+            booking_id=booking.id if booking else None,
+            starts_at=booking.starts_at if booking else None, ends_at=booking.ends_at if booking else None,
+            version=0,
+        ) if room_id else MeetingRecap(recording_id=rec_id, version=0)
         db.add(recap)
     recap.title, recap.decisions, recap.actions = body.title, body.decisions, actions
     recap.version += 1
@@ -131,10 +250,12 @@ async def save_recap(star_id: str, rec_id: str, body: SaveRecap, current_user: C
 
 
 @router.post("/actions/{action_id}/task", response_model=RecapOut)
+@room_router.post("/{rec_id}/actions/{action_id}/task", response_model=RecapOut)
 async def create_recap_task(
     star_id: str, rec_id: str, action_id: UUID, body: RecapVersion, current_user: CurrentUser, db: Db,
+    room_id: str | None = None,
 ):
-    star, member, _, recap = await _context(db, star_id, rec_id, current_user, edit=True)
+    star, member, _, recap, _ = await _recap_context(db, star_id, rec_id, current_user, room_id, edit=True)
     recap = _require_recap(recap)
     item = next((item for item in recap.actions if item["id"] == str(action_id)), None)
     if not item:
@@ -163,7 +284,7 @@ async def create_recap_task(
     return recap
 
 
-async def _message_text(db: AsyncSession, star_id: str, recap: MeetingRecap) -> str:
+async def _message_text(db: AsyncSession, star_id: str, recap: Recap) -> str:
     pieces = [f"**{recap.title}**"]
     if recap.decisions:
         pieces.append(f"**Решения**\n{recap.decisions}")
@@ -191,8 +312,9 @@ async def _message_text(db: AsyncSession, star_id: str, recap: MeetingRecap) -> 
 
 
 @router.post("/publish", response_model=RecapOut)
-async def publish_recap(star_id: str, rec_id: str, body: PublishRecap, current_user: CurrentUser, db: Db):
-    _, _, _, recap = await _context(db, star_id, rec_id, current_user, edit=True)
+@room_router.post("/{rec_id}/publish", response_model=RecapOut)
+async def publish_recap(star_id: str, rec_id: str, body: PublishRecap, current_user: CurrentUser, db: Db, room_id: str | None = None):
+    _, _, _, recap, _ = await _recap_context(db, star_id, rec_id, current_user, room_id, edit=True)
     recap = _require_recap(recap)
     _check_version(recap, body.version)
     if not recap.decisions and not recap.actions:

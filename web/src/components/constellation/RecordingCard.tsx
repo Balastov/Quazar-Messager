@@ -89,7 +89,7 @@ export default function RecordingCard({ message, detail }: { message: StarMessag
           <button type="button" className={r.secondary} onClick={() => setRecapOpen(true)}>Итоги встречи</button>
         </div>
       )}
-      {hasRecap && recapOpen && <MeetingRecapDialog detail={detail} recordingId={rec.id} onClose={() => setRecapOpen(false)} />}
+      {hasRecap && recapOpen && <MeetingRecapDialog detail={detail} recapId={rec.id} onClose={() => setRecapOpen(false)} />}
       {error && <div className={r.error}>{error}</div>}
     </div>
   );

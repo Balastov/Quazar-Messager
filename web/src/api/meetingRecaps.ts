@@ -1,4 +1,5 @@
 import { http } from "./client";
+import type { TaskStatus } from "./starTasks";
 
 export interface RecapAction {
   id: string;
@@ -24,20 +25,47 @@ export interface MeetingRecap extends MeetingRecapDraft {
 interface MeetingRecapView {
   can_edit: boolean;
   recap: MeetingRecap | null;
+  task_statuses: Record<string, TaskStatus>;
+  default_title: string;
+  starts_at: string | null;
+  ends_at: string | null;
 }
 
-const base = (starId: string, recordingId: string) => `/stars/${starId}/recordings/${recordingId}/recap`;
+interface MeetingSlot {
+  id: string;
+  title: string;
+  starts_at: string | null;
+  ends_at: string | null;
+}
+
+export interface RoomRecapItem extends MeetingSlot {
+  created_at: string;
+}
+
+interface RoomRecapPage {
+  items: RoomRecapItem[];
+  bookings: MeetingSlot[];
+  has_more: boolean;
+}
+
+const roomBase = (starId: string, roomId: string) => `/stars/${starId}/rooms/${roomId}/recaps`;
+const base = (starId: string, recapId: string, roomId?: string) =>
+  roomId ? `${roomBase(starId, roomId)}/${recapId}` : `/stars/${starId}/recordings/${recapId}/recap`;
 
 export const meetingRecapsApi = {
-  get: (starId: string, recordingId: string) =>
-    http.get<MeetingRecapView>(base(starId, recordingId)).then((response) => response.data),
-  save: (starId: string, recordingId: string, draft: MeetingRecapDraft, version: number) =>
-    http.put<MeetingRecap>(base(starId, recordingId), {
+  listRoom: (starId: string, roomId: string, last?: RoomRecapItem) =>
+    http.get<RoomRecapPage>(roomBase(starId, roomId), {
+      params: { before: last?.created_at, before_id: last?.id },
+    }).then((response) => response.data),
+  get: (starId: string, recapId: string, roomId?: string) =>
+    http.get<MeetingRecapView>(base(starId, recapId, roomId)).then((response) => response.data),
+  save: (starId: string, recapId: string, draft: MeetingRecapDraft, version: number, roomId?: string) =>
+    http.put<MeetingRecap>(base(starId, recapId, roomId), {
       version, title: draft.title, decisions: draft.decisions,
       actions: draft.actions.map(({ id, title, assignee_id, due_on }) => ({ id, title, assignee_id, due_on })),
     }).then((response) => response.data),
-  createTask: (starId: string, recordingId: string, actionId: string, version: number) =>
-    http.post<MeetingRecap>(`${base(starId, recordingId)}/actions/${actionId}/task`, { version }).then((response) => response.data),
-  publish: (starId: string, recordingId: string, channelId: string, version: number) =>
-    http.post<MeetingRecap>(`${base(starId, recordingId)}/publish`, { channel_id: channelId, version }).then((response) => response.data),
+  createTask: (starId: string, recapId: string, actionId: string, version: number, roomId?: string) =>
+    http.post<MeetingRecap>(`${base(starId, recapId, roomId)}/actions/${actionId}/task`, { version }).then((response) => response.data),
+  publish: (starId: string, recapId: string, channelId: string, version: number, roomId?: string) =>
+    http.post<MeetingRecap>(`${base(starId, recapId, roomId)}/publish`, { channel_id: channelId, version }).then((response) => response.data),
 };

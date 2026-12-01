@@ -1,4 +1,5 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { FileText } from "lucide-react";
 import { starsApi, type StarChannel, type StarDetail } from "../../api/stars";
 import { useAuthStore } from "../../store/auth";
 import { useCallStore } from "../../store/call";
@@ -18,6 +19,7 @@ import { apiError, can, canStopScreen, HIDDEN_PEOPLE_HINT, MAX_CAMERAS, outranks
 import { placeNouns, roomWords } from "./words";
 import RoomTools from "./RoomTools";
 import RoomChat from "./RoomChat";
+import RoomRecapsDialog from "./RoomRecapsDialog";
 import PeerVideo from "./PeerVideo";
 import ChatResizer from "./ChatResizer";
 import { savedChatWidth, saveChatWidth } from "./roomChatWidth";
@@ -46,6 +48,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit }: Props) {
   const voice = useVoiceStore();
   const callPhase = useCallStore((st) => st.phase);
   const [modError, setModError] = useState<string | null>(null);
+  const [recapsOpen, setRecapsOpen] = useState(false);
   // Развёрнутое видео с камеры: чьё (null — все в сетке).
   const [bigCamera, setBigCamera] = useState<string | null>(null);
   const myKnock = useDoorsStore((st) => st.myKnock);
@@ -71,6 +74,9 @@ export default function PlanetView({ detail, channel, onBack, onEdit }: Props) {
   const knocksHere = Object.values(allKnocks).filter((k) => k.knock.channel_id === channel.id);
   const iAmHost = door.kind === "invite" && door.hostId === myId;
   const chatAvailable = hasRoomChat(channel);
+  const recapAvailable = chatAvailable && detail.kind === "work" && detail.my_role !== "visitor"
+    && (!closed || iAmInside || door.canAnswer || !!detail.room_passes?.[channel.id]
+      || (door.kind === "gathering" && door.entersFreely));
   const chatOpen = useStarsStore((st) => st.roomChatOpen) && chatAvailable;
   const setChatOpen = useStarsStore((st) => st.setRoomChatOpen);
   const chatUnread = useStarsStore((st) => st.unread[channel.id]);
@@ -167,6 +173,10 @@ export default function PlanetView({ detail, channel, onBack, onEdit }: Props) {
           )}
         </span>
       </div>
+      {recapAvailable && !chatOpen && <button type="button" className={s.iconBtn}
+        onClick={() => setRecapsOpen(true)} aria-label="Подвести итоги" title="Подвести итоги">
+        <FileText size={17} />
+      </button>}
       {chatAvailable && !chatOpen && (
         <button
           type="button"
@@ -204,11 +214,13 @@ export default function PlanetView({ detail, channel, onBack, onEdit }: Props) {
             <ChatResizer layout={layoutRef} panel={chatRef} width={chatWidth} onChange={setChatWidth}
               onCommit={(width) => { setChatWidth(width); saveChatWidth(width); }}
               onReset={() => { setChatWidth(null); saveChatWidth(null); }} />
-            <RoomChat key={channel.id} detail={detail} channel={channel} inside={iAmInside} onClose={() => setChatOpen(false)} />
+            <RoomChat key={channel.id} detail={detail} channel={channel} inside={iAmInside} onClose={() => setChatOpen(false)}
+              onOpenRecaps={recapAvailable ? () => setRecapsOpen(true) : undefined} />
           </aside>
         )}
       </div>
       {footer}
+      {recapAvailable && recapsOpen && <RoomRecapsDialog key={channel.id} detail={detail} room={channel} onClose={() => setRecapsOpen(false)} />}
     </>
   );
 

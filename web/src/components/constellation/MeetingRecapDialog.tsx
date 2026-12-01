@@ -2,30 +2,32 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { isAxiosError } from "axios";
 import { meetingRecapsApi, type MeetingRecap, type MeetingRecapDraft, type RecapAction } from "../../api/meetingRecaps";
+import type { TaskStatus } from "../../api/starTasks";
+import { socket } from "../../ws/socket";
 import type { StarDetail } from "../../api/stars";
 import { useStarsStore } from "../../store/stars";
 import Dialog from "./Dialog";
 import { apiError } from "./rules";
 import { useStarDisplayName } from "./StarProfiles";
-import { taskDate } from "./StarTasksView";
+import { TASK_STATUS, taskDate } from "./StarTasksView";
 import s from "./Constellation.module.css";
 import r from "./MeetingRecapDialog.module.css";
 
 interface Props {
   detail: StarDetail;
-  recordingId: string;
+  recapId: string;
+  roomId?: string;
   onClose: () => void;
 }
 
-const emptyDraft: MeetingRecapDraft = { title: "Итоги встречи", decisions: "", actions: [] };
 const MAX_ACTIONS = 10;
 
-function draftOf(value: MeetingRecap | null): MeetingRecapDraft {
-  return value ? { title: value.title, decisions: value.decisions, actions: value.actions } : emptyDraft;
+function draftOf(value: MeetingRecap | null, defaultTitle: string): MeetingRecapDraft {
+  return value ? { title: value.title, decisions: value.decisions, actions: value.actions } : { title: defaultTitle, decisions: "", actions: [] };
 }
 
 export default function MeetingRecapDialog(props: Props) {
-  const { detail, recordingId, onClose } = props;
+  const { detail, recapId, roomId, onClose } = props;
   const [view, setView] = useState<Awaited<ReturnType<typeof meetingRecapsApi.get>> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -37,14 +39,15 @@ export default function MeetingRecapDialog(props: Props) {
 
   useEffect(() => {
     let active = true;
-    void meetingRecapsApi.get(detail.id, recordingId)
+    void meetingRecapsApi.get(detail.id, recapId, roomId)
       .then((result) => { if (active) setView(result); })
       .catch((cause) => { if (active) setError(apiError(cause, "Не удалось открыть итоги встречи")); });
     return () => { active = false; };
-  }, [detail.id, recordingId, attempt]);
+  }, [detail.id, recapId, roomId, attempt]);
 
   return createPortal(view
-    ? <RecapEditor {...props} initial={view.recap} canEdit={view.can_edit} onReload={refresh} />
+    ? <RecapEditor {...props} initial={view.recap} canEdit={view.can_edit} defaultTitle={view.default_title}
+      initialStatuses={view.task_statuses} meetingStart={view.starts_at} meetingEnd={view.ends_at} onReload={refresh} />
     : <Dialog title="Итоги встречи" onClose={onClose}>
       {error ? <>
         <div className={s.error} role="alert">{error}</div>
@@ -53,20 +56,50 @@ export default function MeetingRecapDialog(props: Props) {
     </Dialog>, document.body);
 }
 
-function RecapEditor({ detail, recordingId, initial, canEdit, onClose, onReload }: Props & {
+function RecapEditor({
+  detail, recapId, roomId, initial, initialStatuses, defaultTitle, meetingStart, meetingEnd,
+  canEdit, onClose, onReload,
+}: Props & {
   initial: MeetingRecap | null;
+  initialStatuses: Record<string, TaskStatus>;
+  defaultTitle: string;
+  meetingStart: string | null;
+  meetingEnd: string | null;
   canEdit: boolean;
   onReload: () => void;
 }) {
   const nameOf = useStarDisplayName(detail);
   const [saved, setSaved] = useState(initial);
-  const [draft, setDraft] = useState(() => draftOf(initial));
+  const [draft, setDraft] = useState(() => draftOf(initial, defaultTitle));
+  const [statuses, setStatuses] = useState(initialStatuses);
+  const linkedTasks = draft.actions.flatMap((action) => action.task_id ?? []).join(",");
+  useEffect(() => {
+    if (!linkedTasks) return;
+    let active = true;
+    let request = 0;
+    const refresh = async () => {
+      const current = ++request;
+      try {
+        const view = await meetingRecapsApi.get(detail.id, recapId, roomId);
+        if (active && current === request) setStatuses(view.task_statuses);
+      } catch {
+        // При следующем событии или переподключении получим свежие статусы.
+      }
+    };
+    void refresh();
+    const offEvent = socket.on((event) => {
+      if (event.type === "star_tasks_changed" && event.star_id === detail.id) void refresh();
+    });
+    const offStatus = socket.onStatus((open) => { if (open) void refresh(); });
+    return () => { active = false; offEvent(); offStatus(); };
+  }, [detail.id, recapId, roomId, linkedTasks]);
+
   const [channelId, setChannelId] = useState(initial?.published_channel_id ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(saved));
+  const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(saved, defaultTitle));
   const ready = !!draft.title.trim() && draft.actions.every((action) => !!action.title.trim());
   const canPublishText = !!draft.decisions.trim() || !!draft.actions.length;
   const hasPublication = !!saved?.published_message_id;
@@ -81,12 +114,12 @@ function RecapEditor({ detail, recordingId, initial, canEdit, onClose, onReload 
 
   const accept = (updated: MeetingRecap) => {
     setSaved(updated);
-    setDraft(draftOf(updated));
+    setDraft(draftOf(updated, defaultTitle));
   };
 
   const persist = async () => {
     if (saved && !dirty) return saved;
-    const updated = await meetingRecapsApi.save(detail.id, recordingId, draft, saved?.version ?? 0);
+    const updated = await meetingRecapsApi.save(detail.id, recapId, draft, saved?.version ?? 0, roomId);
     accept(updated);
     return updated;
   };
@@ -127,13 +160,13 @@ function RecapEditor({ detail, recordingId, initial, canEdit, onClose, onReload 
 
   const createTask = (id: string) => run(async () => {
     const current = await persist();
-    accept(await meetingRecapsApi.createTask(detail.id, recordingId, id, current.version));
+    accept(await meetingRecapsApi.createTask(detail.id, recapId, id, current.version, roomId));
     setNotice("Поручение добавлено в задачи");
   }, "Не удалось создать задачу");
 
   const publish = () => run(async () => {
     const current = await persist();
-    accept(await meetingRecapsApi.publish(detail.id, recordingId, channelId, current.version));
+    accept(await meetingRecapsApi.publish(detail.id, recapId, channelId, current.version, roomId));
     setNotice(hasPublication ? "Публикация обновлена" : "Итоги опубликованы");
   }, "Не удалось опубликовать итоги");
 
@@ -155,6 +188,10 @@ function RecapEditor({ detail, recordingId, initial, canEdit, onClose, onReload 
 
   return (
     <Dialog title="Итоги встречи" wide className={r.dialog} onClose={() => { if (canLeave()) onClose(); }}>
+      {meetingStart && meetingEnd && <p className={s.hint}>
+        {new Date(meetingStart).toLocaleString("ru-RU", { dateStyle: "medium", timeStyle: "short" })}
+        {" – "}{new Date(meetingEnd).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}
+      </p>}
       {!canEdit && !saved ? <p className={s.hint}>Итоги встречи пока не сохранены.</p> : (
         <>
           {canEdit ? <>
@@ -214,6 +251,9 @@ function RecapEditor({ detail, recordingId, initial, canEdit, onClose, onReload 
                   </div>}
                 </>}
                 <div className={r.buttons}>
+                  {action.task_id && statuses[action.task_id] && (
+                    <span className={r.taskStatus} data-status={statuses[action.task_id]}>{TASK_STATUS[statuses[action.task_id]]}</span>
+                  )}
                   {action.task_id ? <button type="button" className={s.secondary} disabled={busy}
                     onClick={() => openTask(action.task_id!)}>Открыть задачу</button>
                     : canEdit && <button type="button" className={s.secondary} disabled={busy || !ready}

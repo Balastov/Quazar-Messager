@@ -1,13 +1,13 @@
-from sqlalchemy import ForeignKey, Integer, JSON, String, Text
+from datetime import datetime
+
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+from app.models.star import _now
 
 
-class MeetingRecap(Base):
-    __tablename__ = "meeting_recaps"
-
-    recording_id: Mapped[str] = mapped_column(ForeignKey("room_recordings.id", ondelete="CASCADE"), primary_key=True)
+class RecapContent:
     title: Mapped[str] = mapped_column(String(120), nullable=False)
     decisions: Mapped[str] = mapped_column(Text, nullable=False, default="")
     # Порядок задаётся редактором. task_id записывает только сервер после создания задачи.
@@ -16,3 +16,22 @@ class MeetingRecap(Base):
     published_version: Mapped[int | None] = mapped_column(Integer)
     published_channel_id: Mapped[str | None] = mapped_column(ForeignKey("star_channels.id", ondelete="SET NULL"))
     published_message_id: Mapped[str | None] = mapped_column(ForeignKey("star_messages.id", ondelete="SET NULL"))
+
+
+class MeetingRecap(RecapContent, Base):
+    __tablename__ = "meeting_recaps"
+
+    recording_id: Mapped[str] = mapped_column(ForeignKey("room_recordings.id", ondelete="CASCADE"), primary_key=True)
+
+
+class RoomMeetingRecap(RecapContent, Base):
+    __tablename__ = "room_meeting_recaps"
+    __table_args__ = (Index("ix_room_recap_list", "room_id", "created_at", "id"),)
+
+    room_id: Mapped[str] = mapped_column(ForeignKey("star_channels.id", ondelete="CASCADE"), primary_key=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    booking_id: Mapped[str | None] = mapped_column(ForeignKey("star_bookings.id", ondelete="SET NULL"))
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)

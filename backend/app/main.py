@@ -50,9 +50,11 @@ from app.api.star_play import router as star_play_router
 from app.api.star_work import me_router as star_work_me_router
 from app.api.star_work import router as star_work_router
 from app.api.star_tasks import router as star_tasks_router
+from app.api.star_tasks import me_router as my_tasks_router
 from app.api.star_files import router as star_files_router
 from app.api.recordings import router as recordings_router
 from app.api.meeting_recaps import router as meeting_recaps_router
+from app.api.meeting_recaps import room_router as room_recaps_router
 from app.api.notify import router as notify_router
 from app.api.admin import router as admin_router
 from app.api.pins import router as pins_router
@@ -477,9 +479,11 @@ app.include_router(star_community_router)
 app.include_router(star_play_router)
 app.include_router(star_work_router)
 app.include_router(star_tasks_router)
+app.include_router(my_tasks_router)
 app.include_router(star_files_router)
 # /recap должен открываться раньше маршрута загрузки /recordings/{rec_id}/{kind}.
 app.include_router(meeting_recaps_router)
+app.include_router(room_recaps_router)
 app.include_router(recordings_router)
 app.include_router(pins_router)
 app.include_router(star_bookmarks_router)

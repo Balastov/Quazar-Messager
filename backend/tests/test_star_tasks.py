@@ -68,3 +68,24 @@ class StarTasksTest(StarsTestBase):
             self.assertEqual(await fire_due_task_reminders(db, future + timedelta(days=1)), 0)
         box = await self.call(inbox.list_inbox, user="bob", limit=20)
         self.assertEqual([i.data["task_id"] for i in box.items if i.kind == "task_due"], [first.id])
+
+    async def test_my_tasks_orders_deadlines_across_stars_and_requires_current_membership(self):
+        another = await self.make_star(kind="work", user="carol", name="Партнёр")
+        await self.join(another.id, "bob", inviter="carol")
+        tomorrow = (datetime.now(timezone.utc) + timedelta(days=1)).date()
+        earlier = await self.call(tasks.create_task, another.id, tasks.CreateTask(
+            title="Срочно", assignee_id=self.bob, due_on=tomorrow,
+        ), user="carol")
+        later = await self.call(tasks.create_task, self.star.id, tasks.CreateTask(
+            title="Без срока", assignee_id=self.bob,
+        ), user="alice")
+        page = await self.call(tasks.list_my_tasks, user="bob", limit=1)
+        self.assertTrue(page.has_more)
+        self.assertEqual((page.items[0].id, page.items[0].star_name), (earlier.id, another.name))
+        next_page = await self.call(tasks.list_my_tasks, user="bob", before_due=tomorrow, before_id=earlier.id)
+        self.assertEqual([item.id for item in next_page.items], [later.id])
+        await self.call(tasks.update_task, self.star.id, later.id, tasks.UpdateTask(status="done"), user="bob")
+        await self.call(stars.leave_star, another.id, user="bob")
+        self.assertEqual((await self.call(tasks.list_my_tasks, user="bob")).items, [])
+        page = await self.call(tasks.list_my_tasks, user="bob", include_done=True)
+        self.assertEqual([item.id for item in page.items], [later.id])

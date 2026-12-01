@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
-from sqlalchemy import select, tuple_
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +18,7 @@ from app.models.star_task import StarTask
 from app.models.user import User
 
 router = APIRouter(prefix="/stars/{star_id}/tasks", tags=["star-tasks"])
+me_router = APIRouter(prefix="/users/me/tasks", tags=["star-tasks"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
 Db = Annotated[AsyncSession, Depends(get_db)]
 TaskStatus = Literal["open", "in_progress", "done"]
@@ -68,6 +69,40 @@ class TaskOut(BaseModel):
 class TaskPage(BaseModel):
     items: list[TaskOut]
     has_more: bool
+
+
+class AssignedTask(BaseModel):
+    id: str
+    star_id: str
+    star_name: str
+    title: str
+    status: TaskStatus
+    due_on: date | None
+
+
+class AssignedTaskPage(BaseModel):
+    items: list[AssignedTask]
+    has_more: bool
+
+
+@me_router.get("", response_model=AssignedTaskPage)
+async def list_my_tasks(
+    current_user: CurrentUser, db: Db, include_done: bool = False,
+    before_due: date | None = None, before_id: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+):
+    due_order = func.coalesce(StarTask.due_on, date.max)
+    query = select(
+        StarTask.id, StarTask.star_id, Star.name.label("star_name"), StarTask.title, StarTask.status, StarTask.due_on,
+    ).join(Star, Star.id == StarTask.star_id).join(StarMember, StarMember.star_id == Star.id).where(
+        Star.kind == "work", StarMember.user_id == current_user.id, StarTask.assignee_id == current_user.id,
+    )
+    if not include_done:
+        query = query.where(StarTask.status != "done")
+    if before_id:
+        query = query.where(tuple_(due_order, StarTask.id) > (before_due or date.max, before_id))
+    rows = (await db.execute(query.order_by(due_order, StarTask.id).limit(limit + 1))).mappings().all()
+    return AssignedTaskPage(items=[AssignedTask.model_validate(row) for row in rows[:limit]], has_more=len(rows) > limit)
 
 
 async def _work_member(db: AsyncSession, star_id: str, user_id: str) -> tuple[Star, StarMember]:

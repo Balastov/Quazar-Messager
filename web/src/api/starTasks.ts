@@ -24,6 +24,15 @@ interface TaskPage {
   has_more: boolean;
 }
 
+export interface AssignedTask extends Pick<StarTask, "id" | "star_id" | "title" | "status" | "due_on"> {
+  star_name: string;
+}
+
+interface AssignedTaskPage {
+  items: AssignedTask[];
+  has_more: boolean;
+}
+
 interface CreateTask extends Omit<TaskFields, "status"> {
   request_id: string;
   channel_id: string | null;
@@ -33,6 +42,9 @@ interface CreateTask extends Omit<TaskFields, "status"> {
 const base = (starId: string) => `/stars/${starId}/tasks`;
 
 export const starTasksApi = {
+  mine: (includeDone: boolean, last?: AssignedTask) => http.get<AssignedTaskPage>("/users/me/tasks", {
+    params: { include_done: includeDone, before_due: last?.due_on, before_id: last?.id },
+  }).then((response) => response.data),
   list: (
     starId: string,
     filters: { mine: boolean; status?: TaskStatus; channel_id?: string },

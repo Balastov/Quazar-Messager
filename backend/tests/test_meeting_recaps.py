@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import httpx
@@ -6,7 +7,7 @@ from app.api import inbox, meeting_recaps as recaps, star_shares, star_tasks, st
 from app.core.database import get_db
 from app.core.security import create_access_token
 from app.models.recording import RoomRecording
-from app.models.star import StarMessage
+from app.models.star import StarBooking, StarMessage
 from app.schemas.star import CreateChannel, UpdateChannel
 from tests.stars_base import StarsTestBase
 
@@ -75,8 +76,47 @@ class MeetingRecapsTest(StarsTestBase):
                 headers={"Authorization": "Bearer " + create_access_token(self.users["alice"].id)},
                 json=self.body.model_dump(mode="json"),
             )
+            room_response = await client.put(
+                f"/stars/{self.star.id}/rooms/{self.room.id}/recaps/{uuid4()}",
+                headers={"Authorization": "Bearer " + create_access_token(self.users["alice"].id)},
+                json=self.body.model_dump(mode="json"),
+            )
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["version"], 1)
+        self.assertEqual(room_response.status_code, 200, room_response.text)
+
+    async def test_unrecorded_booking_supplies_title_time_and_live_task_status(self):
+        room = await self.call(stars.create_channel, self.star.id, CreateChannel(kind="planet", name="Новая Комната"), user="owner")
+        now = datetime.now(timezone.utc)
+        async with self.Session() as db:
+            booking = StarBooking(
+                star_id=self.star.id, channel_id=room.id, created_by=self.users["alice"].id,
+                title="Планёрка из календаря", starts_at=now - timedelta(hours=2), ends_at=now - timedelta(hours=1),
+            )
+            db.add(booking)
+            await db.commit()
+        args = (self.star.id, booking.id)
+        opts = {"room_id": room.id}
+        picker = await self.call(recaps.list_room_recaps, self.star.id, room.id, user="alice")
+        self.assertEqual([item.id for item in picker.bookings], [booking.id])
+        initial = await self.call(recaps.get_recap, *args, user="alice", **opts)
+        self.assertEqual((initial.default_title, initial.starts_at), (booking.title, booking.starts_at))
+        await self.call(recaps.save_recap, *args, self.body, user="alice", **opts)
+        picker = await self.call(recaps.list_room_recaps, self.star.id, room.id, user="alice")
+        self.assertEqual([item.id for item in picker.items], [booking.id])
+        self.assertEqual(picker.bookings, [])
+        linked = await self.call(
+            recaps.create_recap_task, *args, self.action.id, recaps.RecapVersion(version=1), user="alice", **opts,
+        )
+        task_id = linked.actions[0]["task_id"]
+        view = await self.call(recaps.get_recap, *args, user="bob", **opts)
+        self.assertFalse(view.can_edit)
+        self.assertEqual(view.task_statuses, {task_id: "open"})
+        await self.call(star_tasks.update_task, self.star.id, task_id, star_tasks.UpdateTask(status="done"), user="bob")
+        view = await self.call(recaps.get_recap, *args, user="alice", **opts)
+        self.assertEqual(view.task_statuses, {task_id: "done"})
+        self.assertEqual(view.recap.version, 1)
+        await self.expect_error(404, recaps.get_recap, *args, user="carol", **opts)
 
     async def test_action_and_publication_are_idempotent_and_updates_reuse_the_same_message(self):
         await self.call(recaps.save_recap, *self.args, self.body, user="alice")

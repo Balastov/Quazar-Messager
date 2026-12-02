@@ -13,6 +13,9 @@
   --qz-accent-soft: rgba(168, 85, 247, 0.18);
   --qz-accent-glow: 0 0 24px rgba(168, 85, 247, 0.45);
   --qz-online: #34d399;
+  /* Знак Quazar «Q-джет» (components/brand/QuazarMark.tsx) */
+  --qz-logo-ring: #a78bfa;
+  --qz-logo-jet: #2ee59d;
   --qz-danger: #f87171;
   --qz-incoming: rgba(40, 34, 62, 0.88);
   --qz-outgoing: linear-gradient(135deg, #9d4edd 0%, #7b2cbf 55%, #5a189a 100%);
@@ -84,7 +87,7 @@
   --qz-nav-w: 92px;
   --qz-list-w: 320px;
   --qz-peer-w: 300px;
-  --qz-font: "Sora", "Segoe UI", sans-serif;
+  --qz-font: "Quazar", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   /* Множитель всех размеров шрифта (font-size: calc(Npx * var(--qz-text-scale))). Растёт только текст —
      иконки, отступы и плотность списков те же. */
   --qz-text-scale: 1;

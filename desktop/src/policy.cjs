@@ -3,7 +3,7 @@ const APP_URL = 'quazar-app://app';
 const SERVER_ORIGIN = 'https://quazar-msg.ru';
 const UPDATE_URL = `${SERVER_ORIGIN}/desktop-updates/`;
 function updateUrl(platform, arch) { return `${UPDATE_URL}${platform === 'darwin' ? 'mac' : 'win'}-${arch}/`; }
-const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https: data: blob:; media-src 'self' blob:; connect-src 'self' https: wss:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
+const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https: data: blob:; media-src 'self' blob:; connect-src 'self' https: wss:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
 
 function isAppUrl(value) {
   try { const u = new URL(value); return u.protocol === 'quazar-app:' && u.hostname === 'app' && !u.port && !u.username && !u.password; }

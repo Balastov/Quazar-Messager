@@ -41,6 +41,8 @@
   --qz-gradient-accent: linear-gradient(135deg, #7383d2 0%, #6474c6 50%, #5262b0 100%);
 
   --qz-online: #4fb892;
+  --qz-logo-ring: var(--qz-accent-light);
+  --qz-logo-jet: var(--qz-online);
   --qz-danger: #e07b7b;
   --qz-warn: #d6a640;
   --qz-success-text: #8fcfb2;
@@ -121,6 +123,8 @@
   --qz-indigo-rgb: 91, 82, 230;
 
   --qz-online: #10b981;
+  --qz-logo-ring: var(--qz-violet-text);
+  --qz-logo-jet: #059669;
   --qz-danger: #dc2626;
   --qz-warn: #d97706;
   --qz-success-text: #047857;

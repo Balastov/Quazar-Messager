@@ -28,6 +28,7 @@ import InboxBell from "./InboxBell";
 import DesktopDownloadButton from "./DesktopDownloadButton";
 import { DesktopDownloadContext } from "./DesktopDownloadContext";
 import { useBackButton } from "../platform/backButton";
+import QuazarMark from "./brand/QuazarMark";
 
 const ITEMS: { id: AppTab; label: string; Icon: typeof IconChat }[] = [
   { id: "contacts", label: "Контакты", Icon: IconContacts },
@@ -149,7 +150,7 @@ export default function AppNav() {
     <>
       <aside className={s.side}>
         <div className={s.brand}>
-          <img className={s.logo} src="/logo-mark.png?v=bubble-q-1" alt="Quazar" />
+          <QuazarMark className={s.logo} title="Quazar" />
           <AppVersion />
         </div>
         <InboxBell variant="side" />

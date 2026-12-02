@@ -6,6 +6,7 @@ import type { User } from "../api/types";
 import UserAvatar from "./UserAvatar";
 import s from "./ChatList.module.css";
 import { displayName } from "../utils/profile";
+import QuazarMark from "./brand/QuazarMark";
 
 export default function ChatList() {
   const { chats, activeChatId, loadChats, selectChat, openDirectChat } = useChatStore();
@@ -56,7 +57,7 @@ export default function ChatList() {
   return (
     <div className={s.root}>
       <div className={s.header}>
-        <img className={s.brandMark} src="/logo-mark.png?v=bubble-q-1" alt="Quazar" />
+        <QuazarMark className={s.brandMark} title="Quazar" />
         <span className={s.title}>Quazar</span>
       </div>
 

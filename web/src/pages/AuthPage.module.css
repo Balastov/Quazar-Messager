@@ -20,6 +20,7 @@
 .logoMark {
   width: min(180px, 48vw);
   height: auto;
+  aspect-ratio: 1;
   filter: drop-shadow(0 0 28px rgba(var(--qz-accent-rgb), 0.55));
   user-select: none;
   -webkit-user-drag: none;

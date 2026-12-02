@@ -17,6 +17,7 @@ import DesktopDownloadButton from "../components/DesktopDownloadButton";
 import DeviceReceiver from "../components/devices/DeviceReceiver";
 import CodeLogin from "../components/auth/CodeLogin";
 import { pathAfterLogin, pendingReturn } from "../auth/returnAfterLogin";
+import QuazarMark from "../components/brand/QuazarMark";
 
 export default function AuthPage() {
   const [screen, setScreen] = useState<"welcome" | "login" | "register" | "profile" | "device">("welcome");
@@ -82,7 +83,7 @@ export default function AuthPage() {
     <DeviceReceiver onDone={() => navigate(pathAfterLogin(), { replace: true })} />
   </div></div></div>;
   if (screen === "welcome") return <div className={s.root}><div className={s.card}>
-    <img className={s.logoMark} src="/logo-mark.png?v=bubble-q-1" alt="" />
+    <QuazarMark className={s.logoMark} />
     <h1 className={s.brandName}>Quazar</h1><p className={s.tagline}>Общение. Звонки. Люди. В одном пространстве.</p>
     {returnTo && <p className={s.lead}>Войдите в Quazar — потом вернём вас в {returnTo.name}.</p>}
     <div className={s.actions}><button type="button" className={s.primary} onClick={() => go("login")}>Войти</button>

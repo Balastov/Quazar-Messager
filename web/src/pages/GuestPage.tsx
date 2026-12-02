@@ -13,6 +13,7 @@ import { screenAudioVolume, useScreenAudio } from "../store/screenAudio";
 import PeerVideo from "../components/constellation/PeerVideo";
 import { cameraErrorText } from "../calls/cameraErrors";
 import s from "./GuestPage.module.css";
+import QuazarMark from "../components/brand/QuazarMark";
 
 interface GuestInfo {
   star_name: string;
@@ -475,7 +476,7 @@ export default function GuestPage() {
     <div className={s.page}>
       <div className={`${s.card} ${state === "in" && screens.length ? s.cardWithScreen
         : state === "in" && cameras.length ? s.cardWithCameras : ""}`}>
-        <img className={s.logo} src="/logo-mark.png?v=bubble-q-1" alt="Quazar" />
+        <QuazarMark className={s.logo} title="Quazar" />
         {!info && !error && <p className={s.hint}>Открываем приглашение…</p>}
         {info && (
           <>

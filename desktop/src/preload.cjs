@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('quazarDesktop', {
   onUpdate: callback => subscribe('desktop:update', callback),
   setSessionBusy: busy => ipcRenderer.send('desktop:busy', busy === true),
   setOverlay: state => ipcRenderer.send('desktop:overlay', state ?? null),
+  setBadge: value => ipcRenderer.send('desktop:badge', value ?? null),
   onHotkey: callback => subscribe('desktop:hotkey', callback),
   listDisplays: () => ipcRenderer.invoke('desktop:displays'),
   onOverlayKeys: callback => subscribe('desktop:overlay-keys', callback),

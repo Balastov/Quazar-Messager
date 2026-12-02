@@ -7,6 +7,7 @@ const { createProtocolHandler } = require('./protocol.cjs');
 const { installCapture } = require('./capture.cjs');
 const { Updates } = require('./updates.cjs');
 const { Startup } = require('./startup.cjs');
+const { applyBadge } = require('./badge.cjs');
 const { waitForMainWindow } = require('./startup-window.cjs');
 const { DesktopLauncher } = require('./launch.cjs');
 const { Overlay, displayList } = require('./overlay.cjs');
@@ -121,6 +122,7 @@ else {
     ipcMain.handle('desktop:auth-open', guarded(value => { const url = authUrl(value); if (!url) throw new Error('Invalid auth URL'); return shell.openExternal(url); }));
     ipcMain.handle('desktop:auth-return', guarded(() => { const fragment = pendingAuth; pendingAuth = null; return fragment; }));
     ipcMain.on('desktop:overlay', (event, value) => { if (mainSender(event)) overlay?.update(value); });
+    ipcMain.on('desktop:badge', (event, value) => { if (mainSender(event)) applyBadge({ app, window, nativeImage }, value); });
     ipcMain.handle('desktop:displays', guarded(() => displayList(screen)));
     ipcMain.on('desktop:overlay-place', (event, on) => { if (mainSender(event)) overlay?.place(on === true); });
     // Из страницы оверлея — только «курсор над кнопкой» и нажатая кнопка.

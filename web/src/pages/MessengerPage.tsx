@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
+import { startAppBadge } from "../platform/appBadge";
 import HelpDialog from "../help/HelpDialog";
 import { useBlocksStore } from "../store/blocks";
 import { useChatStore } from "../store/chat";
@@ -90,6 +91,8 @@ export default function MessengerPage() {
     void useNotifyStore.getState().load().catch(() => {});
     // Непрочитанное в Звёздах — сразу, для значка «Созвездия», не дожидаясь, пока его откроют.
     void useStarsStore.getState().syncUnread();
+    // Число непрочитанных на значке приложения (Dock, панель задач, PWA).
+    const stopBadge = startAppBadge();
     void useAdminStore.getState().check();
 
     // «В сети» / «отошёл»: следим, работают ли с этим устройством.
@@ -182,6 +185,7 @@ export default function MessengerPage() {
       unsubCall();
       unsubVoice();
       unsubUi();
+      stopBadge();
     };
   }, []);
 

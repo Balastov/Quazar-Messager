@@ -15,6 +15,8 @@ export interface DesktopBridge {
   setSessionBusy(busy: boolean): void;
   /** Оверлей поверх окон (с 2.11.0): снимок комнаты или null. */
   setOverlay?(state: import("./overlay").OverlayState | null): void;
+  /** Число непрочитанных на значке приложения; icon — кружок для панели задач Windows (с 2.17.0). */
+  setBadge?(value: { count: number; icon: string | null }): void;
   /** Ctrl+Shift+M / Ctrl+Shift+D нажали в другой программе (с 2.11.0). */
   onHotkey?(callback: (action: string) => void): () => void;
   /** Мониторы для оверлея (с 2.12.0). */

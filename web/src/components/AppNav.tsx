@@ -10,7 +10,8 @@ import { useStarsStore } from "../store/stars";
 import { useUiStore, type AppTab } from "../store/ui";
 import { useAdminStore } from "../store/admin";
 import { useUnreadStore } from "../store/unread";
-import { channelLevel, chatLevel, useNotifyStore } from "../notifications/levels";
+import { useNotifyStore } from "../notifications/levels";
+import { unreadTotals } from "../platform/appBadge";
 import { MessageSquareHeart, Orbit } from "lucide-react";
 import UserAvatar from "./UserAvatar";
 import {
@@ -95,18 +96,11 @@ export default function AppNav() {
   // Всего непрочитанных — на значке «Чат». Чаты с выключенными уведомлениями не считаем.
   const unreadCounts = useUnreadStore((st) => st.counts);
   const notifySettings = useNotifyStore((st) => st.settings);
-  const totalUnread = Object.entries(unreadCounts).reduce(
-    (sum, [chatId, n]) => (chatLevel(notifySettings, chatId) === "none" ? sum : sum + n),
-    0
-  );
   // На «Созвездии» — сумма по всем Звёздам, как на их значках; выключенные каналы не считаем.
+  // То же число (чаты + Звёзды) — на значке приложения (platform/appBadge.ts).
   const starUnread = useStarsStore((st) => st.unread);
   const starDetails = useStarsStore((st) => st.details);
-  const starsTotal = Object.entries(starUnread).reduce((sum, [channelId, u]) => {
-    const channel = starDetails[u.starId]?.channels.find((c) => c.id === channelId);
-    const quiet = channelLevel(notifySettings, u.starId, channelId, Date.now(), channel?.kind === "planet") === "none";
-    return quiet ? sum : sum + u.count;
-  }, 0);
+  const { chats: totalUnread, stars: starsTotal } = unreadTotals(unreadCounts, notifySettings, starUnread, starDetails);
   const counts: Partial<Record<AppTab, number>> = { chats: totalUnread, stars: starsTotal, blackhole: ticketsUnread };
   const labelOf = (id: AppTab, label: string) => (counts[id] ? `${label}, непрочитанных: ${counts[id]}` : undefined);
   // «Контакты» — только в нижнем меню (телефон): на компьютере людей ищут поиском и «Новым чатом».

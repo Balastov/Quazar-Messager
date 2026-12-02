@@ -18,6 +18,13 @@ export interface PairView {
   /** Сверка числом (запрос ключей): хэш числа нового устройства и сами числа, когда их раскрыли. */
   commitment?: string | null; approver_nonce?: string | null; receiver_nonce?: string | null;
 }
+/** Что приложение нашло при запуске без сохранённого входа (журнал входов, «Хранилище»). */
+export interface StorageReport {
+  kind: "restored" | "lost" | "empty";
+  e2e_key: boolean;
+  other_keys: number;
+  persisted: boolean | null;
+}
 export interface EncryptedDeviceKeys { nonce: string; ciphertext: string }
 export interface ReceiverRequest { public_key: string; receiver_secret: string; device_name: string }
 export interface KeyConsumption { request: PairView; encrypted_keys: EncryptedDeviceKeys | null }
@@ -29,6 +36,7 @@ export const devicesApi = {
   revoke: (id: string) => http.delete(`/auth/devices/${id}`),
   /** Сообщить, какой ключ переписки сейчас на этом устройстве (публичный); null — ключа аккаунта нет. */
   reportKey: (public_key: string | null) => http.put("/auth/devices/current/key", { public_key }),
+  storageReport: (report: StorageReport) => http.post("/auth/devices/current/storage-report", report),
   revokeOthers: () => http.delete<{ access_token: string }>("/auth/devices/others").then(r => r.data),
   create: (body: ReceiverRequest) => anonymous.post<{ request: PairView; code: string }>(`${base}/requests`, body).then(r => r.data),
   /** Это устройство уже вошло, но без ключа переписки: просим его у другого своего устройства. */

@@ -71,8 +71,14 @@ LOGIN_FAILED_REASONS = {
     "use_phone": "Пароль отключён: телефон подтверждён",
     "blocked": "Аккаунт заблокирован",
 }
+# Что приложение нашло в браузере при запуске, когда сохранённого входа не оказалось (сообщает само).
+STORAGE_REASONS = {
+    "restored": "Браузер стёр сохранённый вход — восстановлен из запасной копии",
+    "lost": "Браузер стёр сохранённый вход, другие данные сайта остались",
+    "empty": "Данных сайта в браузере нет: новое устройство или браузер стёр всё",
+}
 LABELS = {"login": LOGIN_METHODS, "rejected": REJECT_REASONS, "logout": LOGOUT_REASONS,
-          "revoked": REVOKE_REASONS, "login_failed": LOGIN_FAILED_REASONS}
+          "revoked": REVOKE_REASONS, "login_failed": LOGIN_FAILED_REASONS, "storage": STORAGE_REASONS}
 
 # Повторы одного и того же отказа (параллельные запросы при запуске, переподключения) — не чаще раза в 10 минут.
 DEDUPE_SEC = 600

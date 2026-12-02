@@ -11,6 +11,7 @@ import { applyGlassTransparency } from "./styles/glass";
 import { applyTextSize } from "./styles/textSize";
 import { applyTheme, cachedTheme, parseTheme } from "./styles/themes";
 import { useAuthStore } from "./store/auth";
+import { startSessionBackup, takeSnapshot } from "./auth/sessionBackup";
 import "./index.css";
 import { startDesktop } from "./platform/bootstrap";
 import { startAndroidPush } from "./platform/androidPush";
@@ -20,6 +21,10 @@ import DesktopUpdates from "./components/DesktopUpdates";
 import AndroidUpdates from "./components/AndroidUpdates";
 import Quiet from "./components/Quiet";
 import { DesktopDownloads } from "./components/DesktopDownload";
+
+// Что было в браузере до того, как приложение начнёт писать в хранилище, — для запасной копии входа.
+const storageAtStart = takeSnapshot();
+void startSessionBackup(storageAtStart);
 
 // Тема — до первой отрисовки: с прошлого запуска, потом — из профиля (одна на аккаунт).
 applyTheme(cachedTheme());

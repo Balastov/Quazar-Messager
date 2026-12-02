@@ -196,6 +196,17 @@ function restoreSession(token: string) {
   void check();
 }
 
+/**
+ * Браузер стёр вход в localStorage, а запасная копия цела (auth/sessionBackup.ts): берём её, как
+ * сохранённый вход при запуске, — с той же проверкой сессии на сервере и выходом только на 401.
+ */
+export function adoptSavedToken(token: string): void {
+  if (useAuthStore.getState().token) return;
+  setAuthToken(token);
+  useAuthStore.setState({ token });
+  restoreSession(token);
+}
+
 let sessionCheck: ReturnType<typeof setTimeout> | undefined;
 if (typeof window !== "undefined") {
   window.addEventListener("quazar-session-check", event => {

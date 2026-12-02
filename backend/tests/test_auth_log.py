@@ -119,6 +119,21 @@ class AuthLogTest(PairingTestBase):
         logouts = await self.log_rows(event="logout")
         self.assertEqual([(e.user_id, e.reason) for e in logouts], [(self.alice, "forget_device"), (self.users["bob"].id, "unknown")])
 
+    async def test_app_reports_what_the_browser_lost_at_startup(self):
+        response = await self.client.post("/auth/devices/current/storage-report", headers=self.headers,
+                                          json={"kind": "lost", "e2e_key": True, "other_keys": 3, "persisted": False})
+        self.assertEqual(response.status_code, 204, response.text)
+        [event] = await self.log_rows(event="storage")
+        self.assertEqual((event.user_id, event.reason), (self.alice, "lost"))
+        self.assertIn("ключ переписки: есть", event.detail)
+        self.assertIn("других записей сайта: 3", event.detail)
+        self.assertIn("постоянное хранение: нет", event.detail)
+        self.assertIn("стёр сохранённый вход", auth_log.label("storage", "lost"))
+        bad = await self.client.post("/auth/devices/current/storage-report", headers=self.headers, json={"kind": "whatever"})
+        self.assertEqual(bad.status_code, 422)
+        anonymous = await self.client.post("/auth/devices/current/storage-report", json={"kind": "empty"})
+        self.assertIn(anonymous.status_code, (401, 403))
+
     async def test_unreadable_token_is_logged_without_an_account(self):
         self.assertEqual((await self.me("garbage")).status_code, 401)
         [event] = await self.log_rows(event="rejected")

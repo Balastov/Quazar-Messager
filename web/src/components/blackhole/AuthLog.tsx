@@ -12,6 +12,7 @@ const KIND: Record<AuthEventKind, string> = {
   rejected: "Сервер отказал",
   logout: "Выход",
   revoked: "Вход завершён",
+  storage: "Хранилище",
 };
 
 /** Какие группы показывать в сводке и в каком порядке: сначала то, что объясняет «выкинуло». */
@@ -19,6 +20,7 @@ const GROUPS: [AuthEventKind, string][] = [
   ["rejected", "Сервер отказал в сессии"],
   ["revoked", "Входы завершили"],
   ["logout", "Вышли сами (по данным приложения)"],
+  ["storage", "Браузер стёр вход (по данным приложения)"],
   ["login", "Входы"],
   ["login_failed", "Неудачные входы"],
 ];
@@ -105,7 +107,7 @@ export function AuthLogDialog({ user, onClose }: { user: AdminUser; onClose(): v
           <div key={e.id} className={s.row}>
             <div className={s.main}>
               <span className={s.name}>
-                <span className={e.event === "rejected" || e.event === "revoked" ? `${s.badge} ${s.badgeDanger}` : s.badge}>{KIND[e.event]}</span>{" "}
+                <span className={e.event === "rejected" || e.event === "revoked" || e.event === "storage" ? `${s.badge} ${s.badgeDanger}` : s.badge}>{KIND[e.event]}</span>{" "}
                 {e.label || e.reason || ""}
               </span>
               {e.detail && <span className={s.meta}>{e.detail}</span>}

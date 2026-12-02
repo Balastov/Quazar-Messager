@@ -365,6 +365,27 @@ async def report_device_key(body: DeviceKeyReport, me: Me, device: CurrentDevice
     await db.commit()
 
 
+class StorageReport(BaseModel):
+    """Что приложение нашло в браузере при запуске без сохранённого входа."""
+
+    kind: Literal["restored", "lost", "empty"]
+    # Ключ переписки этого браузера (IndexedDB) уцелел.
+    e2e_key: bool = False
+    # Сколько других записей Квазара осталось в localStorage.
+    other_keys: int = Field(default=0, ge=0, le=500)
+    # Браузер обещал хранить данные сайта (navigator.storage.persisted()); null — не умеет.
+    persisted: bool | None = None
+
+
+@router.post("/devices/current/storage-report", status_code=204)
+async def storage_report(body: StorageReport, me: Me, device: CurrentDevice, db: Db):
+    """Диагностика «постоянно выкидывает»: браузер потерял вход — что при этом уцелело."""
+    persisted = {True: "да", False: "нет", None: "не умеет"}[body.persisted]
+    detail = (f"{device.name}; ключ переписки: {'есть' if body.e2e_key else 'нет'}; других записей сайта: "
+              f"{body.other_keys}; постоянное хранение: {persisted}")
+    await auth_log.record(db, "storage", user_id=me.id, session_id=device.id, reason=body.kind, detail=detail)
+
+
 @router.delete("/devices/current", status_code=204)
 async def logout_current(me: Me, device: CurrentDevice, db: Db,
                          reason: Annotated[str, Query(max_length=32)] = "unknown",

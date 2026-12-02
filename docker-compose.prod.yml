@@ -24,7 +24,11 @@ services:
       retries: 10
 
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      target: ${QUAZAR_BACKEND_TARGET:-runtime}
+      additional_contexts:
+        recorder: ./tools/track-recorder
     restart: unless-stopped
     ports:
       # Host nginx proxies here (8000 is often used by other apps on shared VMs)
@@ -78,6 +82,7 @@ services:
       CLOUDFLARE_ASR_MODEL: ${CLOUDFLARE_ASR_MODEL:-@cf/openai/whisper-large-v3-turbo}
       TRANSCRIPTION_USER_MINUTES_PER_DAY: ${TRANSCRIPTION_USER_MINUTES_PER_DAY:-100}
       TRANSCRIPTION_TOTAL_MINUTES_PER_DAY: ${TRANSCRIPTION_TOTAL_MINUTES_PER_DAY:-180}
+      RECORDING_TRACKS_ENABLED: ${RECORDING_TRACKS_ENABLED:-false}
     volumes:
       # Пусто — docker-том media_data; на проде — каталог на HDD (deploy/scripts/move-media-to-hdd.sh).
       - ${MEDIA_DIR:-media_data}:/app/media

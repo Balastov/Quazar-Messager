@@ -7,7 +7,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, JSON, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -52,3 +52,25 @@ class RoomRecording(Base):
     message_id: Mapped[str | None] = mapped_column(
         ForeignKey("star_messages.id", ondelete="SET NULL"), nullable=True
     )
+
+
+class RecordingTracks(Base):
+    __tablename__ = "recording_tracks"
+
+    recording_id: Mapped[str] = mapped_column(ForeignKey("room_recordings.id", ondelete="CASCADE"), primary_key=True)
+    capture_status: Mapped[str] = mapped_column(String(16), default="capturing", nullable=False)
+    capture_error: Mapped[str | None] = mapped_column(String(300))
+    status: Mapped[str] = mapped_column(String(16), default="idle", nullable=False, index=True)
+    requested_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    error: Mapped[str | None] = mapped_column(String(300))
+
+
+class RecordingTrackChunk(Base):
+    """Результат оплаченного WAV. Пустой список тоже считается обработанным."""
+    __tablename__ = "recording_track_chunks"
+
+    recording_id: Mapped[str] = mapped_column(
+        ForeignKey("recording_tracks.recording_id", ondelete="CASCADE"), primary_key=True
+    )
+    file: Mapped[str] = mapped_column(String(64), primary_key=True)
+    segments: Mapped[list[dict]] = mapped_column(JSON, nullable=False)

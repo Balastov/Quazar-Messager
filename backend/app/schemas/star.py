@@ -444,6 +444,7 @@ class StarFileOut(BaseModel):
 
 
 class RecordingOut(BaseModel):
+    has_speaker_tracks: bool = False
     """Запись встречи в комнате (сообщение kind == "recording")."""
 
     id: str

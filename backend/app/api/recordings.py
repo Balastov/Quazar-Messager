@@ -12,11 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.star_files import _quota, _used
 from app.api.stars import _chat, _forbid, _load_viewer
-from app.core import recordings, star_files
+from app.core import recording_tracks, recordings, star_files
 from app.core import stars as rules
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.recording import RoomRecording
+from app.models.star import StarChannel
 from app.models.user import User
 
 router = APIRouter(prefix="/stars", tags=["recordings"])
@@ -50,6 +51,11 @@ async def start_recording(star_id: str, channel_id: str, body: StartRecording, c
         raise _forbid("Включить запись могут модераторы и главный в комнате")
     if not recordings.inside(channel_id, current_user.id):
         raise HTTPException(status_code=409, detail="Сначала войдите в Комнату")
+    separate_tracks = recording_tracks.enabled() and me.role != "visitor"
+    if separate_tracks:
+        # У RoomRecording уже есть отдельная запись статуса. Пока она
+        # создаётся, блокировка Комнаты не даст начать вторую запись.
+        await db.scalar(select(StarChannel.id).where(StarChannel.id == channel_id).with_for_update())
     if await recordings.active(db, channel_id):
         raise HTTPException(status_code=409, detail="В комнате уже идёт запись")
     try:
@@ -67,10 +73,24 @@ async def start_recording(star_id: str, channel_id: str, body: StartRecording, c
         audio_mime=body.audio_mime if body.audio_mime in AUDIO_MIMES else "audio/webm",
     )
     db.add(rec)
-    await db.commit()
+    await db.flush()
+    recording_id = rec.id
     for kind in recordings.KINDS:
         star_files.file_path(recordings.file_id(rec, kind)).touch()
     await recordings.set_flag(star_id, channel_id, current_user.id, True)
+    try:
+        if separate_tracks and recordings.inside(channel_id, current_user.id):
+            await recording_tracks.start_capture(db, rec)
+            if not recordings.inside(channel_id, current_user.id):
+                await db.flush()
+                await recording_tracks.stop_capture(db, rec.id)
+        await db.commit()
+    except BaseException:
+        # Отмена запроса или сбой БД не оставляют фонового рекордера без записи.
+        await db.rollback()
+        await recording_tracks.abort_capture(recording_id)
+        await recordings.set_flag(star_id, channel_id, current_user.id, False)
+        raise
     return StartRecordingOut(id=rec.id)
 
 

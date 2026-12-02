@@ -491,6 +491,7 @@ export interface KnockEvent {
 
 export interface StarRecording {
   id: string;
+  has_speaker_tracks?: boolean;
   /** recording — идёт; finished — готова; expired — удалена через 90 дней; empty — ничего не записалось. */
   status: "recording" | "finished" | "expired" | "empty";
   started_by: string | null;
@@ -507,6 +508,14 @@ export interface RecordingTranscript {
   processed_seconds: number;
   total_seconds: number;
   error: string | null;
+}
+
+export interface SpeakerTranscript {
+  status: "unavailable" | "capturing" | "capture_failed" | "idle" | "queued" | "running" | "ready" | "failed";
+  text: string;
+  capture_warning: string | null;
+  error: string | null;
+  can_start: boolean;
 }
 
 export interface VoicePresence {
@@ -958,6 +967,11 @@ export const starsApi = {
     http.get<RecordingTranscript>(`${base(starId)}/recordings/${recordingId}/transcription`).then((r) => r.data),
   transcribeRecording: (starId: string, recordingId: string) =>
     http.post<RecordingTranscript>(`${base(starId)}/recordings/${recordingId}/transcription`, null,
+      { headers: { "X-Transcription-Consent": "cloudflare" } }).then((r) => r.data),
+  speakerTranscript: (starId: string, recordingId: string) =>
+    http.get<SpeakerTranscript>(`${base(starId)}/recordings/${recordingId}/speaker-transcript`).then((r) => r.data),
+  transcribeSpeakers: (starId: string, recordingId: string) =>
+    http.post<SpeakerTranscript>(`${base(starId)}/recordings/${recordingId}/speaker-transcript`, null,
       { headers: { "X-Transcription-Consent": "cloudflare" } }).then((r) => r.data),
   /** Остановить запись, которая идёт в комнате (модератор — чужую). */
   stopRoomRecording: (starId: string, channelId: string) =>

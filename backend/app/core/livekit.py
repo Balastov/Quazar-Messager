@@ -104,6 +104,19 @@ def participant_token(
     )
 
 
+TRACK_RECORDER_PREFIX = "quazar-recorder-"
+
+
+def track_recorder_token(room: str, recording_id: str) -> str:
+    return _sign({
+        "sub": TRACK_RECORDER_PREFIX + recording_id,
+        "video": {
+            "room": room, "roomJoin": True, "hidden": True,
+            "canPublish": False, "canPublishData": False, "canSubscribe": True,
+        },
+    }, 60)
+
+
 def _admin_token(room: str | None) -> str:
     video: dict[str, Any] = {"roomCreate": True, "roomList": True, "roomAdmin": True}
     if room:

@@ -62,6 +62,24 @@ class ProviderTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await asr.transcribe(b"x", transport=httpx.MockTransport(
             lambda _: httpx.Response(200, json={"success": True, "result": {"text": ""}}))), "")
 
+    async def test_timed_provider_preserves_wav_clock_and_rejects_text_without_timestamps(self):
+        def handler(request):
+            body = json.loads(request.content)
+            self.assertEqual(base64.b64decode(body["audio"]), b"WAV")
+            self.assertFalse(body["vad_filter"])
+            self.assertFalse(body["condition_on_previous_text"])
+            return httpx.Response(200, json={"success": True, "result": {
+                "text": "Реплика", "segments": [{"start": 0.125, "end": 1.5, "text": "Реплика"}],
+            }})
+        got = await asr.transcribe_segments(b"WAV", transport=httpx.MockTransport(handler))
+        self.assertEqual(got, [asr.SpeechSegment(0.125, 1.5, "Реплика")])
+        for result in ({"text": "Реплика"}, {"text": "Реплика", "segments": [{"start": "NaN", "end": 1, "text": "x"}]}):
+            with self.assertRaises(HTTPException) as raised:
+                await asr.transcribe_segments(b"WAV", transport=httpx.MockTransport(
+                    lambda _: httpx.Response(200, json={"success": True, "result": result}),
+                ))
+            self.assertEqual(raised.exception.status_code, 502)
+
     def test_limits_and_non_audio_never_start_decoder(self):
         with mock.patch.object(asr.subprocess, "run") as run:
             for data in (b"", b"x" * (asr.MAX_BYTES + 1), b"#EXTM3U\nfile:///etc/passwd"):

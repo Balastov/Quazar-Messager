@@ -5,6 +5,7 @@ import { apiError } from "./rules";
 import { keptUntil, recordingWhen, RETENTION_DAYS } from "./recordingText";
 import r from "./RecordingCard.module.css";
 import RecordingTranscript from "./RecordingTranscript";
+import SpeakerTranscript from "./SpeakerTranscript";
 import MeetingRecapDialog from "./MeetingRecapDialog";
 
 /** Скачать файл записи по ссылке на час (без загрузки сотен мегабайт в память вкладки). */
@@ -81,6 +82,8 @@ export default function RecordingCard({ message, detail }: { message: StarMessag
           </div>
           <div className={r.hint}>Хранится {keptUntil(rec.started_at)}</div>
           {rec.audio && <RecordingTranscript key={`${message.star_id}:${rec.id}`}
+            starId={message.star_id} recordingId={rec.id} />}
+          {rec.has_speaker_tracks && <SpeakerTranscript key={`speakers:${message.star_id}:${rec.id}`}
             starId={message.star_id} recordingId={rec.id} />}
         </>
       )}

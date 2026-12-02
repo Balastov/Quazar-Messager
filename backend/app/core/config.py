@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     CLOUDFLARE_ASR_MODEL: str = "@cf/openai/whisper-large-v3-turbo"
     TRANSCRIPTION_USER_MINUTES_PER_DAY: int = 100
     TRANSCRIPTION_TOTAL_MINUTES_PER_DAY: int = 180
+    RECORDING_TRACKS_ENABLED: bool = False
+    RECORDING_TRACKS_BIN: str = "quazar-track-recorder"
+    RECORDING_TRACKS_TOOLS: str = "/opt/quazar-track-recorder"
+    RECORDING_TRACKS_MODELS: str = "/run/quazar-secrets/recording-models"
 
     # WebRTC ICE — comma-separated URLs. TURN strongly recommended for production mobile.
     WEBRTC_STUN_URLS: str = "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302"

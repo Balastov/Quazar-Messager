@@ -5,6 +5,7 @@ import re
 import subprocess
 import tempfile
 from datetime import datetime, timezone
+from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
@@ -89,18 +90,28 @@ async def reserve_usage(db: AsyncSession, user_id: str, seconds: int) -> None:
     await db.commit()
 
 
-async def transcribe(data: bytes, *, transport: httpx.AsyncBaseTransport | None = None) -> str:
+@dataclass(frozen=True)
+class SpeechSegment:
+    start: float
+    end: float
+    text: str
+
+
+async def _recognize(data: bytes, *, timed: bool, transport: httpx.AsyncBaseTransport | None) -> dict:
     account = settings.CLOUDFLARE_ACCOUNT_ID.strip()
     # Нельзя подставить произвольный URL или модель через клиент.
     if not re.fullmatch(r"[a-fA-F0-9]{32}", account) or settings.CLOUDFLARE_ASR_MODEL != "@cf/openai/whisper-large-v3-turbo":
         raise HTTPException(503, "Проверьте настройки Cloudflare на сервере")
     url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{settings.CLOUDFLARE_ASR_MODEL}"
     try:
+        body = {"audio": base64.b64encode(data).decode("ascii"), "language": "ru",
+                "task": "transcribe", "vad_filter": not timed}
+        if timed:
+            body["condition_on_previous_text"] = False
         async with httpx.AsyncClient(timeout=45, transport=transport) as client:
             response = await client.post(
                 url, headers={"Authorization": f"Bearer {settings.CLOUDFLARE_API_TOKEN.strip()}"},
-                json={"audio": base64.b64encode(data).decode("ascii"), "language": "ru",
-                      "task": "transcribe", "vad_filter": True},
+                json=body,
             )
         if response.status_code == 429:
             raise HTTPException(429, "Лимит Cloudflare исчерпан. Попробуйте позже")
@@ -111,6 +122,36 @@ async def transcribe(data: bytes, *, transport: httpx.AsyncBaseTransport | None 
         result = payload.get("result")
         if not isinstance(result, dict) or not isinstance(result.get("text"), str):
             raise ValueError("invalid result")
-        return result["text"].strip()
+        return result
     except (httpx.HTTPError, ValueError):
         raise HTTPException(502, "Cloudflare не смог расшифровать запись. Попробуйте позже") from None
+
+
+async def transcribe(data: bytes, *, transport: httpx.AsyncBaseTransport | None = None) -> str:
+    return (await _recognize(data, timed=False, transport=transport))["text"].strip()
+
+
+async def transcribe_segments(
+    data: bytes, *, transport: httpx.AsyncBaseTransport | None = None,
+) -> list[SpeechSegment]:
+    result = await _recognize(data, timed=True, transport=transport)
+    segments = result.get("segments")
+    if not result["text"].strip() and not segments:
+        return []
+    try:
+        if not isinstance(segments, list) or not segments:
+            raise ValueError("missing segments")
+        parsed = []
+        for item in segments:
+            start, end, text = item["start"], item["end"], item["text"]
+            if (type(start) not in (int, float) or type(end) not in (int, float)
+                    or not math.isfinite(start) or not math.isfinite(end)
+                    or start < 0 or end < start or not isinstance(text, str)):
+                raise ValueError("invalid timestamps")
+            if text.strip() and end > start:
+                parsed.append(SpeechSegment(start, end, text))
+        if result["text"].strip() and not parsed:
+            raise ValueError("missing timed speech")
+        return parsed
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise HTTPException(502, "Cloudflare вернул расшифровку без корректных таймкодов") from None

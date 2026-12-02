@@ -19,7 +19,7 @@ from app.models.oauth_provider import OAuthAccessToken, OAuthCode
 from app.models.phone_verification import PhoneVerification
 from app.models.call import Call
 from app.models.push import FcmDevice, PushSubscription
-from app.models.recording import RoomRecording
+from app.models.recording import RecordingTracks, RoomRecording
 from app.models.meeting_recap import MeetingRecap
 from app.models.contact import ContactSync, UserContact
 from app.models.notify import NotifySetting
@@ -81,6 +81,7 @@ __all__ = [
     "Call",
     "FcmDevice",
     "RoomRecording",
+    "RecordingTracks",
     "PushSubscription",
     "InboxNotification",
     "UserContact",

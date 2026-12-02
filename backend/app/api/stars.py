@@ -1396,18 +1396,21 @@ async def _chat(db: AsyncSession, star_id: str, channel_id: str, user_id: str) -
 
 async def _recordings_out(db: AsyncSession, ids: list[str]) -> dict[str, "RecordingOut"]:
     """Записи встреч для сообщений kind == "recording": время, кто записал, файлы видео и звука."""
-    from app.models.recording import RoomRecording
+    from app.models.recording import RecordingTracks, RoomRecording
     from app.schemas.star import RecordingOut
 
     if not ids:
         return {}
     recs = (await db.execute(select(RoomRecording).where(RoomRecording.id.in_(ids)))).scalars().all()
+    speaker_tracks = set(await db.scalars(select(RecordingTracks.recording_id)
+                                         .where(RecordingTracks.recording_id.in_(ids))))
     file_ids = [fid for r in recs for fid in (r.video_file_id, r.audio_file_id)]
     files = {f.id: StarFileOut.of(f)
              for f in (await db.execute(select(StarFile).where(StarFile.id.in_(file_ids)))).scalars()}
     return {
         r.id: RecordingOut(id=r.id, status=r.status, started_by=r.started_by, started_at=r.started_at,
-                           ended_at=r.ended_at, video=files.get(r.video_file_id), audio=files.get(r.audio_file_id))
+                           ended_at=r.ended_at, video=files.get(r.video_file_id), audio=files.get(r.audio_file_id),
+                           has_speaker_tracks=r.id in speaker_tracks)
         for r in recs
     }
 

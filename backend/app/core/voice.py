@@ -341,6 +341,19 @@ async def _after_leave(star_id: str, channel_id: str, user_id: str | None) -> No
         await recordings.on_participant_left(db, channel_id, user_id)
 
 
+async def _publish_departure(star_id: str, channel_id: str, user_id: str) -> None:
+    participant = _participant(channel_id, user_id)
+    recording = bool(participant and participant.recording)
+    if not _remove(channel_id, user_id):
+        return
+    if recording:
+        # У остальных индикатор исчезнет только после остановки захвата.
+        await _after_leave(star_id, channel_id, user_id)
+    await broadcast(star_id, channel_id)
+    if not recording:
+        await _after_leave(star_id, channel_id, user_id)
+
+
 def _participant(channel_id: str, user_id: str) -> VoiceParticipant | None:
     planet = _planets.get(channel_id)
     return planet.participants.get(user_id) if planet else None
@@ -575,7 +588,7 @@ async def handle_webhook(event: dict) -> None:
         return
 
     identity = (event.get("participant") or {}).get("identity")
-    if not identity:
+    if not identity or identity.startswith(livekit.TRACK_RECORDER_PREFIX):
         return
 
     if kind in ("track_published", "track_unpublished"):
@@ -601,9 +614,8 @@ async def handle_webhook(event: dict) -> None:
             await _remember_start(channel_id)
     elif kind in ("participant_left", "participant_connection_aborted"):
         planet = _planets.get(channel_id)
-        if planet and _remove(channel_id, identity):
-            await broadcast(planet.star_id, channel_id)
-            await _after_leave(planet.star_id, channel_id, identity)
+        if planet:
+            await _publish_departure(planet.star_id, channel_id, identity)
 
 
 async def _remember_start(channel_id: str) -> None:
@@ -652,9 +664,7 @@ async def remove_from_planet(star_id: str, channel_id: str, user_id: str) -> Non
             await livekit.room_service.remove_participant(room_name(channel_id), user_id)
         except livekit.LiveKitError as exc:
             logger.warning("remove %s from %s failed: %s", user_id, channel_id, exc)
-    if _remove(channel_id, user_id):
-        await broadcast(star_id, channel_id)
-        await _after_leave(star_id, channel_id, user_id)
+    await _publish_departure(star_id, channel_id, user_id)
 
 
 async def evict_user(star_id: str, user_id: str) -> None:
@@ -691,7 +701,7 @@ async def resync() -> None:
             star_id, listen_only = info
             for p in await livekit.room_service.list_participants(room["name"]):
                 identity = p.get("identity")
-                if not identity:
+                if not identity or identity.startswith(livekit.TRACK_RECORDER_PREFIX):
                     continue
                 _add(star_id, channel_id, identity, listen_only, p.get("name"), p.get("metadata"))
                 joined = _from_epoch(livekit.field(p, "joined_at"))

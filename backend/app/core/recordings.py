@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import room_chat, star_files, voice
 from app.core import stars as rules
-from app.models.recording import RoomRecording
+from app.models.recording import RecordingTracks, RoomRecording
 from app.models.transcription import RecordingTranscript
 from app.models.star import Star, StarChannel, StarFile, StarMember, StarMessage
 from app.models.user import User
@@ -132,9 +132,13 @@ async def set_flag(star_id: str, channel_id: str, user_id: str | None, on: bool)
 async def finish(db: AsyncSession, rec: RoomRecording, reason: str) -> None:
     """Завершить запись: файлы — в файлы Звезды, сообщение «Запись встречи» — в чат комнаты."""
     from app.api.stars import _broadcast, _messages_out
+    from app.core import recording_tracks
 
-    if rec.status != "recording":
+    rec = await db.scalar(select(RoomRecording).where(RoomRecording.id == rec.id)
+                          .with_for_update().execution_options(populate_existing=True))
+    if rec is None or rec.status != "recording":
         return
+    await recording_tracks.stop_capture(db, rec.id)
     rec.status = "finished"
     rec.ended_at = _now()
     await db.commit()
@@ -153,7 +157,8 @@ async def finish(db: AsyncSession, rec: RoomRecording, reason: str) -> None:
         await asyncio.to_thread(_remux, path, mime)
         files.append(StarFile(id=fid, star_id=rec.star_id, channel_id=rec.channel_id, uploader_id=rec.started_by,
                               name=_file_name(rec, room, kind, mime), mime=mime, size=path.stat().st_size))
-    if not files:
+    job = await db.get(RecordingTracks, rec.id)
+    if not files and (job is None or job.capture_status != "ready"):
         rec.status = "empty"
         await db.commit()
         return
@@ -198,6 +203,7 @@ async def sweep(db: AsyncSession, now: datetime | None = None) -> int:
         )
     ).scalars().all()
     for rec in old:
+        await db.execute(delete(RecordingTracks).where(RecordingTracks.recording_id == rec.id))
         await db.execute(delete(RecordingTranscript).where(RecordingTranscript.recording_id == rec.id))
         for fid in (rec.video_file_id, rec.audio_file_id):
             file = await db.get(StarFile, fid)
@@ -208,4 +214,7 @@ async def sweep(db: AsyncSession, now: datetime | None = None) -> int:
         done += 1
     if old:
         await db.commit()
+        from app.core.recording_tracks import remove_files
+        for rec in old:
+            await remove_files(rec.id)
     return done

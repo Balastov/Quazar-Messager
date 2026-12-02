@@ -87,7 +87,8 @@ else {
     // Оверлей поверх окон: пока я в комнате, а окно Quazar не впереди.
     overlay = new Overlay({ BrowserWindow, screen, globalShortcut, getMain: () => window, onHotkey: action => send('desktop:hotkey', action),
       onKeys: taken => send('desktop:overlay-keys', taken), onAction: value => send('desktop:overlay-action', value),
-      onMoved: position => send('desktop:overlay-moved', position), onPlacing: on => send('desktop:overlay-placing', on) });
+      onMoved: position => send('desktop:overlay-moved', position), onPlacing: on => send('desktop:overlay-placing', on),
+      onOpen: () => { if (process.platform === 'darwin') app.focus({ steal: true }); show(); } });
     for (const name of ['focus', 'blur', 'show', 'hide', 'minimize', 'restore']) window.on(name, () => overlay?.refresh());
     window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) { overlay?.place(false); overlay?.update(null); } });
     app.on('will-quit', () => overlay?.dispose());

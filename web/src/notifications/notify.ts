@@ -1,5 +1,6 @@
 import { browserPermission, getNotifyPrefs } from "./prefs";
 import { desktop } from "../platform/desktop";
+import { overlayMessage } from "../platform/overlayMessages";
 import { playMeetingSoon, playSoftChime, soundReady } from "./sound";
 import { useToastStore } from "./toastStore";
 import { isDoNotDisturb } from "../store/presence";
@@ -228,6 +229,8 @@ export async function notifyIncomingMessage(info: IncomingNotify): Promise<void>
     if (prefs.sound) void playSoftChime();
     return;
   }
+  // В комнате или звонке поверх игры системное уведомление можно не увидеть — дублируем в оверлей.
+  if (desktop()) overlayMessage({title, text: body, target: {chatId: info.chatId}});
   const own = ownSound(prefs.sound);
   const shown = await showSystemNotification({title, body, chatId: info.chatId, messageId: info.messageId,
     tag: info.messageId ? `quazar-message-${info.messageId}` : `quazar-chat-${info.chatId}`, silent: !prefs.sound || own});
@@ -262,6 +265,8 @@ export async function notifyStarMessage(info: {
     if (prefs.sound) void playSoftChime();
     return;
   }
+  if (desktop()) overlayMessage({title: info.title, text: body,
+    target: {starId: info.starId, channelId: info.channelId, messageId: info.messageId, threadId: info.threadId}});
   const own = ownSound(prefs.sound);
   const shown = await showSystemNotification({title: info.title, body, kind: "star", starId: info.starId,
     channelId: info.channelId, messageId: info.messageId, threadId: info.threadId, silent: !prefs.sound || own,

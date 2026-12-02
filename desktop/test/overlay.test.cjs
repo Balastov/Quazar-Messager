@@ -233,6 +233,23 @@ test('buttons: clicks pass through except over a button; only buttons on screen 
   assert.equal(overlay.fromOverlay({ sender: {} }), false);
 });
 
+test('message toast: «Открыть» brings Quazar to the front, «Скрыть» and other toasts do not', () => {
+  const opened = [];
+  const { overlay, actions } = setup();
+  overlay.onOpen = () => opened.push(true);
+  const message = knock({ id: 'message:chat-c1', kind: 'message', title: '💬 Анна', sub: 'Ты где?',
+    actions: [{ id: 'open', label: 'Открыть', tone: 'primary' }, { id: 'dismiss', label: 'Скрыть' }] });
+  overlay.update(room({ toasts: [message, knock()] }));
+  assert.equal(overlay.state.toasts[0].kind, 'message');
+  assert.equal(toastHeight(overlay.state.toasts[0]), 16 + 18 + 16 + 30);
+  overlay.action('message:chat-c1', 'dismiss');
+  overlay.action('knock:k1', 'admit');
+  assert.equal(opened.length, 0);
+  overlay.action('message:chat-c1', 'open');
+  assert.equal(opened.length, 1);
+  assert.deepEqual(actions.map(a => a.action), ['dismiss', 'admit', 'open']);
+});
+
 test('«Переставить»: visible over Quazar, draggable, remembers the spot on the monitor it lands on', () => {
   const { overlay, main, moved, placing, timers, actions } = setup({ focused: true });
   overlay.update(null);

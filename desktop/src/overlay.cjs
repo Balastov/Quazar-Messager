@@ -18,7 +18,7 @@ const KEYS = { 'Control+Shift+M': 'mic', 'Control+Shift+D': 'deafen' };
 // Размер оверлея и непрозрачность фона панели (%), по умолчанию — как в первой версии.
 const SCALES = [0.75, 1, 1.25, 1.5];
 const OPACITY = 78;
-const TOAST_KINDS = ['call', 'knock', 'invite', 'meeting', 'info'];
+const TOAST_KINDS = ['call', 'knock', 'invite', 'meeting', 'info', 'message'];
 const TONES = ['primary', 'danger', 'plain'];
 // Сколько длится «Переместить», если «Готово» так и не нажали.
 const PLACE_MS = 120_000;
@@ -153,8 +153,8 @@ function mainInFront(main) {
 
 class Overlay {
   constructor({ BrowserWindow, screen, globalShortcut, getMain, onHotkey, onKeys = () => {}, onAction = () => {}, onMoved = () => {},
-    onPlacing = () => {}, platform = process.platform, setTimer = setTimeout, clearTimer = clearTimeout }) {
-    Object.assign(this, { BrowserWindow, screen, globalShortcut, getMain, onHotkey, onKeys, onAction, onMoved, onPlacing, platform, setTimer, clearTimer });
+    onPlacing = () => {}, onOpen = () => {}, platform = process.platform, setTimer = setTimeout, clearTimer = clearTimeout }) {
+    Object.assign(this, { BrowserWindow, screen, globalShortcut, getMain, onHotkey, onKeys, onAction, onMoved, onPlacing, onOpen, platform, setTimer, clearTimer });
     this.state = null;
     this.window = null;
     this.loaded = false;
@@ -255,6 +255,8 @@ class Overlay {
     if (toastId === 'placing' && actionId === 'done') { this.place(false); return; }
     const toast = this.state?.toasts.find(item => item.id === toastId);
     if (!toast || !toast.actions.some(item => item.id === actionId)) return;
+    // «Открыть» у сообщения: окно Quazar вперёд — из страницы его не поднять поверх игры.
+    if (toast.kind === 'message' && actionId === 'open') this.onOpen();
     this.onAction({ toast: toastId, action: actionId });
   }
 

@@ -187,8 +187,14 @@ function OverlaySettings() {
           {bridge?.onOverlayAction && (
             <label className={g.check}>
               <input type="checkbox" checked={alerts} onChange={(e) => setPrefs({ alerts: e.target.checked })} />
-              Звонки, стук, приглашения и «Скоро встреча» — в оверлее, с кнопками
+              Звонки, стук, приглашения, «Скоро встреча» и новые сообщения — в оверлее, с кнопками
             </label>
+          )}
+          {bridge?.onOverlayAction && alerts && (
+            <p className={s.hint}>
+              Сообщения чатов и Звёзд видны в оверлее, пока вы в комнате или звонке, — поверх игры в оконном режиме
+              или в режиме «без рамки». В полноэкранном режиме игры оверлей не виден.
+            </p>
           )}
           {onlySpeaking && (
             <p className={s.hint}>Строка гаснет через 2 секунды после того, как человек замолчал. Вас видно и тогда, когда у вас выключен микрофон или звук.</p>

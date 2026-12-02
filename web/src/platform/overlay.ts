@@ -23,6 +23,7 @@ import { useVoiceStore, type VoicePeer } from "../store/voice";
 import { displayName } from "../utils/profile";
 import { SpeakingMonitor } from "../voice/speaking";
 import type { DesktopBridge } from "./desktop";
+import { useOverlayMessages, type OverlayMessage } from "./overlayMessages";
 
 export type OverlayCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 /** custom — своё место после «Переместить». */
@@ -36,7 +37,7 @@ export interface OverlayPrefs {
   corner: OverlayPlace;
   /** Своё место: левый верхний угол оверлея от угла рабочей области монитора. */
   position: { x: number; y: number } | null;
-  /** Звонки, стук, приглашения и «Скоро встреча» — в оверлее, с кнопками. */
+  /** Звонки, стук, приглашения, «Скоро встреча» и сообщения (в комнате или звонке) — в оверлее, с кнопками. */
   alerts: boolean;
   /** Только те, кто сейчас говорит (и я, если у меня выключен микрофон или звук). */
   onlySpeaking: boolean;
@@ -84,7 +85,7 @@ export interface OverlayToastAction {
 /** Всплывашка в оверлее; id — «вид:ключ» (knock:<id>, call:<id>…), по нему приходит нажатая кнопка. */
 export interface OverlayToast {
   id: string;
-  kind: "call" | "knock" | "invite" | "meeting" | "info";
+  kind: "call" | "knock" | "invite" | "meeting" | "info" | "message";
   title: string;
   sub: string;
   actions: OverlayToastAction[];
@@ -340,6 +341,34 @@ export function overlayToasts(src: {
   return { toasts: toasts.slice(0, OVERLAY_MAX_TOASTS), wakeIn: wake < Infinity ? Math.max(0, wake) : null };
 }
 
+/**
+ * Сообщения чатов, Спутников и чатов комнат — только пока я в комнате или звонке (иначе хватает системных
+ * уведомлений). Ниже звонка, стука и приглашений: при нехватке места уступают им.
+ */
+export function messageToasts(items: OverlayMessage[], now: number): { toasts: OverlayToast[]; wakeIn: number | null } {
+  const live = items.filter((m) => m.until > now);
+  return {
+    toasts: live.map((m) => ({
+      id: `message:${m.key}`, kind: "message" as const, title: `💬 ${m.title}${m.count > 1 ? ` · ${m.count}` : ""}`, sub: m.text,
+      actions: [{ id: "open", label: "Открыть", tone: "primary" as const }, { id: "dismiss", label: "Скрыть" }],
+    })),
+    wakeIn: live.length ? Math.max(0, Math.min(...live.map((m) => m.until)) - now) : null,
+  };
+}
+
+/** «Открыть» у сообщения: окно Quazar впереди (его поднимает и десктоп) и нужный чат. */
+function openMessage(message: OverlayMessage): void {
+  window.focus();
+  const target = message.target;
+  if ("chatId" in target) {
+    window.dispatchEvent(new CustomEvent("quazar-open-chat", { detail: { chatId: target.chatId } }));
+  } else {
+    window.dispatchEvent(new CustomEvent("quazar-open-star", {
+      detail: { starId: target.starId, channelId: target.channelId, messageId: target.messageId, threadId: target.threadId },
+    }));
+  }
+}
+
 /** Войти в комнату встречи — как кнопкой в окне Quazar: с дверью, стуком и местами. */
 async function enterMeeting(starId: string, channelId: string): Promise<void> {
   const stars = useStarsStore.getState();
@@ -385,6 +414,14 @@ export async function overlayAction(value: unknown, meetings: Map<string, SoonMe
     case "myknock":
       if (action === "cancel" && doors.myKnock?.knockId === key) await doors.cancelKnock();
       return;
+    case "message": {
+      const messages = useOverlayMessages.getState();
+      const message = messages.items.find((m) => m.key === key);
+      if (!message) return;
+      messages.remove(key);
+      if (action === "open") openMessage(message);
+      return;
+    }
   }
 }
 
@@ -498,6 +535,13 @@ export function startOverlay(bridge: DesktopBridge): void {
       : { toasts: [], wakeIn: null };
     if (toastsWake !== null) wakeAt(toastsWake);
     const base = callOverlaySnapshot(call, displayName(me) ?? "Я", speaking, prefs, filter) ?? roomState;
+    useOverlayMessages.getState().prune(now);
+    if (base && prefs.alerts) {
+      const messages = messageToasts(useOverlayMessages.getState().items, now);
+      toasts.push(...messages.toasts);
+      toasts.splice(OVERLAY_MAX_TOASTS);
+      if (messages.wakeIn !== null) wakeAt(messages.wakeIn);
+    }
     // Не в комнате: оверлей нужен для всплывашек или пока его переставляют.
     const state = base ? { ...base, toasts } : toasts.length || useOverlayPrefs.getState().placing ? { ...emptyOverlay(prefs), toasts } : null;
     if (wake) clearTimeout(wake);
@@ -515,6 +559,7 @@ export function startOverlay(bridge: DesktopBridge): void {
   useOverlayPrefs.subscribe(push);
   useRoomActivities.subscribe(push);
   useDoorsStore.subscribe(push);
+  useOverlayMessages.subscribe(push);
   bridge.onHotkey?.(overlayHotkey);
   bridge.onOverlayKeys?.((taken) => {
     const list = Array.isArray(taken) ? taken.filter((k): k is string => k === "mic" || k === "deafen") : [];

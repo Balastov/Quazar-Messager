@@ -5,7 +5,7 @@ const base=process.env.PAIR_TEST_URL,bootstrap=JSON.parse(fs.readFileSync(proces
 fs.mkdirSync(process.env.PAIR_TEST_PROFILE,{recursive:true});app.setPath('userData',process.env.PAIR_TEST_PROFILE);app.on('window-all-closed',()=>{});
 let win;const pause=ms=>new Promise(r=>setTimeout(r,ms)),run=code=>win.webContents.executeJavaScript(code);
 async function until(fn,label){for(let i=0;i<150;i++){try{if(await fn())return}catch{}await pause(100)}throw Error('Timeout '+label)}
-async function click(text){await until(()=>run(`(()=>{const el=[...document.querySelectorAll('button')].find(n=>n.textContent.trim()===${JSON.stringify(text)}&&n.getClientRects().length&&!n.disabled);if(!el)return false;el.click();return true})()`),'button '+text)}
+async function click(text){await until(()=>run(`(()=>{const el=[...document.querySelectorAll('button')].find(n=>((c=>(c.querySelectorAll('[aria-hidden="true"]').forEach(x=>x.remove()),c.textContent.trim()))(n.cloneNode(true)))===${JSON.stringify(text)}&&n.getClientRects().length&&!n.disabled);if(!el)return false;el.click();return true})()`),'button '+text)}
 const overlays=()=>run(`document.querySelectorAll('[data-swipe-back]').length`);
 // Diagnostics for CI failures: how long the gesture took and what was under the finger.
 const swipes=[];

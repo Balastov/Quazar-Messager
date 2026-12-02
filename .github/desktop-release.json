@@ -1,7 +1,7 @@
 {
   "version": "2.16.0",
-  "run_id": 46820157052,
-  "source_sha": "be4430a02ad9a6edefbcccc46b539db6371e6ab2",
+  "run_id": 46868894826,
+  "source_sha": "ff09f7c6944cd21a361094e5a37047b35ea474b5",
   "highlights": [
     "Ребрендинг: знак «Q-jet» и фирменный шрифт Quazar (Jura + Michroma, без Google Fonts); новые значки Windows, macOS и Android.",
     "Если браузер стёр сохранённый вход, он восстанавливается из запасной копии; диагностика «Хранилище» в журнале входов.",

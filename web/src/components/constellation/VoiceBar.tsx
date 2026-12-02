@@ -110,12 +110,12 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
       {recorder && (
         <span className={s.voiceBarRecording} role="status" title={`Идёт запись — записывает ${recorderName}`}>
           <span className={s.recordingDot} aria-hidden />
-          Идёт запись · {recorderName}
+          {/* Сжимается только имя: точка и время записи видны всегда. */}
+          <span className={s.voiceBarRecordingWho}>Идёт запись · {recorderName}</span>
           {recorder.recording_since && (
-            <>
-              {" · "}
-              <RecordingClock since={recorder.recording_since} />
-            </>
+            <span className={s.voiceBarRecordingTime}>
+              {" · "}<RecordingClock since={recorder.recording_since} />
+            </span>
           )}
         </span>
       )}

@@ -115,9 +115,24 @@
 .sub {
   font-size: calc(12px * var(--qz-text-scale));
   color: var(--qz-text-muted);
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  /* Одной строкой: длинный статус уходит в многоточие, а не переносится. */
+  display: block;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sub .e2eDot {
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+
+/* На телефоне поиск и фон чата — в меню «Ещё»: имени нужно место. */
+@media (max-width: 767px) {
+  .iconBtn.headerWide {
+    display: none;
+  }
 }
 
 .headerActions {

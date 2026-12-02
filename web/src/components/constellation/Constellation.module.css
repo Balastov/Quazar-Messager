@@ -2457,6 +2457,24 @@
   font-size: calc(12px * var(--qz-text-scale));
   font-weight: 600;
   white-space: nowrap;
+  /* Не шире плашки: в узкой колонке длинное имя обрезается многоточием. */
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.voiceBarRecordingWho {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.voiceBarRecordingTime {
+  flex-shrink: 0;
+}
+
+.voiceBarRecording .recordingDot {
+  flex-shrink: 0;
 }
 
 @keyframes recordingPulse {

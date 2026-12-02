@@ -93,6 +93,7 @@ import {
   altClickHint,
 } from "./messages/parts";
 import { displayName } from "../utils/profile";
+import { usePhoneLayout } from "../navigation/usePhoneLayout";
 
 const STICKER_SIZE = 160;
 /** Сколько столбиков живой волны видно во время записи. */
@@ -161,6 +162,7 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
   } = useChatStore();
   const currentUser = useAuthStore((st) => st.user);
   const setMobileChatOpen = useUiStore((st) => st.setMobileChatOpen);
+  const phone = usePhoneLayout();
   const startAudioCall = useCallStore((st) => st.startAudioCall);
   const startVideoCall = useCallStore((st) => st.startVideoCall);
   const callPhase = useCallStore((st) => st.phase);
@@ -812,7 +814,7 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
         <div className={s.headerActions}>
           <button
             type="button"
-            className={s.iconBtn}
+            className={`${s.iconBtn} ${s.headerWide}`}
             title="Поиск в чате"
             aria-label="Поиск в чате"
             aria-pressed={searchOpen}
@@ -844,7 +846,7 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
           )}
           <button
             type="button"
-            className={s.iconBtn}
+            className={`${s.iconBtn} ${s.headerWide}`}
             title={inputDisabled ? "Фон чата — после настройки шифрования" : "Фон чата"}
             aria-label="Фон чата"
             disabled={inputDisabled}
@@ -853,7 +855,19 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
             <IconImage size={18} />
           </button>
           {chat && (
-            <ChatActions chat={chat} className={s.iconBtn} title="Ещё">
+            <ChatActions
+              chat={chat}
+              className={s.iconBtn}
+              title="Ещё"
+              extra={
+                phone
+                  ? [
+                      { label: "🔍 Поиск в чате", onClick: () => setSearchOpen(true) },
+                      ...(inputDisabled ? [] : [{ label: "🖼 Фон чата", onClick: () => setBackgroundOpen(true) }]),
+                    ]
+                  : []
+              }
+            >
               <IconMore size={18} />
             </ChatActions>
           )}

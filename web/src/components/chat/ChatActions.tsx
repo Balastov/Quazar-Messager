@@ -17,6 +17,8 @@ interface Props {
   chat: Chat;
   className: string;
   title?: string;
+  /** Пункты из шапки, которые на телефоне не помещаются (поиск, фон чата), — в начало меню. */
+  extra?: MenuAction[];
   children: React.ReactNode;
 }
 
@@ -24,7 +26,7 @@ interface Props {
  * Кнопка «⋯» / «Ещё» у чата: проверка шифрования, исчезающие сообщения,
  * блокировка и жалоба. Меню и окна живут здесь же.
  */
-export default function ChatActions({ chat, className, title = "Ещё", children }: Props) {
+export default function ChatActions({ chat, className, title = "Ещё", extra = [], children }: Props) {
   const myId = useAuthStore((st) => st.user?.id);
   const setShowE2ePanel = useChatStore((st) => st.setShowE2ePanel);
   const blockedIds = useBlocksStore((st) => st.ids);
@@ -54,7 +56,7 @@ export default function ChatActions({ chat, className, title = "Ещё", childre
     }
   };
 
-  const actions: MenuAction[] = [];
+  const actions: MenuAction[] = [...extra];
   if (chat.type !== "saved") {
     const summary = levelSummary(chatLevel(notifySettings, chat.id), notifySettings[settingKey("chat", chat.id)]);
     actions.push({ label: `🔔 Уведомления: ${summary.toLowerCase()}`, onClick: () => setDialog("notify") });

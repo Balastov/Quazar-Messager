@@ -133,7 +133,26 @@ export interface AuthSummary {
   lost_on_device_users: number;
 }
 
+/** Посещение комнаты (Планеты): когда вошёл, вышел и чем закончился визит. */
+export interface AdminRoomVisit {
+  id: string;
+  star_id: string;
+  star_name: string;
+  star_kind: "gaming" | "work";
+  channel_id: string;
+  channel_name: string;
+  joined_at: string;
+  /** null — человек всё ещё в комнате. */
+  left_at: string | null;
+  end_reason: string | null;
+  end_label: string;
+  /** Причина от голосового сервера как есть (CLIENT_INITIATED, SIGNAL_CLOSE…). */
+  end_detail: string | null;
+  visitor: boolean;
+}
+
 export const adminApi = {
+  roomVisits: (userId: string) => http.get<AdminRoomVisit[]>(`/admin/users/${userId}/room-visits`).then((r) => r.data),
   authEvents: (userId: string) => http.get<AuthEvent[]>(`/admin/users/${userId}/auth-events`).then((r) => r.data),
   authSummary: (days: number) => http.get<AuthSummary>("/admin/auth-summary", { params: { days } }).then((r) => r.data),
   news: () => http.get<{ items: AdminNews[]; recipients: number }>("/admin/news").then((r) => r.data),

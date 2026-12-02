@@ -16,6 +16,7 @@ import { squareAvatar } from "../../utils/squareAvatar";
 import { prepareBackground } from "../../utils/wallpaper";
 import Dialog from "./Dialog";
 import { AssetsTab, AuditTab, CommunityTab, TagsTab } from "./GamingSettings";
+import RoomVisitsTab from "./RoomVisitsTab";
 import { WorkHoursTab } from "./WorkSettings";
 import { FloorsTab } from "./FloorsSettings";
 import { IntegrationsTab } from "./Integrations";
@@ -50,6 +51,7 @@ export type SettingsTab =
   | "tags"
   | "assets"
   | "audit"
+  | "visits"
   | "work"
   | "floors"
   | "integrations"
@@ -101,6 +103,7 @@ export default function StarSettings({ detail, initialTab = "general", onClose }
         { id: "permissions", label: "Права ролей", show: isOwner },
         { id: "bans", label: "Блокировки", show: isAdmin },
         { id: "audit", label: "Журнал", show: isAdmin },
+        { id: "visits", label: "Посещения комнат", show: isAdmin && detail.kind === "work" },
       ],
     },
     {
@@ -148,6 +151,7 @@ export default function StarSettings({ detail, initialTab = "general", onClose }
       {tab === "tags" && <TagsTab detail={detail} />}
       {tab === "assets" && <AssetsTab detail={detail} />}
       {tab === "audit" && <AuditTab detail={detail} />}
+      {tab === "visits" && <RoomVisitsTab detail={detail} />}
       {tab === "work" && <WorkHoursTab detail={detail} />}
       {tab === "floors" && <FloorsTab detail={detail} />}
       {tab === "integrations" && <IntegrationsTab detail={detail} />}

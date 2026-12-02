@@ -3,6 +3,7 @@ from app.models.device import DevicePairing, DevicePairLimit, DeviceSession
 from app.models.connection_check import ConnectionCheck
 from app.models.news import NewsDelivery, NewsInbox, NewsNotice, NewsRelease
 from app.models.room_activity import RoomActivity, RoomVideo
+from app.models.room_visit import RoomVisit
 from app.models.message import (
     HiddenMessage,
     Message,
@@ -64,6 +65,7 @@ __all__ = [
     "NewsInbox",
     "PhoneVerification",
     "RoomActivity",
+    "RoomVisit",
     "RoomVideo",
     "User",
     "Chat",

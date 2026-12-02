@@ -427,6 +427,65 @@ span.tagActive {
   color: var(--qz-text-muted);
 }
 
+/* --- Посещения комнат --- */
+
+.visitFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.visitFilters > select {
+  flex: 1 1 180px;
+  min-width: 0;
+  width: auto;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: calc(13px * var(--qz-text-scale));
+}
+
+.visitRow {
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(var(--qz-ink), 0.08);
+}
+
+.visitMain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: calc(13px * var(--qz-text-scale));
+  line-height: 1.4;
+}
+
+.visitWho {
+  color: var(--qz-text-strong);
+  overflow-wrap: anywhere;
+}
+
+.visitPerson {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.visitPerson:hover {
+  text-decoration: underline;
+}
+
+.visitNote,
+.visitWhen {
+  color: var(--qz-text-muted);
+}
+
+.visitBad {
+  color: var(--qz-warn-text);
+}
+
 /* --- Звуковая панель --- */
 
 .soundboard {

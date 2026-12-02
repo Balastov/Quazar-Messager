@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
-from app.core import doors, floors, livekit
+from app.core import doors, floors, livekit, room_visits
 from app.core import stars as roles
 from app.core.database import AsyncSessionLocal
 from app.models.star import Star, StarChannel, StarMember
@@ -151,6 +151,33 @@ class Planet:
 
 # channel_id -> Planet
 _planets: dict[str, Planet] = {}
+# Реестр восстановлен из LiveKit после запуска: до этого сверять с ним историю посещений нельзя.
+restored = False
+
+
+def present() -> dict[tuple[str, str], tuple[str, VoiceParticipant]]:
+    """Все, кто сейчас в комнатах: {(channel_id, identity): (star_id, участник)}."""
+    return {
+        (channel_id, identity): (planet.star_id, person)
+        for channel_id, planet in _planets.items()
+        for identity, person in planet.participants.items()
+    }
+
+
+async def _visit_opened(star_id: str, channel_id: str, identity: str) -> None:
+    person = _participant(channel_id, identity)
+    async with session_factory() as db:
+        await room_visits.opened(
+            db, star_id=star_id, channel_id=channel_id, identity=identity,
+            user_id=None if is_guest(identity) else identity,
+            guest_name=person.guest_name if person else None, visitor=bool(person and person.visitor),
+            at=person.joined_at if person else None,
+        )
+
+
+async def _visit_closed(channel_id: str, identity: str | None, reason: str, detail: str | None = None) -> None:
+    async with session_factory() as db:
+        await room_visits.closed(db, channel_id, identity, reason, detail)
 
 
 def participants(channel_id: str) -> list[VoiceParticipant]:
@@ -582,6 +609,8 @@ async def handle_webhook(event: dict) -> None:
 
     if kind == "room_finished":
         planet = _planets.pop(channel_id, None)
+        # Комната опустела, а чей-то выход так и не пришёл.
+        await _visit_closed(channel_id, None, "lost")
         if planet:
             await broadcast(planet.star_id, channel_id)
             await _after_leave(planet.star_id, channel_id, None)
@@ -609,11 +638,17 @@ async def handle_webhook(event: dict) -> None:
                 await _apply_permissions(channel_id, _planets[channel_id].participants[identity])
             except livekit.LiveKitError as exc:
                 logger.warning("listen-only %s on %s failed: %s", identity, channel_id, exc)
+        await _visit_opened(star_id, channel_id, identity)
         await broadcast(star_id, channel_id)
         if started:
             await _remember_start(channel_id)
     elif kind in ("participant_left", "participant_connection_aborted"):
+        reason, detail = room_visits.departure(kind, livekit.field(event.get("participant") or {}, "disconnect_reason"))
+        if detail == room_visits.DUPLICATE:
+            # Тот же человек подключился заново (вкладка, переподключение) — он по-прежнему в комнате.
+            return
         planet = _planets.get(channel_id)
+        await _visit_closed(channel_id, identity, reason, detail)
         if planet:
             await _publish_departure(planet.star_id, channel_id, identity)
 
@@ -659,6 +694,7 @@ def _restored_start(room: dict, planet: Planet) -> datetime:
 
 async def remove_from_planet(star_id: str, channel_id: str, user_id: str) -> None:
     """Вывести участника с Планеты (модерация)."""
+    await _visit_closed(channel_id, user_id, "removed")
     if livekit.configured():
         try:
             await livekit.room_service.remove_participant(room_name(channel_id), user_id)
@@ -676,6 +712,7 @@ async def evict_user(star_id: str, user_id: str) -> None:
 async def close_planet(star_id: str, channel_id: str) -> None:
     """Планету удалили — закрываем комнату для всех."""
     had_people = _planets.pop(channel_id, None) is not None
+    await _visit_closed(channel_id, None, "room_closed")
     if livekit.configured():
         try:
             await livekit.room_service.delete_room(room_name(channel_id))
@@ -687,7 +724,9 @@ async def close_planet(star_id: str, channel_id: str) -> None:
 
 async def resync() -> None:
     """После перезапуска бэкенда восстанавливает реестр из LiveKit."""
+    global restored
     if not livekit.configured():
+        restored = True
         return
     try:
         rooms = await livekit.room_service.list_rooms()
@@ -730,10 +769,16 @@ async def resync() -> None:
             if channel_id in _planets:
                 _planets[channel_id].active_since = _restored_start(room, _planets[channel_id])
         logger.info("voice presence restored: %d planets", len(_planets))
+        # Кто вышел, пока бэкенд не работал, — визит закрываем; кто вошёл — открываем.
+        async with session_factory() as db:
+            await room_visits.reconcile(db, present(), "server_restart")
+        restored = True
     except Exception as exc:  # noqa: BLE001
         logger.warning("voice resync failed: %s", exc)
 
 
 def reset() -> None:
     """Для тестов."""
+    global restored
     _planets.clear()
+    restored = False

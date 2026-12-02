@@ -24,9 +24,10 @@ from app.api.stars import (
 )
 from app.core import notify, star_audit
 from app.core import stars as rules
-from app.core import livekit, voice
+from app.core import livekit, room_visits, voice
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.models.room_visit import RoomVisit
 from app.models.star import Star, StarAudit, StarChannel, StarMember, StarMemberTag, StarTag
 from app.models.user import User
 from app.schemas.star import StarTagOut, StarUserOut
@@ -379,6 +380,67 @@ async def list_audit(
             target_id=r.target_id,
             details=r.details or {},
             created_at=r.created_at,
+        )
+        for r in rows
+    ])
+
+
+# --- Посещения комнат (рабочие Звёзды) -------------------------------------------
+
+
+class StarVisitOut(BaseModel):
+    id: str
+    channel_id: str
+    channel_name: str
+    # Участник или посетитель с аккаунтом; у гостя по ссылке — None и guest_name.
+    user: StarUserOut | None
+    guest_name: str | None
+    visitor: bool
+    joined_at: datetime
+    # None — ещё в комнате.
+    left_at: datetime | None
+    end_reason: str | None
+    end_label: str
+
+
+@router.get("/{star_id}/room-visits", response_model=list[StarVisitOut])
+async def list_room_visits(
+    star_id: str,
+    current_user: CurrentUser,
+    db: Db,
+    channel_id: str | None = Query(None),
+    user_id: str | None = Query(None),
+    before: datetime | None = Query(None),
+    limit: int = Query(50, ge=1, le=100),
+):
+    """Кто и когда был в комнатах рабочей Звезды — для владельца и админов. Без телефонов и адресов."""
+    star, _ = await _admin(db, star_id, current_user)
+    if star.kind != "work":
+        raise HTTPException(status_code=404, detail="История посещений есть только у рабочих Звёзд")
+    query = select(RoomVisit).where(RoomVisit.star_id == star_id)
+    if channel_id:
+        query = query.where(RoomVisit.channel_id == channel_id)
+    if user_id:
+        query = query.where(RoomVisit.user_id == user_id)
+    if before:
+        query = query.where(RoomVisit.joined_at < before)
+    rows = (await db.execute(query.order_by(RoomVisit.joined_at.desc(), RoomVisit.id).limit(limit))).scalars().all()
+    user_ids = {r.user_id for r in rows if r.user_id}
+    users = {
+        u.id: u for u in (await db.execute(select(User).where(User.id.in_(user_ids)))).scalars().all()
+    } if user_ids else {}
+    return await pseudonyms.in_star(db, star_id, [
+        StarVisitOut(
+            id=r.id,
+            channel_id=r.channel_id,
+            channel_name=r.channel_name,
+            user=_user_out(users[r.user_id]) if r.user_id in users else None,
+            guest_name=r.guest_name,
+            visitor=r.visitor,
+            joined_at=r.joined_at,
+            left_at=r.left_at,
+            end_reason=r.end_reason,
+            end_label=room_visits.label(r.end_reason),
         )
         for r in rows
     ])

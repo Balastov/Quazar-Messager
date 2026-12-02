@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import auth_log, news, premium, presence, support, voice
+from app.core import auth_log, news, premium, presence, room_visits, support, voice
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_superuser
@@ -22,6 +22,7 @@ from app.models.chat import Chat
 from app.models.message import Message
 from app.models.moderation import UserReport
 from app.models.news import NewsDelivery, NewsRelease
+from app.models.room_visit import RoomVisit
 from app.models.star import Star, StarMember, StarMessage
 from app.models.user import User
 from app.ws.hub import manager
@@ -174,6 +175,36 @@ async def user_auth_events(user_id: str, me: Super, db: Db, limit: int = Query(2
     rows = await db.execute(select(AuthEvent).where(AuthEvent.user_id == user_id)
                             .order_by(AuthEvent.at.desc(), AuthEvent.id).limit(limit))
     return [_event_out(r) for r in rows.scalars()]
+
+
+class RoomVisitOut(BaseModel):
+    id: str
+    star_id: str
+    star_name: str
+    star_kind: str
+    channel_id: str
+    channel_name: str
+    joined_at: datetime
+    # None — человек всё ещё в комнате.
+    left_at: datetime | None
+    end_reason: str | None
+    # Чем закончился визит, по-русски; end_detail — причина от голосового сервера как есть.
+    end_label: str
+    end_detail: str | None
+    visitor: bool
+
+
+@router.get("/users/{user_id}/room-visits", response_model=list[RoomVisitOut])
+async def user_room_visits(user_id: str, me: Super, db: Db, limit: int = Query(200, ge=1, le=500)):
+    """Посещения комнат человеком, новые сверху: когда вошёл, вышел и чем закончился визит."""
+    rows = await db.execute(select(RoomVisit, Star.name, Star.kind).join(Star, Star.id == RoomVisit.star_id)
+                            .where(RoomVisit.user_id == user_id)
+                            .order_by(RoomVisit.joined_at.desc(), RoomVisit.id).limit(limit))
+    return [RoomVisitOut(id=v.id, star_id=v.star_id, star_name=name, star_kind=kind, channel_id=v.channel_id,
+                         channel_name=v.channel_name, joined_at=v.joined_at, left_at=v.left_at,
+                         end_reason=v.end_reason, end_label=room_visits.label(v.end_reason),
+                         end_detail=v.end_detail, visitor=v.visitor)
+            for v, name, kind in rows]
 
 
 class AuthCount(BaseModel):

@@ -183,7 +183,7 @@ function Users({ onChange }: { onChange: () => void }) {
             </div>
             <div className={s.actions}>
               <button type="button" className={s.btn} onClick={() => setLogFor(u)}>
-                Журнал входов
+                Журнал
               </button>
               {!u.is_superuser && (
                 <button type="button" className={s.btn} onClick={() => setPremiumFor(u)}>

@@ -292,6 +292,22 @@ export interface AuditEntry {
   created_at: string;
 }
 
+/** Посещение комнаты рабочей Звезды (видят владелец и админы; без телефонов). */
+export interface StarRoomVisit {
+  id: string;
+  channel_id: string;
+  channel_name: string;
+  /** null — гость по ссылке без аккаунта (тогда guest_name). */
+  user: StarUser | null;
+  guest_name: string | null;
+  visitor: boolean;
+  joined_at: string;
+  /** null — ещё в комнате. */
+  left_at: string | null;
+  end_reason: string | null;
+  end_label: string;
+}
+
 export interface CommunitySettings {
   rules_text?: string | null;
   welcome_text?: string | null;
@@ -1139,6 +1155,8 @@ export const starsApi = {
     http.delete(`${base(starId)}/members/${userId}/tags/${tagId}`),
   timeout: (starId: string, userId: string, minutes: number | null) =>
     http.post(`${base(starId)}/members/${userId}/timeout`, { minutes }),
+  roomVisits: (starId: string, params: { channel_id?: string; user_id?: string; before?: string } = {}) =>
+    http.get<StarRoomVisit[]>(`${base(starId)}/room-visits`, { params }).then((r) => r.data),
   audit: (starId: string, before?: string) =>
     http
       .get<AuditEntry[]>(`${base(starId)}/audit`, { params: before ? { before } : {} })

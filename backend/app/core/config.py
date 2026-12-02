@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     # Журнал входов и выходов (auth_events): сколько дней хранить. Больше срока сессии — чтобы разобрать
     # «выкинуло» даже у того, кто не заходил почти все 60 дней.
     AUTH_LOG_DAYS: int = 90
+    # История посещений комнат («Чёрная дыра», «Посещения комнат» рабочей Звезды).
+    ROOM_VISITS_DAYS: int = 90
 
     # Comma-separated origins. Use "*" only for local/dev.
     CORS_ORIGINS: str = "*"

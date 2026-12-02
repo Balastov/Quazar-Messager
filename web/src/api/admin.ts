@@ -151,7 +151,26 @@ export interface AdminRoomVisit {
   visitor: boolean;
 }
 
+/** Сеанс — один вход от начала до конца. state: active — действует, ended — завершён, lost — вероятно, потерян браузером. */
+export interface AdminSession {
+  id: string;
+  device: string;
+  method: string | null;
+  client: string | null;
+  ip: string | null;
+  user_agent: string | null;
+  started_at: string | null;
+  last_seen_at: string | null;
+  state: "active" | "ended" | "lost";
+  ended_at: string | null;
+  end_kind: "logout" | "revoked" | "cutoff" | "expired" | "lost" | null;
+  end_label: string;
+  /** Пометки со временем: восстановление из копии, новый вход на таком же устройстве, отказы сервера. */
+  notes: { at: string | null; text: string }[];
+}
+
 export const adminApi = {
+  sessions: (userId: string) => http.get<AdminSession[]>(`/admin/users/${userId}/sessions`).then((r) => r.data),
   roomVisits: (userId: string) => http.get<AdminRoomVisit[]>(`/admin/users/${userId}/room-visits`).then((r) => r.data),
   authEvents: (userId: string) => http.get<AuthEvent[]>(`/admin/users/${userId}/auth-events`).then((r) => r.data),
   authSummary: (days: number) => http.get<AuthSummary>("/admin/auth-summary", { params: { days } }).then((r) => r.data),

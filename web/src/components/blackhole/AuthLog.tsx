@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { adminApi, type AdminRoomVisit, type AdminUser, type AuthCount, type AuthEvent, type AuthEventKind, type AuthSummary } from "../../api/admin";
+import { adminApi, type AdminRoomVisit, type AdminSession, type AdminUser, type AuthCount, type AuthEvent, type AuthEventKind, type AuthSummary } from "../../api/admin";
 import Dialog from "../constellation/Dialog";
 import { apiError } from "../constellation/rules";
 import { visitEndedBadly, visitWhen } from "../constellation/visitText";
@@ -99,19 +99,33 @@ export function timeline(events: AuthEvent[], visits: AdminRoomVisit[]): Entry[]
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 
-/** Журнал одного человека: входы, выходы, отказы сервера и посещения комнат. */
+/** Журнал одного человека: лента входов и посещений комнат или сеансы — каждый вход от начала до конца. */
 export function AuthLogDialog({ user, onClose }: { user: AdminUser; onClose(): void }) {
+  const [view, setView] = useState<"timeline" | "sessions">("timeline");
+  return createPortal(
+    <Dialog title={`Журнал · @${user.username}${user.phone ? ` · ${user.phone}` : ""}`} onClose={onClose}>
+      <nav className={s.tabs} aria-label="Вид журнала">
+        <button type="button" className={view === "timeline" ? `${s.tab} ${s.tabOn}` : s.tab} onClick={() => setView("timeline")}>Хронология</button>
+        <button type="button" className={view === "sessions" ? `${s.tab} ${s.tabOn}` : s.tab} onClick={() => setView("sessions")}>Сеансы</button>
+      </nav>
+      {view === "timeline" ? <Timeline userId={user.id} /> : <Sessions userId={user.id} />}
+    </Dialog>,
+    document.body,
+  );
+}
+
+function Timeline({ userId }: { userId: string }) {
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    Promise.all([adminApi.authEvents(user.id), adminApi.roomVisits(user.id)])
+    Promise.all([adminApi.authEvents(userId), adminApi.roomVisits(userId)])
       .then(([events, visits]) => alive && setEntries(timeline(events, visits)))
       .catch((err) => alive && setError(apiError(err)));
     return () => { alive = false; };
-  }, [user.id]);
-  return createPortal(
-    <Dialog title={`Журнал · @${user.username}${user.phone ? ` · ${user.phone}` : ""}`} onClose={onClose}>
+  }, [userId]);
+  return (
+    <>
       <p className={s.hint}>Входы, выходы и отказы сервера вперемешку с посещениями комнат — по времени, новые сверху.</p>
       {error && <div className={s.error}>{error}</div>}
       {!entries && !error && <p className={s.hint}>Загружаем…</p>}
@@ -119,8 +133,52 @@ export function AuthLogDialog({ user, onClose }: { user: AdminUser; onClose(): v
       <div className={s.list}>
         {entries?.map((entry) => entry.visit ? <VisitRow key={entry.visit.id} v={entry.visit} /> : <EventRow key={entry.auth.id} e={entry.auth} />)}
       </div>
-    </Dialog>,
-    document.body,
+    </>
+  );
+}
+
+const SESSION_STATE: Record<AdminSession["state"], string> = { active: "Действует", ended: "Завершён", lost: "Потерян" };
+
+function Sessions({ userId }: { userId: string }) {
+  const [sessions, setSessions] = useState<AdminSession[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    adminApi.sessions(userId).then((list) => alive && setSessions(list)).catch((err) => alive && setError(apiError(err)));
+    return () => { alive = false; };
+  }, [userId]);
+  return (
+    <>
+      <p className={s.hint}>Каждый вход от начала до конца: когда и почему закончился. «Потерян» — сервер вход не завершал, а браузер его забыл: время конца — последний заход.</p>
+      {error && <div className={s.error}>{error}</div>}
+      {!sessions && !error && <p className={s.hint}>Загружаем…</p>}
+      {sessions && sessions.length === 0 && <p className={s.empty}>Сеансов нет</p>}
+      <div className={s.list}>
+        {sessions?.map((x) => (
+          <div key={x.id} className={s.row}>
+            <div className={s.main}>
+              <span className={s.name} title={x.user_agent ?? undefined}>
+                <span className={x.state === "lost" ? `${s.badge} ${s.badgeDanger}` : x.state === "active" ? s.badge : `${s.badge} ${s.badgeMuted}`}>
+                  {SESSION_STATE[x.state]}
+                </span>{" "}
+                {x.device}
+              </span>
+              <span className={s.meta}>
+                Начало: {x.started_at ? stamp(x.started_at) : "—"}{x.method ? ` · ${x.method}` : ""}
+                {x.client ? ` · ${x.client}` : ""}{x.ip ? ` · ${x.ip}` : ""} · вход {x.id.slice(0, 8)}
+              </span>
+              <span className={s.meta}>Последний заход: {x.last_seen_at ? stamp(x.last_seen_at) : "—"}</span>
+              {x.state !== "active" && (
+                <span className={s.meta}>Конец: {x.ended_at ? stamp(x.ended_at) : "время неизвестно"} — {x.end_label}</span>
+              )}
+              {x.notes.map((note) => (
+                <span key={`${note.at}:${note.text}`} className={s.meta}>{note.at ? `${stamp(note.at)} — ` : ""}{note.text}</span>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 

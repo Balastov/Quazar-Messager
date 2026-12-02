@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import auth_log, news, premium, presence, room_visits, support, voice
+from app.core import auth_log, news, premium, presence, room_visits, session_history, support, voice
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_superuser
@@ -175,6 +175,36 @@ async def user_auth_events(user_id: str, me: Super, db: Db, limit: int = Query(2
     rows = await db.execute(select(AuthEvent).where(AuthEvent.user_id == user_id)
                             .order_by(AuthEvent.at.desc(), AuthEvent.id).limit(limit))
     return [_event_out(r) for r in rows.scalars()]
+
+
+class SessionOut(BaseModel):
+    id: str
+    device: str
+    method: str | None
+    client: str | None
+    ip: str | None
+    user_agent: str | None
+    started_at: datetime | None
+    last_seen_at: datetime | None
+    # active — действует, ended — завершён, lost — вероятно, потерян браузером.
+    state: str
+    ended_at: datetime | None
+    # logout / revoked / cutoff / expired / lost
+    end_kind: str | None
+    end_label: str
+    notes: list["SessionNoteOut"]
+
+
+class SessionNoteOut(BaseModel):
+    at: datetime | None
+    text: str
+
+
+@router.get("/users/{user_id}/sessions", response_model=list[SessionOut])
+async def user_sessions(user_id: str, me: Super, db: Db):
+    """Сеансы человека, новые сверху: устройство, способ входа, начало, последний заход, когда и почему закончился."""
+    user = await _target(db, user_id)
+    return [SessionOut(**{**vars(s), "notes": [vars(n) for n in s.notes]}) for s in await session_history.history(db, user)]
 
 
 class RoomVisitOut(BaseModel):

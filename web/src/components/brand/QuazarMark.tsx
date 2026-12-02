@@ -31,12 +31,12 @@ export default function QuazarMark({ className, size, title, compact = false }: 
       {compact ? (
         <>
           <circle cx="30" cy="30" r="18" strokeWidth="7.5" style={ring} />
-          <line x1="38.5" y1="38.5" x2="49.7" y2="49.7" strokeWidth="7.5" strokeLinecap="round" style={jet} />
+          <line x1="38.5" y1="38.5" x2="48.8" y2="48.8" strokeWidth="7.5" strokeLinecap="round" style={jet} />
         </>
       ) : (
         <>
           <circle cx="30" cy="30" r="18" strokeWidth="5" style={ring} />
-          <line x1="37" y1="37" x2="50.8" y2="50.8" strokeWidth="5" strokeLinecap="round" style={jet} />
+          <line x1="37" y1="37" x2="50.1" y2="50.1" strokeWidth="5" strokeLinecap="round" style={jet} />
           <circle cx="30" cy="30" r="4.5" style={{ fill: "var(--qz-logo-jet)" }} />
         </>
       )}

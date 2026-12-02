@@ -8,7 +8,7 @@ function fixture() {
   updates.state = { currentVersion: '0.19.2', status: 'idle', manual: false };
   updates.check = async () => { checks++; return { ...updates.state, status: 'up-to-date' }; };
   updates.install = async () => { installs++; return { ok: true }; };
-  return { updates, startup: new Startup(updates), get installs() { return installs; }, get checks() { return checks; } };
+  return { updates, startup: new Startup(updates, { installPause: 0 }), get installs() { return installs; }, get checks() { return checks; } };
 }
 test('does not open the main application before the startup check has finished', async () => {
   const f = fixture(); let finish;

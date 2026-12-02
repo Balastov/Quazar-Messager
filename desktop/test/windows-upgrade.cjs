@@ -44,7 +44,7 @@ async function main() {
       npmRebuild: false,
       directories: { app: appDir, output: outputs[index] }, files: ['*.cjs', '*.json'],
       artifactName: 'Fixture-${version}.${ext}', publish: [{ provider: 'generic', url: feed }],
-      win: { signAndEditExecutable: false }, nsis: { oneClick: true, perMachine: false, runAfterFinish: false, deleteAppDataOnUninstall: false },
+      win: { signAndEditExecutable: false }, nsis: { oneClick: true, perMachine: false, runAfterFinish: false, deleteAppDataOnUninstall: false, include: path.resolve('build/installer.nsh') },
     }, publish: 'never' });
   }
   await run(path.join(outputs[0], 'Fixture-0.0.1.exe'), ['/S', `/D=${installed}`]);
@@ -56,7 +56,11 @@ async function main() {
   const result = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
   assert.equal(result.error, undefined, JSON.stringify(result));
   assert.equal(result.version, '0.0.2'); assert.equal(result.profilePreserved, true);
-  console.log('INSTALLED_WINDOWS_UPGRADE_OK: 0.0.1 -> 0.0.2, automatic restart and retained profile');
+  const seconds = (result.installMs / 1000).toFixed(1);
+  console.log(`INSTALLED_WINDOWS_UPGRADE_OK: 0.0.1 -> 0.0.2, automatic restart in ${seconds} s and retained profile`);
+  // Видно без входа в GitHub: аннотации читаются анонимно, логи — нет.
+  console.log(`::notice title=Windows update timing::installer start → updated app start: ${seconds} s`);
+  assert.ok(result.installMs < 45_000, `Update took ${seconds} s`);
 }
 main().catch(error => {
   console.error(error);

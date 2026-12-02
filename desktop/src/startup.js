@@ -1,5 +1,5 @@
 const headings = { checking: 'Проверяем обновления…', downloading: 'Загружаем обновление…', installing: 'Устанавливаем обновление…', error: 'Не удалось обновить Quazar', ready: 'Открываем Quazar…' };
-const messages = { checking: 'Готовимся к встрече.', downloading: 'Скоро всё будет готово. Обновление установится автоматически.', installing: 'Quazar перезапустится с новой версией.', ready: 'Подготавливаем ваше пространство общения.' };
+const messages = { checking: 'Готовимся к встрече.', downloading: 'Скоро всё будет готово. Обновление установится автоматически.', installing: 'Quazar закроется на несколько секунд и откроется сам — запускать его вручную не нужно.', ready: 'Подготавливаем ваше пространство общения.' };
 let received = false;
 function render(state) {
   document.querySelector('main').dataset.phase = state.phase;

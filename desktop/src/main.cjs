@@ -97,7 +97,9 @@ else {
 
     const { autoUpdater } = require('electron-updater');
     updates = new Updates({ updater: autoUpdater, platform: process.platform, arch: process.arch, version: app.getVersion(), packaged: app.isPackaged,
-      isBusy: () => busy, openExternal, quitAndInstall: () => { autoUpdater.quitAndInstall(true, true); } });
+      isBusy: () => busy, openExternal, quitAndInstall: () => { autoUpdater.quitAndInstall(false, true); } });
+    // Установщик не тихий: на Windows его окно «Установка…» видно, пока старая версия меняется на новую, — иначе
+    // кажется, что Quazar закрылся насовсем. Приложение он запускает сам (--force-run).
     // BaseUpdater сообщает об успешном старте установки до app.quit(); ошибки не переводят окно в режим выхода.
     require('electron').autoUpdater.on('before-quit-for-update', () => { quitting = true; });
     updates.on('state', state => send('desktop:update', state));

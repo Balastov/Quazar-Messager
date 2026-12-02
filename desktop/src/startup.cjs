@@ -2,8 +2,8 @@ const { EventEmitter } = require('node:events');
 
 /** Основное окно открывается только после проверки и, на Windows, установки найденного обновления. */
 class Startup extends EventEmitter {
-  constructor(updates) {
-    super(); this.updates = updates; this.requiredVersion = null; this.inFlight = null;
+  constructor(updates, { installPause = 2000 } = {}) {
+    super(); this.updates = updates; this.requiredVersion = null; this.inFlight = null; this.installPause = installPause;
     this.state = { phase: 'checking', currentVersion: updates.state.currentVersion, canContinue: false };
     this.listener = state => {
       if (this.state.phase === 'ready') return;
@@ -33,6 +33,8 @@ class Startup extends EventEmitter {
           this.set({ phase: 'ready', canContinue: false });
         } else if (state.status === 'downloaded') {
           this.set({ phase: 'installing', version: state.version, progress: 100, canContinue: false });
+          // Пусть успеют прочитать, что Quazar откроется сам: дальше окно исчезнет до конца установки.
+          if (this.installPause > 0) await new Promise(resolve => setTimeout(resolve, this.installPause));
           const result = await this.updates.install();
           if (!result.ok) this.error(result.reason);
         } else this.error();

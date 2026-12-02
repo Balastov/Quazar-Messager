@@ -416,16 +416,80 @@ export const SETTINGS_TOUR: Tour = {
       prepare: openSecurity,
     },
     {
+      target: "settings-agents",
+      title: "ИИ-агенты",
+      text: "Подключите Claude, ChatGPT или своего ИИ-агента к рабочим Звёздам — он будет бронировать переговорные, вести задачи и подводить итоги встреч от вашего имени. Как это сделать — в отдельном обучении в этом разделе.",
+      prepare: showSettingsList,
+    },
+    {
       target: "settings-learning",
       title: "Обучение",
-      text: "Здесь можно снова пройти любое обучение — по главному экрану, Созвездию и настройкам.",
+      text: "Здесь можно снова пройти любое обучение — по главному экрану, Созвездию, настройкам и ИИ-агентам.",
       prepare: showSettingsList,
     },
   ],
 };
 
+const openAgents = () => {
+  const ui = useUiStore.getState();
+  if (ui.tab !== "settings" || ui.settingsSection !== "agents") ui.openSettings("agents");
+};
+const inAgents = () => {
+  const ui = useUiStore.getState();
+  return ui.tab === "settings" && ui.settingsSection === "agents";
+};
+
+export const AGENTS_TOUR: Tour = {
+  id: "agents",
+  subject: "раздел «ИИ-агенты»: как подключить помощника к рабочим Звёздам и как его отключить",
+  title: "ИИ-агенты",
+  description: "Как подключить Claude, ChatGPT или своего агента к рабочим Звёздам, что ему можно и как его отключить.",
+  inviteTitle: "Показать, как подключить ИИ-агента?",
+  unavailable: () => (hasStar("work") ? null : "Агента подключают к рабочей Звезде — создайте свою или вступите по приглашению."),
+  offerHere: inAgents,
+  after: "main",
+  steps: [
+    {
+      target: "settings-agents",
+      title: "ИИ-агенты",
+      text: "Здесь подключают вашего ИИ-помощника — Claude, ChatGPT или своего агента — к рабочим Звёздам. Он возьмёт на себя рутину: забронирует переговорную, позовёт людей, заведёт задачи и подведёт итоги встречи.",
+      prepare: showSettingsList,
+    },
+    {
+      target: "agents-intro",
+      title: "Как это работает",
+      text: "Вы получаете готовый промпт и отправляете его агенту в чат — он подключится сам. Дальше агент действует от вашего имени и с вашими правами в Звезде. Личные чаты, контакты и настройки аккаунта ему недоступны.",
+      prepare: openAgents,
+    },
+    {
+      target: "agents-stars",
+      title: "Где агент может помогать",
+      text: "Отметьте рабочие Звёзды, где агенту можно действовать. В остальные Звёзды он не попадёт.",
+      prepare: openAgents,
+    },
+    {
+      target: "agents-scopes",
+      title: "Что ему можно",
+      text: "Права включаются по отдельности. Писать в Спутники и звать людей по умолчанию выключено: включите, если доверяете агенту говорить от вашего имени.",
+      prepare: openAgents,
+    },
+    {
+      target: "agents-get-prompt",
+      title: "Промпт для агента",
+      text: "Нажмите — появится промпт с кодом. Скопируйте и отправьте его своему агенту. Код одноразовый и работает 10 минут: не публикуйте промпт и не пересылайте его другим людям.",
+      prepare: openAgents,
+    },
+    {
+      target: "agents-list",
+      title: "Подключённые агенты",
+      text: "Здесь видно, кто подключён и когда последний раз что-то делал. «Отключить» — ключ агента перестанет работать сразу. Сообщения агента подписаны «через ИИ-агента», а всё, что он сделал, — в журнале Звезды.",
+      prepare: openAgents,
+    },
+  ],
+};
+
 /** Все обучения — по порядку в «Настройки → Обучение» (и в этом же порядке их предлагаем). */
-export const TOURS: Tour[] = [MAIN_TOUR, STARS_TOUR, STAR_TOUR, WORK_TOUR, GAME_TOUR, SETTINGS_TOUR];
+export const TOURS: Tour[] = [MAIN_TOUR, STARS_TOUR, STAR_TOUR, WORK_TOUR, GAME_TOUR, AGENTS_TOUR, SETTINGS_TOUR];
 
 /** Можно ли пройти обучение сейчас (есть ли нужная Звезда). */
 export function tourAvailable(tour: Tour): boolean {

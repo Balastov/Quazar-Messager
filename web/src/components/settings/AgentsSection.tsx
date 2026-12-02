@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { agentsApi, type AgentGrant, type AgentScope, type AgentStar } from "../../api/agents";
 import { publicOrigin } from "../../platform/desktop";
+import { useStarsStore } from "../../store/stars";
 import { formatWhen } from "../../chat/when";
 import { apiError } from "../constellation/rules";
 import { agentPrompt, timeLeft } from "./agentPrompt";
@@ -27,6 +28,10 @@ export default function AgentsSection() {
   const [connected, setConnected] = useState<string | null>(null);
 
   const reload = useCallback(() => agentsApi.list().then(setGrants).catch(() => undefined), []);
+  // Обучение «ИИ-агенты» предлагается, когда есть рабочая Звезда, — список Звёзд нужен уже здесь.
+  useEffect(() => {
+    if (!useStarsStore.getState().loaded) void useStarsStore.getState().load().catch(() => {});
+  }, []);
   useEffect(() => {
     if (!code || !knownIds) return;
     const fresh = grants.find((g) => !knownIds.has(g.id));
@@ -96,7 +101,7 @@ export default function AgentsSection() {
 
   return (
     <>
-      <section className={s.card}>
+      <section className={s.card} data-tour="agents-intro">
         <h3 className={s.sectionTitle}>Подключить ИИ-агента</h3>
         <p className={s.hint}>
           Claude, ChatGPT или свой агент сможет от вашего имени бронировать переговорные, звать людей, вести задачи и
@@ -108,7 +113,7 @@ export default function AgentsSection() {
         )}
         {stars && stars.length > 0 && !code && (
           <>
-            <fieldset className={a.group}>
+            <fieldset className={a.group} data-tour="agents-stars">
               <legend className={a.legend}>Где агент может действовать</legend>
               {stars.map((star) => (
                 <label key={star.id} className={a.check}>
@@ -118,7 +123,7 @@ export default function AgentsSection() {
                 </label>
               ))}
             </fieldset>
-            <fieldset className={a.group}>
+            <fieldset className={a.group} data-tour="agents-scopes">
               <legend className={a.legend}>Что ему можно</legend>
               {scopes.map((scope) => (
                 <label key={scope.id} className={a.check}>
@@ -129,7 +134,7 @@ export default function AgentsSection() {
               ))}
             </fieldset>
             <div className={s.rowBtns}>
-              <button type="button" className={s.primary} disabled={busy || chosenStars.size === 0} onClick={() => void getCode()}>
+              <button type="button" className={s.primary} data-tour="agents-get-prompt" disabled={busy || chosenStars.size === 0} onClick={() => void getCode()}>
                 Получить промпт
               </button>
             </div>
@@ -161,7 +166,7 @@ export default function AgentsSection() {
         {error && <div className={s.statusErr}>{error}</div>}
       </section>
 
-      <section className={s.card}>
+      <section className={s.card} data-tour="agents-list">
         <h3 className={s.sectionTitle}>Подключённые агенты</h3>
         {grants.length === 0 && <p className={s.hint}>Пока никого.</p>}
         {grants.map((grant) => (

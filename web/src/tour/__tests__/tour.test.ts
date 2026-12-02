@@ -204,3 +204,30 @@ describe("tour marks survive a lost request", () => {
     expect(mergeProgress({ star: { state: "dismissed", at: "1" } }, { star: { state: "done", at: "0" } }).star?.state).toBe("done");
   });
 });
+
+describe("обучение «ИИ-агенты»", async () => {
+  const { AGENTS_TOUR } = await import("../tours");
+  const { useStarsStore } = await import("../../store/stars");
+  const { default: agentsSource } = await import("../../components/settings/AgentsSection.tsx?raw");
+
+  it("каждый шаг указывает на существующий маркер", () => {
+    const targets = AGENTS_TOUR.steps.map((step) => step.target);
+    expect(targets[0]).toBe("settings-agents");
+    expect(SETTINGS_SECTIONS.some((section) => section.id === "agents")).toBe(true);
+    for (const target of targets.slice(1)) expect(agentsSource).toContain(`data-tour="${target}"`);
+    // Обучение по Настройкам рассказывает про раздел и отсылает сюда.
+    expect(SETTINGS_TOUR.steps.map((step) => step.target)).toContain("settings-agents");
+  });
+
+  it("предлагается в разделе «ИИ-агенты» и только при рабочей Звезде", () => {
+    const progress = { main: { state: "done" as const, at: "" } };
+    useStarsStore.setState({ stars: [] });
+    useUiStore.setState({ tab: "settings", settingsSection: "agents" });
+    expect(AGENTS_TOUR.unavailable?.()).toMatch(/рабочей Звезде/);
+    expect(tourToOffer(progress as never, [AGENTS_TOUR])).toBeNull();
+    useStarsStore.setState({ stars: [{ id: "s", kind: "work", my_role: "member" }] as never });
+    expect(tourToOffer(progress as never, [AGENTS_TOUR])?.id).toBe("agents");
+    useUiStore.setState({ settingsSection: "profile" });
+    expect(tourToOffer(progress as never, [AGENTS_TOUR])).toBeNull();
+  });
+});

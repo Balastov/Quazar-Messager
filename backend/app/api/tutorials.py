@@ -17,7 +17,7 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 Db = Annotated[AsyncSession, Depends(get_db)]
 
 # Главный экран; Созвездие: основы, внутри Звезды, рабочая и игровая Звёзды; настройки (с ключами).
-TOURS = ("main", "stars", "star", "star_work", "star_game", "settings")
+TOURS = ("main", "stars", "star", "star_work", "star_game", "settings", "agents")
 
 
 class TutorialMark(BaseModel):

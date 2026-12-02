@@ -1,29 +1,14 @@
 /*
- * Фирменные шрифты Quazar, без Google Fonts — файлы лежат в web/public/fonts/.
- * Одно семейство «Quazar» из двух шрифтов, браузер выбирает по символу (unicode-range):
- *   Jura     — кириллица, цифры, знаки препинания и символы;
- *   Michroma — латинские буквы (один вес, объявлен на весь диапазон, чтобы не было ложного жирного).
- * Лицензия обоих — SIL OFL 1.1 (web/public/fonts/OFL-*.txt).
+ * Фирменный шрифт Quazar — Onest (SIL OFL 1.1), без Google Fonts:
+ * файл лежит в web/public/fonts/, собирается tools/build-fonts.py.
+ * Один вариативный файл на всю кириллицу и латиницу, жирность 400–700.
  */
 @font-face {
   font-family: "Quazar";
-  src: url("/fonts/quazar-jura.woff?v=1") format("woff");
-  font-weight: 300 700;
+  src: url("/fonts/quazar-onest.woff?v=1") format("woff");
+  font-weight: 400 700;
   font-style: normal;
   font-display: swap;
-  unicode-range: U+0000-0040, U+005B-0060, U+007B-00BF, U+00D7, U+00F7,
-    U+0400-045F, U+0490-0491, U+2000-206F, U+20BD, U+2116, U+2122, U+2190-21FF;
-}
-
-@font-face {
-  font-family: "Quazar";
-  src: url("/fonts/quazar-michroma.woff?v=1") format("woff");
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0041-005A, U+0061-007A, U+00C0-00D6, U+00D8-00F6, U+00F8-024F;
-  /* Michroma крупнее Jura: уменьшаем, чтобы в смешанной строке буквы были одного роста */
-  size-adjust: 88%;
 }
 
 html {

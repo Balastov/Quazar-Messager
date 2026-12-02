@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Одноцветный знак «Q-джет» для «тематических» значков Android 13+ (цвет задаёт система). -->
+<!-- Одноцветный знак «Q-джет» для «тематических» значков Android 13+ (цвет задаёт система). Ядро — в центре. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -7,14 +7,14 @@
     android:viewportHeight="108">
     <path
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="5.5"
-        android:pathData="M49.6,29.8 A19.8,19.8 0 1,1 49.6,69.4 A19.8,19.8 0 1,1 49.6,29.8z" />
+        android:strokeWidth="5"
+        android:pathData="M54,36 A18,18 0 1,1 54,72 A18,18 0 1,1 54,36z" />
     <path
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="5.5"
+        android:strokeWidth="5"
         android:strokeLineCap="round"
-        android:pathData="M57.3,57.3 L78.2,78.2" />
+        android:pathData="M61,61 L74.8,74.8" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M49.6,44.65 A4.95,4.95 0 1,1 49.6,54.55 A4.95,4.95 0 1,1 49.6,44.65z" />
+        android:pathData="M54,49.5 A4.5,4.5 0 1,1 54,58.5 A4.5,4.5 0 1,1 54,49.5z" />
 </vector>

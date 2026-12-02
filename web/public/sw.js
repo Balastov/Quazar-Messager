@@ -134,7 +134,7 @@ self.addEventListener("push", (event) => {
     event.waitUntil((async () => {
       await self.registration.showNotification(data.title || "Quazar — проверка связи", {
         body: data.body || "Тестовое уведомление с сервера", tag: `quazar-test-${data.test_id}`,
-        icon: "/icons/icon-192.png?v=q-jet-1", badge: "/icons/icon-48.png?v=q-jet-1",
+        icon: "/icons/icon-192.png?v=q-jet-2", badge: "/icons/icon-48.png?v=q-jet-2",
         silent: false, data: { kind: "diagnostic" },
       });
       if (!/^[0-9a-f-]{36}$/i.test(data.test_id || "") || !/^[A-Za-z0-9_-]{43}$/.test(data.receipt_secret || "")) return;
@@ -163,8 +163,8 @@ async function showPush(data) {
     const options = {
       body: name,
       tag: `quazar-call-${data.call_id || "unknown"}`,
-      icon: "/icons/icon-192.png?v=q-jet-1",
-      badge: "/icons/icon-48.png?v=q-jet-1",
+      icon: "/icons/icon-192.png?v=q-jet-2",
+      badge: "/icons/icon-48.png?v=q-jet-2",
       requireInteraction: true,
       silent: !!data.silent,
       renotify: true,
@@ -200,8 +200,8 @@ async function showPush(data) {
     const options = {
       body: data.body || "",
       tag: `quazar-door-${data.knock_id || data.channel_id || "x"}`,
-      icon: "/icons/icon-192.png?v=q-jet-1",
-      badge: "/icons/icon-48.png?v=q-jet-1",
+      icon: "/icons/icon-192.png?v=q-jet-2",
+      badge: "/icons/icon-48.png?v=q-jet-2",
       requireInteraction: door === "invite" || door === "knock",
       renotify: true,
       data: {
@@ -226,8 +226,8 @@ async function showPush(data) {
     await self.registration.showNotification(data.title || "Вход в Quazar на новом устройстве", {
       body: data.body || "Откройте Quazar, чтобы подтвердить, что это вы.",
       tag: `quazar-keys-${data.request_id || "x"}`,
-      icon: "/icons/icon-192.png?v=q-jet-1",
-      badge: "/icons/icon-48.png?v=q-jet-1",
+      icon: "/icons/icon-192.png?v=q-jet-2",
+      badge: "/icons/icon-48.png?v=q-jet-2",
       requireInteraction: true,
       renotify: true,
       data: { kind: "keys" },
@@ -240,8 +240,8 @@ async function showPush(data) {
     await self.registration.showNotification(data.title || "Quazar", {
       body: data.body || "",
       tag: data.tag || `quazar-inbox-${data.notification_id || "x"}`,
-      icon: "/icons/icon-192.png?v=q-jet-1",
-      badge: "/icons/icon-48.png?v=q-jet-1",
+      icon: "/icons/icon-192.png?v=q-jet-2",
+      badge: "/icons/icon-48.png?v=q-jet-2",
       data: { kind: "inbox", starId: data.star_id || null, channelId: data.channel_id || null, messageId: data.notification_id || null },
     });
     return;
@@ -253,8 +253,8 @@ async function showPush(data) {
     await showGroupedMessage(data, data.title || "Quazar", `quazar-star-${data.channel_id || "x"}`,
       data.message_id ? `quazar-star-message-${data.message_id}` : null,
       (count) => (count > 1 ? `${text}\nи ещё ${count - 1}` : text), {
-        icon: "/icons/icon-192.png?v=q-jet-1",
-        badge: "/icons/icon-48.png?v=q-jet-1",
+        icon: "/icons/icon-192.png?v=q-jet-2",
+        badge: "/icons/icon-48.png?v=q-jet-2",
         data: { kind: "star", starId: data.star_id || null, channelId: data.channel_id || null, messageId: data.message_id || null, threadId: data.thread_id || null },
       });
     return;
@@ -266,7 +266,7 @@ async function showPush(data) {
     await showGroupedMessage(data, data.title || "Quazar", `quazar-chat-${data.chat_id || data.message_id}`,
       data.message_id ? `quazar-message-${data.message_id}` : null,
       (count) => (count > 1 ? `Новых сообщений: ${count}` : data.body || "Новое сообщение"), {
-        icon: "/icons/icon-192.png?v=q-jet-1", badge: "/icons/icon-48.png?v=q-jet-1",
+        icon: "/icons/icon-192.png?v=q-jet-2", badge: "/icons/icon-48.png?v=q-jet-2",
         data: { kind: "message", chatId: data.chat_id || null },
       });
     return;
@@ -276,8 +276,8 @@ async function showPush(data) {
   const options = {
     body: data.body || "Новое уведомление",
     tag: data.tag || "quazar-push",
-    icon: "/icons/icon-192.png?v=q-jet-1",
-    badge: "/icons/icon-48.png?v=q-jet-1",
+    icon: "/icons/icon-192.png?v=q-jet-2",
+    badge: "/icons/icon-48.png?v=q-jet-2",
     data: { kind: "message", chatId: data.chatId || data.chat_id || null },
   };
   await self.registration.showNotification(title, options);

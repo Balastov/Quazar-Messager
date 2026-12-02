@@ -2,6 +2,8 @@
  * Знак Quazar «Q-джет»: кольцо буквы Q, ядро и луч-хвост.
  * Цвета берутся из темы: --qz-logo-ring (кольцо) и --qz-logo-jet (ядро и луч),
  * см. styles/theme.css и styles/themes.css.
+ * Рамка 0..60 с центром в ядре (30,30): ядро всегда ровно посередине контейнера,
+ * луч заканчивается у угла квадрата, в который вписано кольцо.
  * compact — упрощённый знак для 16–24 px: без ядра, линии толще.
  */
 type Props = {
@@ -17,7 +19,7 @@ export default function QuazarMark({ className, size, title, compact = false }: 
   return (
     <svg
       className={className}
-      viewBox="4 4 60 60"
+      viewBox="0 0 60 60"
       width={size}
       height={size}
       fill="none"
@@ -29,12 +31,12 @@ export default function QuazarMark({ className, size, title, compact = false }: 
       {compact ? (
         <>
           <circle cx="30" cy="30" r="18" strokeWidth="7.5" style={ring} />
-          <line x1="38" y1="38" x2="55" y2="55" strokeWidth="7.5" strokeLinecap="round" style={jet} />
+          <line x1="38.5" y1="38.5" x2="49.7" y2="49.7" strokeWidth="7.5" strokeLinecap="round" style={jet} />
         </>
       ) : (
         <>
           <circle cx="30" cy="30" r="18" strokeWidth="5" style={ring} />
-          <line x1="37" y1="37" x2="56" y2="56" strokeWidth="5" strokeLinecap="round" style={jet} />
+          <line x1="37" y1="37" x2="50.8" y2="50.8" strokeWidth="5" strokeLinecap="round" style={jet} />
           <circle cx="30" cy="30" r="4.5" style={{ fill: "var(--qz-logo-jet)" }} />
         </>
       )}

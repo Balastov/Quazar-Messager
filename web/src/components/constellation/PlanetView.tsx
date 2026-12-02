@@ -1,4 +1,5 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import HelpButton from "../../help/HelpButton";
 import { FileText } from "lucide-react";
 import { starsApi, type StarChannel, type StarDetail } from "../../api/stars";
 import { useAuthStore } from "../../store/auth";
@@ -173,6 +174,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit }: Props) {
           )}
         </span>
       </div>
+      {detail.kind === "work" && <HelpButton article="in-room" className={s.iconBtn} label="Справка: что есть в комнате" />}
       {recapAvailable && !chatOpen && <button type="button" className={s.iconBtn}
         onClick={() => setRecapsOpen(true)} aria-label="Подвести итоги" title="Подвести итоги">
         <FileText size={17} />

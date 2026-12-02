@@ -1,4 +1,5 @@
 import UnreadBadge from "../chat/UnreadBadge";
+import { openHelp } from "../../help/store";
 import { useState } from "react";
 import { ListTodo } from "lucide-react";
 import type { ChannelKind, StarChannel, StarDetail } from "../../api/stars";
@@ -407,6 +408,11 @@ export default function ChannelSidebar({
             onClick={() => onOpenSettings("invites")}
           >
             Пригласить людей
+          </button>
+        )}
+        {detail.kind === "work" && (
+          <button type="button" className={s.helpLink} onClick={() => openHelp("glossary")}>
+            ? Справка: как здесь всё устроено
           </button>
         )}
       </div>

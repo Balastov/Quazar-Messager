@@ -660,6 +660,23 @@
 }
 
 .primary:disabled,
+/* «Справка» под кнопкой «Пригласить людей»: тихая ссылка, а не ещё одна кнопка. */
+.helpLink {
+  align-self: center;
+  padding: 2px 6px;
+  border: 0;
+  background: none;
+  color: var(--qz-text-muted);
+  font: inherit;
+  font-size: calc(12px * var(--qz-text-scale));
+  cursor: pointer;
+}
+
+.helpLink:hover {
+  color: var(--qz-text);
+  text-decoration: underline;
+}
+
 .secondary:disabled,
 .danger:disabled {
   opacity: 0.45;

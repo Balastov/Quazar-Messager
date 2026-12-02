@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import HelpButton from "../../help/HelpButton";
 import { roomWords } from "./words";
 import { createPortal } from "react-dom";
 import type { StarChannel, StarDetail } from "../../api/stars";
@@ -239,6 +240,7 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
               : "Нажмите на Комнату, чтобы войти"}
           </span>
         </div>
+        <HelpButton article="office" className={s.iconBtn} label="Справка: карта офиса" />
       </div>
 
       <div className={s.mapToolbar}>

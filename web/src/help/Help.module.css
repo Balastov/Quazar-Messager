@@ -1,0 +1,263 @@
+/* Справка: окно в приложении и открытая страница /help. Только переменные темы. */
+
+.dialog {
+  max-width: 920px;
+  height: min(720px, calc(100dvh - 32px));
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 20px;
+  min-height: 0;
+  flex: 1;
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.navItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--qz-radius-sm);
+  background: none;
+  color: var(--qz-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.navItem:hover {
+  background: var(--qz-bg-soft);
+}
+
+.navItemOn {
+  border-color: var(--qz-border-strong);
+  background: var(--qz-accent-soft);
+}
+
+.navTitle {
+  font-size: calc(14px * var(--qz-text-scale));
+  color: var(--qz-text-strong);
+}
+
+.navLead {
+  font-size: calc(12px * var(--qz-text-scale));
+  color: var(--qz-text-muted);
+  line-height: 1.35;
+}
+
+.article {
+  min-width: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.articleHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.articleTitle {
+  margin: 0;
+  font-size: calc(20px * var(--qz-text-scale));
+  color: var(--qz-text-strong);
+}
+
+.copy {
+  padding: 6px 12px;
+  border: 1px solid var(--qz-border);
+  border-radius: var(--qz-radius-pill);
+  background: none;
+  color: var(--qz-text-muted);
+  font: inherit;
+  font-size: calc(12px * var(--qz-text-scale));
+  cursor: pointer;
+}
+
+.copy:hover {
+  color: var(--qz-text);
+  border-color: var(--qz-border-strong);
+}
+
+.body {
+  font-size: calc(14px * var(--qz-text-scale));
+  line-height: 1.55;
+  color: var(--qz-text);
+}
+
+.body h3 {
+  margin: 18px 0 6px;
+  font-size: calc(15px * var(--qz-text-scale));
+  color: var(--qz-text-strong);
+}
+
+.body p {
+  margin: 0 0 10px;
+}
+
+.body dl {
+  margin: 0 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.body dt {
+  color: var(--qz-text-strong);
+  font-weight: 600;
+}
+
+.body dd {
+  margin: 2px 0 0;
+  color: var(--qz-text);
+}
+
+.body [data-help-table] {
+  overflow-x: auto;
+  margin: 0 0 12px;
+  border: 1px solid var(--qz-border);
+  border-radius: var(--qz-radius-sm);
+}
+
+.body table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: calc(13px * var(--qz-text-scale));
+}
+
+.body th,
+.body td {
+  padding: 7px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--qz-border);
+}
+
+.body tr:last-child td {
+  border-bottom: 0;
+}
+
+.body th {
+  color: var(--qz-text-muted);
+  font-weight: 500;
+}
+
+.body td:first-child {
+  color: var(--qz-text-strong);
+  white-space: nowrap;
+}
+
+/* --- Открытая страница --- */
+
+.page {
+  min-height: 100dvh;
+  padding: 24px 16px;
+  background: var(--qz-wallpaper, var(--qz-legacy-bg));
+  color: var(--qz-text);
+  box-sizing: border-box;
+}
+
+.pageCard {
+  max-width: 1040px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 24px;
+  border-radius: var(--qz-radius-lg);
+  border: 1px solid var(--qz-glass-border);
+  background: var(--qz-glass-bg-strong);
+  backdrop-filter: var(--qz-glass-filter);
+  -webkit-backdrop-filter: var(--qz-glass-filter);
+  box-sizing: border-box;
+}
+
+.pageHeader {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pageLogo {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+}
+
+.pageTitles {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.pageTitle {
+  font-size: calc(18px * var(--qz-text-scale));
+  color: var(--qz-text-strong);
+}
+
+.pageSub {
+  font-size: calc(13px * var(--qz-text-scale));
+  color: var(--qz-text-muted);
+}
+
+.pageOpen {
+  padding: 8px 16px;
+  border-radius: var(--qz-radius-pill);
+  background: var(--qz-accent);
+  color: var(--qz-on-accent);
+  text-decoration: none;
+  font-size: calc(14px * var(--qz-text-scale));
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .dialog {
+    height: auto;
+  }
+
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Оглавление — лентой плиток сверху. */
+  .nav {
+    flex-direction: row;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+
+  .navItem {
+    flex: 0 0 auto;
+    padding: 8px 12px;
+    white-space: nowrap;
+  }
+
+  .navLead {
+    display: none;
+  }
+
+  .article {
+    overflow: visible;
+  }
+
+  .page {
+    padding: 12px;
+  }
+
+  .pageCard {
+    padding: 16px;
+  }
+}

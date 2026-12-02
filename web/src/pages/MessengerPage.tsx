@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
+import HelpDialog from "../help/HelpDialog";
 import { useBlocksStore } from "../store/blocks";
 import { useChatStore } from "../store/chat";
 import { useCallStore } from "../store/call";
@@ -338,6 +339,7 @@ export default function MessengerPage() {
       <CallOverlay />
       <WallpaperHost />
       <TourHost />
+      <HelpDialog />
       <ShareDialog />
       {feedbackOpen && <FeedbackDialog onClose={() => useUiStore.getState().setFeedbackOpen(false)} />}
     </div>

@@ -2,6 +2,8 @@ import { useEffect } from "react";
 import { useTourStore } from "../../tour/store";
 import { TOURS } from "../../tour/tours";
 import { useStarsStore } from "../../store/stars";
+import { openHelp } from "../../help/store";
+import { helpUrl } from "../../help/articles";
 import s from "../SettingsView.module.css";
 
 /** «Обучение»: пройти подсказки снова — по главному экрану, Созвездию и настройкам. */
@@ -34,6 +36,17 @@ export default function LearningSection() {
           </section>
         );
       })}
+      <section className={s.card}>
+        <h3 className={s.sectionTitle}>Справка по рабочим Звёздам</h3>
+        <p className={s.hint}>
+          Словарь (что такое Звезда, Спутник, Комната — и как это называется в Slack, Teams и Discord), карта офиса,
+          типы комнат, что есть внутри комнаты, задачи и итоги встреч. Открытая ссылка для коллег:{" "}
+          <a href={helpUrl("glossary")} target="_blank" rel="noreferrer">quazar-msg.ru/help</a>
+        </p>
+        <div className={s.rowBtns}>
+          <button type="button" className={s.secondary} onClick={() => openHelp("glossary")}>Открыть справку</button>
+        </div>
+      </section>
     </>
   );
 }

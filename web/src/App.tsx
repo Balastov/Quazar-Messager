@@ -3,6 +3,7 @@ import { useAuthStore } from "./store/auth";
 import AuthPage from "./pages/AuthPage";
 import MessengerPage from "./pages/MessengerPage";
 import GuestPage from "./pages/GuestPage";
+import HelpPage from "./pages/HelpPage";
 import YandexAuthPage from "./pages/YandexAuthPage";
 import DeviceConnectPage from "./pages/DeviceConnectPage";
 import OAuthAuthorizePage from "./pages/OAuthAuthorizePage";
@@ -37,6 +38,9 @@ export default function App() {
         <Route path="/oauth/authorize" element={<OAuthAuthorizePage />} />
         {/* Гость по ссылке в комнату — без входа в аккаунт. */}
         <Route path="/guest/:code" element={<GuestPage />} />
+        {/* Справка — открытая: ссылку на статью можно отправить тому, кто ещё не вошёл. */}
+        <Route path="/help" element={<HelpPage />} />
+        <Route path="/help/:article" element={<HelpPage />} />
         <Route
           path="/*"
           element={

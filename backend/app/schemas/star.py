@@ -490,6 +490,8 @@ class StarMessageOut(BaseModel):
     # Сообщение интеграции (kind == "bot"): имя вебхука и сервис (github, grafana…).
     bot_name: str | None = None
     bot_kind: str | None = None
+    # Написал ИИ-агент от имени отправителя: «через ИИ-агента «Claude»».
+    agent_name: str | None = None
     # Сообщение бота Звезды (Bot API) и кнопки под ним.
     bot_id: str | None = None
     buttons: list[BotButton] = []

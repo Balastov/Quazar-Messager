@@ -23,6 +23,7 @@ from app.models.auth_event import AuthEvent  # noqa: F401 — журнал вх�
 from app.core.auth_log import RequestContext as AuthLogContext
 from app.api.auth import router as auth_router
 from app.api.star_unread import router as star_unread_router
+from app.api.agents import api_router as agent_api_router, router as agents_router
 from app.api.device_pairing import router as device_pairing_router
 from app.api.login_codes import router as login_codes_router
 from app.api.premium import router as premium_router
@@ -115,6 +116,7 @@ async def lifespan(app: FastAPI):
         await conn.execute(
             text("ALTER TABLE users ADD COLUMN IF NOT EXISTS key_backup TEXT")
         )
+        await conn.execute(text("ALTER TABLE star_messages ADD COLUMN IF NOT EXISTS agent_name VARCHAR(48)"))
         # Непрочитанное в Звёздах: старым участникам считаем с момента появления колонки (now() один на ALTER).
         await conn.execute(
             text("ALTER TABLE star_members ADD COLUMN IF NOT EXISTS unread_since TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()")
@@ -489,6 +491,8 @@ app.include_router(recording_tracks_router)
 app.include_router(calls_router)
 app.include_router(push_router)
 app.include_router(star_unread_router)
+app.include_router(agents_router)
+app.include_router(agent_api_router)
 app.include_router(stars_router)
 app.include_router(star_community_router)
 app.include_router(star_play_router)

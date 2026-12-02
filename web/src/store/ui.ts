@@ -12,6 +12,7 @@ export type SettingsSection =
   | "calls"
   | "privacy"
   | "security"
+  | "agents"
   | "learning"
   | "about";
 

@@ -15,6 +15,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import agents
 from app.core import stars as rules
 from app.core.avatars import MAX_AVATAR_BYTES, delete_star_avatar_files, detect_image, save_star_avatar
 from app.core.backgrounds import (
@@ -1496,6 +1497,7 @@ async def _messages_out(
             mention_all=m.mention_all,
             link_preview=m.link_preview,
             bot_name=m.bot_name,
+            agent_name=m.agent_name,
             bot_kind=m.bot_kind,
             bot_id=m.bot_id,
             buttons=m.buttons or [],
@@ -1603,6 +1605,7 @@ async def send_message(
         mentions=mentions,
         mention_all=everyone,
         link_preview=body.link_preview.model_dump() if body.link_preview else None,
+        agent_name=agents.acting_agent.get(),
     )
     db.add(message)
     await db.flush()

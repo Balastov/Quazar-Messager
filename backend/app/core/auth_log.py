@@ -77,8 +77,14 @@ STORAGE_REASONS = {
     "lost": "Браузер стёр сохранённый вход, другие данные сайта остались",
     "empty": "Данных сайта в браузере нет: новое устройство или браузер стёр всё",
 }
+# ИИ-агенты (app/core/agents.py): подключение по коду из промпта и отключение.
+AGENT_REASONS = {
+    "connected": "Подключён ИИ-агент по коду из промпта",
+    "revoked": "ИИ-агент отключён",
+}
 LABELS = {"login": LOGIN_METHODS, "rejected": REJECT_REASONS, "logout": LOGOUT_REASONS,
-          "revoked": REVOKE_REASONS, "login_failed": LOGIN_FAILED_REASONS, "storage": STORAGE_REASONS}
+          "revoked": REVOKE_REASONS, "login_failed": LOGIN_FAILED_REASONS, "storage": STORAGE_REASONS,
+          "agent": AGENT_REASONS}
 
 # Повторы одного и того же отказа (параллельные запросы при запуске, переподключения) — не чаще раза в 10 минут.
 DEDUPE_SEC = 600
@@ -93,6 +99,11 @@ _request: ContextVar[dict | None] = ContextVar("auth_log_request", default=None)
 
 def now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def client_ip() -> str | None:
+    """Адрес клиента текущего запроса (за nginx — из X-Real-IP)."""
+    return (_request.get() or {}).get("ip")
 
 
 def label(event: str, reason: str | None) -> str:

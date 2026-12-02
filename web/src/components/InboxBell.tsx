@@ -20,6 +20,7 @@ const ICON: Record<string, string> = {
   reminder: "⏰",
   task_assigned: "☑",
   task_due: "⏰",
+  agent_connected: "🤖",
 };
 
 function ago(iso: string, now = Date.now()): string {

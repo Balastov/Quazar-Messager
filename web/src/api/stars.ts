@@ -636,6 +636,8 @@ export interface StarMessage {
   link_preview?: LinkPreview | null;
   /** Сообщение интеграции: имя вебхука и сервис (github, gitlab, jira, grafana, alertmanager, generic). */
   bot_name?: string | null;
+  /** Написал ИИ-агент от имени отправителя — как он назвался. */
+  agent_name?: string | null;
   bot_kind?: string | null;
   /** Сообщение бота Звезды (Bot API) — кто его написал, и кнопки под ним. */
   bot_id?: string | null;

@@ -14,6 +14,7 @@ const KIND: Record<AuthEventKind, string> = {
   logout: "Выход",
   revoked: "Вход завершён",
   storage: "Хранилище",
+  agent: "ИИ-агент",
 };
 
 /** Какие группы показывать в сводке и в каком порядке: сначала то, что объясняет «выкинуло». */
@@ -24,6 +25,7 @@ const GROUPS: [AuthEventKind, string][] = [
   ["storage", "Браузер стёр вход (по данным приложения)"],
   ["login", "Входы"],
   ["login_failed", "Неудачные входы"],
+  ["agent", "ИИ-агенты"],
 ];
 
 const DAYS = [7, 30, 90];

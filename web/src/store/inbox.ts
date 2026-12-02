@@ -132,8 +132,10 @@ export const useInboxStore = create<InboxState>((set, get) => {
 
     open: async (item) => {
       void get().markRead(item.id);
-      const { star_id, channel_id, chat_id, message_id, thread_id, task_id } = item.data;
-      if (star_id && task_id) {
+      const { star_id, channel_id, chat_id, message_id, thread_id, task_id, grant_id } = item.data;
+      if (grant_id) {
+        useUiStore.getState().openSettings("agents");
+      } else if (star_id && task_id) {
         await useStarsStore.getState().openTasks(star_id, task_id);
       } else if (chat_id && message_id) {
         const { useChatStore } = await import("./chat");

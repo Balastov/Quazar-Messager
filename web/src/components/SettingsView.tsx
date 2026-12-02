@@ -20,6 +20,7 @@ import PrivacySection from "./settings/PrivacySection";
 import SecuritySection from "./settings/SecuritySection";
 import AboutSection from "./settings/AboutSection";
 import LearningSection from "./settings/LearningSection";
+import AgentsSection from "./settings/AgentsSection";
 import base from "./SettingsView.module.css";
 import s from "./settings/Settings.module.css";
 import { usePhoneLayout } from "../navigation/usePhoneLayout";
@@ -33,6 +34,7 @@ const CONTENT: Record<SettingsSection, ComponentType> = {
   calls: CallsSection,
   privacy: PrivacySection,
   security: SecuritySection,
+  agents: AgentsSection,
   learning: LearningSection,
   about: AboutSection,
 };

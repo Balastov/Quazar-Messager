@@ -1,0 +1,98 @@
+/* «ИИ-агенты» в Настройках. Только переменные темы. */
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--qz-text-strong);
+  font-size: calc(14px * var(--qz-text-scale));
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: calc(14px * var(--qz-text-scale));
+  color: var(--qz-text);
+  cursor: pointer;
+}
+
+.check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--qz-accent);
+  flex-shrink: 0;
+}
+
+.promptCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.promptHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: var(--qz-text-muted);
+  font-size: calc(13px * var(--qz-text-scale));
+}
+
+.timer {
+  font-variant-numeric: tabular-nums;
+}
+
+.expired {
+  color: var(--qz-danger-text);
+}
+
+.prompt {
+  margin: 0;
+  padding: 14px;
+  border-radius: var(--qz-radius-sm);
+  border: 1px solid var(--qz-border);
+  background: var(--qz-bg-soft);
+  color: var(--qz-text);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: calc(12.5px * var(--qz-text-scale));
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.promptExpired {
+  opacity: 0.5;
+  text-decoration: line-through;
+  user-select: none;
+}
+
+.grant {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--qz-border);
+}
+
+.grantMain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.grantName {
+  color: var(--qz-text-strong);
+  font-size: calc(15px * var(--qz-text-scale));
+}

@@ -5,7 +5,29 @@ import { displayName } from "../../utils/profile";
 
 const TIMEOUT_LABEL: Record<number, string> = { 5: "5 минут", 60: "1 час", 1440: "1 день", 10080: "1 неделю" };
 
+const AGENT_ACTIONS: Record<string, string> = {
+  booking: "забронировал(а) комнату",
+  booking_cancelled: "отменил(а) бронь",
+  invite: "позвал(а) человека в комнату",
+  guest_link: "создал(а) гостевую ссылку",
+  task: "создал(а) задачу",
+  task_updated: "изменил(а) задачу",
+  recap: "подвёл(а) итоги встречи",
+};
+
+/** Строка журнала; действие через ИИ-агента — с подписью «через ИИ-агента «Имя»». */
 export function auditText(e: AuditEntry, nameOf: typeof displayName = displayName): string {
+  const d = e.details as Record<string, unknown>;
+  const agent = typeof d.agent === "string" ? ` — через ИИ-агента «${d.agent}»` : "";
+  if (e.action === "agent_action") {
+    const who = nameOf(e.actor) ?? "Кто-то";
+    const what = AGENT_ACTIONS[String(d.what)] ?? String(d.what);
+    return `${who} ${what}${typeof d.title === "string" ? ` «${d.title}»` : ""}${agent}`;
+  }
+  return auditLine(e, nameOf) + agent;
+}
+
+function auditLine(e: AuditEntry, nameOf: typeof displayName): string {
   const who = nameOf(e.actor) ?? "Кто-то";
   const whom = nameOf(e.target) ?? "участника";
   const d = e.details as Record<string, unknown>;

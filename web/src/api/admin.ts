@@ -108,7 +108,7 @@ export interface AdminTicketDetail extends AdminTicket {
 export type TicketFilter = "open" | "all" | TicketStatus;
 
 /** Журнал входов: login / login_failed / rejected / logout / revoked. label — по-русски, что и почему. */
-export type AuthEventKind = "login" | "login_failed" | "rejected" | "logout" | "revoked" | "storage";
+export type AuthEventKind = "login" | "login_failed" | "rejected" | "logout" | "revoked" | "storage" | "agent";
 export interface AuthEvent {
   id: string;
   at: string;

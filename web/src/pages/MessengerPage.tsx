@@ -88,6 +88,8 @@ export default function MessengerPage() {
     void useBlocksStore.getState().load().catch(() => {});
     // Мои уровни уведомлений (чаты, Звёзды, Спутники) — общие для всех устройств.
     void useNotifyStore.getState().load().catch(() => {});
+    // Непрочитанное в Звёздах — сразу, для значка «Созвездия», не дожидаясь, пока его откроют.
+    void useStarsStore.getState().syncUnread();
     void useAdminStore.getState().check();
 
     // «В сети» / «отошёл»: следим, работают ли с этим устройством.

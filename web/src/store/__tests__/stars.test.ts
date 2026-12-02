@@ -90,6 +90,8 @@ vi.mock("../../api/stars", async (importOriginal) => {
       },
       messages: async (starId: string, channelId: string) => [message(starId, channelId, "m0")],
       scheduled: vi.fn(),
+      unread: vi.fn(),
+      markRead: vi.fn(),
       setPseudonym: vi.fn(),
       schedule: vi.fn(),
       cancelScheduled: vi.fn(),
@@ -122,6 +124,8 @@ beforeEach(() => {
   vi.mocked(starsApi.scheduled).mockReset().mockResolvedValue([]);
   vi.mocked(starsApi.schedule).mockReset();
   vi.mocked(starsApi.cancelScheduled).mockReset().mockResolvedValue({} as never);
+  vi.mocked(starsApi.unread).mockReset().mockResolvedValue([]);
+  vi.mocked(starsApi.markRead).mockReset().mockResolvedValue({ read_at: "2026-10-16T10:00:00Z" });
   failGet = null;
   for (const k of Object.keys(details)) delete details[k];
   details.a = detail("a", "Альфа");
@@ -291,6 +295,37 @@ describe("stars store", () => {
 
     await useStarsStore.getState().selectChannel("a-news");
     expect(useStarsStore.getState().unread["a-news"]).toBeUndefined();
+  });
+
+  it("takes unread counts from the server at start, the channel on screen is marked read instead", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(starsApi.unread).mockResolvedValue([
+        { star_id: "a", channel_id: "a-general", count: 4, mentions: 0 },
+        { star_id: "a", channel_id: "a-news", count: 3, mentions: 1 },
+        { star_id: "b", channel_id: "b-general", count: 2, mentions: 0 },
+      ]);
+      await useStarsStore.getState().load();
+      await vi.waitFor(() => expect(useStarsStore.getState().unread["a-news"]).toEqual({ starId: "a", count: 3, mentions: 1 }));
+      const st = useStarsStore.getState();
+      expect(st.unread["a-general"]).toBeUndefined(); // открыт — прочитан
+      expect(unreadForStar(st.unread, "b")).toBe(2);
+      await vi.advanceTimersByTimeAsync(1100);
+      // Сервер узнаёт, до какого сообщения прочитан открытый канал.
+      expect(starsApi.markRead).toHaveBeenCalledWith("a", "a-general", "2026-10-16T10:00:00Z");
+
+      // Прочитали на другом устройстве — значок пропадает и здесь.
+      emit({ type: "star_channel_read", star_id: "a", channel_id: "a-news", read_at: "2026-10-16T10:05:00Z" });
+      expect(useStarsStore.getState().unread["a-news"]).toBeUndefined();
+
+      // Новое сообщение в открытом канале — отметка на сервере сдвигается.
+      vi.mocked(starsApi.markRead).mockClear();
+      emit({ type: "star_message", star_id: "a", message: { ...message("a", "a-general", "m9"), created_at: "2026-10-16T11:00:00Z" } });
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(starsApi.markRead).toHaveBeenCalledWith("a", "a-general", "2026-10-16T11:00:00Z");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("counts unread when the user is on another tab", async () => {

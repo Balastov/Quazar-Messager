@@ -165,6 +165,8 @@ interface StarsState {
   revealRequest: { channelId: string; messageId: string } | null;
 
   load: () => Promise<void>;
+  /** Непрочитанное в Звёздах — с сервера (при запуске приложения, даже если Созвездие не открывали). */
+  syncUnread: () => Promise<void>;
   /** Сверить список Звёзд с сервером (после обрыва связи, возвращения в приложение). */
   syncList: () => Promise<void>;
   refreshLimits: () => Promise<void>;
@@ -554,6 +556,16 @@ export const useStarsStore = create<StarsState>((set, get) => {
           };
         });
         break;
+      case "star_channel_read": {
+        // Прочитали на другом устройстве — здесь тоже прочитано.
+        if (!get().unread[event.channel_id]) break;
+        set((s) => {
+          const unread = { ...s.unread };
+          delete unread[event.channel_id];
+          return { unread };
+        });
+        break;
+      }
       case "star_message": {
         const { message } = event;
         const me = myId();
@@ -589,7 +601,9 @@ export const useStarsStore = create<StarsState>((set, get) => {
           // Чат комнаты читают, только пока его панель открыта.
           (get().roomChatOpen || !hasRoomChat(get().details[starId]?.channels.find((c) => c.id === message.channel_id))) &&
           isAppFocused() && !get().loadingMessages;
+        if (message.sender?.id !== me && viewing) markSeen(starId, message.channel_id);
         if (message.sender?.id !== me && !viewing) {
+          unreadVersion++;
           set((s) => ({
             unread: {
               ...s.unread,
@@ -809,6 +823,48 @@ export const useStarsStore = create<StarsState>((set, get) => {
     });
   }
 
+  /** Канал сейчас на экране и читается (для чата комнаты — пока открыта его панель). */
+  function viewingNow(starId: string, channelId: string): boolean {
+    return useUiStore.getState().tab === "stars" && activeChannelId() === channelId && channelOnScreen(starId) &&
+      (get().roomChatOpen || !hasRoomChat(get().details[starId]?.channels.find((c) => c.id === channelId))) &&
+      isAppFocused();
+  }
+
+  const readTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Канал прочитан: отметка на сервере общая для всех устройств. Не чаще раза в секунду на канал. */
+  function markSeen(starId: string, channelId: string) {
+    if (readTimers.has(channelId)) return;
+    readTimers.set(channelId, setTimeout(() => {
+      readTimers.delete(channelId);
+      const list = get().messages[channelId];
+      const at = list?.length ? list[list.length - 1].created_at : undefined;
+      void starsApi.markRead(starId, channelId, at).catch(() => undefined);
+    }, 1000));
+  }
+
+  /** Растёт при каждом непрочитанном, пришедшем по сокету: ответ сервера мог его не учесть. */
+  let unreadVersion = 0;
+  /** Непрочитанное по данным сервера — при запуске, после обрыва связи и возвращения в приложение. */
+  async function syncUnread(attempt = 0): Promise<void> {
+    const version = unreadVersion;
+    let rows;
+    try {
+      rows = await starsApi.unread();
+    } catch {
+      return; // Нет связи или старый сервер — остаёмся с тем, что насчитали сами.
+    }
+    if (version !== unreadVersion && attempt < 2) return syncUnread(attempt + 1);
+    const unread: Record<string, Unread> = {};
+    for (const row of rows) {
+      if (viewingNow(row.star_id, row.channel_id)) {
+        markSeen(row.star_id, row.channel_id);
+        continue;
+      }
+      unread[row.channel_id] = { starId: row.star_id, count: row.count, mentions: row.mentions };
+    }
+    set({ unread });
+  }
+
   socket.on((event) => {
     if (event.type.startsWith("star_")) handleEvent(event as StarEvent);
     else if (event.type === "my_work_schedule") set({ mySchedule: event.schedule });
@@ -818,20 +874,26 @@ export const useStarsStore = create<StarsState>((set, get) => {
   // было, могли принять в Звезду или выгнать. Открытую Звезду перечитываем: события о том,
   // кто вошёл в Комнаты и вышел из них, без связи потерялись.
   socket.onStatus((open) => {
-    if (!open || !get().loaded) return;
+    if (!open) return;
+    // Значки непрочитанного нужны и тем, кто Созвездие ещё не открывал.
+    if (!get().loaded) {
+      void syncUnread();
+      return;
+    }
     const { activeStarId, details } = get();
     const reload = activeStarId && details[activeStarId] ? activeStarId : null;
     void get()
       .syncList()
       .then(() => {
         if (reload && get().details[reload]) void get().refreshStar(reload);
+        void syncUnread();
       });
   });
 
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && get().loaded && Date.now() - lastSync > 30_000) {
-        void get().syncList();
+        void get().syncList().then(() => syncUnread());
       }
     });
   }
@@ -841,12 +903,14 @@ export const useStarsStore = create<StarsState>((set, get) => {
       if (document.visibilityState !== "visible") return;
       if (useUiStore.getState().tab !== "stars") return;
       const channelId = activeChannelId();
+      const starId = get().activeStarId;
       if (channelId && get().unread[channelId]) {
         set((s) => {
           const unread = { ...s.unread };
           delete unread[channelId];
           return { unread };
         });
+        if (starId) markSeen(starId, channelId);
       }
     });
   }
@@ -854,10 +918,13 @@ export const useStarsStore = create<StarsState>((set, get) => {
   return {
     ...initialState,
 
+    syncUnread: () => syncUnread(),
+
     load: async () => {
       const [stars, limits] = await Promise.all([starsApi.list(), starsApi.limits()]);
       lastSync = Date.now();
       set({ stars, limits, loaded: true });
+      void syncUnread();
       const { activeStarId } = get();
       const target =
         activeStarId && stars.some((s) => s.id === activeStarId) ? activeStarId : stars[0]?.id;
@@ -936,6 +1003,7 @@ export const useStarsStore = create<StarsState>((set, get) => {
 
       const channel = get().details[starId]?.channels.find((c) => c.id === channelId);
       const room = hasRoomChat(channel);
+      if (channel?.kind === "satellite" || (room && get().roomChatOpen)) markSeen(starId, channelId);
       if ((channel?.kind !== "satellite" && !room) || get().messages[channelId]) return;
       await loadFeed(starId, channelId, room);
     },
@@ -953,6 +1021,8 @@ export const useStarsStore = create<StarsState>((set, get) => {
         // Приватный режим — запомним до перезагрузки.
       }
       const channelId = activeChannelId();
+      const starId = get().activeStarId;
+      if (open && channelId && starId && get().unread[channelId]) markSeen(starId, channelId);
       set((s) => {
         if (!open || !channelId || !s.unread[channelId]) return { roomChatOpen: open };
         const unread = { ...s.unread };
@@ -1466,7 +1536,13 @@ export const useStarsStore = create<StarsState>((set, get) => {
     openJoinDialog: (code = "") => set({ joinDialog: { code } }),
     closeJoinDialog: () => set({ joinDialog: null }),
     dismissNotice: () => set({ notice: null }),
-    reset: () => set(initialState),
+    reset: () => {
+      // Отметки «прочитано», не успевшие уйти, — от прежнего аккаунта.
+      for (const timer of readTimers.values()) clearTimeout(timer);
+      readTimers.clear();
+      unreadVersion = 0;
+      set(initialState);
+    },
   };
 });
 

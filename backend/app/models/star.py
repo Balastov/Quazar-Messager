@@ -6,7 +6,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, JSON, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, JSON, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -66,6 +66,10 @@ class StarMember(Base):
     pseudonym: Mapped[str | None] = mapped_column(Text, nullable=True)
     pseudonym_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # С какого момента считать непрочитанное, пока канал ни разу не открывали (app/core/star_unread.py).
+    # Старым участникам — время появления колонки: история до неё непрочитанной не становится.
+    unread_since: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now,
+                                                   server_default=func.now())
     # Тайм-аут: до этого момента не пишет, не ставит реакции и молчит на Планетах.
     timeout_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     rules_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -685,6 +689,18 @@ class StarChannelNoteRevision(Base):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class StarChannelRead(Base):
+    """До какого момента человек прочитал Спутник или чат комнаты — одна отметка на всех устройствах."""
+
+    __tablename__ = "star_channel_reads"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    channel_id: Mapped[str] = mapped_column(
+        ForeignKey("star_channels.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class StarChannelShare(Base):

@@ -700,7 +700,17 @@ export interface StarLimits {
   room_kinds: Record<RoomKind, number>;
 }
 
+/** Непрочитанное в канале Звезды по данным сервера (GET /stars/unread). */
+export interface ChannelUnread {
+  star_id: string;
+  channel_id: string;
+  count: number;
+  mentions: number;
+}
+
 export type StarEvent =
+  /** Я прочитал канал на другом устройстве (или в другой вкладке). */
+  | { type: "star_channel_read"; star_id: string; channel_id: string; read_at: string }
   | {
       type: "star_updated";
       star_id: string;
@@ -839,6 +849,11 @@ const base = (starId: string) => `/stars/${starId}`;
 export const starsApi = {
   limits: () => http.get<StarLimits>("/stars/limits").then((r) => r.data),
   list: () => http.get<StarSummary[]>("/stars").then((r) => r.data),
+  /** Непрочитанное во всех моих Звёздах — только каналы, где оно есть. */
+  unread: () => http.get<ChannelUnread[]>("/stars/unread").then((r) => r.data),
+  /** Прочитал канал до at (нет — до «сейчас»): отметка общая для всех устройств. */
+  markRead: (starId: string, channelId: string, at?: string) =>
+    http.post<{ read_at: string }>(`/stars/${starId}/channels/${channelId}/read`, at ? { at } : {}).then((r) => r.data),
   get: (starId: string) => http.get<StarDetail>(base(starId)).then((r) => r.data),
   create: (name: string, kind: StarKind) =>
     http.post<StarDetail>("/stars", { name, kind }).then((r) => r.data),

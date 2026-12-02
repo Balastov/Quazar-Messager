@@ -1,0 +1,96 @@
+"""Непрочитанное в Звёздах: Спутники и чаты комнат, рабочие и игровые Звёзды.
+
+Отметка «прочитано до» (star_channel_reads) одна на человека и канал — общая для всех его
+устройств. Пока канал ни разу не открывали, считаем с star_members.unread_since (время
+вступления; у старых участников — время появления колонки). Непрочитанные — сообщения ленты
+после отметки не от меня; ответы в ветках не считаются, как и в окне Quazar. Упоминания —
+@я, @все и ответы на мои сообщения.
+
+Каналы — те, что человек видит в Звезде: свои Спутники, подключённые общие Спутники и чаты
+комнат, куда он может войти (доступ к этажам рабочей Звезды).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+from sqlalchemy import and_, case, cast, func, or_, select
+from sqlalchemy.dialects.postgresql import JSONB, insert
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from app.core import floors as floors_svc
+from app.core import room_chat, shares
+from app.models.star import Star, StarChannel, StarChannelRead, StarMember, StarMessage
+
+
+@dataclass
+class ChannelUnread:
+    star_id: str
+    channel_id: str
+    count: int
+    mentions: int
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+async def _visible_channels(db: AsyncSession, star: Star, member: StarMember) -> list[str]:
+    """Каналы с лентой, которые участник видит в этой Звезде."""
+    own = list((await db.execute(select(StarChannel).where(StarChannel.star_id == star.id))).scalars())
+    view = await floors_svc.view_of(db, star, member)
+    ids = [c.id for c in own if c.kind == "satellite"]
+    ids += [c.id for c in own if c.kind == "planet" and room_chat.has_chat(c) and view.sees_room(c)]
+    ids += [c.id for c in await shares.shared_into(db, star.id) if c.kind == "satellite"]
+    return ids
+
+
+async def unread_for(db: AsyncSession, user_id: str) -> list[ChannelUnread]:
+    """Непрочитанное во всех Звёздах человека: только каналы, где что-то есть."""
+    rows = (await db.execute(
+        select(Star, StarMember).join(StarMember, StarMember.star_id == Star.id).where(StarMember.user_id == user_id)
+    )).all()
+    reply = aliased(StarMessage)
+    mine = or_(StarMessage.mention_all.is_(True), cast(StarMessage.mentions, JSONB).contains([user_id]),
+               reply.sender_id == user_id)
+    out: list[ChannelUnread] = []
+    seen: set[str] = set()
+    for star, member in rows:
+        # Общий Спутник виден в двух Звёздах — считаем его один раз.
+        channel_ids = [c for c in await _visible_channels(db, star, member) if c not in seen]
+        seen.update(channel_ids)
+        if not channel_ids:
+            continue
+        since = func.coalesce(StarChannelRead.read_at, member.unread_since or member.joined_at)
+        counts = await db.execute(
+            select(StarMessage.channel_id, func.count(), func.count(case((mine, 1))))
+            .outerjoin(StarChannelRead, and_(StarChannelRead.channel_id == StarMessage.channel_id,
+                                             StarChannelRead.user_id == user_id))
+            .outerjoin(reply, reply.id == StarMessage.reply_to_id)
+            .where(
+                StarMessage.channel_id.in_(channel_ids),
+                StarMessage.thread_id.is_(None),
+                or_(StarMessage.sender_id.is_(None), StarMessage.sender_id != user_id),
+                StarMessage.created_at > since,
+            )
+            .group_by(StarMessage.channel_id)
+        )
+        out += [ChannelUnread(star.id, channel_id, count, mentions) for channel_id, count, mentions in counts]
+    return out
+
+
+async def mark_read(db: AsyncSession, user_id: str, channel_id: str, at: datetime | None = None) -> datetime:
+    """Прочитано до at (не позже «сейчас»); отметка только растёт. Возвращает итоговую отметку."""
+    now = _now()
+    at = min(at or now, now)
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    stmt = insert(StarChannelRead).values(user_id=user_id, channel_id=channel_id, read_at=at)
+    stmt = stmt.on_conflict_do_update(
+        index_elements=[StarChannelRead.user_id, StarChannelRead.channel_id],
+        set_={"read_at": func.greatest(StarChannelRead.read_at, stmt.excluded.read_at)},
+    ).returning(StarChannelRead.read_at)
+    result = (await db.execute(stmt)).scalar_one()
+    await db.commit()
+    return result

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const os = require('node:os');
-const { ALLOWED_PERMISSIONS, APP_URL, requestTarget, isAppUrl, externalUrl, allowedNotification, authUrl, authReturn, updateUrl } = require('../src/policy.cjs');
+const { ALLOWED_PERMISSIONS, APP_URL, requestTarget, isAppUrl, externalUrl, allowedNotification, authUrl, authReturn, updateUrl, openLinkTarget } = require('../src/policy.cjs');
 const { createProtocolHandler } = require('../src/protocol.cjs');
 
 test('navigation and IPC origins cannot be confused with another host or protocol', () => {
@@ -72,4 +72,16 @@ test('the app window gets the permissions its features need, and nothing risky',
   // «Точнее определять, что я отошёл»: без idle-detection Electron молча отказывает — окна «Разрешить?» нет.
   for (const permission of ['media', 'notifications', 'display-capture', 'idle-detection']) assert.ok(ALLOWED_PERMISSIONS.has(permission), permission);
   for (const permission of ['geolocation', 'clipboard-read', 'openExternal', 'midiSysex', 'fileSystem']) assert.equal(ALLOWED_PERMISSIONS.has(permission), false, permission);
+});
+
+test('links from the site open only shared Quazar pages inside the app', () => {
+  const open = to => openLinkTarget(`quazar-desktop://app/open?to=${encodeURIComponent(to)}`);
+  assert.equal(open('/invite/Ab_9-x'), '/invite/Ab_9-x');
+  assert.equal(open('/guest/code123'), '/guest/code123');
+  assert.equal(open('/connect#k=1&v=2'), '/connect#k=1&v=2');
+  assert.equal(open('/?star=s1&channel=c1&message=m1'), '/?star=s1&channel=c1&message=m1');
+  for (const to of ['/', '//evil.example/invite/x', 'https://evil.example/invite/x', '/auth', '/oauth/authorize?x=1', '/invite/../auth',
+    '/invite/a/b', '/help', '\\\\evil', '/guest/' + 'a'.repeat(65), 'javascript:alert(1)']) assert.equal(open(to), null, to);
+  for (const url of ['quazar-desktop://app/open', 'quazar-desktop://app/open?to=%2Finvite%2Fx&x=1', 'quazar-desktop://evil/open?to=%2Finvite%2Fx',
+    'quazar-desktop://app/update', 'quazar-desktop://app/open?to=%2Finvite%2Fx#h', 'https://app/open?to=%2Finvite%2Fx', 42]) assert.equal(openLinkTarget(url), null, String(url));
 });

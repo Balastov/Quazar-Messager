@@ -30,4 +30,7 @@ contextBridge.exposeInMainWorld('quazarDesktop', {
   openAuth: url => ipcRenderer.invoke('desktop:auth-open', url),
   takeAuthReturn: () => ipcRenderer.invoke('desktop:auth-return'),
   onAuthReturn: callback => subscribe('desktop:auth-returned', callback),
+  // Ссылка с сайта «Открыть в приложении» (с 2.19.0): путь вида /invite/<код>.
+  takeOpenLink: () => ipcRenderer.invoke('desktop:take-link'),
+  onOpenLink: callback => subscribe('desktop:open-link', callback),
 });

@@ -23,6 +23,21 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Ссылки на quazar-msg.ru открываются в приложении (App Links, проверка — /.well-known/assetlinks.json):
+                 приглашения, гостевые ссылки, QR подключения устройства, ссылки из уведомлений. Вход через Яндекс
+                 и Padma (/auth/…, /oauth/…) остаются в браузере. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="quazar-msg.ru" />
+                <data android:pathPrefix="/invite/" />
+                <data android:pathPrefix="/guest/" />
+                <data android:path="/connect" />
+                <data android:path="/" />
+            </intent-filter>
+
             <!-- «Поделиться» из других приложений: текст, ссылки, фото, видео и любые файлы. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

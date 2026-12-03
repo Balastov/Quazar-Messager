@@ -1309,6 +1309,15 @@ export function capturePendingInvite(): void {
   window.history.replaceState({}, "", "/");
 }
 
+/** Ссылку-приглашение открыли в приложении (десктоп, Android) — покажем её, как только откроется мессенджер. */
+export function rememberInvite(code: string): void {
+  try {
+    localStorage.setItem(PENDING_INVITE_KEY, code);
+  } catch {
+    // ignore
+  }
+}
+
 export interface GuestClaim {
   star_id: string;
   channel_id: string;

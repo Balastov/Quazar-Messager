@@ -68,7 +68,24 @@ function isUpdateLaunch(value) {
       !u.username && !u.password && !u.port && !u.search && !u.hash;
   } catch { return false; }
 }
+// «Открыть в приложении» на сайте: quazar-desktop://app/open?to=/invite/<код>. Пропускаем только адреса,
+// которыми делятся: приглашение в Звезду, гостевая ссылка, подключение устройства, ссылки из уведомлений.
+const LINK_PATH = /^\/(?:invite\/[A-Za-z0-9_-]{1,64}\/?|guest\/[A-Za-z0-9_-]{1,64}\/?|connect)?$/;
+function openLinkTarget(value) {
+  try {
+    if (typeof value !== 'string' || value.length > 4096) return null;
+    const u = new URL(value);
+    if (u.protocol !== 'quazar-desktop:' || u.hostname !== 'app' || u.pathname !== '/open' || u.username || u.password || u.port || u.hash) return null;
+    const keys = [...u.searchParams.keys()];
+    const to = u.searchParams.get('to');
+    if (keys.length !== 1 || keys[0] !== 'to' || !to || !to.startsWith('/') || to.startsWith('//') || to.includes('\\')) return null;
+    const target = new URL(to, 'https://link.invalid');
+    if (target.origin !== 'https://link.invalid' || !LINK_PATH.test(target.pathname)) return null;
+    if (target.pathname === '/' && !target.search) return null;
+    return target.pathname + target.search + target.hash;
+  } catch { return null; }
+}
 // Разрешения, которые окно Quazar получает без вопросов (у Electron нет своих окон «Разрешить?»).
 // idle-detection — «Точнее определять, что я отошёл» (простой компьютера и блокировка экрана).
 const ALLOWED_PERMISSIONS = new Set(['media', 'notifications', 'clipboard-sanitized-write', 'fullscreen', 'display-capture', 'speaker-selection', 'idle-detection']);
-module.exports = { ALLOWED_PERMISSIONS, APP_URL, SERVER_ORIGIN, UPDATE_URL, updateUrl, CSP, isAppUrl, trustedMainFrame, externalUrl, requestTarget, allowedNotification, authUrl, authReturn, isUpdateLaunch };
+module.exports = { ALLOWED_PERMISSIONS, APP_URL, SERVER_ORIGIN, UPDATE_URL, updateUrl, CSP, isAppUrl, trustedMainFrame, externalUrl, requestTarget, allowedNotification, authUrl, authReturn, isUpdateLaunch, openLinkTarget };

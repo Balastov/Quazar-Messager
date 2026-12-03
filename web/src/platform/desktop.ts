@@ -38,6 +38,9 @@ export interface DesktopBridge {
   openAuth(url: string): Promise<void>;
   takeAuthReturn(): Promise<string | null>;
   onAuthReturn(callback: (fragment: string) => void): () => void;
+  /** Ссылка с сайта «Открыть в приложении» (с 2.19.0). */
+  takeOpenLink?(): Promise<string | null>;
+  onOpenLink?(callback: (path: string) => void): () => void;
 }
 declare global { interface Window { quazarDesktop?: DesktopBridge } }
 export function desktop(): DesktopBridge | undefined { return window.quazarDesktop; }

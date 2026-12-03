@@ -25,6 +25,7 @@ import { useDoorsStore } from "../store/doors";
 import { useInboxStore } from "../store/inbox";
 import type { DoorLink } from "../notifications/notify";
 import { takePendingGuestLink, takePendingInvite } from "../api/stars";
+import { PENDING_LINKS_EVENT, setMessengerReady } from "../platform/openAppLink";
 import { apiError } from "../components/constellation/rules";
 import { useStarsStore } from "../store/stars";
 import { useNotifyStore } from "../notifications/levels";
@@ -161,23 +162,31 @@ export default function MessengerPage() {
     };
     window.addEventListener("quazar-star-door", onDoor);
 
-    const inviteCode = takePendingInvite();
-    if (inviteCode) {
-      useUiStore.getState().setTab("stars");
-      useStarsStore.getState().openJoinDialog(inviteCode);
-    }
-    // Гостевая ссылка в Комнату, открытая под своим аккаунтом.
-    const guestCode = takePendingGuestLink();
-    if (guestCode) {
-      void useStarsStore
-        .getState()
-        .openGuestLink(guestCode)
-        .catch((err) => {
-          useUiStore.getState().setTab("stars");
-          useStarsStore.setState({ notice: apiError(err, "Гостевая ссылка не открылась") });
-        });
-    }
+    // Приглашение и гостевая ссылка — открытые до входа или пришедшие в уже открытое приложение.
+    const openPendingLinks = () => {
+      const inviteCode = takePendingInvite();
+      if (inviteCode) {
+        useUiStore.getState().setTab("stars");
+        useStarsStore.getState().openJoinDialog(inviteCode);
+      }
+      // Гостевая ссылка в Комнату, открытая под своим аккаунтом.
+      const guestCode = takePendingGuestLink();
+      if (guestCode) {
+        void useStarsStore
+          .getState()
+          .openGuestLink(guestCode)
+          .catch((err) => {
+            useUiStore.getState().setTab("stars");
+            useStarsStore.setState({ notice: apiError(err, "Гостевая ссылка не открылась") });
+          });
+      }
+    };
+    openPendingLinks();
+    window.addEventListener(PENDING_LINKS_EVENT, openPendingLinks);
+    setMessengerReady(true);
     return () => {
+      setMessengerReady(false);
+      window.removeEventListener(PENDING_LINKS_EVENT, openPendingLinks);
       window.removeEventListener("quazar-star-door", onDoor);
       window.removeEventListener("quazar-open-star", onOpenStar);
       window.removeEventListener("quazar-open-inbox", onOpenInbox);

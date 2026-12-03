@@ -1,0 +1,22 @@
+/* Карточка «Открыть в приложении Quazar?» — стекло, как у формы входа: текст читается на любом фоне. */
+.mark {
+  width: min(120px, 34vw);
+}
+
+.panel {
+  align-items: stretch;
+  text-align: center;
+}
+
+.text {
+  margin: 0;
+  font-size: calc(14px * var(--qz-text-scale));
+  line-height: 1.45;
+  color: var(--qz-text);
+}
+
+.remember {
+  align-self: center;
+  font-size: calc(13px * var(--qz-text-scale));
+  color: var(--qz-text);
+}

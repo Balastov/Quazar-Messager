@@ -4,6 +4,7 @@ import { useVoiceStore } from "../store/voice";
 import { useAuthStore } from "../store/auth";
 import { socket } from "../ws/socket";
 import { startOverlay } from "./overlay";
+import { openAppLink } from "./openAppLink";
 
 export function startDesktop() {
   const bridge = desktop();
@@ -17,6 +18,8 @@ export function startDesktop() {
   const authReturn = (fragment: string) => window.location.assign(`/auth/yandex${fragment}`);
   bridge.onAuthReturn(authReturn);
   void bridge.takeAuthReturn().then(fragment => { if (fragment) authReturn(fragment); }).catch(() => {});
+  bridge.onOpenLink?.(path => { openAppLink(path); });
+  void bridge.takeOpenLink?.().then(path => { if (path) openAppLink(path); }).catch(() => {});
   useAuthStore.subscribe((state, before) => { if (state.user?.id !== before.user?.id) bridge.clearNotifications(); });
   bridge.onNavigate(route => {
     if (route.kind === "resume") { socket.reconnectNow(); window.dispatchEvent(new Event("online")); }

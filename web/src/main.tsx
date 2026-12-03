@@ -2,6 +2,9 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { capturePendingInvite } from "./api/stars";
+import { appLinkPath, appMissing } from "./platform/appLinks";
+import { openAppLink } from "./platform/openAppLink";
+import OpenInAppGate from "./components/OpenInAppGate";
 import { registerNotifyServiceWorker } from "./notifications/notify";
 import {startPushLifecycle} from "./notifications/push";
 import {pushWasShown} from "./notifications/delivery";
@@ -47,8 +50,13 @@ useUiStore.subscribe((st, prev) => {
   if (st.textSize !== prev.textSize) applyTextSize(st.textSize);
 });
 
+// Ссылку на Quazar открыли в браузере — предложим открыть её в приложении (до того, как адрес сменится).
+const entryLink = appLinkPath(window.location);
+const entryAppMissing = appMissing(window.location.search);
 // Ссылка-приглашение в Звезду могла открыться до входа — запоминаем её.
 capturePendingInvite();
+// Приложение для Android передаёт сюда ссылки, пришедшие в уже открытое приложение (App Links).
+(window as unknown as { quazarOpenLink?: (to: unknown) => boolean }).quazarOpenLink = to => openAppLink(to);
 startDesktop();
 // Приложение для Android: нажатие на уведомление могло и запустить его — подписываемся сразу.
 startAndroidPush();
@@ -60,7 +68,7 @@ installBackButton();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <DesktopDownloads>
-      <App />
+      <OpenInAppGate link={entryLink} missing={entryAppMissing}><App /></OpenInAppGate>
       <DesktopUpdates />
       <Quiet><AndroidUpdates /></Quiet>
     </DesktopDownloads>

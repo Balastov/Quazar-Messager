@@ -2,7 +2,7 @@ const { app, BrowserWindow, Menu, Tray, nativeImage, ipcMain, protocol, session,
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
-const { ALLOWED_PERMISSIONS, APP_URL, SERVER_ORIGIN, isAppUrl, trustedMainFrame, externalUrl, allowedNotification, authUrl, authReturn, isUpdateLaunch } = require('./policy.cjs');
+const { ALLOWED_PERMISSIONS, APP_URL, SERVER_ORIGIN, isAppUrl, trustedMainFrame, externalUrl, allowedNotification, authUrl, authReturn, isUpdateLaunch, openLinkTarget } = require('./policy.cjs');
 const { createProtocolHandler } = require('./protocol.cjs');
 const { installCapture } = require('./capture.cjs');
 const { Updates } = require('./updates.cjs');
@@ -21,7 +21,7 @@ app.setPath('userData', profile);
 if (process.platform === 'win32') app.setAppUserModelId('ru.quazar.messenger');
 let window = null, tray = null, quitting = false, busy = false, updates = null;
 let startupWindow = null, startup = null, starting = true, opening = false;
-let pendingAuth = null, rendererReady = false;
+let pendingAuth = null, pendingLink = null, rendererReady = false;
 let launcher = null, pendingLaunch = false, overlay = null;
 const notifications = new Map();
 const mainSender = event => !!window && !window.isDestroyed() && trustedMainFrame(event, window.webContents);
@@ -46,6 +46,11 @@ else {
     show();
   };
   const receiveLink = value => {
+    const to = openLinkTarget(value);
+    if (to) {
+      if (rendererReady) send('desktop:open-link', to); else pendingLink = to;
+      show(); return;
+    }
     if (isUpdateLaunch(value)) {
       if (launcher) void launcher.run(); else pendingLaunch = true;
       show(); return;
@@ -77,7 +82,11 @@ else {
     window.on('close', event => { if (!quitting && tray && !tray.isDestroyed()) { event.preventDefault(); window.hide(); } });
     window.on('closed', () => { window = null; if (!quitting) { quitting = true; app.quit(); } });
     window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) rendererReady = false; });
-    window.webContents.on('did-finish-load', () => { rendererReady = true; if (pendingAuth) { send('desktop:auth-returned', pendingAuth); pendingAuth = null; } });
+    window.webContents.on('did-finish-load', () => {
+      rendererReady = true;
+      if (pendingAuth) { send('desktop:auth-returned', pendingAuth); pendingAuth = null; }
+      if (pendingLink) { send('desktop:open-link', pendingLink); pendingLink = null; }
+    });
     window.webContents.on('will-navigate', (event, url) => {
       if (isAppUrl(url) && !new URL(url).pathname.startsWith('/api/')) return;
       event.preventDefault(); void openExternal(isAppUrl(url) ? SERVER_ORIGIN + new URL(url).pathname + new URL(url).search : url);
@@ -123,6 +132,7 @@ else {
     ipcMain.handle('desktop:update-install', guarded(() => updates.install()));
     ipcMain.handle('desktop:auth-open', guarded(value => { const url = authUrl(value); if (!url) throw new Error('Invalid auth URL'); return shell.openExternal(url); }));
     ipcMain.handle('desktop:auth-return', guarded(() => { const fragment = pendingAuth; pendingAuth = null; return fragment; }));
+    ipcMain.handle('desktop:take-link', guarded(() => { const to = pendingLink; pendingLink = null; return to; }));
     ipcMain.on('desktop:overlay', (event, value) => { if (mainSender(event)) overlay?.update(value); });
     ipcMain.on('desktop:badge', (event, value) => { if (mainSender(event)) applyBadge({ app, window, nativeImage }, value); });
     ipcMain.handle('desktop:displays', guarded(() => displayList(screen)));

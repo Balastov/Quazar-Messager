@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ru.quazarmsg.app",
+      "sha256_cert_fingerprints": ["A7:2D:FC:B0:DB:F5:E7:38:59:B9:5A:B5:06:90:F9:AD:53:76:0B:BB:7D:B4:7B:59:11:B1:79:AF:D6:D7:C7:04"]
+    }
+  }
+]

@@ -41,6 +41,12 @@ MCP — Streamable HTTP без сессий: JSON-RPC в POST, ответ `appli
 `get_meeting_recap`, `save_meeting_recap` — и вызывают те же функции `app/api/agents.py`. Отказ обработчика —
 результат с `isError` и причиной.
 
+Тарифы (по справкам OpenAI и Anthropic на 2026-12-03): Claude — любой, на Free один свой коннектор.
+ChatGPT — свой MCP-коннектор в режиме разработчика с действиями только в Business/Enterprise/Edu; Plus и Pro —
+только чтение (инструменты с `readOnlyHint`), Free — нет. Custom GPT с Actions не вариант: личные аккаунты
+не могут создавать GPT, а 11.12.2026 GPT выключают в пользу плагинов. Путь для Plus с действиями — плагин
+Quazar в каталоге ChatGPT поверх этого же MCP-сервера (проверка OpenAI, подтверждённый издатель).
+
 ## Права (SCOPES)
 
 | Право | По умолчанию | Действия |

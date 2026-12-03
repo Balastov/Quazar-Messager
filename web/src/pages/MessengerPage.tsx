@@ -42,6 +42,9 @@ import ContactsPrompt from "../components/ContactsPrompt";
 import s from "./MessengerPage.module.css";
 import PhoneVisibilityGate from "../components/profile/PhoneVisibilityGate";
 import PhoneVerificationPrompt from "../components/profile/PhoneVerificationPrompt";
+import ReturnToPlace from "../components/constellation/ReturnToPlace";
+import { trackLastPlace } from "../store/lastPlace";
+import { useAuthStore } from "../store/auth";
 import FeedbackDialog from "../components/support/FeedbackDialog";
 import SwipeBack from "../navigation/SwipeBack";
 import TourHost from "../components/tour/TourHost";
@@ -61,6 +64,9 @@ export default function MessengerPage() {
   const isSuper = useAdminStore((st) => st.isSuper);
   const storedTab = useUiStore((st) => st.tab);
   const phone = usePhoneLayout();
+  const userId = useAuthStore((st) => st.user?.id);
+  // Где человек был, когда закрыл приложение, — чтобы при следующем входе предложить вернуться (ReturnToPlace).
+  useEffect(() => (userId ? trackLastPlace(userId) : undefined), [userId]);
   // Раздел «Чёрная дыра» запомнился, а роли уже нет — открываем чаты.
   // «Контакты» есть только на телефоне; окно расширили — переходим в чаты.
   const tab = (storedTab === "blackhole" && isSuper === false) || (storedTab === "contacts" && !phone) ? "chats" : storedTab;
@@ -348,6 +354,7 @@ export default function MessengerPage() {
       <E2EKeyGate />
       <PhoneVisibilityGate />
       <PhoneVerificationPrompt />
+      <ReturnToPlace />
       <ContactsPrompt />
       <VoiceBarHost />
       <DoorToasts />

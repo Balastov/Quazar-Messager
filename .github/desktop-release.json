@@ -1,7 +1,7 @@
 {
   "version": "2.19.0",
-  "run_id": 47144834362,
-  "source_sha": "427e1b624bbbce1fd8fcbc1312aea32d969e1cad",
+  "run_id": 47209412051,
+  "source_sha": "931951daab812578679e9397446b770edc6d47f3",
   "highlights": [
     "Ссылки на Quazar открываются в приложении (как в Zoom): quazar-desktop://app/open и Android App Links, выбор запоминается.",
     "При повторном входе — предложение вернуться в Комнату или на Планету, пока там кто-то есть.",

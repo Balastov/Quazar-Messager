@@ -48,6 +48,19 @@ export function displayName(u: Named | null | undefined): string | undefined {
   return u.pseudonym?.trim() || u.display_name?.trim() || u.username;
 }
 
+/**
+ * Как показать человека в @упоминании: «Имя Фамилия», если указаны; иначе псевдоним в Звезде
+ * (у участника Звезды); иначе никнейм. В тексте сообщения остаётся @никнейм — по нему сервер
+ * понимает, кого упомянули.
+ */
+export function mentionName(u: Named): string {
+  const pseudonym = u.pseudonym?.trim();
+  // В Звезде display_name — уже псевдоним; имя аккаунта — в account_display_name.
+  const account = (u.account_display_name ?? (pseudonym ? "" : u.display_name))?.trim();
+  if (account && account !== u.username) return account;
+  return pseudonym || u.username;
+}
+
 const nameCollator = new Intl.Collator("ru", { sensitivity: "accent", numeric: true });
 
 function alphabetGroup(name: string): number {

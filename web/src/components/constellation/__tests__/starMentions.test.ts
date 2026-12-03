@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { StarMember, StarTag } from "../../../api/stars";
 import { starMentionKind, starMentionOptions } from "../starMentions";
+import { mentionPeople } from "../../messages/MentionSuggest";
 import { isAllWord } from "../../../chat/mentions";
 
 const member = (id: string, tagIds: string[] = []): StarMember =>
@@ -53,5 +54,25 @@ describe("упоминания в Звезде", () => {
   it("@channel, @канал, @here, @тут — массовые", () => {
     for (const w of ["channel", "Канал", "here", "тут", "здесь", "все"]) expect(isAllWord(w)).toBe(true);
     expect(isAllWord("backend")).toBe(false);
+  });
+
+  it("показывает человека по имени, иначе по псевдониму Звезды, иначе по нику", () => {
+    const people = {
+      ...detail,
+      members: [
+        { ...member("anna"), user: { id: "anna", username: "anna", display_name: "Аня-тимлид", pseudonym: "Аня-тимлид", account_display_name: "Анна Петрова", avatar_url: null } },
+        { ...member("boris"), user: { id: "boris", username: "boris", display_name: "Боб", pseudonym: "Боб", account_display_name: "boris", avatar_url: null } },
+        member("vera"),
+      ] as StarMember[],
+    };
+    const kind = starMentionKind(people, "vera");
+    expect(kind.label?.("Anna")).toBe("Анна Петрова");
+    expect(kind.label?.("boris")).toBe("Боб");
+    expect(kind.label?.("vera")).toBe("vera");
+    expect(kind.label?.("backend")).toBeUndefined(); // группа — как есть
+    expect(mentionPeople(people.members.map((m) => m.user))).toEqual([
+      { name: "anna", label: "Анна Петрова", hint: "@anna" },
+      { name: "boris", label: "Боб", hint: "@boris" },
+    ]);
   });
 });

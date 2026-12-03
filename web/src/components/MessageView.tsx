@@ -53,7 +53,7 @@ import f from "./support/Support.module.css";
 import { MIN_VOICE_SEC, parseVoice } from "../attachments/voice";
 import { parseFile } from "../attachments/file";
 import ChatFile from "./chat/ChatFile";
-import { useMentionSuggest } from "./messages/MentionSuggest";
+import { mentionPeople, useMentionSuggest } from "./messages/MentionSuggest";
 import { isAllWord } from "../chat/mentions";
 import type { MentionKind } from "./LinkifiedText";
 import w from "./constellation/Work.module.css";
@@ -92,7 +92,7 @@ import {
   useMessageMenuTrigger,
   altClickHint,
 } from "./messages/parts";
-import { displayName } from "../utils/profile";
+import { displayName, mentionName } from "../utils/profile";
 import { usePhoneLayout } from "../navigation/usePhoneLayout";
 
 const STICKER_SIZE = 160;
@@ -305,14 +305,24 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
   );
   const mentionKind = useMemo<MentionKind | undefined>(() => {
     if (!isGroup) return undefined;
-    const names = new Map((chat?.members ?? []).map((m) => [m.user.username.toLowerCase(), m.user.id]));
-    return (name) => {
+    const users = new Map((chat?.members ?? []).map((m) => [m.user.username.toLowerCase(), m.user]));
+    const kind: MentionKind = (name) => {
       if (isAllWord(name)) return "other";
-      const id = names.get(name.toLowerCase());
+      const id = users.get(name.toLowerCase())?.id;
       return id ? (id === currentUser?.id ? "me" : "other") : null;
     };
+    // Вместо @никнейма — «Имя Фамилия», если указаны.
+    kind.label = (name) => {
+      const user = users.get(name.toLowerCase());
+      return user ? mentionName(user) : undefined;
+    };
+    return kind;
   }, [isGroup, chat?.members, currentUser?.id]);
-  const mention = useMentionSuggest({ text, setText, inputRef, names: groupNames, allowAll: isGroup });
+  const groupPeople = useMemo(
+    () => (isGroup ? mentionPeople((chat?.members ?? []).filter((m) => m.user.id !== currentUser?.id).map((m) => m.user)) : []),
+    [isGroup, chat?.members, currentUser?.id]
+  );
+  const mention = useMentionSuggest({ text, setText, inputRef, names: groupNames, allowAll: isGroup, options: groupPeople });
   const composerPreview = useComposerPreview(text, !editing);
 
   // Открыли чат — сразу печатаем, без клика по полю. Поле ждало ключей — фокус, когда дождалось.

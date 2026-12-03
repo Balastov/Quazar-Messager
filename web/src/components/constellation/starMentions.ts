@@ -2,9 +2,9 @@ import { useMemo } from "react";
 import type { StarDetail } from "../../api/stars";
 import { isAllWord } from "../../chat/mentions";
 import type { MentionKind } from "../LinkifiedText";
-import type { MentionOption } from "../messages/MentionSuggest";
+import { mentionPeople, type MentionOption } from "../messages/MentionSuggest";
 import { isStaff } from "../../store/stars";
-import { displayName } from "../../utils/profile";
+import { mentionName } from "../../utils/profile";
 
 function people(n: number): string {
   const mod10 = n % 10;
@@ -34,7 +34,8 @@ export function starMentionKind(detail: MentionDetail, myId: string | undefined)
   const handles = new Map(
     (detail.tags ?? []).filter((t) => t.handle).map((t) => [t.handle!.toLowerCase(), t.id] as const)
   );
-  return (name) => {
+  const users = new Map(detail.members.map((mb) => [mb.user.username.toLowerCase(), mb.user]));
+  const kind: MentionKind = (name) => {
     const key = name.toLowerCase();
     if (isAllWord(key)) return "other";
     // Ник важнее группы — как на сервере.
@@ -44,7 +45,13 @@ export function starMentionKind(detail: MentionDetail, myId: string | undefined)
     if (tagId) return mine.has(tagId) ? "me" : "other";
     return null;
   };
+  kind.label = (name) => {
+    const user = users.get(name.toLowerCase());
+    return user ? mentionName(user) : undefined;
+  };
+  return kind;
 }
+
 
 /**
  * Упоминания в Звезде: ники участников, группы и @here/@channel.
@@ -56,9 +63,7 @@ export function useStarMentions(detail: StarDetail, myId: string | undefined) {
     [detail.members, myId]
   );
   const options = useMemo(
-    () => [...starMentionOptions(detail), ...detail.members.filter(member => member.user.id !== myId && member.user.pseudonym).map(member => ({
-      name: member.user.username, label: displayName(member.user), hint: `@${member.user.username}`,
-    }))],
+    () => [...starMentionOptions(detail), ...mentionPeople(detail.members.filter((member) => member.user.id !== myId).map((member) => member.user))],
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [detail.members, detail.tags, detail.my_role, myId]
   );

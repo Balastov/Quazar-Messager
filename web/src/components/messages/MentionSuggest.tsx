@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { insertMention, mentionQuery, suggestNames } from "../../chat/mentions";
+import { mentionName, type Named } from "../../utils/profile";
 import w from "../constellation/Work.module.css";
 
 /** Не человек, а группа или @here — с пояснением справа. */
@@ -7,6 +8,13 @@ export interface MentionOption {
   name: string;
   hint: string;
   label?: string;
+}
+
+/** Подсказка «@…»: человек — по имени (как в упоминании), никнейм справа. */
+export function mentionPeople(users: Named[]): MentionOption[] {
+  return users
+    .map((user) => ({ name: user.username, label: mentionName(user), hint: `@${user.username}` }))
+    .filter((option) => option.label !== option.name);
 }
 
 interface Options {

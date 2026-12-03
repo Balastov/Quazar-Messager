@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareNames, compareUsers, displayName, usernameProblem } from "../profile";
+import { compareNames, compareUsers, displayName, mentionName, usernameProblem } from "../profile";
 
 describe("usernameProblem", () => {
   it("принимает латиницу, цифры, _ и .", () => {
@@ -57,5 +57,15 @@ describe("alphabetical user order", () => {
     expect(users({ username: "anna", display_name: "Алекс" }, { username: "zoya", display_name: "Алекс" }))
       .toBeLessThan(0);
     expect(names("Анна 2", "Анна 10")).toBeLessThan(0);
+  });
+});
+
+describe("mentionName", () => {
+  it("имя и фамилия важнее псевдонима, псевдоним важнее ника", () => {
+    expect(mentionName({ username: "anna", display_name: "Аня", pseudonym: "Аня", account_display_name: "Анна Петрова" })).toBe("Анна Петрова");
+    expect(mentionName({ username: "anna", display_name: "Аня", pseudonym: "Аня", account_display_name: "anna" })).toBe("Аня");
+    expect(mentionName({ username: "anna", display_name: "Анна Петрова" })).toBe("Анна Петрова"); // обычный чат
+    expect(mentionName({ username: "anna", display_name: "anna" })).toBe("anna");
+    expect(mentionName({ username: "anna" })).toBe("anna");
   });
 });

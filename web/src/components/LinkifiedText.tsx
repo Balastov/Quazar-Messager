@@ -2,8 +2,11 @@ import { useMemo } from "react";
 import { splitLinks } from "../utils/linkify";
 import { splitMentions } from "../chat/mentions";
 
-/** Чьё это @имя: меня («me»), другого участника («other») или ничьё (null — простой текст). */
-export type MentionKind = (name: string) => "me" | "other" | null;
+/**
+ * Чьё это @имя: меня («me»), другого участника («other») или ничьё (null — простой текст).
+ * label — как показать человека вместо никнейма (utils/profile → mentionName).
+ */
+export type MentionKind = ((name: string) => "me" | "other" | null) & { label?: (name: string) => string | undefined };
 
 interface Props {
   text: string;
@@ -33,10 +36,14 @@ export default function LinkifiedText({ text, linkClassName, mention, mentionCla
           </a>
         ) : mention && part.text.includes("@") ? (
           splitMentions(part.text).map((p, j) => {
-            const kind = p.type === "mention" ? mention(p.name) : null;
+            const name = p.type === "mention" ? p.name : null;
+            const kind = name ? mention(name) : null;
+            const label = kind && name ? mention.label?.(name) : undefined;
+            const shown = label && label !== name ? `@${label}` : p.text;
             return kind ? (
-              <span key={`${i}-${j}`} className={kind === "me" ? `${mentionClassName} ${mentionMeClassName}` : mentionClassName}>
-                {p.text}
+              <span key={`${i}-${j}`} className={kind === "me" ? `${mentionClassName} ${mentionMeClassName}` : mentionClassName}
+                title={shown !== p.text ? p.text : undefined}>
+                {shown}
               </span>
             ) : (
               p.text

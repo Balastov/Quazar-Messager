@@ -24,8 +24,10 @@ Quazar — удалённый MCP-сервер `https://quazar-msg.ru/api/mcp` (
 1. Без ключа `/api/mcp` отвечает 401 с `WWW-Authenticate: Bearer resource_metadata=…` (RFC 9728). Метаданные —
    `/.well-known/oauth-protected-resource/api/mcp` и `/.well-known/oauth-authorization-server` (RFC 8414);
    в корень сайта их пропускает nginx веб-контейнера (`web/nginx.spa.conf`).
-2. Приложение регистрируется само: `POST /api/mcp/oauth/register` (RFC 7591, только публичные клиенты,
-   адреса возврата — https или http://localhost; 20 регистраций в час с адреса). Регистрация ничего не
+2. Приложение регистрируется само: `POST /api/mcp/oauth/register` (RFC 7591; адреса возврата — https или
+   http://localhost; 120 регистраций в час с адреса — Claude и ChatGPT регистрируются со своих серверов).
+   Публичное приложение (`none`) подтверждает себя только PKCE. Claude.ai регистрируется как
+   `client_secret_post`: секрет выдаётся один раз и проверяется при обмене кода и refresh (в форме или Basic). Регистрация ничего не
    разрешает; без подключений приложение удаляется через 30 дней.
 3. Человек на странице `/oauth/agent` (`web/src/pages/AgentAuthorizePage.tsx`) видит имя приложения и адрес
    возврата, выбирает Звёзды и права и нажимает «Разрешить». Код живёт 2 минуты, PKCE S256 обязателен;

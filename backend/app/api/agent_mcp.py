@@ -8,9 +8,11 @@
 права подключения, права человека в Звезде, этажи и рабочее время проверяются одинаково.
 Список инструментов — только то, что этому подключению разрешили.
 """
+import base64
 import json
 from datetime import datetime, timezone
 from typing import Annotated, Any, Awaitable, Callable, Literal
+from urllib.parse import unquote_plus
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.encoders import jsonable_encoder
@@ -382,18 +384,32 @@ async def register(request: Request, db: Db):
     except ValueError:
         return _oauth_error(agent_oauth.OAuthError("invalid_client_metadata", "JSON object expected"))
     try:
-        client = await agent_oauth.register(db, body, _ip(request))
+        info = await agent_oauth.register(db, body, _ip(request))
     except agent_oauth.OAuthError as err:
         return _oauth_error(err)
-    return JSONResponse(agent_oauth.client_info(client), status_code=201,
+    return JSONResponse(info, status_code=201,
                         headers={"Cache-Control": "no-store", "Access-Control-Allow-Origin": "*"})
+
+
+def _basic_credentials(header: str) -> tuple[str, str] | None:
+    scheme, _, value = header.partition(" ")
+    if scheme.lower() != "basic" or not value:
+        return None
+    try:
+        user, sep, password = base64.b64decode(value.strip(), validate=True).decode().partition(":")
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return (unquote_plus(user), unquote_plus(password)) if sep else None
 
 
 @router.post("/mcp/oauth/token")
 async def token(request: Request, db: Db):
-    form = await request.form()
+    form = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
+    basic = _basic_credentials(request.headers.get("authorization", ""))
+    if basic:  # client_secret_basic (RFC 6749 §2.3.1)
+        form["client_id"], form["client_secret"] = basic
     try:
-        out = await agent_oauth.token(db, {k: v for k, v in form.items() if isinstance(v, str)})
+        out = await agent_oauth.token(db, form)
     except agent_oauth.OAuthError as err:
         return _oauth_error(err)
     return JSONResponse(out, headers={"Cache-Control": "no-store", "Pragma": "no-cache", "Access-Control-Allow-Origin": "*"})

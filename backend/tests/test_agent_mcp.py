@@ -102,8 +102,52 @@ class AgentMcpTest(StarsTestBase):
         await self.register("http://localhost:33418/callback", name="Claude Code")
         await self.register("http://127.0.0.1:5000/cb", name="")
         r = await self.client.post("/mcp/oauth/register", json={"redirect_uris": [REDIRECT],
-                                                                "token_endpoint_auth_method": "client_secret_basic"})
+                                                                "token_endpoint_auth_method": "private_key_jwt"})
         self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.json()["error"], "invalid_client_metadata")
+
+    async def test_client_with_secret_like_claude_ai(self):
+        """Claude.ai регистрируется как client_secret_post: секрет выдаём один раз и проверяем при обмене."""
+        claude = "https://claude.ai/api/mcp/auth_callback"
+        r = await self.client.post("/mcp/oauth/register", json={
+            "client_name": "Claude", "redirect_uris": [claude], "token_endpoint_auth_method": "client_secret_post",
+            "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"], "scope": "rooms tasks"})
+        self.assertEqual(r.status_code, 201, r.text)
+        info = r.json()
+        self.assertEqual(info["token_endpoint_auth_method"], "client_secret_post")
+        client_id, secret = info["client_id"], info["client_secret"]
+        server = (await self.client.get("/.well-known/oauth-authorization-server")).json()
+        self.assertIn("client_secret_post", server["token_endpoint_auth_methods_supported"])
+
+        def form(code, verifier, **extra):
+            return {"grant_type": "authorization_code", "code": code, "code_verifier": verifier,
+                    "client_id": client_id, "redirect_uri": claude, **extra}
+
+        # Без секрета или с чужим — нет ключа, и код сгорает.
+        code, verifier = await self.authorize(client_id, redirect=claude)
+        r = await self.client.post("/mcp/oauth/token", data=form(code, verifier, client_secret="wrong"))
+        self.assertEqual((r.status_code, r.json()["error"]), (401, "invalid_client"))
+        r = await self.client.post("/mcp/oauth/token", data=form(code, verifier, client_secret=secret))
+        self.assertEqual(r.json()["error"], "invalid_grant")
+        code, verifier = await self.authorize(client_id, redirect=claude)
+        r = await self.client.post("/mcp/oauth/token", data=form(code, verifier))
+        self.assertEqual(r.status_code, 401)
+
+        code, verifier = await self.authorize(client_id, redirect=claude)
+        r = await self.client.post("/mcp/oauth/token", data=form(code, verifier, client_secret=secret))
+        self.assertEqual(r.status_code, 200, r.text)
+        tokens = r.json()
+        self.assertFalse((await self.rpc(tokens["access_token"], "tools/call",
+                                         {"name": "whoami", "arguments": {}}))["result"].get("isError"))
+
+        # Refresh: тоже с секретом — в форме или в заголовке Basic.
+        refresh = {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"]}
+        r = await self.client.post("/mcp/oauth/token", data={**refresh, "client_id": client_id})
+        self.assertEqual(r.status_code, 401)
+        basic = base64.b64encode(f"{client_id}:{secret}".encode()).decode()
+        r = await self.client.post("/mcp/oauth/token", data=refresh, headers={"Authorization": f"Basic {basic}"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertNotEqual(r.json()["access_token"], tokens["access_token"])
 
     async def test_consent_page_checks_the_client_and_redirect(self):
         client_id = await self.register()

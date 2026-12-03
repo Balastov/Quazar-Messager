@@ -31,10 +31,15 @@ from app.models.user import User
 
 CODE_TTL = timedelta(minutes=2)
 MAX_REDIRECTS = 5
-# Регистраций с одного адреса за час: регистрация бесплатна, но базу засорять не даём.
-REGISTER_LIMIT = 20
+# Регистраций с одного адреса за час: регистрация бесплатна, но базу засорять не даём. Claude и ChatGPT
+# регистрируются со своих серверов — с немногих адресов на всех людей, поэтому запас большой.
+REGISTER_LIMIT = 120
 REGISTER_WINDOW = 3600
 _registrations: dict[str, list[float]] = {}
+
+
+# Как приложение подтверждает себя при обмене кода: none — публичное (PKCE), остальные — ещё и секретом.
+AUTH_METHODS = ("none", "client_secret_post", "client_secret_basic")
 
 
 class OAuthError(Exception):
@@ -64,7 +69,7 @@ def metadata() -> dict:
         "response_types_supported": ["code"],
         "grant_types_supported": ["authorization_code", "refresh_token"],
         "code_challenge_methods_supported": ["S256"],
-        "token_endpoint_auth_methods_supported": ["none"],
+        "token_endpoint_auth_methods_supported": list(AUTH_METHODS),
         "scopes_supported": list(agents.SCOPES),
         "service_documentation": base + "/help/agents",
     }
@@ -121,33 +126,41 @@ def _limited(ip: str) -> bool:
     return False
 
 
-async def register(db: AsyncSession, body: dict, ip: str) -> AgentClient:
+async def register(db: AsyncSession, body: dict, ip: str) -> dict:
+    """RFC 7591. Ответ — данные приложения; client_secret — только здесь, один раз."""
     if _limited(ip):
         raise OAuthError("invalid_client_metadata", "Too many registrations, try again later", 429)
     uris = body.get("redirect_uris")
     if not isinstance(uris, list) or not uris or len(uris) > MAX_REDIRECTS or not all(valid_redirect(u) for u in uris):
         raise OAuthError("invalid_redirect_uri", "redirect_uris: 1–5 https URLs (or http://localhost)")
     method = body.get("token_endpoint_auth_method", "none")
-    if method != "none":
-        raise OAuthError("invalid_client_metadata", "Only public clients (token_endpoint_auth_method=none) are supported")
+    if method not in AUTH_METHODS:
+        raise OAuthError("invalid_client_metadata", f"token_endpoint_auth_method: one of {', '.join(AUTH_METHODS)}")
     for key, allowed in (("grant_types", {"authorization_code", "refresh_token"}), ("response_types", {"code"})):
         value = body.get(key)
         if value is not None and (not isinstance(value, list) or not set(value) <= allowed):
             raise OAuthError("invalid_client_metadata", f"Unsupported {key}")
     raw_name = body.get("client_name")
     name = " ".join(raw_name.split())[:48] if isinstance(raw_name, str) else ""
-    client = AgentClient(name=name or "ИИ-приложение", redirect_uris=list(dict.fromkeys(uris)), created_at=agents.now())
+    secret = secrets.token_urlsafe(32) if method != "none" else None
+    client = AgentClient(name=name or "ИИ-приложение", redirect_uris=list(dict.fromkeys(uris)), created_at=agents.now(),
+                         secret_hash=agents.digest(secret) if secret else None)
     db.add(client)
     await db.commit()
-    return client
-
-
-def client_info(client: AgentClient) -> dict:
-    return {
+    info = {
         "client_id": client.id, "client_name": client.name, "redirect_uris": client.redirect_uris,
-        "client_id_issued_at": int(client.created_at.timestamp()), "token_endpoint_auth_method": "none",
+        "client_id_issued_at": int(client.created_at.timestamp()), "token_endpoint_auth_method": method,
         "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
     }
+    if secret:
+        info.update(client_secret=secret, client_secret_expires_at=0)
+    return info
+
+
+def _authenticate(client: AgentClient, form: dict[str, str]) -> None:
+    """Приложению с секретом без верного секрета ключ не выдаём (секрет — из формы или Basic)."""
+    if client.secret_hash and not secrets.compare_digest(client.secret_hash, agents.digest(form.get("client_secret", ""))):
+        raise OAuthError("invalid_client", "Client authentication failed", 401)
 
 
 async def client_for(db: AsyncSession, client_id: str, redirect_uri: str) -> AgentClient:
@@ -233,6 +246,11 @@ async def _by_code(db: AsyncSession, form: dict[str, str]) -> dict:
     if not user or user.blocked_at or not client:
         await db.rollback()
         raise OAuthError("invalid_grant", "The account is not available")
+    try:
+        _authenticate(client, form)
+    except OAuthError:
+        await db.commit()  # код уже сгорел
+        raise
     client.last_used_at = agents.now()
     grant, key, refresh = await agents.issue(db, user_id, client.name, scopes, star_ids, client_id=client.id,
                                              via=redirect_host(redirect_uri))
@@ -249,6 +267,9 @@ async def _by_refresh(db: AsyncSession, form: dict[str, str]) -> dict:
         raise bad
     if form.get("client_id") and form["client_id"] != grant.client_id:
         raise bad
+    client = await db.get(AgentClient, grant.client_id) if grant.client_id else None
+    if client:
+        _authenticate(client, form)
     moment = agents.now()
     if not agents.alive(grant, await db.get(User, grant.user_id), moment):
         raise bad

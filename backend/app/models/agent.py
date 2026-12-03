@@ -44,6 +44,8 @@ class AgentClient(Base):
     redirect_uris: Mapped[list] = mapped_column(JSON, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    # Приложение с секретом (Claude.ai регистрируется как client_secret_post): sha256 секрета; None — публичное.
+    secret_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class AgentGrant(Base):

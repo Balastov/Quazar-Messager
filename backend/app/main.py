@@ -121,7 +121,7 @@ async def lifespan(app: FastAPI):
         # ИИ-агенты как коннекторы MCP (OAuth): код с PKCE и refresh-токен у подключения.
         for table, column in (("agent_codes", "client_id VARCHAR(36)"), ("agent_codes", "redirect_uri VARCHAR(512)"),
                               ("agent_codes", "code_challenge VARCHAR(128)"), ("agent_grants", "client_id VARCHAR(36)"),
-                              ("agent_grants", "refresh_hash VARCHAR(64)")):
+                              ("agent_grants", "refresh_hash VARCHAR(64)"), ("agent_clients", "secret_hash VARCHAR(64)")):
             await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column}"))
         # Непрочитанное в Звёздах: старым участникам считаем с момента появления колонки (now() один на ALTER).
         await conn.execute(

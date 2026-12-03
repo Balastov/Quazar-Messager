@@ -13,6 +13,12 @@ describe("подключение ИИ-агента", () => {
     expect(text.split("\n").pop()).toMatch(/^Запомни:/);
   });
 
+  it("агент без HTTP (ChatGPT в чате) не изображает подключение, а отправляет к коннектору", () => {
+    const text = agentPrompt("https://quazar-msg.ru/", "QZA-ABCD-EFGH-JKMN-PQRS");
+    expect(text).toContain("Если ты не можешь сам отправлять HTTP-запросы");
+    expect(text).toContain("коннектор (MCP-сервер) https://quazar-msg.ru/api/mcp");
+  });
+
   it("сколько ещё действует код", () => {
     const at = Date.parse("2026-12-02T12:00:00Z");
     expect(timeLeft("2026-12-02T12:09:40Z", at)).toBe("9:40");

@@ -289,6 +289,8 @@ class BookingBody(BaseModel):
     tz: str | None = Field(None, max_length=64)
     # Комната занята в часть дней серии — забронировать остальные.
     skip_busy: bool = False
+    # «Записывать встречу» (app/core/auto_record.py): по умолчанию — да.
+    record: bool = True
 
     @field_validator("title")
     @classmethod
@@ -310,14 +312,21 @@ class BookingOut(BaseModel):
     # Встреча повторяющейся серии: её id и правило повтора.
     series_id: str | None = None
     repeat: dict | None = None
+    # Встреча запишется сама («Записывать встречу»).
+    record: bool = False
 
 
 def _out(booking: StarBooking, rules: dict[str, dict]) -> BookingOut:
     return BookingOut(
         id=booking.id, channel_id=booking.channel_id, title=booking.title, starts_at=booking.starts_at,
         ends_at=booking.ends_at, created_by=booking.created_by, attendees=booking.attendees,
-        series_id=booking.series_id, repeat=rules.get(booking.series_id or ""),
+        series_id=booking.series_id, repeat=rules.get(booking.series_id or ""), record=booking.record,
     )
+
+
+def _recorded(booking) -> str:
+    """Хвост текста уведомления: участники заранее знают, что встречу запишут."""
+    return " · встреча будет записана" if getattr(booking, "record", False) else ""
 
 
 async def _bookings_event(db: AsyncSession, star_id: str, channel_id: str) -> None:
@@ -484,7 +493,7 @@ async def create_booking(star_id: str, channel_id: str, body: BookingBody, curre
         )
     booking = StarBooking(
         star_id=star_id, channel_id=channel_id, title=body.title, starts_at=body.starts_at,
-        ends_at=body.ends_at, created_by=current_user.id, attendees=attendees,
+        ends_at=body.ends_at, created_by=current_user.id, attendees=attendees, record=body.record,
     )
     db.add(booking)
     await db.commit()
@@ -494,7 +503,7 @@ async def create_booking(star_id: str, channel_id: str, body: BookingBody, curre
         await _tell(
             db, star, booking, attendees, "booking_invite",
             f"{who} зовёт вас на встречу «{booking.title}»",
-            f"«{channel.name}» · {_span(star, booking.starts_at, booking.ends_at)} · {star.name}",
+            f"«{channel.name}» · {_span(star, booking.starts_at, booking.ends_at)} · {star.name}{_recorded(booking)}",
             push=True,
         )
     return _out(booking, {})
@@ -513,7 +522,7 @@ async def _create_series(
     series = StarBookingSeries(
         star_id=star.id, channel_id=channel.id, title=body.title, created_by=user.id, attendees=attendees,
         rule=rule, tz=tz, first_starts_at=body.starts_at, duration_min=int(duration.total_seconds() // 60),
-        generated_until=body.starts_at,
+        generated_until=body.starts_at, record=body.record,
     )
     duration = timedelta(minutes=series.duration_min)
     horizon = _now() + BOOK_AHEAD
@@ -544,7 +553,7 @@ async def _create_series(
     await db.flush()
     created = [
         StarBooking(star_id=star.id, channel_id=channel.id, title=body.title, starts_at=start, ends_at=end,
-                    created_by=user.id, attendees=attendees, series_id=series.id)
+                    created_by=user.id, attendees=attendees, series_id=series.id, record=body.record)
         for index, (start, end) in enumerate(spans) if index not in busy
     ]
     db.add_all(created)
@@ -559,7 +568,7 @@ async def _create_series(
             db, star, first, attendees, "booking_invite",
             f"{who} зовёт вас на регулярную встречу «{first.title}»",
             f"«{channel.name}» · {_series_text(star, series)} · с {first.starts_at.astimezone(ZoneInfo(tz)).strftime('%d.%m')}"
-            f" · {star.name}",
+            f" · {star.name}{_recorded(first)}",
             push=True,
         )
     return _out(first, {series.id: rule})
@@ -601,7 +610,8 @@ async def extend_series(db: AsyncSession, now: datetime | None = None) -> int:
         attendees = [uid for uid in series.attendees if uid in members]
         created = [
             StarBooking(star_id=series.star_id, channel_id=series.channel_id, title=series.title, starts_at=start,
-                        ends_at=end, created_by=series.created_by, attendees=attendees, series_id=series.id)
+                        ends_at=end, created_by=series.created_by, attendees=attendees, series_id=series.id,
+                        record=series.record)
             for index, (start, end) in enumerate(spans) if index not in busy
         ]
         db.add_all(created)
@@ -703,6 +713,8 @@ class BookingEdit(BaseModel):
     starts_at: datetime
     ends_at: datetime
     attendees: list[str] = Field(default_factory=list, max_length=50)
+    # «Записывать встречу»; не прислали (старое приложение) — не меняем.
+    record: bool | None = None
 
     @field_validator("title")
     @classmethod
@@ -805,7 +817,10 @@ async def update_booking(
             # Новое время — напомнить и поставить «на встрече» заново.
             b.reminded = False
             b.started = False
+            b.record_stopped = False
         b.title, b.attendees, b.starts_at, b.ends_at = body.title, attendees, start, end
+        if body.record is not None:
+            b.record = body.record
     if series is not None:
         # Следующие встречи серии планировщик создаст уже по-новому.
         zone = ZoneInfo(series.tz)
@@ -813,6 +828,8 @@ async def update_booking(
         series.first_starts_at = datetime.combine(first_day, body.starts_at.astimezone(zone).time(), tzinfo=zone)
         series.duration_min = int((body.ends_at - body.starts_at).total_seconds() // 60)
         series.title, series.attendees = body.title, attendees
+        if body.record is not None:
+            series.record = body.record
     await db.commit()
     await _bookings_event(db, star_id, booking.channel_id)
 
@@ -868,7 +885,7 @@ async def booking_tick(db: AsyncSession, now: datetime | None = None) -> int:
         await _tell(
             db, star, b, people, "booking_soon",
             f"Скоро встреча «{b.title}»",
-            f"«{room}» в {_local(star, b.starts_at)} · {star.name if star else ''}".rstrip(" ·"),
+            f"«{room}» в {_local(star, b.starts_at)} · {star.name if star else ''}".rstrip(" ·") + _recorded(b),
             push=True,
         )
         done += 1

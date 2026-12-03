@@ -2,14 +2,19 @@
  * Запись встречи, которую веду я (пишет мой браузер, см. voice/meetingRecorder.ts).
  *
  * Перед выходом из комнаты запись останавливается и дописывает хвост; вышел из комнаты иначе
- * (обрыв, перешёл в другую) — тоже останавливается. Когда в моей комнате кто-то включил запись,
+ * (обрыв, перешёл в другую) — тоже останавливается.
+ *
+ * Бронь «Записывать встречу» (backend app/core/auto_record.py): сервер просит включить запись
+ * (star_auto_record) — включаем сами, если я в этой комнате и браузер умеет писать. Не вышло — молчим:
+ * через 15 секунд сервер попросит другого участника. Когда в моей комнате кто-то включил запись,
  * играет короткий сигнал (флаг recording в присутствии комнаты), когда запись закончилась — другой.
  */
 import { create } from "zustand";
 import { starsApi } from "../api/stars";
 import { apiError } from "../components/constellation/rules";
 import { playStarSound } from "../sounds/starSounds";
-import { MeetingRecorder } from "../voice/meetingRecorder";
+import { canRecordMeetings, MeetingRecorder } from "../voice/meetingRecorder";
+import { socket } from "../ws/socket";
 import { useAuthStore } from "./auth";
 import { useStarsStore } from "./stars";
 import { setBeforeLeave, useVoiceStore } from "./voice";
@@ -22,8 +27,9 @@ interface RecordingState {
   /** Что сказать: не получилось начать или запись остановилась сама. */
   notice: string | null;
 
-  start: (starId: string, channelId: string, roomName: string) => Promise<void>;
-  stop: () => Promise<void>;
+  start: (starId: string, channelId: string, roomName: string, bookingId?: string) => Promise<void>;
+  /** leaving — выхожу из комнаты, а не нажал «Остановить». */
+  stop: (leaving?: boolean) => Promise<void>;
   /** Модератор останавливает чужую запись в комнате. */
   stopInRoom: (starId: string, channelId: string) => Promise<void>;
   clearNotice: () => void;
@@ -37,7 +43,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   stopping: false,
   notice: null,
 
-  start: async (starId, channelId, roomName) => {
+  start: async (starId, channelId, roomName, bookingId) => {
     if (recorder || get().starting) return;
     set({ starting: true, notice: null });
     try {
@@ -45,6 +51,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
         starId,
         channelId,
         roomName,
+        bookingId,
         onEnded: (message) => {
           if (recorder !== next) return;
           recorder = null;
@@ -59,23 +66,30 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
         return;
       }
       recorder = next;
-      setBeforeLeave(() => get().stop());
-      set({ active: { starId, channelId, startedAt: next.startedAt } });
+      setBeforeLeave(() => get().stop(true));
+      set({
+        active: { starId, channelId, startedAt: next.startedAt },
+        // Включилась без нажатия — объясняем, откуда запись и что её ведёт моё приложение.
+        notice: bookingId ? "Запись включилась сама — так задано в брони встречи. Её ведёт ваше приложение: " +
+          "если выйдете, запись продолжит другой участник." : null,
+      });
     } catch (err) {
+      // По брони не вышло — запись включит приложение другого участника, человеку говорить нечего.
+      if (bookingId) return;
       set({ notice: err instanceof Error && !("isAxiosError" in err) ? err.message : apiError(err) });
     } finally {
       set({ starting: false });
     }
   },
 
-  stop: async () => {
+  stop: async (leaving = false) => {
     const current = recorder;
     if (!current) return;
     recorder = null;
     setBeforeLeave(null);
     set({ stopping: true, active: null });
     try {
-      await current.stop();
+      await current.stop(leaving);
     } finally {
       set({ stopping: false });
     }
@@ -96,8 +110,32 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
 // Вышел из комнаты без кнопки (обрыв связи, перешёл в другую) — останавливаем запись.
 useVoiceStore.subscribe((voice) => {
   if (recorder && (voice.status === "idle" || voice.channelId !== recorder.channelId)) {
-    void useRecordingStore.getState().stop();
+    void useRecordingStore.getState().stop(true);
   }
+});
+
+/** Сервер просит включить запись по брони: я в этой комнате, запись ещё не идёт. */
+export function autoRecordRoomName(
+  event: { star_id: string; channel_id: string },
+  state: { voiceStatus: string; voiceChannelId: string | null; recording: boolean; capable: boolean },
+  roomName: (starId: string, channelId: string) => string | undefined,
+): string | null {
+  if (!state.capable || state.recording) return null;
+  if (state.voiceStatus !== "connected" || state.voiceChannelId !== event.channel_id) return null;
+  return roomName(event.star_id, event.channel_id) ?? "Комната";
+}
+
+socket.on((event) => {
+  if (event.type !== "star_auto_record") return;
+  const voice = useVoiceStore.getState();
+  const rec = useRecordingStore.getState();
+  const room = autoRecordRoomName(
+    event,
+    { voiceStatus: voice.status, voiceChannelId: voice.channelId, recording: !!recorder || rec.starting,
+      capable: canRecordMeetings() },
+    (starId, channelId) => useStarsStore.getState().details[starId]?.channels?.find((c) => c.id === channelId)?.name,
+  );
+  if (room) void rec.start(event.star_id, event.channel_id, room, event.booking_id);
 });
 
 // Закрывают вкладку во время записи — браузер переспросит (хвост иначе пропадёт).

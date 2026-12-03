@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.star_files import _quota, _used
 from app.api.stars import _chat, _forbid, _load_viewer
-from app.core import recording_tracks, recordings, star_files
+from app.core import auto_record, recording_tracks, recordings, room_chat, star_files
 from app.core import stars as rules
 from app.core.database import get_db
 from app.core.deps import get_current_user
@@ -34,6 +34,8 @@ class StartRecording(BaseModel):
     label: str = Field(default="", max_length=40)
     video_mime: str = "video/webm"
     audio_mime: str = "audio/webm"
+    # Включает само приложение по брони «Записывать встречу» (app/core/auto_record.py).
+    booking_id: str | None = Field(default=None, max_length=36)
 
 
 class StartRecordingOut(BaseModel):
@@ -47,7 +49,14 @@ async def start_recording(star_id: str, channel_id: str, body: StartRecording, c
         raise HTTPException(status_code=400, detail="Записывать можно только встречи в комнатах")
     if star.kind != "work":
         raise _forbid("Записывать встречи можно в комнатах рабочих Звёзд")
-    if not recordings.can_record(star, me, channel):
+    booking = await auto_record.current(db, channel_id) if body.booking_id else None
+    if body.booking_id and (booking is None or booking.id != body.booking_id):
+        raise HTTPException(status_code=409, detail="Запись по брони сейчас не нужна: бронь закончилась или запись остановили")
+    if booking is not None:
+        # По брони запись включает приложение любого участника Звезды в комнате: так решил автор брони.
+        if me.role == "visitor" or not room_chat.has_chat(channel):
+            raise _forbid("Включить запись по брони могут участники Звезды")
+    elif not recordings.can_record(star, me, channel):
         raise _forbid("Включить запись могут модераторы и главный в комнате")
     if not recordings.inside(channel_id, current_user.id):
         raise HTTPException(status_code=409, detail="Сначала войдите в Комнату")
@@ -71,6 +80,7 @@ async def start_recording(star_id: str, channel_id: str, body: StartRecording, c
         star_id=star_id, channel_id=channel_id, started_by=current_user.id, label=body.label.strip(),
         video_mime=body.video_mime if body.video_mime in VIDEO_MIMES else "video/webm",
         audio_mime=body.audio_mime if body.audio_mime in AUDIO_MIMES else "audio/webm",
+        booking_id=booking.id if booking is not None else None,
     )
     db.add(rec)
     await db.flush()
@@ -144,24 +154,31 @@ def _stopped_text(rec: RoomRecording, user_id: str) -> str:
     return "Запись уже остановлена"
 
 
-async def _stop(db: AsyncSession, star_id: str, rec: RoomRecording | None, user_id: str) -> None:
-    """Остановить: тот, кто включил, или модератор Звезды (и выше)."""
+async def _stop(db: AsyncSession, star_id: str, rec: RoomRecording | None, user_id: str, leaving: bool = False) -> None:
+    """Остановить: тот, кто включил, или модератор Звезды (и выше). leaving — включивший выходит из
+    комнаты: тогда запись по брони продолжит другой участник, иначе до конца брони она не включится."""
     _, me = await _load_viewer(db, star_id, user_id)
     if not rec or rec.star_id != star_id:
         raise HTTPException(status_code=404, detail="Запись не найдена")
     if rec.started_by != user_id and not rules.is_staff(me.role):
         raise _forbid("Остановить чужую запись может модератор Звезды")
-    if rec.status == "recording":
+    was_recording = rec.status == "recording"
+    if was_recording:
         rec.stopped_by = user_id
-    await recordings.finish(db, rec, "stopped" if rec.started_by == user_id else "stopped by moderator")
+    channel_id = rec.channel_id
+    await recordings.finish(db, rec, "left" if leaving else "stopped" if rec.started_by == user_id else "stopped by moderator")
+    # Нажали «Остановить» на идущей записи (а не вышли из комнаты) — по брони она больше не включится.
+    if was_recording and not (leaving and rec.started_by == user_id):
+        await auto_record.stopped_by_person(db, channel_id)
 
 
 @router.post("/{star_id}/recordings/{rec_id}/stop", status_code=status.HTTP_204_NO_CONTENT)
-async def stop_recording(star_id: str, rec_id: str, current_user: CurrentUser, db: Db):
+async def stop_recording(star_id: str, rec_id: str, current_user: CurrentUser, db: Db,
+                         leaving: Annotated[bool, Query()] = False):
     rec = (
         await db.execute(select(RoomRecording).where(RoomRecording.id == rec_id).with_for_update())
     ).scalar_one_or_none()
-    await _stop(db, star_id, rec, current_user.id)
+    await _stop(db, star_id, rec, current_user.id, leaving)
     return Response(status_code=204)
 
 

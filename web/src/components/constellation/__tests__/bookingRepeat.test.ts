@@ -104,6 +104,7 @@ describe("BookingDialog — повтор", () => {
     act(() => Simulate.submit(host.querySelector("form")!));
     await flush();
     expect(book.mock.calls[0][1].repeat).toBeUndefined();
+    expect(book.mock.calls[0][1].record).toBe(true); // «Записывать встречу» — по умолчанию
     expect(onClose).toHaveBeenCalled();
   });
 
@@ -227,7 +228,8 @@ describe("BookingDialog — изменение брони", () => {
     expect(book).not.toHaveBeenCalled();
     const [booking, body, scope] = updateBooking.mock.calls[0];
     expect(booking).toBe(single);
-    expect(body).toEqual({ title: "Демо v2", starts_at: "2026-12-01T07:00:00.000Z", ends_at: "2026-12-01T08:30:00.000Z", attendees: [] });
+    expect(body).toEqual({ title: "Демо v2", starts_at: "2026-12-01T07:00:00.000Z", ends_at: "2026-12-01T08:30:00.000Z", attendees: [],
+      record: false }); // бронь до автозаписи — без записи, галочка как была
     expect(scope).toBe("one");
     expect(onClose).toHaveBeenCalled();
   });

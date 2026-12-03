@@ -194,6 +194,8 @@ export interface MeetingRecorderOptions {
   starId: string;
   channelId: string;
   roomName: string;
+  /** Включаем сами по брони «Записывать встречу» (сервер просит: star_auto_record). */
+  bookingId?: string;
   /** Запись кончилась сама: сервер её остановил, нет места, нет связи. */
   onEnded: (message: string) => void;
 }
@@ -225,10 +227,15 @@ export class MeetingRecorder {
     const media = buildMedia(opts.roomName);
     let id: string;
     try {
+      // Без нажатия браузер может не включить звук — тогда пусть запись включит приложение другого участника.
+      if (opts.bookingId && !(await media.audioRunning())) {
+        throw new Error("Браузер не дал включить звук для записи");
+      }
       ({ id } = await starsApi.startRecording(opts.starId, opts.channelId, {
         label: recordingLabel(new Date()),
         video_mime: baseMime(videoType),
         audio_mime: baseMime(audioType),
+        ...(opts.bookingId ? { booking_id: opts.bookingId } : {}),
       }));
     } catch (err) {
       media.teardown();
@@ -264,13 +271,14 @@ export class MeetingRecorder {
     return this.opts.channelId;
   }
 
-  /** Остановить: последние куски уходят на сервер, потом он собирает файлы. */
-  stop(): Promise<void> {
+  /** Остановить: последние куски уходят на сервер, потом он собирает файлы. leaving — я выхожу из
+   * комнаты (а не нажал «Остановить»): запись по брони тогда продолжит приложение другого участника. */
+  stop(leaving = false): Promise<void> {
     this.stopping ??= (async () => {
       await Promise.all(this.recorders.map(stopRecorder));
       this.teardown();
       await this.uploader.drain();
-      if (!this.uploader.dead) await starsApi.stopRecording(this.opts.starId, this.id).catch(() => {});
+      if (!this.uploader.dead) await starsApi.stopRecording(this.opts.starId, this.id, leaving).catch(() => {});
     })();
     return this.stopping;
   }
@@ -403,6 +411,13 @@ function buildMedia(roomName: string) {
   return {
     videoStream,
     audioStream,
+    /** Звук сводится (AudioContext запущен) — ждём не дольше секунды. */
+    audioRunning: async (): Promise<boolean> => {
+      if (ctx.state !== "running") {
+        await Promise.race([ctx.resume().catch(() => {}), new Promise((done) => setTimeout(done, 1000))]);
+      }
+      return ctx.state === "running";
+    },
     teardown: () => {
       stopTicks();
       for (const node of sources.values()) node.disconnect();

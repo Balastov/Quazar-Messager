@@ -265,6 +265,7 @@ async def run_forever(session_factory: async_sessionmaker) -> None:
     from app.core.recordings import sweep as sweep_recordings
     from app.core.room_visits import sweep as sweep_room_visits
     from app.core.agents import cleanup as cleanup_agents
+    from app.core.auto_record import tick as auto_record_tick
     while True:
         for job in (
             room_activities_tick,
@@ -276,6 +277,7 @@ async def run_forever(session_factory: async_sessionmaker) -> None:
             start_due_lfg,
             sweep_temporary_planets,
             booking_tick,
+            auto_record_tick,
             extend_booking_series,
             run_due_workflows,
             remind_premium_trials,

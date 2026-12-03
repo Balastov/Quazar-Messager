@@ -219,7 +219,7 @@ interface StarsState {
   /** Изменить бронь; у встречи серии — эту, эту и следующие или все. */
   updateBooking: (
     booking: StarBooking,
-    body: { title: string; starts_at: string; ends_at: string; attendees: string[] },
+    body: { title: string; starts_at: string; ends_at: string; attendees: string[]; record?: boolean },
     scope?: CancelScope
   ) => Promise<void>;
   setDoorSign: (
@@ -766,6 +766,7 @@ export const useStarsStore = create<StarsState>((set, get) => {
         break;
       // «Скоро встреча» приходит и в зелёный колокольчик (inbox_new): там всплывашка со своим звуком.
       case "star_booking_soon":
+      case "star_auto_record": // store/recording.ts
         break;
       case "star_message_reaction":
         patchMessages(event.channel_id, (list) =>

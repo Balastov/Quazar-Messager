@@ -489,6 +489,8 @@ class StarBookingSeries(Base):
     generated_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     # Больше встреч не будет: правило кончилось или серию отменили «с этой и дальше».
     finished: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # «Записывать встречу» — у новых встреч серии (app/core/auto_record.py).
+    record: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -518,6 +520,11 @@ class StarBooking(Base):
     # Уже напомнили (за 10 минут) и уже поставили «на встрече» в начале.
     reminded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     started: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # «Записывать встречу»: запись включается сама (app/core/auto_record.py). Брони до этой
+    # настройки — без записи; новые — с записью, если не сняли галочку.
+    record: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Запись этой встречи кто-то остановил — сама она больше не включится.
+    record_stopped: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

@@ -123,6 +123,13 @@ async def lifespan(app: FastAPI):
                               ("agent_codes", "code_challenge VARCHAR(128)"), ("agent_grants", "client_id VARCHAR(36)"),
                               ("agent_grants", "refresh_hash VARCHAR(64)"), ("agent_clients", "secret_hash VARCHAR(64)")):
             await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column}"))
+        # Автозапись по брони: уже созданные брони и серии — без записи (DEFAULT false), новые — как выбрали.
+        for table, column in (("star_bookings", "record BOOLEAN NOT NULL DEFAULT false"),
+                              ("star_bookings", "record_stopped BOOLEAN NOT NULL DEFAULT false"),
+                              ("star_booking_series", "record BOOLEAN NOT NULL DEFAULT false"),
+                              ("room_recordings", "booking_id VARCHAR(36)")):
+            await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column}"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_room_recordings_booking_id ON room_recordings (booking_id)"))
         # Непрочитанное в Звёздах: старым участникам считаем с момента появления колонки (now() один на ALTER).
         await conn.execute(
             text("ALTER TABLE star_members ADD COLUMN IF NOT EXISTS unread_since TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()")

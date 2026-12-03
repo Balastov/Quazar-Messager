@@ -84,6 +84,8 @@ export interface StarBooking {
   /** Встреча повторяющейся серии. */
   series_id?: string | null;
   repeat?: RepeatRule | null;
+  /** «Записывать встречу»: запись включится сама, когда встреча начнётся. */
+  record?: boolean;
 }
 
 export interface BookingRequest {
@@ -96,6 +98,8 @@ export interface BookingRequest {
   tz?: string;
   /** Комната занята в часть дней серии — забронировать остальные. */
   skip_busy?: boolean;
+  /** «Записывать встречу» (по умолчанию на сервере — да). */
+  record?: boolean;
 }
 
 /** Ответ 409 на серию: в какие дни комната занята. */
@@ -843,6 +847,8 @@ export type StarEvent =
       room: string | null;
       starts_at: string;
     }
+  /** Идёт бронь «Записывать встречу», я в комнате, а запись не идёт — сервер просит включить её. */
+  | { type: "star_auto_record"; star_id: string; channel_id: string; booking_id: string; title: string }
   /** Кто-то на моей Планете нажал звук панели. */
   | { type: "star_sound"; star_id: string; channel_id: string; url: string; name: string; by: string };
 
@@ -988,14 +994,16 @@ export const starsApi = {
   fileLink: (starId: string, fileId: string) =>
     http.get<{ url: string; expires_at: number }>(`${base(starId)}/files/${fileId}/link`)
       .then((r) => `${http.defaults.baseURL ?? ""}${r.data.url}`),
-  startRecording: (starId: string, channelId: string, body: { label: string; video_mime: string; audio_mime: string }) =>
+  startRecording: (starId: string, channelId: string,
+    body: { label: string; video_mime: string; audio_mime: string; booking_id?: string }) =>
     http.post<{ id: string }>(`${base(starId)}/planets/${channelId}/recording`, body).then((r) => r.data),
   recordingChunk: (starId: string, recordingId: string, kind: "video" | "audio", seq: number, data: Blob) =>
     http.put(`${base(starId)}/recordings/${recordingId}/${kind}`, data, {
       params: { seq }, headers: { "Content-Type": "application/octet-stream" }, timeout: 120_000,
     }),
-  stopRecording: (starId: string, recordingId: string) =>
-    http.post(`${base(starId)}/recordings/${recordingId}/stop`),
+  /** leaving — останавливаю, потому что выхожу из комнаты (запись по брони продолжит другой участник). */
+  stopRecording: (starId: string, recordingId: string, leaving = false) =>
+    http.post(`${base(starId)}/recordings/${recordingId}/stop`, null, leaving ? { params: { leaving: true } } : undefined),
   recordingTranscript: (starId: string, recordingId: string) =>
     http.get<RecordingTranscript>(`${base(starId)}/recordings/${recordingId}/transcription`).then((r) => r.data),
   transcribeRecording: (starId: string, recordingId: string) =>
@@ -1140,7 +1148,7 @@ export const starsApi = {
   updateBooking: (
     starId: string,
     bookingId: string,
-    body: { title: string; starts_at: string; ends_at: string; attendees: string[] },
+    body: { title: string; starts_at: string; ends_at: string; attendees: string[]; record?: boolean },
     scope: CancelScope = "one"
   ) =>
     http

@@ -173,8 +173,9 @@ async def me(agent: AgentDep, db: Db):
     actions = ["GET /stars/{star_id} — комнаты (кто внутри, двери, этажи), Спутники и участники"]
     actions.append("GET /stars/{star_id}/bookings?from=&to= — брони комнат (по умолчанию неделя вперёд)")
     if "bookings" in scopes:
-        actions += ["POST /stars/{star_id}/rooms/{room_id}/bookings {title, starts_at, ends_at, attendees:[user_id]} — "
-                    "забронировать (время ISO 8601 с часовым поясом; приглашённым придёт приглашение и напоминание)",
+        actions += ["POST /stars/{star_id}/rooms/{room_id}/bookings {title, starts_at, ends_at, attendees:[user_id], record} — "
+                    "забронировать (время ISO 8601 с часовым поясом; приглашённым придёт приглашение и напоминание; "
+                    "record — встреча запишется сама, по умолчанию true; false — если человек просит без записи)",
                     "DELETE /stars/{star_id}/bookings/{booking_id} — отменить свою бронь"]
     if "invite" in scopes:
         actions += ["POST /stars/{star_id}/rooms/{room_id}/invite {user_id} — позвать человека в комнату сейчас",
@@ -254,6 +255,8 @@ class AgentBooking(BaseModel):
     starts_at: datetime
     ends_at: datetime
     attendees: list[str] = Field(default_factory=list, max_length=50)
+    # «Записывать встречу» — как галочка в приложении, по умолчанию включена.
+    record: bool = True
 
 
 @api_router.post("/stars/{star_id}/rooms/{room_id}/bookings", status_code=201)

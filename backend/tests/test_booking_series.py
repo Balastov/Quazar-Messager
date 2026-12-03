@@ -345,3 +345,27 @@ class BookingEditTest(BookingSeriesTest):
         self.assertEqual([b["title"] for b in clash.detail["busy"]], ["Ретро"])
         self.assertEqual(clash.detail["free"], 0)
         self.assertEqual({b.starts_at.astimezone(MSK).hour for b in await self.series_rows()}, {10})
+
+    async def test_record_is_on_by_default_kept_by_the_series_and_by_old_apps(self):
+        """«Записывать встречу»: новые брони и серии — с записью, снятая галочка переходит к новым встречам
+        серии, правка из старого приложения (без поля record) галочку не трогает."""
+        first = await self.call(work.create_booking, self.star.id, self.room.id,
+                                self.weekly(attendees=[self.uid("bob")]), user="alice")
+        self.assertTrue(first.record)
+        [invite] = await self.inbox("bob", "booking_invite")
+        self.assertIn("встреча будет записана", invite.body)
+        edit = work.BookingEdit(title="Планёрка", starts_at=first.starts_at, ends_at=first.ends_at)
+        await self.call(work.update_booking, self.star.id, first.id, edit, user="alice", scope="all")
+        self.assertTrue(all(r.record for r in await self.series_rows()))
+        await self.call(work.update_booking, self.star.id, first.id, edit.model_copy(update={"record": False}),
+                        user="alice", scope="all")
+        self.assertFalse(any(r.record for r in await self.series_rows()))
+        async with self.Session() as db:
+            await work.extend_series(db, work._now() + timedelta(days=21))
+            series = await db.get(StarBookingSeries, first.series_id)
+            self.assertFalse(series.record)
+        self.assertFalse(any(r.record for r in await self.series_rows()))
+        one = await self.call(work.create_booking, self.star.id, self.room.id, work.BookingBody(
+            title="Без записи", starts_at=self.first + timedelta(hours=3), ends_at=self.first + timedelta(hours=4),
+            record=False), user="alice")
+        self.assertFalse(one.record)

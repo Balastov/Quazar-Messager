@@ -52,6 +52,8 @@ class RoomRecording(Base):
     message_id: Mapped[str | None] = mapped_column(
         ForeignKey("star_messages.id", ondelete="SET NULL"), nullable=True
     )
+    # Включилась сама по брони «Записывать встречу» (app/core/auto_record.py); пусто — вручную.
+    booking_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
 
 
 class RecordingTracks(Base):

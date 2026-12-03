@@ -220,10 +220,12 @@ function RoomBookings({ detail, channel }: { detail: StarDetail; channel: StarCh
               title={[
                 b.title,
                 b.repeat ? `повтор: ${describeRepeat(b.repeat, new Date(b.starts_at))}` : "",
+                b.record ? "встреча будет записана" : "",
                 `бронь: ${nameOf(b.created_by)}`,
               ].filter(Boolean).join(" · ")}
             >
               {b.repeat && <span className={w.repeatMark} aria-label="Повторяется">🔁 </span>}
+              {b.record && <span className={w.repeatMark} aria-label="Будет записана">🔴 </span>}
               {b.title}
               {invited ? " · вас позвали" : ""}
             </span>
@@ -405,6 +407,8 @@ export function BookingDialog({
   const [to, setTo] = useState(localTime(editing ? new Date(editing.ends_at) : defaultEnd(start)));
   const [title, setTitle] = useState(editing?.title ?? "");
   const [attendees, setAttendees] = useState<Set<string>>(new Set(editing?.attendees ?? []));
+  // «Записывать встречу»: новая бронь — с записью, у старых брони (до автозаписи) — без.
+  const [record, setRecord] = useState(editing ? !!editing.record : true);
   const [scope, setScope] = useState<CancelScope>("one");
   // У нескольких встреч серии меняется время, а день у каждой остаётся свой.
   const dayLocked = !!editing?.series_id && scope !== "one";
@@ -497,6 +501,7 @@ export function BookingDialog({
             starts_at: startsAt.toISOString(),
             ends_at: endsAt.toISOString(),
             attendees: [...attendees],
+            record,
           },
           editing.series_id ? scope : "one"
         );
@@ -515,6 +520,7 @@ export function BookingDialog({
         starts_at: startsAt.toISOString(),
         ends_at: endsAt.toISOString(),
         attendees: [...attendees],
+        record,
         ...(rule
           ? { repeat: rule, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, skip_busy: skipBusy }
           : {}),
@@ -733,6 +739,17 @@ export function BookingDialog({
             ))}
           </div>
         </div>
+        <label className={g.check}>
+          <input type="checkbox" checked={record} onChange={(e) => setRecord(e.target.checked)} />
+          Записывать встречу
+        </label>
+        {record && (
+          <p className={s.hint}>
+            Запись включится сама, когда встреча начнётся и в комнате кто-то будет, — её ведёт приложение
+            участника. Все в комнате видят «Идёт запись», остановить можно кнопкой в комнате. Запись и итоги
+            придут в чат комнаты.
+          </p>
+        )}
         <p className={s.hint}>
           За 10 минут всем придёт напоминание, а на время встречи статус станет «на встрече» (кроме
           тех, кто сам поставил «не беспокоить»). До 8 часов, не дальше чем на 60 дней вперёд.

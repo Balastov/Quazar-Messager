@@ -102,6 +102,11 @@ class AgentsTest(StarsTestBase):
             "title": "Планёрка", "starts_at": start.isoformat(), "ends_at": (start + timedelta(hours=1)).isoformat(),
             "attendees": [self.users["bob"].id]})
         self.assertEqual(booking.status_code, 201, booking.text)
+        self.assertTrue(booking.json()["record"])  # «Записывать встречу» — по умолчанию, как в приложении
+        quiet = await self.client.post(f"/agent/v1/stars/{self.star.id}/rooms/{self.room.id}/bookings", headers=key, json={
+            "title": "Без записи", "starts_at": (start + timedelta(hours=2)).isoformat(),
+            "ends_at": (start + timedelta(hours=3)).isoformat(), "record": False})
+        self.assertFalse(quiet.json()["record"])
         task = await self.client.post(f"/agent/v1/stars/{self.star.id}/tasks", headers=key,
                                       json={"title": "Подготовить отчёт", "assignee_id": self.users["bob"].id})
         self.assertEqual(task.status_code, 201, task.text)

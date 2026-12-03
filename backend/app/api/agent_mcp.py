@@ -131,7 +131,7 @@ async def _list_bookings(agent, db, args):
 async def _book(agent, db, args):
     body = _Book.model_validate(args)
     return await agent_api.book(body.star_id, body.room_id, agent_api.AgentBooking(
-        **body.model_dump(include={"title", "starts_at", "ends_at", "attendees"})), agent, db)
+        **body.model_dump(include={"title", "starts_at", "ends_at", "attendees", "record"})), agent, db)
 
 
 async def _cancel(agent, db, args):
@@ -206,7 +206,9 @@ TOOLS = [
          "Пересечение с чужой бронью или нерабочее время — ошибка с причиной.", "bookings",
          {"star_id": STAR, "room_id": ROOM, "title": {"type": "string", "maxLength": 100, "description": "Тема встречи"},
           "starts_at": MOMENT, "ends_at": MOMENT,
-          "attendees": {"type": "array", "items": PERSON, "maxItems": 50, "description": "Кого пригласить"}},
+          "attendees": {"type": "array", "items": PERSON, "maxItems": 50, "description": "Кого пригласить"},
+          "record": {"type": "boolean", "description": "Записать встречу: запись включится сама, когда встреча начнётся. "
+                                                       "По умолчанию true; false — если просят без записи"}},
          ["star_id", "room_id", "title", "starts_at", "ends_at"], _book),
     Tool("cancel_booking", "Отменить бронь", "Отменить бронь, которую создал человек (или ты от его имени).", "bookings",
          {"star_id": STAR, "booking_id": {"type": "string", "description": "id брони из list_bookings"}},

@@ -18,9 +18,10 @@
 .focus { min-width: 0; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(52, 211, 153, .23); background: rgba(52, 211, 153, .05); }
 .focusHead { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .focusHead > svg { flex-shrink: 0; color: var(--qz-online); }
-.focusTitle { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
+/* Не уже самого длинного слова: в узкой панели (открыт чат комнаты) кнопки переносятся, а не наезжают на «Фокус». */
+.focusTitle { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: min-content; }
 .focusTitle strong { font-size: calc(13px * var(--qz-text-scale)); }
-.countdown { font-size: calc(20px * var(--qz-text-scale)); line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--qz-online); }
+.countdown { flex-shrink: 0; font-size: calc(20px * var(--qz-text-scale)); line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--qz-online); }
 .focusActions { padding-top: 8px; }
 .countdownPaused { opacity: .45; }
 /* Кнопки плеера в «Орбите фокуса»: фиолетово-серые, «Завершить» — красная. */

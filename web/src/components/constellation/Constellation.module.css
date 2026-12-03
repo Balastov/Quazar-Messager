@@ -149,6 +149,22 @@
   border-color: var(--qz-border-strong);
 }
 
+/* Инструменты комнаты (справка, итоги, чат, настройки): заметнее обычных — мягкая подложка акцента. */
+.toolBtn {
+  color: var(--qz-accent-text);
+  background: var(--qz-accent-soft);
+  border-color: rgba(var(--qz-accent-rgb), 0.38);
+  font-weight: 700;
+  font-size: calc(16px * var(--qz-text-scale));
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.toolBtn:hover {
+  color: var(--qz-accent-text);
+  background: rgba(var(--qz-accent-rgb), 0.26);
+  border-color: rgba(var(--qz-accent-rgb), 0.6);
+}
+
 .channels {
   flex: 1;
   overflow-y: auto;

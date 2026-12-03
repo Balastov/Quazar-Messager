@@ -338,6 +338,8 @@ export function hasRoomChat(channel: Pick<StarChannel, "kind" | "room_kind"> | u
 
 export const useStarsStore = create<StarsState>((set, get) => {
   let threadRequest = 0;
+  // Открытая ветка, в которую пришёл ответ, пока окно было свёрнуто.
+  let threadUnseen: string | null = null;
   const myId = () => useAuthStore.getState().user?.id ?? null;
 
   /** Лента канала с начала. Ошибку чата комнаты запоминаем для панели, Спутника — бросаем дальше. */
@@ -581,6 +583,10 @@ export const useStarsStore = create<StarsState>((set, get) => {
           const viewingThread = inThread && !get().thread?.loading && useUiStore.getState().tab === "stars" && activeChannelId() === message.channel_id && channelOnScreen(starId) && isAppFocused();
           if (message.sender?.id !== me) {
             maybeNotify(starId, message, directMention, replyToMe, viewingThread);
+            // Число новых ответов на плашке под корнем; в открытой ветке — сразу прочитано.
+            if (viewingThread) void starsApi.readThread(starId, message.channel_id, message.thread_id).catch(() => undefined);
+            else if (!inThread) patchRootUnread(message.channel_id, message.thread_id, (n) => n + 1);
+            else threadUnseen = message.thread_id; // ветка открыта, но окно свёрнуто — отметим, когда вернутся
           }
           set((s) => {
             const thread = s.thread;
@@ -813,6 +819,15 @@ export const useStarsStore = create<StarsState>((set, get) => {
     });
   }
 
+  /** Число новых ответов на плашке ветки под корнем. */
+  function patchRootUnread(channelId: string, rootId: string, fn: (count: number) => number) {
+    const root = get().messages[channelId]?.find((m) => m.id === rootId);
+    if (!root || fn(root.thread_unread ?? 0) === (root.thread_unread ?? 0)) return;
+    patchMessages(channelId, (list) =>
+      list.map((m) => (m.id === rootId ? { ...m, thread_unread: fn(m.thread_unread ?? 0) } : m))
+    );
+  }
+
   /** Изменить загруженные сообщения Спутника (не открывали — нечего менять) и открытую ветку в нём. */
   function patchMessages(channelId: string, fn: (list: StarMessage[]) => StarMessage[]) {
     set((s) => {
@@ -905,7 +920,15 @@ export const useStarsStore = create<StarsState>((set, get) => {
       if (useUiStore.getState().tab !== "stars") return;
       const channelId = activeChannelId();
       const starId = get().activeStarId;
-      if (channelId && get().unread[channelId]) {
+      const channel = starId ? get().details[starId]?.channels.find((c) => c.id === channelId) : undefined;
+      const thread = get().thread;
+      if (threadUnseen && thread?.rootId === threadUnseen) {
+        void starsApi.readThread(thread.starId, thread.channelId, thread.rootId).catch(() => undefined);
+      }
+      threadUnseen = null;
+      // Чат комнаты с закрытой панелью не прочитан — число остаётся на 💬.
+      const roomChatHidden = hasRoomChat(channel) && !get().roomChatOpen;
+      if (channelId && get().unread[channelId] && !roomChatHidden) {
         set((s) => {
           const unread = { ...s.unread };
           delete unread[channelId];
@@ -994,16 +1017,18 @@ export const useStarsStore = create<StarsState>((set, get) => {
     selectChannel: async (channelId) => {
       const starId = get().activeStarId;
       if (!starId) return;
+      const channel = get().details[starId]?.channels.find((c) => c.id === channelId);
+      const room = hasRoomChat(channel);
+      // Чат комнаты прочитан, только если его панель открыта — иначе число остаётся на 💬.
+      const reads = !room || get().roomChatOpen;
       set((s) => {
         const unread = { ...s.unread };
-        delete unread[channelId];
+        if (reads) delete unread[channelId];
         // Ветка — часть своего Спутника: ушли в другой канал — закрываем.
         const thread = s.thread?.channelId === channelId ? s.thread : null;
         return { activeChannelByStar: { ...s.activeChannelByStar, [starId]: channelId }, unread, thread };
       });
 
-      const channel = get().details[starId]?.channels.find((c) => c.id === channelId);
-      const room = hasRoomChat(channel);
       if (channel?.kind === "satellite" || (room && get().roomChatOpen)) markSeen(starId, channelId);
       if ((channel?.kind !== "satellite" && !room) || get().messages[channelId]) return;
       await loadFeed(starId, channelId, room);
@@ -1205,6 +1230,7 @@ export const useStarsStore = create<StarsState>((set, get) => {
         }
       }
       const request = ++threadRequest;
+      patchRootUnread(source.channel_id, target, () => 0);
       set({
         thread: {
           starId: source.star_id,

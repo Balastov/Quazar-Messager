@@ -12,7 +12,7 @@ from sqlalchemy import update
 from app.api import star_work as work
 from app.api import stars as api
 from app.core import work_hours
-from app.models.star import Star
+from app.models.star import Star, StarMember
 from app.models.star import StarChannel
 from app.models.user import User
 from app.schemas.star import CreateChannel, SendStarMessage, UpdateChannel
@@ -113,6 +113,31 @@ class StarWorkTest(StarsTestBase):
         await self.call(api.delete_message, self.star.id, self.sat.id, root.id, user="alice")
         thread = await self.call(api.list_messages, self.star.id, self.sat.id, user="owner", limit=50, before_id=None)
         self.assertEqual(thread, [])
+
+    async def test_thread_counts_new_replies_until_opened(self):
+        root = await self.say("Обсудим релиз?")
+        await self.say("Да, в 15:00", user="bob", thread_id=root.id)
+        await self.say("Я за", user="mod", thread_id=root.id)
+        await self.say("И я", user="owner", thread_id=root.id)  # свой ответ — не новый
+        self.assertEqual((await self.feed("owner"))[0].thread_unread, 2)
+        # Открыл ветку — прочитано; новый ответ снова считается.
+        await self.call(work.thread_messages, self.star.id, self.sat.id, root.id, user="owner", limit=100)
+        self.assertEqual((await self.feed("owner"))[0].thread_unread, 0)
+        await self.say("Ещё вопрос", user="bob", thread_id=root.id)
+        self.assertEqual((await self.feed("owner"))[0].thread_unread, 1)
+        # Ответ пришёл в открытую ветку — приложение отмечает его прочитанным.
+        await self.call(work.read_thread, self.star.id, self.sat.id, root.id, user="owner")
+        self.assertEqual((await self.feed("owner"))[0].thread_unread, 0)
+
+    async def test_old_thread_replies_are_not_new_for_a_member(self):
+        root = await self.say("Обсудим релиз?")
+        await self.say("Да, в 15:00", user="bob", thread_id=root.id)
+        # Ответ старше появления счётчика (или вступления в Звезду) — не новый.
+        async with self.Session() as db:
+            await db.execute(update(StarMember).where(StarMember.user_id == self.uid("owner"))
+                             .values(threads_since=datetime.now(timezone.utc) + timedelta(seconds=1)))
+            await db.commit()
+        self.assertEqual((await self.feed("owner"))[0].thread_unread, 0)
 
     # --- Объявления ---
 

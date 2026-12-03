@@ -661,6 +661,8 @@ export interface StarMessage {
   thread_last_at?: string | null;
   /** До трёх последних отвечавших, свежие первыми. */
   thread_participants?: string[];
+  /** Сколько в ветке новых ответов не от меня (у корня). */
+  thread_unread?: number;
   /** Объявление с «Ознакомлен(а)». */
   ack_required?: boolean;
   ack_count?: number;
@@ -1126,6 +1128,9 @@ export const starsApi = {
     http
       .get<StarMessage[]>(`${base(starId)}/channels/${channelId}/threads/${rootId}`, { params: { focus_id: focusId } })
       .then((r) => r.data),
+  /** Ответ пришёл в открытую ветку — он прочитан (сама ветка отмечается прочитанной при открытии). */
+  readThread: (starId: string, channelId: string, rootId: string) =>
+    http.post(`${base(starId)}/channels/${channelId}/threads/${rootId}/read`),
   followThread: (starId: string, channelId: string, rootId: string, followed: boolean) =>
     http.put<{ followed: boolean }>(
       `${base(starId)}/channels/${channelId}/threads/${rootId}/subscription`, { followed }

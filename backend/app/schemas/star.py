@@ -506,6 +506,8 @@ class StarMessageOut(BaseModel):
     thread_count: int = 0
     thread_last_at: datetime | None = None
     thread_participants: list[str] = []
+    # Сколько в ветке ответов не от меня, которых я ещё не видел (app/core/star_unread.py).
+    thread_unread: int = 0
     # Объявление с подтверждением.
     ack_required: bool = False
     ack_count: int = 0

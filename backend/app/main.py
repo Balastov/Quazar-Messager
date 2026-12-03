@@ -134,6 +134,10 @@ async def lifespan(app: FastAPI):
         await conn.execute(
             text("ALTER TABLE star_members ADD COLUMN IF NOT EXISTS unread_since TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()")
         )
+        # Новые ответы в ветках (таблица star_thread_reads — create_all выше): старым участникам — с этого момента.
+        await conn.execute(
+            text("ALTER TABLE star_members ADD COLUMN IF NOT EXISTS threads_since TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()")
+        )
         await conn.execute(
             text(
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS "

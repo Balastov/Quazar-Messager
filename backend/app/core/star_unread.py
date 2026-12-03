@@ -6,6 +6,9 @@
 после отметки не от меня; ответы в ветках не считаются, как и в окне Quazar. Упоминания —
 @я, @все и ответы на мои сообщения.
 
+Ветки считаются отдельно — число новых ответов на плашке под корнем (star_thread_reads; пока ветку
+не открывали — с star_members.threads_since).
+
 Каналы — те, что человек видит в Звезде: свои Спутники, подключённые общие Спутники и чаты
 комнат, куда он может войти (доступ к этажам рабочей Звезды).
 """
@@ -21,7 +24,7 @@ from sqlalchemy.orm import aliased
 
 from app.core import floors as floors_svc
 from app.core import room_chat, shares
-from app.models.star import Star, StarChannel, StarChannelRead, StarMember, StarMessage
+from app.models.star import Star, StarChannel, StarChannelRead, StarMember, StarMessage, StarThreadRead
 
 
 @dataclass
@@ -94,3 +97,34 @@ async def mark_read(db: AsyncSession, user_id: str, channel_id: str, at: datetim
     result = (await db.execute(stmt)).scalar_one()
     await db.commit()
     return result
+
+
+async def thread_unread(db: AsyncSession, user_id: str, star_id: str, root_ids: list[str]) -> dict[str, int]:
+    """root_id → сколько в ветке новых ответов не от меня (только ветки, где они есть)."""
+    if not root_ids:
+        return {}
+    since = await db.scalar(select(StarMember.threads_since).where(
+        StarMember.star_id == star_id, StarMember.user_id == user_id))
+    if since is None:
+        return {}
+    rows = await db.execute(
+        select(StarMessage.thread_id, func.count())
+        .outerjoin(StarThreadRead, and_(StarThreadRead.root_id == StarMessage.thread_id,
+                                        StarThreadRead.user_id == user_id))
+        .where(
+            StarMessage.thread_id.in_(root_ids),
+            or_(StarMessage.sender_id.is_(None), StarMessage.sender_id != user_id),
+            StarMessage.created_at > func.coalesce(StarThreadRead.read_at, since),
+        )
+        .group_by(StarMessage.thread_id)
+    )
+    return {root_id: count for root_id, count in rows}
+
+
+async def mark_thread_read(db: AsyncSession, user_id: str, root_id: str) -> None:
+    """Ветку прочитали до «сейчас»; отметка только растёт. Коммит — за вызывающим."""
+    stmt = insert(StarThreadRead).values(user_id=user_id, root_id=root_id, read_at=_now())
+    await db.execute(stmt.on_conflict_do_update(
+        index_elements=[StarThreadRead.root_id, StarThreadRead.user_id],
+        set_={"read_at": func.greatest(StarThreadRead.read_at, stmt.excluded.read_at)},
+    ))

@@ -29,7 +29,7 @@ from app.api.stars import (
     thread_root,
 )
 from app.core import floors as floors_svc
-from app.core import inbox, presence, recurrence, star_audit, work_hours
+from app.core import inbox, presence, recurrence, star_audit, star_unread, work_hours
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.push import send_push_to_user
@@ -96,9 +96,21 @@ async def thread_messages(
                 tuple_(StarMessage.created_at, StarMessage.id) <= (focus.created_at, focus.id)
             ).limit(limit))).all()
     sender = (await db.execute(select(User).where(User.id == root.sender_id))).scalar_one_or_none()
+    # Открыли ветку — её ответы прочитаны (число на плашке под корнем обнулится).
+    await star_unread.mark_thread_read(db, current_user.id, root_id)
+    await db.commit()
     messages = await _messages_out(db, [(root, sender), *reversed(rows)], current_user.id, star_id=star_id)
     messages[0].thread_followed = await db.get(StarThreadSubscription, (root_id, current_user.id)) is not None
     return _as_star(messages, star_id)
+
+
+@router.post("/{star_id}/channels/{channel_id}/threads/{root_id}/read", status_code=status.HTTP_204_NO_CONTENT)
+async def read_thread(star_id: str, channel_id: str, root_id: str, current_user: CurrentUser, db: Db):
+    """Ответ пришёл в открытую ветку — он прочитан."""
+    await _chat(db, star_id, channel_id, current_user.id)
+    await thread_root(db, star_id, channel_id, root_id)
+    await star_unread.mark_thread_read(db, current_user.id, root_id)
+    await db.commit()
 
 
 class ThreadFollow(BaseModel):

@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import HelpButton from "../../help/HelpButton";
-import { FileText } from "lucide-react";
+import { FileText, MessageCircle } from "lucide-react";
 import { starsApi, type StarChannel, type StarDetail } from "../../api/stars";
 import { useAuthStore } from "../../store/auth";
 import { useCallStore } from "../../store/call";
@@ -174,27 +174,27 @@ export default function PlanetView({ detail, channel, onBack, onEdit }: Props) {
           )}
         </span>
       </div>
-      {detail.kind === "work" && <HelpButton article="in-room" className={s.iconBtn} label="Справка: что есть в комнате" />}
-      {recapAvailable && !chatOpen && <button type="button" className={s.iconBtn}
+      {detail.kind === "work" && <HelpButton article="in-room" className={`${s.iconBtn} ${s.toolBtn}`} label="Справка: что есть в комнате" />}
+      {recapAvailable && !chatOpen && <button type="button" className={`${s.iconBtn} ${s.toolBtn}`}
         onClick={() => setRecapsOpen(true)} aria-label="Подвести итоги" title="Подвести итоги">
         <FileText size={17} />
       </button>}
       {chatAvailable && !chatOpen && (
         <button
           type="button"
-          className={`${s.iconBtn} ${w.roomChatToggle}`}
+          className={`${s.iconBtn} ${s.toolBtn} ${w.roomChatToggle}`}
           onClick={() => setChatOpen(true)}
           aria-label="Открыть чат"
           title="Чат"
         >
-          💬
+          <MessageCircle size={17} />
           <UnreadBadge count={chatUnread?.count ?? 0} mentions={chatUnread?.mentions ?? 0} className={w.roomChatBadge} />
         </button>
       )}
       {can(detail, "manage_channels") && (
         <button
           type="button"
-          className={s.iconBtn}
+          className={`${s.iconBtn} ${s.toolBtn}`}
           onClick={onEdit}
           aria-label={`Изменить ${nouns.acc}`}
           title={`Изменить ${nouns.acc}`}

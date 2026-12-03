@@ -70,6 +70,9 @@ class StarMember(Base):
     # Старым участникам — время появления колонки: история до неё непрочитанной не становится.
     unread_since: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now,
                                                    server_default=func.now())
+    # То же для ответов в ветках (star_thread_reads): старым участникам — время появления колонки.
+    threads_since: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now,
+                                                    server_default=func.now())
     # Тайм-аут: до этого момента не пишет, не ставит реакции и молчит на Планетах.
     timeout_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     rules_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -248,6 +251,18 @@ class StarThreadSubscription(Base):
 
     root_id: Mapped[str] = mapped_column(ForeignKey("star_messages.id", ondelete="CASCADE"), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+
+
+class StarThreadRead(Base):
+    """До какого момента человек прочитал ветку — одна отметка на всех устройствах.
+
+    Пока ветку не открывали, новые считаются с StarMember.threads_since."""
+
+    __tablename__ = "star_thread_reads"
+
+    root_id: Mapped[str] = mapped_column(ForeignKey("star_messages.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class StarMessageReaction(Base):

@@ -92,6 +92,7 @@ vi.mock("../../api/stars", async (importOriginal) => {
       scheduled: vi.fn(),
       unread: vi.fn(),
       markRead: vi.fn(),
+      readThread: vi.fn(async () => undefined),
       setPseudonym: vi.fn(),
       schedule: vi.fn(),
       cancelScheduled: vi.fn(),
@@ -469,6 +470,53 @@ describe("threads", () => {
     emit({ type: "star_message", star_id: "a", message: { ...message("a", "a-general", "early"), thread_id: "m0" } });
     await opening;
     expect(useStarsStore.getState().thread?.messages.map((m) => m.id)).toEqual(["m0", "r0", "early"]);
+  });
+
+  it("counts new replies on the root until the thread is opened", async () => {
+    await useStarsStore.getState().load();
+    vi.mocked(starsApi.readThread).mockClear();
+    const reply = (id: string, from = "other") => ({ ...message("a", "a-general", id, from), thread_id: "m0" });
+    const root = () => useStarsStore.getState().messages["a-general"][0];
+
+    emit({ type: "star_message", star_id: "a", message: reply("r1") });
+    emit({ type: "star_message", star_id: "a", message: reply("r2") });
+    emit({ type: "star_message", star_id: "a", message: reply("mine", ME) }); // свой ответ — не новый
+    expect(root().thread_unread).toBe(2);
+
+    await useStarsStore.getState().openThread(root());
+    expect(root().thread_unread).toBe(0);
+    // Ответ в открытую ветку на экране — сразу прочитан на сервере, число не растёт.
+    emit({ type: "star_message", star_id: "a", message: reply("r3") });
+    expect(root().thread_unread).toBe(0);
+    expect(starsApi.readThread).toHaveBeenCalledWith("a", "a-general", "m0");
+
+    useStarsStore.getState().closeThread();
+    emit({ type: "star_message", star_id: "a", message: reply("r4") });
+    expect(root().thread_unread).toBe(1);
+  });
+
+  it("keeps the room chat count on 💬 while its panel is hidden", async () => {
+    await useStarsStore.getState().load();
+    useStarsStore.getState().setRoomChatOpen(false);
+    await useStarsStore.getState().selectChannel("a-planet");
+    vi.useFakeTimers();
+    try {
+      vi.advanceTimersByTime(1100);
+      vi.mocked(starsApi.markRead).mockClear();
+      emit({ type: "star_message", star_id: "a", message: message("a", "a-planet", "c1") });
+      expect(useStarsStore.getState().unread["a-planet"]?.count).toBe(1);
+      await useStarsStore.getState().selectChannel("a-planet"); // комната на экране, чат скрыт
+      vi.advanceTimersByTime(1100);
+      expect(useStarsStore.getState().unread["a-planet"]?.count).toBe(1);
+      expect(starsApi.markRead).not.toHaveBeenCalled();
+
+      useStarsStore.getState().setRoomChatOpen(true);
+      vi.advanceTimersByTime(1100);
+      expect(useStarsStore.getState().unread["a-planet"]).toBeUndefined();
+      expect(starsApi.markRead).toHaveBeenCalledWith("a", "a-planet", expect.anything());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("closes the thread when switching to another channel", async () => {

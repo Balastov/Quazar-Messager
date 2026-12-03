@@ -31,7 +31,7 @@ from app.core import floors as floors_svc
 from app.core import voice
 from app.core import premium
 from app.core import pseudonyms, livekit
-from app.core import room_chat
+from app.core import room_chat, star_unread
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.stars import Perm
@@ -1451,6 +1451,9 @@ async def _messages_out(
     polls = await polls_out(db, [m.ref_id for m, _ in rows if m.kind == "poll" and m.ref_id], viewer_id)
     lfgs = await lfgs_out(db, [m.ref_id for m, _ in rows if m.kind == "lfg" and m.ref_id])
     threads = await thread_summaries(db, [m.id for m, _ in rows if not m.thread_id])
+    threads_new: dict[str, int] = {}
+    if viewer_id and star_id:
+        threads_new = await star_unread.thread_unread(db, viewer_id, star_id, list(threads))
     file_ids = [m.id for m, _ in rows if m.kind == "file"]
     files: dict[str, StarFileOut] = {}
     if file_ids:
@@ -1506,6 +1509,7 @@ async def _messages_out(
             thread_count=threads.get(m.id, (0, None, []))[0],
             thread_last_at=threads.get(m.id, (0, None, []))[1],
             thread_participants=threads.get(m.id, (0, None, []))[2],
+            thread_unread=threads_new.get(m.id, 0),
             ack_required=m.ack_required,
             ack_count=ack_counts.get(m.id, 0),
             acked=m.id in my_acks,

@@ -240,7 +240,7 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
               : "Нажмите на Комнату, чтобы войти"}
           </span>
         </div>
-        <HelpButton article="office" className={s.iconBtn} label="Справка: карта офиса" />
+        <HelpButton article="office" className={`${s.iconBtn} ${s.toolBtn}`} label="Справка: карта офиса" />
       </div>
 
       <div className={s.mapToolbar}>

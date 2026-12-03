@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import InboxBell from "../InboxBell";
 import type { ChannelKind, StarChannel, StarMessage } from "../../api/stars";
 import { useDoorsStore } from "../../store/doors";
-import { mentionsForStar, unreadForStar, useStarsStore } from "../../store/stars";
+import { hasRoomChat, mentionsForStar, unreadForStar, useStarsStore } from "../../store/stars";
 import UnreadBadge from "../chat/UnreadBadge";
 import SwipeBack from "../../navigation/SwipeBack";
 import StarFilesView from "./StarFilesView";
@@ -40,6 +40,7 @@ export default function ConstellationView() {
   const loaded = useStarsStore((st) => st.loaded);
   const stars = useStarsStore((st) => st.stars);
   const details = useStarsStore((st) => st.details);
+  const roomChatOpen = useStarsStore((st) => st.roomChatOpen);
   const activeStarId = useStarsStore((st) => st.activeStarId);
   const activeChannelByStar = useStarsStore((st) => st.activeChannelByStar);
   const unread = useStarsStore((st) => st.unread);
@@ -86,9 +87,12 @@ export default function ConstellationView() {
   useEffect(() => {
     const channelId = activeStarId ? activeChannelByStar[activeStarId] : null;
     if (!channelId || !unread[channelId] || document.visibilityState !== "visible" || !channelOnScreen) return;
+    // Чат комнаты со скрытой панелью не прочитан: число остаётся на 💬 (прочтут, открыв панель).
+    const channel = activeStarId ? details[activeStarId]?.channels.find((c) => c.id === channelId) : undefined;
+    if (hasRoomChat(channel) && !roomChatOpen) return;
     const desktop = window.matchMedia("(min-width: 768px)").matches;
     if (desktop || mobileChannelOpen) void selectChannel(channelId);
-  }, [activeStarId, activeChannelByStar, unread, mobileChannelOpen, selectChannel, channelOnScreen]);
+  }, [activeStarId, activeChannelByStar, unread, mobileChannelOpen, selectChannel, channelOnScreen, details, roomChatOpen]);
 
   // Стуки в двери этой Звезды (кто может впускать — все, остальным — свои).
   const activeRole = stars.find((st) => st.id === activeStarId)?.my_role;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import UnreadBadge from "../chat/UnreadBadge";
 import PremiumBadge from "../premium/PremiumBadge";
 import {
   starsApi,
@@ -495,7 +496,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
           >
             {level === "none" ? "🔕" : "🔔"}
           </button>
-          {onOpenRecaps && <button type="button" className={s.iconBtn} onClick={onOpenRecaps}
+          {onOpenRecaps && <button type="button" className={`${s.iconBtn} ${s.toolBtn}`} onClick={onOpenRecaps}
             aria-label="Подвести итоги" title="Подвести итоги"><FileText size={17} /></button>}
           {onClose && (
             <button type="button" className={s.iconBtn} onClick={onClose} aria-label="Скрыть чат" title="Скрыть чат">
@@ -1101,6 +1102,7 @@ export function SatelliteMessage({
             </span>
             <span className={w.threadCount}>💬 {repliesLabel(msg.thread_count ?? 0)}</span>
             {msg.thread_last_at && <span className={w.threadLast}>последний {formatWhen(msg.thread_last_at)}</span>}
+            <UnreadBadge count={msg.thread_unread ?? 0} />
           </button>
         )}
       </div>

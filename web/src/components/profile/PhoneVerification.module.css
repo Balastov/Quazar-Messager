@@ -8,7 +8,32 @@
 
 .root > p { max-width: 100%; }
 
+/* Экраны входа и регистрации: кнопки и подсказки — по центру карточки. */
+.centered {
+  align-items: center;
+  text-align: center;
+}
+
+.callLead {
+  margin: 0;
+  font-size: calc(16px * var(--qz-text-scale));
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--qz-text);
+}
+
+.phone { white-space: nowrap; }
+
+/* Зелёная рамка без заливки: заметна рядом с подсказками и не спорит с главными кнопками. */
 .callNumber {
+  padding: 10px 16px;
+  border: 1.5px solid var(--qz-online);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--qz-success-text);
+  font-size: calc(14px * var(--qz-text-scale));
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -17,6 +42,10 @@
   text-align: center;
   text-decoration: none;
   overflow-wrap: anywhere;
+}
+
+.callNumber:hover {
+  background: rgba(var(--qz-success-text-rgb), 0.08);
 }
 
 .codeRow {

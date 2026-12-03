@@ -7,8 +7,10 @@ import { usePhoneMethod } from "../../auth/phoneMethod";
 import s from "../SettingsView.module.css";
 import layout from "./PhoneVerification.module.css";
 
-export default function PhoneVerification({ phone, account = false, proof, onVerified, buttonLabel = "Подтвердить телефон звонком", disabled = false }: {
+export default function PhoneVerification({ phone, account = false, proof, onVerified, buttonLabel = "Подтвердить телефон звонком", disabled = false, centered = false }: {
   phone: string; account?: PhoneMode; proof?: string; onVerified: (token: string) => void; buttonLabel?: string; disabled?: boolean;
+  /** По центру карточки — на экранах входа и регистрации. */
+  centered?: boolean;
 }) {
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [busy, setBusy] = useState(false);
@@ -93,7 +95,7 @@ export default function PhoneVerification({ phone, account = false, proof, onVer
     } finally { if (current === round.current) setBusy(false); }
   };
   if (proof || attempt?.state === "verified") return <p className={s.statusOk} role="status">✓ {account === "reauth" ? "Действие подтверждено" : "Телефон подтверждён"}</p>;
-  return <div className={layout.root} role="group" aria-label="Подтверждение телефона">
+  return <div className={centered ? `${layout.root} ${layout.centered}` : layout.root} role="group" aria-label="Подтверждение телефона">
     {attempt?.state === "pending" && telegram ? <>
       <p className={s.hint}>Мы отправили код сообщением в Telegram аккаунта с номером {formatPhoneDisplay(phone)}. Код действует 5 минут.</p>
       {/* Не form: компонент стоит внутри формы входа, а вложенные формы браузеры не поддерживают. */}
@@ -106,10 +108,12 @@ export default function PhoneVerification({ phone, account = false, proof, onVer
       </div>
       <button type="button" className={s.secondary} disabled={busy || disabled} onClick={() => void start()}>Отправить код ещё раз</button>
     </> : attempt?.state === "pending" ? <>
-      <p className={s.hint}>Позвоните с {formatPhoneDisplay(phone)} на проверочный номер. Разговаривать и вводить код не нужно.</p>
-      {isForeignPhone(phone) && <p className={s.hint}>Проверочный номер российский: оператор может взять плату за международный звонок.</p>}
-      <p className={s.hint} role="status">Ждём звонок. После проверки страница обновится автоматически. Если у вас две SIM-карты, выберите SIM с указанным номером.</p>
-      {attempt.call_phone && <a className={`${s.primary} ${layout.callNumber}`} href={`tel:${attempt.call_phone}`}>Позвонить: {formatPhoneDisplay(attempt.call_phone)}</a>}
+      <p className={layout.callLead}>Позвоните с номера <span className={layout.phone}>{formatPhoneDisplay(phone)}</span> на проверочный номер</p>
+      <p className={s.hint}>Разговаривать и вводить код не нужно. {isForeignPhone(phone)
+        ? "Проверочный номер российский: оператор может взять плату за международный звонок."
+        : "Звонок из России бесплатный."}</p>
+      {attempt.call_phone && <a className={layout.callNumber} href={`tel:${attempt.call_phone}`}>Позвонить: {formatPhoneDisplay(attempt.call_phone)}</a>}
+      <p className={s.hint} role="status">После проверки страница обновится автоматически. Если у вас две SIM-карты, выберите SIM с указанным номером.</p>
     </> : <>
       {attempt && <p className={s.hint}>{attempt.state === "expired" ? "Время проверки истекло. Начните заново." : "Номер не подтверждён. Повторите проверку."}</p>}
       <button type="button" className={s.secondary} disabled={busy || disabled} onClick={() => void start()}>

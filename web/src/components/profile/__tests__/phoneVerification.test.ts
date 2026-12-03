@@ -55,6 +55,9 @@ it("starts verification only after a click and exposes the provider's dial numbe
   await act(async () => button("Подтвердить телефон звонком").click());
   expect(phoneVerificationApi.start).toHaveBeenCalledWith(phone, false);
   expect(host.querySelector("a")?.getAttribute("href")).toBe("tel:+79863067372");
+  expect(host.textContent).toContain("Позвоните с номера");
+  expect(host.textContent).toContain("Звонок из России бесплатный");
+  expect(host.textContent).not.toContain("Ждём звонок");
   expect(verified).not.toHaveBeenCalled();
   await act(async () => vi.advanceTimersByTimeAsync(4000));
   expect(phoneVerificationApi.status).toHaveBeenCalledWith(token, false);

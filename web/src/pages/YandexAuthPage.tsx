@@ -179,7 +179,7 @@ function AlmostDone({ code, profile }: { code: string; profile: YandexProfile })
     <input className={s.input} type="tel" inputMode="tel" value={phone} onChange={e => setPhone(formatPhoneInput(e.target.value))}
       placeholder="+7 (999) 000-00-00" autoComplete="tel" />
     <PhoneCountryHint phone={phone} className={s.hint} />
-    {isCompletePhone(phone) && <PhoneVerification phone={toE164(phone)!} onVerified={setPhoneProof} />}
+    {isCompletePhone(phone) && <PhoneVerification centered phone={toE164(phone)!} onVerified={setPhoneProof} />}
     {error && <p className={s.error}>{error}</p>}
     <p className={s.hint}>Уже есть аккаунт? Войдите в него и привяжите Яндекс ID в настройках.</p>
   </Shell>;

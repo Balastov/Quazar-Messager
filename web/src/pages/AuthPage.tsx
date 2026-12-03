@@ -118,7 +118,7 @@ export default function AuthPage() {
           <button type="button" className={s.skip} onClick={() => setForgot(true)}>Забыл пароль</button>
           <button type="button" className={s.skip} onClick={() => setLegacy(false)}>Вернуться ко входу звонком</button>
         </> : <>
-          <PhoneVerification key={`${screen}:${e164}:${round}`} phone={e164 ?? ""} account={screen === "login" ? "login" : false}
+          <PhoneVerification centered key={`${screen}:${e164}:${round}`} phone={e164 ?? ""} account={screen === "login" ? "login" : false}
             disabled={!e164 || busy}
             proof={screen === "register" ? proof : undefined} buttonLabel={screen === "login" ? "Войти звонком" : "Подтвердить телефон звонком"}
             onVerified={token => {

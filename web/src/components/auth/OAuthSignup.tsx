@@ -60,7 +60,7 @@ export default function OAuthSignup({ request, name, onSignIn, onCancel }: {
         <input className={s.input} type="tel" inputMode="tel" aria-label="Номер телефона" placeholder="+7 (999) 000-00-00" value={phone}
           autoComplete="tel" required onChange={event => { setPhone(formatPhoneInput(event.target.value)); setProof(undefined); setError(""); }} />
         <PhoneCountryHint phone={phone} className={s.hint} />
-        <PhoneVerification key={e164 ?? ""} phone={e164 ?? ""} disabled={!e164 || busy} onVerified={setProof} />
+        <PhoneVerification centered key={e164 ?? ""} phone={e164 ?? ""} disabled={!e164 || busy} onVerified={setProof} />
         {!e164 && <p className={s.hint}>Введите номер полностью, чтобы продолжить.</p>}
       </>}
       {error && <div className={s.error} role="alert">{error}</div>}

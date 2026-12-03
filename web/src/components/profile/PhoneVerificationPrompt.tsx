@@ -38,7 +38,7 @@ export default function PhoneVerificationPrompt() {
   const close = () => { dismiss(); setWeeklyDue(false); };
   return <ChatDialog title="Подтвердите телефон" onClose={close}>
     <p className={s.hint}>Подтвердите, что номер принадлежит вам. Это поможет защитить аккаунт и позволит входить без пароля.</p>
-    <PhoneVerification phone={user.phone!} account proof={proof} onVerified={setProof} />
+    <PhoneVerification centered phone={user.phone!} account proof={proof} onVerified={setProof} />
     <button type="button" className={s.secondary} onClick={close}>Напомнить позже</button>
   </ChatDialog>;
 }

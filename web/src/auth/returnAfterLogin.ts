@@ -3,10 +3,11 @@
  * а после входа (паролем, звонком, по QR, через Яндекс) человека возвращают на неё же —
  * с теми же параметрами, в том числе после обновления вкладки.
  *
- * Возвращаем только на /oauth/authorize: адрес из хранилища не должен вести куда угодно.
+ * Возвращаем только на /oauth/authorize и /oauth/agent (подключение ИИ-коннектора): адрес из хранилища
+ * не должен вести куда угодно.
  */
 const KEY = "quazar-return-after-login";
-const ALLOWED = /^\/oauth\/authorize\?[^#]*$/;
+const ALLOWED = /^\/oauth\/(?:authorize|agent)\?[^#]*$/;
 
 export interface PendingReturn {
   path: string;

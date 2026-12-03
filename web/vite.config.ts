@@ -23,6 +23,10 @@ export default defineConfig({
       "/media": {
         target: "http://localhost:8000",
       },
+      // Настройки входа для ИИ-коннекторов (ChatGPT, Claude) — в корне сайта, отдаёт бэкенд.
+      "/.well-known/oauth-": {
+        target: "http://localhost:8000",
+      },
       "/ws": {
         target: "ws://localhost:8000",
         ws: true,

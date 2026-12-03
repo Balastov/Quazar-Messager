@@ -10,6 +10,17 @@ export interface AgentGrant {
   stars: AgentStar[];
   created_at: string;
   last_used_at: string | null;
+  /** Подключён как коннектор (ChatGPT, Claude — по OAuth), а не по промпту с кодом. */
+  connector?: boolean;
+}
+
+/** С чем приложение-коннектор открыло страницу «Разрешить» (/oauth/agent). */
+export interface ConnectorRequest {
+  client_id: string;
+  redirect_uri: string;
+  state: string | null;
+  code_challenge: string;
+  code_challenge_method: "S256";
 }
 
 export const agentsApi = {
@@ -18,4 +29,11 @@ export const agentsApi = {
     http.post<{ code: string; expires_at: string }>("/agents/codes", { star_ids: starIds, scopes }).then((r) => r.data),
   list: () => http.get<AgentGrant[]>("/agents").then((r) => r.data),
   revoke: (id: string) => http.delete(`/agents/${id}`),
+  /** Известно ли приложение и его адрес возврата: { name, host } или 400. */
+  connectorClient: (clientId: string, redirectUri: string) =>
+    http.get<{ name: string; host: string }>("/mcp/oauth/client", { params: { client_id: clientId, redirect_uri: redirectUri } })
+      .then((r) => r.data),
+  /** «Разрешить» или «Отмена»: куда вернуть браузер (с кодом или с access_denied). */
+  connectorAuthorize: (request: ConnectorRequest, choice: { allow: boolean; star_ids?: string[]; scopes?: string[] }) =>
+    http.post<{ redirect_to: string }>("/mcp/oauth/authorize", { ...request, ...choice }).then((r) => r.data),
 };

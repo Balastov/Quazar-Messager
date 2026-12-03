@@ -1,4 +1,5 @@
-"""ИИ-агенты: одноразовый код из промпта и выданный по нему ключ (app/core/agents.py)."""
+"""ИИ-агенты: одноразовый код из промпта и выданный по нему ключ (app/core/agents.py);
+приложения-коннекторы MCP (ChatGPT, Claude), подключающиеся по OAuth (app/core/agent_oauth.py)."""
 import uuid
 from datetime import datetime
 
@@ -25,6 +26,24 @@ class AgentCode(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Код OAuth для коннектора (не из промпта): кому он выдан, куда вернуть и PKCE.
+    client_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    redirect_uri: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    code_challenge: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+
+class AgentClient(Base):
+    """Приложение-коннектор, зарегистрировавшееся само (OAuth Dynamic Client Registration): ChatGPT, Claude…
+
+    Регистрация ничего не разрешает: доступ даёт только человек на странице «Разрешить»."""
+
+    __tablename__ = "agent_clients"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(48), nullable=False)
+    redirect_uris: Mapped[list] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
 
 class AgentGrant(Base):
@@ -44,3 +63,6 @@ class AgentGrant(Base):
     # Живёт AGENT_IDLE_DAYS без обращений; каждое обращение продлевает.
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Подключён как коннектор (OAuth): приложение и хэш refresh-токена; у подключённых по промпту — пусто.
+    client_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    refresh_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)

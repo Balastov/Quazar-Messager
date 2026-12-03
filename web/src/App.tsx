@@ -7,6 +7,7 @@ import HelpPage from "./pages/HelpPage";
 import YandexAuthPage from "./pages/YandexAuthPage";
 import DeviceConnectPage from "./pages/DeviceConnectPage";
 import OAuthAuthorizePage from "./pages/OAuthAuthorizePage";
+import AgentAuthorizePage from "./pages/AgentAuthorizePage";
 import { pathAfterLogin } from "./auth/returnAfterLogin";
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
@@ -36,6 +37,8 @@ export default function App() {
         <Route path="/connect" element={<DeviceConnectPage />} />
         {/* «Войти в Padma через Квазар»: вход, подтверждение телефона, «Продолжить» (docs/PADMA-SSO.md). */}
         <Route path="/oauth/authorize" element={<OAuthAuthorizePage />} />
+        {/* ChatGPT, Claude и другие подключают Quazar как коннектор: выбор Звёзд и прав, «Разрешить». */}
+        <Route path="/oauth/agent" element={<AgentAuthorizePage />} />
         {/* Гость по ссылке в комнату — без входа в аккаунт. */}
         <Route path="/guest/:code" element={<GuestPage />} />
         {/* Справка — открытая: ссылку на статью можно отправить тому, кто ещё не вошёл. */}

@@ -56,6 +56,13 @@ describe("return after login", () => {
     expect(pathAfterLogin()).toBe("/");
   });
 
+  it("remembers the AI connector consent page too", () => {
+    rememberReturn("/oauth/agent" + query(), "ChatGPT");
+    expect(pathAfterLogin()).toBe("/oauth/agent" + query());
+    rememberReturn("/oauth/agentx" + query(), "x");
+    expect(pendingReturn()?.name).toBe("ChatGPT");
+  });
+
   it("ignores other or tampered addresses", () => {
     rememberReturn("/settings", "Padma");
     expect(pendingReturn()).toBeNull();

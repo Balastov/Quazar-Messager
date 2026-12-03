@@ -24,13 +24,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import auth_log, inbox
 from app.core.device_sessions import cutoff
-from app.models.agent import AgentCode, AgentGrant
+from app.models.agent import AgentClient, AgentCode, AgentGrant
 from app.models.star import Star, StarMember
 from app.models.user import User
 
 CODE_TTL = timedelta(minutes=10)
 AGENT_IDLE_DAYS = 90
 TOKEN_PREFIX = "qza"
+REFRESH_PREFIX = "qzr"
 CODE_PREFIX = "QZA"
 # Crockford base32: без I, L, O, U — их не спутать при переписывании.
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -128,7 +129,8 @@ async def exchange(db: AsyncSession, code: str, name: str | None, ip: str) -> tu
     normalized = normalize_code(code)
     row = (await db.execute(
         update(AgentCode)
-        .where(AgentCode.code_hash == digest(normalized), AgentCode.used_at.is_(None), AgentCode.expires_at > now())
+        .where(AgentCode.code_hash == digest(normalized), AgentCode.used_at.is_(None), AgentCode.expires_at > now(),
+               AgentCode.client_id.is_(None))
         .values(used_at=now())
         .returning(AgentCode.user_id, AgentCode.scopes, AgentCode.star_ids)
     )).first() if normalized else None
@@ -142,19 +144,36 @@ async def exchange(db: AsyncSession, code: str, name: str | None, ip: str) -> tu
     if not user or user.blocked_at:
         await db.rollback()
         raise HTTPException(status_code=401, detail="Аккаунт недоступен")
+    grant, key, _ = await issue(db, user_id, name, scopes, star_ids)
+    return grant, key
+
+
+async def issue(db: AsyncSession, user_id: str, name: str | None, scopes: list[str], star_ids: list[str],
+                client_id: str | None = None, via: str | None = None) -> tuple[AgentGrant, str, str | None]:
+    """Новое подключение: ключ (и refresh-токен — для коннектора), запись в журнал входов и в «Активность»."""
     label = " ".join((name or "").split())[:48] or "ИИ-агент"
     secret = secrets.token_urlsafe(32)
+    refresh = secrets.token_urlsafe(32) if client_id else None
     grant = AgentGrant(user_id=user_id, name=label, token_hash=digest(secret), scopes=scopes, star_ids=star_ids,
-                       created_at=now(), expires_at=now() + timedelta(days=AGENT_IDLE_DAYS))
+                       created_at=now(), expires_at=now() + timedelta(days=AGENT_IDLE_DAYS), client_id=client_id,
+                       refresh_hash=digest(refresh) if refresh else None)
     db.add(grant)
     await db.commit()
     names = [s.name for s in await work_stars(db, user_id) if s.id in set(star_ids)]
+    how = f" (коннектор, {via})" if via else ""
     await auth_log.record(db, "agent", user_id=user_id, reason="connected",
-                          detail=f"«{label}», Звёзды: {', '.join(names) or '—'}; права: {', '.join(scopes)}")
+                          detail=f"«{label}»{how}, Звёзды: {', '.join(names) or '—'}; права: {', '.join(scopes)}")
     await inbox.notify(db, [user_id], "agent_connected", f"Подключён ИИ-агент «{label}»",
                        f"Звёзды: {', '.join(names) or '—'}. Не вы подключали? Отключите: Настройки → ИИ-агенты.",
                        {"grant_id": grant.id})
-    return grant, f"{TOKEN_PREFIX}.{grant.id}.{secret}"
+    return grant, f"{TOKEN_PREFIX}.{grant.id}.{secret}", f"{REFRESH_PREFIX}.{grant.id}.{refresh}" if refresh else None
+
+
+def alive(grant: AgentGrant, user: User | None, moment: datetime) -> bool:
+    """Подключение действует: не отозвано, не истекло, человек не заблокирован и не «вышел везде» после него."""
+    edge = cutoff(user) if user else None
+    return not (grant.revoked_at or grant.expires_at <= moment or not user or user.blocked_at
+                or (edge is not None and edge > grant.created_at))
 
 
 async def authenticate(db: AsyncSession, authorization: str | None) -> tuple[AgentGrant, User]:
@@ -170,9 +189,7 @@ async def authenticate(db: AsyncSession, authorization: str | None) -> tuple[Age
         raise denied
     moment = now()
     user = await db.get(User, grant.user_id)
-    edge = cutoff(user) if user else None
-    if (grant.revoked_at or grant.expires_at <= moment or not user or user.blocked_at
-            or (edge is not None and edge > grant.created_at)):
+    if not alive(grant, user, moment):
         raise denied
     if not grant.last_used_at or grant.last_used_at < moment - timedelta(minutes=1):
         grant.last_used_at = moment
@@ -203,7 +220,7 @@ async def revoke(db: AsyncSession, user_id: str, grant_id: str) -> AgentGrant:
 
 async def cleanup(db: AsyncSession) -> int:
     """Планировщик: старые коды и давно отключённые агенты — из базы. Раз в час."""
-    from sqlalchemy import delete
+    from sqlalchemy import delete, exists, func
 
     global _last_cleanup
     if time.monotonic() - _last_cleanup < 3600:
@@ -211,10 +228,16 @@ async def cleanup(db: AsyncSession) -> int:
     _last_cleanup = time.monotonic()
     gone = now() - timedelta(days=1)
     codes = await db.execute(delete(AgentCode).where(AgentCode.expires_at < gone))
+    # Коннекторы, которые зарегистрировались, но 30 дней ни разу не подключались (или давно не подключались).
+    idle = now() - timedelta(days=30)
+    clients = await db.execute(delete(AgentClient).where(
+        func.coalesce(AgentClient.last_used_at, AgentClient.created_at) < idle,
+        ~exists().where(AgentGrant.client_id == AgentClient.id, AgentGrant.revoked_at.is_(None),
+                        AgentGrant.expires_at > now())))
     grants = await db.execute(delete(AgentGrant).where(
         (AgentGrant.revoked_at < now() - timedelta(days=30)) | (AgentGrant.expires_at < now() - timedelta(days=30))))
     await db.commit()
-    return codes.rowcount + grants.rowcount
+    return codes.rowcount + grants.rowcount + clients.rowcount
 
 
 def reset_for_tests() -> None:

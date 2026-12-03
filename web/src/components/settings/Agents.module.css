@@ -96,3 +96,14 @@
   color: var(--qz-text-strong);
   font-size: calc(15px * var(--qz-text-scale));
 }
+
+.steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--qz-text);
+  font-size: calc(13.5px * var(--qz-text-scale));
+  line-height: 1.5;
+}

@@ -97,6 +97,8 @@ class GrantOut(BaseModel):
     stars: list[StarOption]
     created_at: datetime
     last_used_at: datetime | None
+    # Подключён как коннектор MCP (ChatGPT, Claude — по OAuth), а не по промпту.
+    connector: bool = False
 
 
 @router.get("", response_model=list[GrantOut])
@@ -110,6 +112,7 @@ async def list_grants(current_user: CurrentUser, db: Db):
     names = {s.id: s.name for s in (await db.execute(
         select(Star).where(Star.id.in_({sid for g in rows for sid in g.star_ids})))).scalars()} if rows else {}
     return [GrantOut(id=g.id, name=g.name, scopes=g.scopes, created_at=g.created_at, last_used_at=g.last_used_at,
+                     connector=g.client_id is not None,
                      stars=[StarOption(id=sid, name=names[sid]) for sid in g.star_ids if sid in names]) for g in rows]
 
 

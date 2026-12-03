@@ -4,7 +4,7 @@ from app.models.connection_check import ConnectionCheck
 from app.models.news import NewsDelivery, NewsInbox, NewsNotice, NewsRelease
 from app.models.room_activity import RoomActivity, RoomVideo
 from app.models.room_visit import RoomVisit
-from app.models.agent import AgentCode, AgentGrant
+from app.models.agent import AgentClient, AgentCode, AgentGrant
 from app.models.message import (
     HiddenMessage,
     Message,
@@ -69,6 +69,7 @@ __all__ = [
     "RoomActivity",
     "RoomVisit",
     "AgentCode",
+    "AgentClient",
     "AgentGrant",
     "RoomVideo",
     "User",

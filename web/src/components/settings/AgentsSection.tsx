@@ -4,7 +4,7 @@ import { publicOrigin } from "../../platform/desktop";
 import { useStarsStore } from "../../store/stars";
 import { formatWhen } from "../../chat/when";
 import { apiError } from "../constellation/rules";
-import { agentPrompt, timeLeft } from "./agentPrompt";
+import { agentPrompt, mcpServerUrl, timeLeft } from "./agentPrompt";
 import s from "../SettingsView.module.css";
 import a from "./Agents.module.css";
 
@@ -21,6 +21,7 @@ export default function AgentsSection() {
   const [code, setCode] = useState<{ code: string; expires_at: string } | null>(null);
   const [now, setNow] = useState(Date.now());
   const [copied, setCopied] = useState(false);
+  const [serverCopied, setServerCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Кто был подключён, когда выдали код: новый в списке — значит, агент обменял код.
@@ -98,15 +99,48 @@ export default function AgentsSection() {
     void reload();
   };
   const label = (id: string) => scopes.find((x) => x.id === id)?.label ?? id;
+  const server = mcpServerUrl(publicOrigin());
+  const copyServer = async () => {
+    try {
+      await navigator.clipboard.writeText(server);
+      setServerCopied(true);
+    } catch {
+      window.prompt("Адрес сервера Quazar", server);
+    }
+  };
 
   return (
     <>
-      <section className={s.card} data-tour="agents-intro">
-        <h3 className={s.sectionTitle}>Подключить ИИ-агента</h3>
+      <section className={s.card} data-tour="agents-connector">
+        <h3 className={s.sectionTitle}>ChatGPT и Claude: коннектор</h3>
         <p className={s.hint}>
-          Claude, ChatGPT или свой агент сможет от вашего имени бронировать переговорные, звать людей, вести задачи и
-          подводить итоги встреч в рабочих Звёздах. Отправьте ему промпт — он подключится сам. Личные чаты, контакты
-          и настройки аккаунта агенту недоступны.
+          В обычном чате ChatGPT и Claude сами запросы не отправляют — подключите Quazar к ним как коннектор
+          (MCP-сервер). Вот его адрес:
+        </p>
+        <pre className={a.prompt}>{server}</pre>
+        <div className={s.rowBtns}>
+          <button type="button" className={s.secondary} onClick={() => void copyServer()}>
+            {serverCopied ? "Адрес скопирован" : "Скопировать адрес"}
+          </button>
+        </div>
+        <ul className={a.steps}>
+          <li><b>ChatGPT:</b> Настройки → «Приложения и коннекторы» → «Дополнительно» — включите режим разработчика,
+            затем «Создать»: название Quazar, этот адрес, вход OAuth.</li>
+          <li><b>Claude:</b> Настройки → «Коннекторы» → «Добавить свой коннектор»: название Quazar и этот адрес.</li>
+        </ul>
+        <p className={s.hint}>
+          Приложение откроет страницу Quazar «Разрешить» — там вы выберете рабочие Звёзды и права. Подключённый
+          коннектор появится в списке ниже. Свои коннекторы доступны не на всех тарифах ChatGPT и Claude.
+        </p>
+      </section>
+
+      <section className={s.card} data-tour="agents-intro">
+        <h3 className={s.sectionTitle}>Подключить агента по промпту</h3>
+        <p className={s.hint}>
+          Для агентов, которые сами отправляют запросы в интернет: Claude Code, Codex, режим агента ChatGPT, свой
+          скрипт. Агент сможет от вашего имени бронировать переговорные, звать людей, вести задачи и подводить итоги
+          встреч в рабочих Звёздах. Отправьте ему промпт — он подключится сам. Личные чаты, контакты и настройки
+          аккаунта агенту недоступны.
         </p>
         {stars && stars.length === 0 && (
           <p className={s.hint}>Агента можно пустить только в рабочие Звёзды, а вы пока не состоите ни в одной.</p>
@@ -172,7 +206,7 @@ export default function AgentsSection() {
         {grants.map((grant) => (
           <div key={grant.id} className={a.grant}>
             <div className={a.grantMain}>
-              <span className={a.grantName}>🤖 {grant.name}</span>
+              <span className={a.grantName}>🤖 {grant.name}{grant.connector ? " · коннектор" : ""}</span>
               <span className={s.hint}>
                 {grant.stars.map((x) => x.name).join(", ")} · подключён {formatWhen(grant.created_at)}
                 {grant.last_used_at ? ` · последний раз действовал ${formatWhen(grant.last_used_at)}` : " · ещё ничего не делал"}

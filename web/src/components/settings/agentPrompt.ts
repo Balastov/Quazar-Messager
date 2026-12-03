@@ -18,3 +18,8 @@ export function timeLeft(expiresAt: string, now = Date.now()): string {
   const total = Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 1000));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
+
+/** Адрес MCP-сервера Quazar для коннектора ChatGPT или Claude. */
+export function mcpServerUrl(origin: string): string {
+  return `${origin.replace(/\/$/, "")}/api/mcp`;
+}

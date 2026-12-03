@@ -1,6 +1,7 @@
 # ИИ-агенты в рабочих Звёздах
 
-Человек подключает своего ИИ-агента (Claude, ChatGPT, свой) по промпту — как «Синк» в Битриксе.
+Человек подключает своего ИИ-агента (Claude, ChatGPT, свой) по промпту — как «Синк» в Битриксе — или
+подключает Quazar к ChatGPT и Claude как коннектор MCP.
 Агент действует **от имени человека**: с его правами в Звезде, только в выбранных рабочих Звёздах и
 только с выбранными правами. Код — `backend/app/core/agents.py`, API — `backend/app/api/agents.py`,
 интерфейс — Настройки → «ИИ-агенты» (`web/src/components/settings/AgentsSection.tsx`).
@@ -13,6 +14,32 @@
    `qza.<id>.<secret>`. Код одноразовый; с одного адреса — не больше 10 неудачных обменов за 10 минут.
 3. Дальше — `GET /api/agent/v1/me` с `Authorization: Bearer <ключ>`: ответ сам объясняет агенту, что ему можно
    и как (список действий зависит от выданных прав).
+
+## Коннектор MCP (ChatGPT, Claude)
+
+В обычном чате ChatGPT и Claude сами HTTP-запросы не отправляют, поэтому промпт им не подходит. Для них
+Quazar — удалённый MCP-сервер `https://quazar-msg.ru/api/mcp` (`backend/app/api/agent_mcp.py`) со входом
+по OAuth 2.1 (`backend/app/core/agent_oauth.py`):
+
+1. Без ключа `/api/mcp` отвечает 401 с `WWW-Authenticate: Bearer resource_metadata=…` (RFC 9728). Метаданные —
+   `/.well-known/oauth-protected-resource/api/mcp` и `/.well-known/oauth-authorization-server` (RFC 8414);
+   в корень сайта их пропускает nginx веб-контейнера (`web/nginx.spa.conf`).
+2. Приложение регистрируется само: `POST /api/mcp/oauth/register` (RFC 7591, только публичные клиенты,
+   адреса возврата — https или http://localhost; 20 регистраций в час с адреса). Регистрация ничего не
+   разрешает; без подключений приложение удаляется через 30 дней.
+3. Человек на странице `/oauth/agent` (`web/src/pages/AgentAuthorizePage.tsx`) видит имя приложения и адрес
+   возврата, выбирает Звёзды и права и нажимает «Разрешить». Код живёт 2 минуты, PKCE S256 обязателен;
+   неверный `code_verifier` сжигает код.
+4. `POST /api/mcp/oauth/token` выдаёт тот же ключ `qza.…`, что и обмен кода из промпта, и refresh-токен
+   `qzr.…`. Refresh меняет обе части сразу, старые перестают действовать. Подключение видно в Настройках с
+   пометкой «коннектор» и отключается так же.
+
+MCP — Streamable HTTP без сессий: JSON-RPC в POST, ответ `application/json`; `initialize`, `ping`,
+`tools/list` (только разрешённые инструменты), `tools/call`. Инструменты повторяют API агента: `whoami`,
+`get_star`, `list_bookings`, `book_room`, `cancel_booking`, `invite_to_room`, `create_guest_link`,
+`read_messages`, `post_message`, `list_tasks`, `create_task`, `update_task`, `list_meetings`,
+`get_meeting_recap`, `save_meeting_recap` — и вызывают те же функции `app/api/agents.py`. Отказ обработчика —
+результат с `isError` и причиной.
 
 ## Права (SCOPES)
 

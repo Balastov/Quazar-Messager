@@ -23,7 +23,6 @@ ssl_preread (nginx 1.18 в Ubuntu 22.04) — haproxy из пакетов Ubuntu 
 from __future__ import annotations
 
 import argparse
-import glob
 import os
 import re
 import shutil
@@ -33,6 +32,7 @@ import struct
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 from pathlib import Path
 
@@ -363,28 +363,44 @@ class Host:
         return files
 
 
+def probe_config(host: Host, stream_body: str) -> str:
+    """Пробный конфиг для `nginx -t`: те же модули, что у живого nginx, и данный блок stream."""
+    main = (host.nginx_dir / "nginx.conf").read_text()
+    loads = "\n".join(re.findall(r"^\s*(?:load_module|include)\s+\S*modules-enabled\S*;|^\s*load_module\s+[^;]+;",
+                                 main, flags=re.M))
+    return f"{loads}\nevents {{}}\nstream {{\n{stream_body}\n}}\n"
+
+
+def nginx_accepts(host: Host, stream_body: str) -> tuple[bool, str]:
+    """Понимает ли этот nginx (с его модулями) такие директивы stream. Ничего не слушает и не меняет."""
+    with tempfile.NamedTemporaryFile("w", suffix=".conf", prefix="quazar-turns-probe-", delete=False) as f:
+        f.write(probe_config(host, stream_body))
+        path = f.name
+    try:
+        done = run(host.nginx + ["-t", "-c", path])
+        out = (done.stderr + done.stdout).strip()
+        # «syntax is ok» — директивы поняты; дальше `nginx -t` ещё пробует занять порт, это нам не важно.
+        return done.returncode == 0 or "syntax is ok" in out, out
+    finally:
+        os.unlink(path)
+
+
 def check_modules(host: Host) -> tuple[str | None, str]:
-    """(проблема или None, кто делит 443: "nginx" | "haproxy")."""
-    info = run(host.nginx + ["-V"])
-    flags = info.stderr + info.stdout
+    """(проблема или None, кто делит 443: "nginx" | "haproxy"). Спрашиваем сам nginx через `nginx -t`
+    на пробном конфиге: в Ubuntu stream — отдельный пакет, и в `nginx -V` его может не быть."""
+    ok, err = nginx_accepts(host, "    ssl_protocols TLSv1.2 TLSv1.3;")
+    if not ok:
+        return ("nginx не понимает stream с TLS (нужен для TURN): sudo apt install libnginx-mod-stream\n"
+                f"    nginx -t: {err}"), "nginx"
+    preread, _ = nginx_accepts(host, "    server {\n        listen 127.0.0.1:9;\n        ssl_preread on;\n"
+                                     "        proxy_pass 127.0.0.1:9;\n    }")
     choice = host.args.splitter
     if choice == "auto":
-        choice = "nginx" if "--with-stream_ssl_preread_module" in flags else "haproxy"
-    if choice == "nginx" and "--with-stream_ssl_preread_module" not in flags:
-        return "nginx собран без stream_ssl_preread — запустите с --splitter haproxy", choice
-    if choice == "haproxy":
-        if not shutil.which(host.args.haproxy_cmd) or not host.haproxy_cfg.exists():
-            return "nginx без ssl_preread, 443 будет делить haproxy: sudo apt install haproxy", choice
-    if "--with-stream=dynamic" in flags:
-        loaded = any("ngx_stream_module" in Path(f).read_text(errors="ignore")
-                     for f in glob.glob(str(host.nginx_dir / "modules-enabled" / "*")))
-        main = (host.nginx_dir / "nginx.conf").read_text()
-        if not loaded and "ngx_stream_module" not in main:
-            return "модуль stream не подключён: sudo apt install libnginx-mod-stream", choice
-    elif "--with-stream" not in flags:
-        return "nginx собран без модуля stream", choice
-    if "--with-stream_ssl_module" not in flags:
-        return "nginx собран без stream_ssl — TLS для TURN снять нечем", choice
+        choice = "nginx" if preread else "haproxy"
+    if choice == "nginx" and not preread:
+        return "nginx без ssl_preread — запустите с --splitter haproxy", choice
+    if choice == "haproxy" and (not shutil.which(host.args.haproxy_cmd) or not host.haproxy_cfg.exists()):
+        return "nginx без ssl_preread, 443 будет делить haproxy: sudo apt install haproxy", choice
     return None, choice
 
 

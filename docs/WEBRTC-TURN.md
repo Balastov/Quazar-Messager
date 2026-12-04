@@ -81,8 +81,10 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d backend
 обычный HTTPS и проходит почти везде; браузер сам выберет его, если UDP не прошёл.
 
 Как устроено: 443 на общем хосте занят сайтами (Quazar, Padma, mispring), поэтому на 443 сначала читаем
-имя сервера из TLS-приветствия, сам TLS не трогая. Делит **haproxy** из пакетов Ubuntu: nginx 1.18 в
-Ubuntu 22.04 собран без `ssl_preread` (скрипт выбирает сам; с более новым nginx делит nginx `stream`):
+имя сервера из TLS-приветствия, сам TLS не трогая. Делит nginx (`stream` + `ssl_preread`; в Ubuntu 22.04
+модуль приходит пакетом `libnginx-mod-stream`, в `nginx -V` его не видно — скрипт спрашивает сам nginx
+через `nginx -t`). Если nginx `ssl_preread` не понимает, скрипт отдаёт 443 haproxy (`sudo apt install haproxy`).
+На quazar-msg.ru с 4 декабря 2026 делит nginx:
 
 | Имя (SNI) | Куда |
 |-----------|------|
@@ -97,8 +99,7 @@ Ubuntu 22.04 собран без `ssl_preread` (скрипт выбирает с
 Однократно:
 
 1. DNS: A-запись `turn.quazar-msg.ru` → тот же IP, что у `quazar-msg.ru`.
-2. Пакеты: `sudo apt install libnginx-mod-stream haproxy` (stream — для TLS-части TURN в nginx,
-   haproxy — делит 443 по имени).
+2. Пакет: `sudo apt install libnginx-mod-stream` (haproxy нужен, только если скрипт попросит).
 3. На сервере:
    ```bash
    cd /opt/quazar

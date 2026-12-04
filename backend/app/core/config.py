@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     CLOUDFLARE_ASR_MODEL: str = "@cf/openai/whisper-large-v3-turbo"
     TRANSCRIPTION_USER_MINUTES_PER_DAY: int = 100
     TRANSCRIPTION_TOTAL_MINUTES_PER_DAY: int = 180
+    # Черновики итогов встреч по расшифровке (Cloudflare Workers AI, тот же аккаунт, что и ASR).
+    CLOUDFLARE_RECAP_MODEL: str = "@cf/openai/gpt-oss-120b"
+    RECAP_DRAFTS_PER_DAY: int = 40
     RECORDING_TRACKS_ENABLED: bool = False
     RECORDING_TRACKS_BIN: str = "quazar-track-recorder"
     RECORDING_TRACKS_TOOLS: str = "/opt/quazar-track-recorder"

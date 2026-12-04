@@ -12,7 +12,7 @@ from sqlalchemy import text
 from app.core.avatars import avatars_dir
 from app.core.backgrounds import backgrounds_dir
 from app.core.star_assets import stars_media_dir
-from app.core import attachments, news, recording_tracks, recording_transcription, scheduler, support, voice
+from app.core import attachments, news, recap_drafts, recording_tracks, recording_transcription, scheduler, support, voice
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, Base, engine
 from app.core.legacy_usernames import migrate_legacy_usernames
@@ -445,7 +445,9 @@ async def lifespan(app: FastAPI):
     app.state.scheduler = asyncio.create_task(scheduler.run_forever(AsyncSessionLocal))
     app.state.recording_transcription = asyncio.create_task(recording_transcription.run_forever(AsyncSessionLocal))
     app.state.recording_tracks = asyncio.create_task(recording_tracks.run_forever(AsyncSessionLocal))
+    app.state.recap_drafts = asyncio.create_task(recap_drafts.run_forever(AsyncSessionLocal))
     yield
+    app.state.recap_drafts.cancel()
     app.state.recording_tracks.cancel()
     try:
         await app.state.recording_tracks

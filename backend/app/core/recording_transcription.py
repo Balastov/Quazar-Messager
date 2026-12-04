@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core import recordings, star_files, transcription
+from app.core import recap_drafts, recordings, star_files, transcription
 from app.core.config import settings
 from app.models.recording import RoomRecording
 from app.models.transcription import RecordingTranscript, TranscriptionUsage
@@ -109,6 +109,7 @@ async def process(factory: async_sessionmaker, recording_id: str) -> None:
             if job.total_seconds > 0 and job.processed_seconds >= job.total_seconds:
                 job.status, job.error = "ready", None
                 await db.commit()
+                await recap_drafts.enqueue(db, recording_id, job.requested_by, "mixed")
                 return
             # Не тратим CPU на повторную подготовку многочасового звука при исчерпанном бюджете.
             for bucket, minutes, max_requests in (
@@ -148,6 +149,8 @@ async def process(factory: async_sessionmaker, recording_id: str) -> None:
                     if start >= total:
                         job.status, job.error = "ready", None
                         await db.commit()
+                        # Расшифровка готова — следом ИИ готовит черновик итогов (от имени того же человека).
+                        await recap_drafts.enqueue(db, recording_id, job.requested_by, "mixed")
                         return
                 seconds = min(CHUNK_SECONDS, total - start)
                 audio = await _prepare(audio_chunk, normalized, chunk, start, seconds)

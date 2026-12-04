@@ -10,6 +10,7 @@ import Dialog from "./Dialog";
 import { apiError } from "./rules";
 import { useStarDisplayName } from "./StarProfiles";
 import { TASK_STATUS, taskDate } from "./StarTasksView";
+import RecapAiDraft from "./RecapAiDraft";
 import s from "./Constellation.module.css";
 import r from "./MeetingRecapDialog.module.css";
 
@@ -110,6 +111,16 @@ function RecapEditor({
   const publishedChannel = detail.channels.find((channel) => channel.id === saved?.published_channel_id);
   const synced = hasPublication && !dirty && saved?.published_version === saved?.version;
 
+  const linkedCount = draft.actions.filter((action) => action.task_id).length;
+  const replaceWarning = !saved && !dirty ? null : linkedCount
+    ? "Поручения, по которым уже созданы задачи, уйдут из итогов, а сами задачи останутся."
+    : "Текущие тема, решения и поручения будут заменены.";
+  const applyAiDraft = (ai: MeetingRecapDraft) => {
+    setDraft({ title: ai.title, decisions: ai.decisions, actions: ai.actions.map((action) => ({ ...action, task_id: null })) });
+    setNotice(null);
+    setError(null);
+  };
+
   const canLeave = () => !busy && (!dirty || window.confirm("Выйти из редактора без сохранения изменений?"));
 
   const accept = (updated: MeetingRecap) => {
@@ -192,6 +203,8 @@ function RecapEditor({
         {new Date(meetingStart).toLocaleString("ru-RU", { dateStyle: "medium", timeStyle: "short" })}
         {" – "}{new Date(meetingEnd).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}
       </p>}
+      {canEdit && !roomId && <RecapAiDraft starId={detail.id} recordingId={recapId} autoApply={!saved && !dirty}
+        replaceWarning={replaceWarning} disabled={busy} onApply={applyAiDraft} />}
       {!canEdit && !saved ? <p className={s.hint}>Итоги встречи пока не сохранены.</p> : (
         <>
           {canEdit ? <>

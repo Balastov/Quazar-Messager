@@ -307,6 +307,10 @@ async def _process(factory: async_sessionmaker, recording_id: str) -> None:
         job.status = "failed" if error else "ready"
         job.error = error
         await db.commit()
+        if not error:
+            # Расшифровка по участникам точнее общей — по ней ИИ готовит черновик итогов.
+            from app.core import recap_drafts
+            await recap_drafts.enqueue(db, recording_id, job.requested_by, "speakers")
 
 
 async def run_next(factory: async_sessionmaker) -> bool:

@@ -22,7 +22,7 @@ from app.models.phone_verification import PhoneVerification
 from app.models.call import Call
 from app.models.push import FcmDevice, PushSubscription
 from app.models.recording import RecordingTracks, RoomRecording
-from app.models.meeting_recap import MeetingRecap
+from app.models.meeting_recap import MeetingRecap, RecapDraft
 from app.models.contact import ContactSync, UserContact
 from app.models.notify import NotifySetting
 from app.models.inbox import InboxNotification
@@ -113,6 +113,7 @@ __all__ = [
     "StarMessageAck",
     "StarTask",
     "MeetingRecap",
+    "RecapDraft",
     "StarThreadSubscription",
     "StarBooking",
     "StarBookingSeries",

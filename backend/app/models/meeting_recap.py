@@ -35,3 +35,19 @@ class RoomMeetingRecap(RecapContent, Base):
     starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class RecapDraft(Base):
+    """Черновик итогов от ИИ по расшифровке записи. Не публикуется сам — человек проверяет и сохраняет."""
+    __tablename__ = "recap_drafts"
+
+    recording_id: Mapped[str] = mapped_column(ForeignKey("room_recordings.id", ondelete="CASCADE"), primary_key=True)
+    # queued | running | ready | failed
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued", index=True)
+    # speakers — расшифровка по участникам (с именами), mixed — общая по звуку.
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    requested_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    content: Mapped[dict | None] = mapped_column(JSON)
+    error: Mapped[str | None] = mapped_column(String(300))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
+

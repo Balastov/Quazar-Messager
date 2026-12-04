@@ -97,3 +97,15 @@
   color: var(--qz-text-muted);
   font-size: calc(12px * var(--qz-text-scale));
 }
+
+.ai {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px dashed var(--qz-border);
+  border-radius: var(--qz-radius-sm);
+}
+
+.ai > p {
+  margin: 0;
+}

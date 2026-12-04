@@ -91,7 +91,8 @@ export default function RecordingTranscript({ starId, recordingId }: { starId: s
     </div>}
     {value.enabled && !processing && value.status !== "ready" && (consent ? <>
       <div className={r.meta}>Звук встречи будет отправлен в Cloudflare. Текст сохранится рядом с записью
-        и будет доступен тем, кто может открыть её звук. Расходуются минуты того, кто запускает обработку.</div>
+        и будет доступен тем, кто может открыть её звук. Расходуются минуты того, кто запускает обработку.
+        По готовому тексту ИИ (тоже в Cloudflare) подготовит черновик итогов встречи.</div>
       <div className={r.actions}>
         <button type="button" className={r.primary} disabled={busy} onClick={() => void start()}>Отправить и расшифровать</button>
         <button type="button" className={r.secondary} onClick={() => setConsent(false)}>Отмена</button>

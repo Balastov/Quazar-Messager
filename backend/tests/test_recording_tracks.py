@@ -11,10 +11,11 @@ import httpx
 from fastapi import HTTPException
 
 from app.api import recordings as recording_api, stars
-from app.core import recording_tracks, recordings, transcription
+from app.core import recap_drafts, recording_tracks, recordings, transcription
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_access_token
+from app.models.meeting_recap import RecapDraft
 from app.models.recording import RecordingTrackChunk, RecordingTracks, RoomRecording
 from app.models.star import StarMessage
 from app.models.transcription import TranscriptionUsage
@@ -150,6 +151,7 @@ class RecordingTracksTest(StarsTestBase):
             mock.patch.object(recording_tracks, "can_transcribe", return_value=True),
             mock.patch.object(recording_tracks, "_tool", tool),
             mock.patch.object(transcription, "transcribe_segments", return_value=[transcription.SpeechSegment(0, 1, "Привет")]),
+            mock.patch.object(recap_drafts, "configured", return_value=True),
         ):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
                 self.assertEqual((await client.get(url, headers=headers("bob"))).status_code, 403)
@@ -163,6 +165,10 @@ class RecordingTracksTest(StarsTestBase):
                 self.assertTrue(await recording_tracks.run_next(self.Session))
                 view = await client.get(url, headers=headers("owner"))
                 self.assertEqual((view.json()["status"], view.json()["text"]), ("ready", "Алиса [00:00:02]: Привет\n"))
+                async with self.Session() as db:
+                    draft = await db.get(RecapDraft, rid)
+                # По расшифровке с именами ИИ готовит черновик итогов.
+                self.assertEqual((draft.status, draft.source, draft.requested_by), ("queued", "speakers", self.users["owner"].id))
                 self.assertEqual(view.headers["Cache-Control"], "no-store")
                 self.assertEqual((await client.get(url, headers=headers("bob"))).status_code, 403)
                 async with self.Session() as db:

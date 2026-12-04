@@ -16,6 +16,7 @@ from app.core import recording_transcription as service, recordings, star_files,
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.models.meeting_recap import RecapDraft
 from app.models.recording import RoomRecording
 from app.models.star import StarChannel, StarFile, StarMessage
 from app.models.transcription import RecordingTranscript, TranscriptionUsage
@@ -118,6 +119,10 @@ class RecordingTranscriptionTest(StarsTestBase):
         saved = response.json()
         self.assertEqual((saved["status"], saved["processed_seconds"], saved["total_seconds"]), ("ready", 601, 601))
         self.assertIn("[00:05:00]", saved["text"])
+        async with self.Session() as db:
+            draft = await db.get(RecapDraft, self.rec.id)
+        # Готовая расшифровка сама ставит черновик итогов от имени того, кто её запросил.
+        self.assertEqual((draft.status, draft.source, draft.requested_by), ("queued", "mixed", self.users["alice"].id))
         self.assertEqual((await self.start()).status_code, 200)
         self.assertFalse(await service.run_next(self.Session))
         self.assertEqual(self.provider.await_count, 3)

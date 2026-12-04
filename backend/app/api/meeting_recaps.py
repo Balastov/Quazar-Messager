@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,10 +12,10 @@ from app.api.stars import (
     _broadcast, _chat, _forbid, _mentions, assert_can_post, assert_clean_text,
     message_activity, prepare_message, publish_star_message, publish_star_message_edit, stage_star_message_edit,
 )
-from app.core import inbox, shares, stars as rules
+from app.core import inbox, recap_drafts, shares, stars as rules
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.models.meeting_recap import MeetingRecap, RoomMeetingRecap
+from app.models.meeting_recap import MeetingRecap, RecapDraft, RoomMeetingRecap
 from app.models.recording import RoomRecording
 from app.models.star import Star, StarBooking, StarChannel, StarMember, StarMessage
 from app.models.star_task import StarTask
@@ -247,6 +247,60 @@ async def save_recap(star_id: str, rec_id: str, body: SaveRecap, current_user: C
     recap.version += 1
     await db.commit()
     return recap
+
+
+class AiDraftContent(BaseModel):
+    title: str
+    decisions: str
+    actions: list[RecapActionOut]
+
+
+class AiDraftView(BaseModel):
+    """Черновик ИИ видит только тот, кто может править итоги: это ещё не итоги, а подсказка."""
+    enabled: bool
+    # Есть готовая расшифровка, по которой можно подготовить черновик.
+    available: bool
+    status: str  # idle | queued | running | ready | failed
+    source: str | None = None
+    draft: AiDraftContent | None = None
+    error: str | None = None
+
+
+async def _ai_draft_view(db: AsyncSession, rec_id: str) -> AiDraftView:
+    draft = await db.get(RecapDraft, rec_id)
+    found = await recap_drafts.transcript_of(db, rec_id)
+    return AiDraftView(
+        enabled=recap_drafts.configured(), available=found is not None,
+        status=draft.status if draft else "idle", source=draft.source if draft else None,
+        # После неудачной повторной попытки прежний черновик остаётся доступен.
+        draft=AiDraftContent.model_validate(draft.content)
+        if draft and draft.status in ("ready", "failed") and draft.content else None,
+        error=draft.error if draft and draft.status == "failed" else None,
+    )
+
+
+@router.get("/draft", response_model=AiDraftView)
+async def get_ai_draft(star_id: str, rec_id: str, current_user: CurrentUser, db: Db):
+    _, _, can_edit, _ = await _context(db, star_id, rec_id, current_user)
+    if not can_edit:
+        raise _forbid("Черновик итогов видит автор записи или модератор")
+    return await _ai_draft_view(db, rec_id)
+
+
+@router.post("/draft", response_model=AiDraftView, status_code=202)
+async def request_ai_draft(star_id: str, rec_id: str, request: Request, current_user: CurrentUser, db: Db):
+    """Подготовить черновик заново — например, для записи, расшифрованной до появления черновиков,
+    или когда появилась расшифровка по участникам."""
+    await _context(db, star_id, rec_id, current_user, edit=True)
+    if not recap_drafts.configured():
+        raise HTTPException(503, "Черновики итогов пока не настроены")
+    if request.headers.get("x-recap-consent") != "cloudflare":
+        raise HTTPException(422, "Подтвердите отправку текста расшифровки в Cloudflare")
+    found = await recap_drafts.transcript_of(db, rec_id)
+    if not found:
+        raise HTTPException(409, "Сначала расшифруйте запись встречи")
+    await recap_drafts.enqueue(db, rec_id, current_user.id, found[0], force=True)
+    return await _ai_draft_view(db, rec_id)
 
 
 @router.post("/actions/{action_id}/task", response_model=RecapOut)

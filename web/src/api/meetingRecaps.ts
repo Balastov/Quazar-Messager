@@ -22,6 +22,16 @@ export interface MeetingRecap extends MeetingRecapDraft {
   published_message_id: string | null;
 }
 
+export interface AiRecapDraft {
+  enabled: boolean;
+  /** Есть готовая расшифровка, по которой ИИ может подготовить черновик. */
+  available: boolean;
+  status: "idle" | "queued" | "running" | "ready" | "failed";
+  source: "speakers" | "mixed" | null;
+  draft: MeetingRecapDraft | null;
+  error: string | null;
+}
+
 interface MeetingRecapView {
   can_edit: boolean;
   recap: MeetingRecap | null;
@@ -66,6 +76,11 @@ export const meetingRecapsApi = {
     }).then((response) => response.data),
   createTask: (starId: string, recapId: string, actionId: string, version: number, roomId?: string) =>
     http.post<MeetingRecap>(`${base(starId, recapId, roomId)}/actions/${actionId}/task`, { version }).then((response) => response.data),
+  aiDraft: (starId: string, recordingId: string) =>
+    http.get<AiRecapDraft>(`${base(starId, recordingId)}/draft`).then((response) => response.data),
+  requestAiDraft: (starId: string, recordingId: string) =>
+    http.post<AiRecapDraft>(`${base(starId, recordingId)}/draft`, null,
+      { headers: { "X-Recap-Consent": "cloudflare" } }).then((response) => response.data),
   publish: (starId: string, recapId: string, channelId: string, version: number, roomId?: string) =>
     http.post<MeetingRecap>(`${base(starId, recapId, roomId)}/publish`, { channel_id: channelId, version }).then((response) => response.data),
 };

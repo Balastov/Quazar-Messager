@@ -80,22 +80,25 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d backend
 Зачем: UDP и порт 3478 режут VPN, корпоративные и часть мобильных сетей. TLS на 443 выглядит как
 обычный HTTPS и проходит почти везде; браузер сам выберет его, если UDP не прошёл.
 
-Как устроено: 443 на общем хосте занят сайтами (Quazar, Padma, mispring), поэтому системный nginx на 443
-сначала читает имя сервера из TLS-приветствия (модуль `stream`, `ssl_preread`), сам TLS не трогая:
+Как устроено: 443 на общем хосте занят сайтами (Quazar, Padma, mispring), поэтому на 443 сначала читаем
+имя сервера из TLS-приветствия, сам TLS не трогая. Делит **haproxy** из пакетов Ubuntu: nginx 1.18 в
+Ubuntu 22.04 собран без `ssl_preread` (скрипт выбирает сам; с более новым nginx делит nginx `stream`):
 
 | Имя (SNI) | Куда |
 |-----------|------|
 | `turn.quazar-msg.ru` | `127.0.0.1:5349` — nginx снимает TLS и отдаёт coturn обычный TCP на `:3478` |
 | всё остальное | `127.0.0.1:8443` — те же сайты; адрес клиента приходит PROXY-протоколом (`real_ip_header proxy_protocol`), в логах и `X-Real-IP` он прежний |
 
-Всё делает `deploy/scripts/enable-turns-443.py` (копия `/etc/nginx` в `/root/nginx-before-turns-*.tgz`,
+Всё делает `deploy/scripts/enable-turns-443.py` (копия `/etc/nginx` в `/root/nginx-before-turns-*.tgz`
+и `haproxy.cfg` рядом, свой блок в `haproxy.cfg` между `# BEGIN/END quazar-turns`,
 `nginx -t`, проверка каждого сайта и coturn после перезапуска; сайт не открылся — сам возвращает прежний nginx).
 Повторный запуск безопасен. `remote-deploy.sh` и `ensure-www-redirect-nginx.py` понимают сайт и на 443, и на 8443.
 
 Однократно:
 
 1. DNS: A-запись `turn.quazar-msg.ru` → тот же IP, что у `quazar-msg.ru`.
-2. Модуль stream (в Ubuntu — отдельный пакет): `sudo apt install libnginx-mod-stream`.
+2. Пакеты: `sudo apt install libnginx-mod-stream haproxy` (stream — для TLS-части TURN в nginx,
+   haproxy — делит 443 по имени).
 3. На сервере:
    ```bash
    cd /opt/quazar
@@ -104,7 +107,8 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d backend
    ```
    Скрипт сам выпустит сертификат `turn.quazar-msg.ru` (certbot, HTTP-01; продление перезагружает nginx)
    и допишет `turns:turn.quazar-msg.ru:443?transport=tcp` в `WEBRTC_TURN_URLS`.
-4. Откат: `sudo python3 deploy/scripts/enable-turns-443.py --rollback`, затем убрать `turns:…` из
+4. Откат: `sudo python3 deploy/scripts/enable-turns-443.py --rollback` (останавливает haproxy, возвращает
+   его конфиг и nginx на 443), затем убрать `turns:…` из
    `WEBRTC_TURN_URLS` и перезапустить backend.
 
 Проверка: в `GET /api/calls/ice-servers` есть `turns:turn.quazar-msg.ru:443?transport=tcp`; в

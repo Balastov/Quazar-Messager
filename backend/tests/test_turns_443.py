@@ -73,6 +73,32 @@ class RewriteListens(unittest.TestCase):
         self.assertIn("proxy_pass 127.0.0.1:3478;", conf)
 
 
+class HaproxySplit(unittest.TestCase):
+    UBUNTU_CFG = "global\n\tdaemon\n\ndefaults\n\tmode\thttp\n\toption\thttplog\n"
+
+    def test_block_routes_by_sni_with_proxy_protocol(self):
+        block = turns.haproxy_block("turn.quazar-msg.ru", 443, "127.0.0.1:8443", 5349, v6=True)
+        self.assertIn("bind :443\n    bind :::443 v6only", block)
+        self.assertIn("use_backend quazar_turn if { req_ssl_sni -i turn.quazar-msg.ru }", block)
+        self.assertIn("server nginx 127.0.0.1:8443 send-proxy", block)
+        self.assertIn("server nginx_turn 127.0.0.1:5349 send-proxy", block)
+        self.assertIn("bind :443\n", turns.haproxy_block("t.ru", 443, "127.0.0.1:8443", 5349, v6=False))
+
+    def test_block_is_added_once_and_removable(self):
+        block = turns.haproxy_block("turn.quazar-msg.ru", 443, "127.0.0.1:8443", 5349, v6=False)
+        once = turns.with_haproxy_block(self.UBUNTU_CFG, block)
+        self.assertTrue(once.startswith(self.UBUNTU_CFG))
+        self.assertEqual(turns.with_haproxy_block(once, block), once)
+        self.assertEqual(turns.with_haproxy_block(once, "").strip(), self.UBUNTU_CFG.strip())
+
+    def test_nginx_keeps_only_turn_tls_when_haproxy_splits(self):
+        conf = turns.stream_conf("turn.quazar-msg.ru", "/le/turn", "127.0.0.1:8443", 5349, "127.0.0.1:3478",
+                                 v6=True, split=False)
+        self.assertNotIn("ssl_preread", conf)
+        self.assertNotIn("listen 443", conf)
+        self.assertIn("listen 127.0.0.1:5349 ssl proxy_protocol;", conf)
+
+
 class TurnsUrl(unittest.TestCase):
     def test_appends_once_and_keeps_other_lines(self):
         with tempfile.TemporaryDirectory() as tmp:

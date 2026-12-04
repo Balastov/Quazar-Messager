@@ -4,8 +4,9 @@
 Зачем: UDP и порт 3478 режут VPN, корпоративные и некоторые мобильные сети, а 443 с TLS выглядит
 как обычный HTTPS и проходит почти везде.
 
-Как: 443 занимают сайты (Quazar, Padma, mispring), поэтому nginx на 443 сначала читает имя сервера
-из TLS-приветствия (stream + ssl_preread, сам TLS не трогает):
+Как: 443 занимают сайты (Quazar, Padma, mispring), поэтому на 443 сначала читаем имя сервера из
+TLS-приветствия, сам TLS не трогая. Это делает nginx (stream + ssl_preread), а если nginx собран без
+ssl_preread (nginx 1.18 в Ubuntu 22.04) — haproxy из пакетов Ubuntu (sudo apt install haproxy):
   turn.quazar-msg.ru → 127.0.0.1:5349 — nginx снимает TLS сертификатом turn.… и шлёт TCP в coturn :3478;
   всё остальное      → 127.0.0.1:8443 — те же сайты, что раньше; адрес клиента передаётся PROXY-протоколом
                         и восстанавливается (real_ip_header proxy_protocol), логи и X-Real-IP прежние.
@@ -123,10 +124,15 @@ def active_443(text: str, port: int = 443) -> list[str]:
     return found
 
 
-def stream_conf(domain: str, cert_dir: str, backend: str, tls_port: int, coturn: str, v6: bool, port: int = 443) -> str:
+def stream_conf(domain: str, cert_dir: str, backend: str, tls_port: int, coturn: str, v6: bool, port: int = 443,
+                split: bool = True) -> str:
+    """split — делит 443 сам nginx (ssl_preread); иначе делит haproxy, а здесь только TLS-часть TURN."""
     v6_line = f"    listen [::]:{port};\n" if v6 else ""
-    return f"""# {MARK}: сгенерировано deploy/scripts/enable-turns-443.py — не правьте руками.
-# TLS на {port} делим по имени сервера (SNI): {domain} → coturn, остальное → сайты.
+    head = f"""# {MARK}: сгенерировано deploy/scripts/enable-turns-443.py — не правьте руками.
+"""
+    if not split:
+        return head + f"# TLS на {port} делит по имени сервера haproxy ({MARK} в haproxy.cfg).\n" + _turn_tls(domain, cert_dir, tls_port, coturn)
+    return head + f"""# TLS на {port} делим по имени сервера (SNI): {domain} → coturn, остальное → сайты.
 map $ssl_preread_server_name $quazar_443_upstream {{
     {domain}  127.0.0.1:{tls_port};
     default  {backend};
@@ -142,7 +148,11 @@ server {{
     # Сквозное соединение: WebSocket и долгие загрузки держит HTTP-уровень, здесь не обрываем.
     proxy_timeout 24h;
 }}
+""" + _turn_tls(domain, cert_dir, tls_port, coturn)
 
+
+def _turn_tls(domain: str, cert_dir: str, tls_port: int, coturn: str) -> str:
+    return f"""
 # TURN по TLS: снимаем TLS и отдаём coturn обычный TCP (TURN over TCP на {coturn}).
 server {{
     listen 127.0.0.1:{tls_port} ssl proxy_protocol;
@@ -162,6 +172,51 @@ REALIP_CONF = f"""# {MARK}: адрес клиента приходит от stre
 set_real_ip_from 127.0.0.1;
 real_ip_header proxy_protocol;
 """
+
+HAPROXY_BEGIN = f"# BEGIN {MARK}"
+HAPROXY_END = f"# END {MARK}"
+
+
+def haproxy_block(domain: str, port: int, backend: str, tls_port: int, v6: bool) -> str:
+    """TCP на 443: по имени сервера из TLS-приветствия — в TLS-часть TURN или в сайты nginx.
+    Адрес клиента передаём PROXY-протоколом (send-proxy) — nginx его ждёт на обоих адресах."""
+    # IPv4 и IPv6 — разными сокетами: общий (v4v6) отдал бы IPv4-адрес как ::ffff:1.2.3.4 в логи и приложения.
+    bind = f"bind :{port}\n    bind :::{port} v6only" if v6 else f"bind :{port}"
+    return f"""{HAPROXY_BEGIN}: сгенерировано deploy/scripts/enable-turns-443.py — не правьте руками.
+frontend quazar_tls_{port}
+    {bind}
+    mode tcp
+    option tcplog
+    # Сквозное соединение: WebSocket и долгие загрузки держит nginx, здесь не обрываем.
+    timeout client 24h
+    tcp-request inspect-delay 5s
+    tcp-request content accept if {{ req_ssl_hello_type 1 }}
+    use_backend quazar_turn if {{ req_ssl_sni -i {domain} }}
+    default_backend quazar_sites
+
+backend quazar_sites
+    mode tcp
+    timeout connect 5s
+    timeout server 24h
+    server nginx {backend} send-proxy
+
+backend quazar_turn
+    mode tcp
+    timeout connect 5s
+    timeout server 1h
+    server nginx_turn 127.0.0.1:{tls_port} send-proxy
+{HAPROXY_END}
+"""
+
+
+def with_haproxy_block(cfg: str, block: str) -> str:
+    """Вставить или заменить наш блок в haproxy.cfg, остальное не трогать."""
+    start, end = cfg.find(HAPROXY_BEGIN), cfg.find(HAPROXY_END)
+    if start >= 0 and end > start:
+        end = cfg.find("\n", end)
+        return cfg[:start] + block.rstrip("\n") + (cfg[end:] if end >= 0 else "\n")
+    return cfg.rstrip("\n") + "\n\n" + block
+
 
 STREAM_INCLUDE = f"""
 # {MARK}: TLS на 443 делится по имени сервера — см. deploy/scripts/enable-turns-443.py
@@ -224,6 +279,7 @@ class Host:
         self.nginx = args.nginx_cmd.split()
         self.restart = args.restart_cmd.split()
         self.backups = Path(args.backup_dir)
+        self.haproxy_cfg = Path(args.haproxy_cfg)
         self.args = args
 
     def test(self) -> subprocess.CompletedProcess:
@@ -234,13 +290,42 @@ class Host:
         path = self.backups / f"nginx-before-turns-{time.strftime('%Y%m%d-%H%M%S')}.tgz"
         with tarfile.open(path, "w:gz") as tar:
             tar.add(self.nginx_dir, arcname=self.nginx_dir.name)
+        if self.haproxy_cfg.exists():
+            shutil.copy2(self.haproxy_cfg, self._haproxy_copy(path))
         return path
+
+    @staticmethod
+    def _haproxy_copy(nginx_backup: Path) -> Path:
+        return nginx_backup.with_name(nginx_backup.name.replace("nginx-", "haproxy-").replace(".tgz", ".cfg"))
+
+    def haproxy(self, what: str) -> bool:
+        """restart / stop / enable / check — команды из аргументов; ошибка печатается."""
+        cmd = {"restart": self.args.haproxy_restart_cmd, "stop": self.args.haproxy_stop_cmd,
+               "enable": self.args.haproxy_enable_cmd,
+               "check": f"{self.args.haproxy_cmd} -c -f {self.haproxy_cfg}"}[what]
+        done = run(cmd.split())
+        if done.returncode:
+            print(f"    haproxy {what}: " + (done.stderr or done.stdout), file=sys.stderr)
+        return done.returncode == 0
+
+    def ours_in_haproxy(self) -> bool:
+        return self.haproxy_cfg.exists() and HAPROXY_BEGIN in self.haproxy_cfg.read_text()
 
     def first_backup(self) -> Path | None:
         found = sorted(self.backups.glob("nginx-before-turns-*.tgz"))
         return found[0] if found else None
 
     def restore(self, path: Path) -> None:
+        """Вернуть nginx (и haproxy.cfg) из копии. haproxy с нашим блоком останавливаем первым: 443 — снова nginx."""
+        copy = self._haproxy_copy(path)
+        if self.ours_in_haproxy():
+            self.haproxy("stop")
+            if copy.exists():
+                shutil.copy2(copy, self.haproxy_cfg)
+            else:
+                self.haproxy_cfg.write_text(with_haproxy_block(self.haproxy_cfg.read_text(), "").rstrip("\n") + "\n")
+            print(f"==> haproxy остановлен, его конфиг возвращён (запустится снова после nginx)")
+            self.restart_haproxy_after = True
         aside = self.nginx_dir.with_name(f"{self.nginx_dir.name}.turns-undone-{time.strftime('%Y%m%d-%H%M%S')}")
         shutil.move(str(self.nginx_dir), aside)
         with tarfile.open(path) as tar:
@@ -251,7 +336,18 @@ class Host:
                 tar.extractall(self.nginx_dir.parent)
         print(f"==> Конфиг nginx возвращён из {path} (снятый лежит в {aside})")
 
+    restart_haproxy_after = False
+
     def restart_nginx(self) -> bool:
+        ok = self._restart_nginx()
+        if ok and self.restart_haproxy_after:
+            self.restart_haproxy_after = False
+            # Конфиг из пакета Ubuntu ничего не слушает — такой haproxy не стартует; оставляем остановленным.
+            if re.search(r"^\s*bind\s", self.haproxy_cfg.read_text(), flags=re.M):
+                self.haproxy("restart")
+        return ok
+
+    def _restart_nginx(self) -> bool:
         done = run(self.restart)
         if done.returncode:
             print(done.stderr, file=sys.stderr)
@@ -267,20 +363,29 @@ class Host:
         return files
 
 
-def check_modules(host: Host) -> str | None:
+def check_modules(host: Host) -> tuple[str | None, str]:
+    """(проблема или None, кто делит 443: "nginx" | "haproxy")."""
     info = run(host.nginx + ["-V"])
     flags = info.stderr + info.stdout
-    if "--with-stream_ssl_preread_module" not in flags:
-        return "nginx собран без stream_ssl_preread — нужен пакет nginx из Ubuntu/Debian или nginx.org"
+    choice = host.args.splitter
+    if choice == "auto":
+        choice = "nginx" if "--with-stream_ssl_preread_module" in flags else "haproxy"
+    if choice == "nginx" and "--with-stream_ssl_preread_module" not in flags:
+        return "nginx собран без stream_ssl_preread — запустите с --splitter haproxy", choice
+    if choice == "haproxy":
+        if not shutil.which(host.args.haproxy_cmd) or not host.haproxy_cfg.exists():
+            return "nginx без ssl_preread, 443 будет делить haproxy: sudo apt install haproxy", choice
     if "--with-stream=dynamic" in flags:
         loaded = any("ngx_stream_module" in Path(f).read_text(errors="ignore")
                      for f in glob.glob(str(host.nginx_dir / "modules-enabled" / "*")))
         main = (host.nginx_dir / "nginx.conf").read_text()
         if not loaded and "ngx_stream_module" not in main:
-            return "модуль stream не подключён: sudo apt install libnginx-mod-stream"
+            return "модуль stream не подключён: sudo apt install libnginx-mod-stream", choice
     elif "--with-stream" not in flags:
-        return "nginx собран без модуля stream"
-    return None
+        return "nginx собран без модуля stream", choice
+    if "--with-stream_ssl_module" not in flags:
+        return "nginx собран без stream_ssl — TLS для TURN снять нечем", choice
+    return None, choice
 
 
 def ensure_cert(host: Host, domain: str) -> str | None:
@@ -333,10 +438,11 @@ def add_turns_url(env_file: Path, url: str) -> str:
 
 def enable(host: Host) -> int:
     a = host.args
-    problem = check_modules(host)
+    problem, splitter = check_modules(host)
     if problem:
         print(f"==> Стоп: {problem}", file=sys.stderr)
         return 1
+    print(f"==> 443 по имени сервера делит {splitter}")
     main_path = host.nginx_dir / "nginx.conf"
     main = main_path.read_text()
     streams = host.nginx_dir / "streams-enabled"
@@ -401,7 +507,7 @@ def enable(host: Host) -> int:
     streams.mkdir(exist_ok=True)
     cert_dir = str(Path(a.letsencrypt_dir) / "live" / a.domain)
     (streams / "quazar-443.conf").write_text(
-        stream_conf(a.domain, cert_dir, a.backend, a.tls_port, a.coturn, had_v6, a.port))
+        stream_conf(a.domain, cert_dir, a.backend, a.tls_port, a.coturn, had_v6, a.port, split=splitter == "nginx"))
     if MARK not in main:
         main_path.write_text(main.rstrip("\n") + "\n" + STREAM_INCLUDE.replace("{streams}", str(streams)))
 
@@ -410,11 +516,18 @@ def enable(host: Host) -> int:
         host.restore(backup)
         print("==> Стоп: nginx -t не прошёл, всё возвращено:\n" + checked.stderr, file=sys.stderr)
         return 1
-    print("==> nginx -t: OK. Перезапускаю nginx (443 переходит к stream; пауза ~1 с)")
-    if not host.restart_nginx():
+    if splitter == "haproxy":
+        host.haproxy_cfg.write_text(with_haproxy_block(host.haproxy_cfg.read_text(),
+                                    haproxy_block(a.domain, a.port, a.backend, a.tls_port, had_v6)))
+        if not host.haproxy("check"):
+            host.restore(backup)
+            print("==> Стоп: haproxy -c не прошёл, всё возвращено", file=sys.stderr)
+            return 1
+    print(f"==> nginx -t: OK. Перезапускаю nginx (443 переходит к {splitter}; пауза ~1 с)")
+    if not host.restart_nginx() or (splitter == "haproxy" and not (host.haproxy("enable") and host.haproxy("restart"))):
         host.restore(backup)
         host.restart_nginx()
-        print("==> Стоп: nginx не перезапустился, конфиг возвращён", file=sys.stderr)
+        print("==> Стоп: nginx или haproxy не перезапустился, конфиг возвращён", file=sys.stderr)
         return 1
     time.sleep(1)
 
@@ -476,9 +589,21 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--letsencrypt-dir", default="/etc/letsencrypt")
     p.add_argument("--webroot", default="/var/www/html")
     p.add_argument("--no-certbot", action="store_true")
+    p.add_argument("--splitter", choices=["auto", "nginx", "haproxy"], default="auto",
+                   help="кто делит 443 по имени: nginx (нужен ssl_preread) или haproxy; auto — по сборке nginx")
+    p.add_argument("--haproxy-cmd", default="haproxy")
+    p.add_argument("--haproxy-cfg", default="/etc/haproxy/haproxy.cfg")
+    p.add_argument("--haproxy-restart-cmd", default="systemctl restart haproxy")
+    p.add_argument("--haproxy-stop-cmd", default="systemctl stop haproxy")
+    p.add_argument("--haproxy-enable-cmd", default="systemctl enable haproxy")
     p.add_argument("--cafile", default=None, help="для проверки TURN с самоподписанным сертификатом (тесты)")
-    p.add_argument("--env-file", default=str(Path(__file__).resolve().parents[2] / ".env.prod"))
+    p.add_argument("--env-file", default=None, help="по умолчанию .env.prod репозитория, иначе /opt/quazar/.env.prod")
     args = p.parse_args(argv)
+    if args.env_file is None:
+        # Скрипт могли скопировать куда угодно (например, в /tmp) — тогда берём рабочую копию на сервере.
+        here = Path(__file__).resolve().parents
+        repo = here[2] / ".env.prod" if len(here) > 2 else None
+        args.env_file = str(repo if repo and repo.exists() else Path("/opt/quazar/.env.prod"))
     host = Host(args)
     return rollback(host) if args.rollback else enable(host)
 

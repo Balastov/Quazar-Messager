@@ -9,6 +9,7 @@
 `if ($host = www.quazar-msg.ru) { return 301 https://$host… }` — это его переход на HTTPS, не наше.
 """
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -23,10 +24,12 @@ BLOCK = f"""    {MARK} (у www своё хранилище браузера, в�
 
 
 def https_block(text):
-    """Границы server-блока, где слушают 443: (начало, конец) или None."""
-    at = text.find("listen 443")
-    if at < 0:
+    """Границы server-блока, где слушают 443: (начало, конец) или None.
+    После enable-turns-443.py сайт слушает 127.0.0.1:8443 (443 — у stream)."""
+    found = re.search(r"listen\s+(?:443|127\.0\.0\.1:8443)\b", text)
+    if not found:
         return None
+    at = found.start()
     start = text.rfind("server {", 0, at)
     if start < 0:
         return None

@@ -8,7 +8,11 @@ listening-ip=0.0.0.0
 min-port=49152
 max-port=49252
 
-external-ip={{TURN_EXTERNAL_IP}}
+# Публичный/внутренний: внутренний — постоянный адрес контейнера (docker-compose.prod.yml, сеть turn).
+# По паре coturn узнаёт свой публичный адрес среди адресов собеседников и пересылает такие пакеты
+# внутри себя: облачный NAT не разворачивает пакеты с сервера на его же публичный IP.
+relay-ip=192.168.247.2
+external-ip={{TURN_EXTERNAL_IP}}/192.168.247.2
 realm={{TURN_REALM}}
 server-name={{TURN_REALM}}
 

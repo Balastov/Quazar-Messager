@@ -300,6 +300,9 @@ sudo ufw allow 3478/tcp && sudo ufw allow 3478/udp && sudo ufw allow 49152:49252
 docker compose -f docker-compose.prod.yml --env-file .env.prod --profile turn up -d
 ```
 
+TURN по TLS на 443 (проходит через VPN и сети, где режут UDP): A-запись `turn.quazar-msg.ru`, затем
+`sudo python3 deploy/scripts/enable-turns-443.py` — см. [WEBRTC-TURN.md](./WEBRTC-TURN.md#turn-по-tls-на-443-turnsturnquazar-msgru443).
+
 ## Звонки: Push (часть 2)
 
 Входящий звонок при свёрнутом PWA — через Web Push. Подробно: [docs/WEBRTC-PUSH.md](./WEBRTC-PUSH.md).

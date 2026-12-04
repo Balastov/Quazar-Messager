@@ -87,7 +87,7 @@ if re.search(r"client_max_body_size\s+\S+;", text):
     text = re.sub(r"client_max_body_size\s+\S+;", "client_max_body_size 52m;", text)
 else:
     text = re.sub(
-        r"(listen\s+443[^;]*;)",
+        r"(listen\s+(?:443|127\.0\.0\.1:8443)[^;]*;)",  # 8443 — после enable-turns-443.py
         r"\1\n\n    client_max_body_size 52m;",
         text,
         count=1,

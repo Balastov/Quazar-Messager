@@ -75,8 +75,51 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d backend
 
 **Не коммитьте** `.env.prod` и `deploy/coturn/turnserver.conf`.
 
-## Дальше (не часть 1)
+## TURN по TLS на 443 (turns:turn.quazar-msg.ru:443)
 
-- **TURNS** (TLS на 5349) — если корпоративные сети режут UDP  
+Зачем: UDP и порт 3478 режут VPN, корпоративные и часть мобильных сетей. TLS на 443 выглядит как
+обычный HTTPS и проходит почти везде; браузер сам выберет его, если UDP не прошёл.
+
+Как устроено: 443 на общем хосте занят сайтами (Quazar, Padma, mispring), поэтому системный nginx на 443
+сначала читает имя сервера из TLS-приветствия (модуль `stream`, `ssl_preread`), сам TLS не трогая:
+
+| Имя (SNI) | Куда |
+|-----------|------|
+| `turn.quazar-msg.ru` | `127.0.0.1:5349` — nginx снимает TLS и отдаёт coturn обычный TCP на `:3478` |
+| всё остальное | `127.0.0.1:8443` — те же сайты; адрес клиента приходит PROXY-протоколом (`real_ip_header proxy_protocol`), в логах и `X-Real-IP` он прежний |
+
+Всё делает `deploy/scripts/enable-turns-443.py` (копия `/etc/nginx` в `/root/nginx-before-turns-*.tgz`,
+`nginx -t`, проверка каждого сайта и coturn после перезапуска; сайт не открылся — сам возвращает прежний nginx).
+Повторный запуск безопасен. `remote-deploy.sh` и `ensure-www-redirect-nginx.py` понимают сайт и на 443, и на 8443.
+
+Однократно:
+
+1. DNS: A-запись `turn.quazar-msg.ru` → тот же IP, что у `quazar-msg.ru`.
+2. Модуль stream (в Ubuntu — отдельный пакет): `sudo apt install libnginx-mod-stream`.
+3. На сервере:
+   ```bash
+   cd /opt/quazar
+   sudo python3 deploy/scripts/enable-turns-443.py
+   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d backend
+   ```
+   Скрипт сам выпустит сертификат `turn.quazar-msg.ru` (certbot, HTTP-01; продление перезагружает nginx)
+   и допишет `turns:turn.quazar-msg.ru:443?transport=tcp` в `WEBRTC_TURN_URLS`.
+4. Откат: `sudo python3 deploy/scripts/enable-turns-443.py --rollback`, затем убрать `turns:…` из
+   `WEBRTC_TURN_URLS` и перезапустить backend.
+
+Проверка: в `GET /api/calls/ice-servers` есть `turns:turn.quazar-msg.ru:443?transport=tcp`; в
+`chrome://webrtc-internals` у звонка за VPN выбранный кандидат `relay` с `relayProtocol: tls`.
+
+### Адрес coturn внутри Docker
+
+coturn работает в своей сети `turn` с постоянным адресом `192.168.247.2`, в конфиге —
+`external-ip=<публичный>/192.168.247.2`. По этой паре coturn узнаёт свой публичный адрес среди адресов
+собеседников и пересылает пакеты внутри себя. Без неё звонок, где TURN нужен обоим (оба за VPN или за
+строгим NAT), не соединяется: облачный NAT не разворачивает пакеты с сервера на его же публичный IP.
+Проверено на стенде: без пары — тайм-аут, с парой — соединение.
+Подсеть `192.168.247.0/29` не должна пересекаться с другими сетями хоста (`docker network ls`, `ip -4 addr`).
+
+## Дальше
+
 - **Временные TURN‑credentials** (REST API coturn) вместо статического пароля  
 - Push на входящий звонок (часть 2)

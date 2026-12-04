@@ -142,6 +142,12 @@ services:
       - "3478:3478/udp"
       - "49152-49252:49152-49252/udp"
     command: ["-c", "/etc/coturn/turnserver.conf"]
+    # Постоянный адрес внутри Docker: в turnserver.conf он записан парой external-ip=<публичный>/<этот>.
+    # Иначе звонок, где TURN нужен обоим, не соединяется: coturn шлёт пакеты на свой же публичный IP,
+    # а облачный NAT такие пакеты обратно не разворачивает.
+    networks:
+      turn:
+        ipv4_address: 192.168.247.2
 
   # Медиасервер голосовых Планет (profile voice — см. docs/VOICE-PLANETS.md).
   # Снаружи: 7881/tcp и 7882/udp; сигналинг 7880 — только через host nginx (/livekit/).
@@ -156,6 +162,12 @@ services:
       - "127.0.0.1:7880:7880"
       - "7881:7881/tcp"
       - "7882:7882/udp"
+
+networks:
+  turn:
+    ipam:
+      config:
+        - subnet: 192.168.247.0/29
 
 volumes:
   postgres_data:

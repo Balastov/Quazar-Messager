@@ -79,3 +79,23 @@ it("does not repeat a dismissed login prompt after a failed weekly claim is retr
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
   expect(dialog()).toBeNull();
 });
+
+it("shows the result instead of vanishing when the number gets confirmed while the prompt is open", async () => {
+  useAuthStore.setState({phonePromptPending: true});
+  await act(async () => root.render(createElement(PhonePrompt)));
+  expect(dialog()?.getAttribute("aria-label")).toBe("Подтвердите телефон");
+  // Звонок прошёл: новая сессия приносит профиль с подтверждённым номером.
+  await act(async () => useAuthStore.setState({user: {...user, phone_verified_at: "2026-12-04T10:00:00Z"} as never}));
+  expect(dialog()?.getAttribute("aria-label")).toBe("Телефон подтверждён");
+  expect(dialog()?.textContent).toContain("+7 (916) 000-11-22 подтверждён");
+  const done = [...document.querySelectorAll("button")].find(el => el.textContent === "Готово")!;
+  await act(async () => done.click());
+  expect(dialog()).toBeNull();
+  expect(useAuthStore.getState().phonePromptPending).toBe(false);
+});
+
+it("does not congratulate a confirmed account that never saw the prompt", async () => {
+  await act(async () => root.render(createElement(PhonePrompt)));
+  await act(async () => useAuthStore.setState({user: {...user, phone_verified_at: "2026-12-04T10:00:00Z"} as never}));
+  expect(dialog()).toBeNull();
+});

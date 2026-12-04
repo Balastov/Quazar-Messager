@@ -84,7 +84,7 @@ export default function AuthPage() {
   </div></div></div>;
   if (screen === "welcome") return <div className={s.root}><div className={s.card}>
     <QuazarMark className={s.logoMark} />
-    <h1 className={s.brandName}>Quazar</h1><p className={s.tagline}>Общение. Звонки. Люди. В одном пространстве.</p>
+    <h1 className={s.brandName}>Quazar</h1><p className={s.tagline}>Общение. Звонки. Люди.<br />В одном пространстве.</p>
     {returnTo && <p className={s.lead}>Войдите в Quazar — потом вернём вас в {returnTo.name}.</p>}
     <div className={s.actions}><button type="button" className={s.primary} onClick={() => go("login")}>Войти</button>
       <button type="button" className={s.ghost} onClick={() => go("device")}>Войти по QR-коду</button>

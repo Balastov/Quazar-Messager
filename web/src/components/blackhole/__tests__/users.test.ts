@@ -93,6 +93,10 @@ it("sorts by registration (earliest on top) by default; order, status and Premiu
   await pick("Сортировка", "username");
   expect(order()).toEqual(["alice", "bob", "carol"]);
   expect(host.textContent).toContain("А → Я");
+  // Активность: сверху те, кто активен недавно (в сети, потом отошёл, потом по времени ухода).
+  await pick("Сортировка", "activity");
+  expect(order()).toEqual(["bob", "carol", "alice"]);
+  expect(host.textContent).toContain("Сначала недавно активные");
 
   const chip = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="group"] button')].find((b) => b.textContent?.includes(label))!;
   await act(async () => chip("В сети").click());

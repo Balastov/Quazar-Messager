@@ -13,7 +13,7 @@ import News from "./News";
 import { AuthLogDialog, AuthSummaryView } from "./AuthLog";
 import { stamp } from "./stamp";
 import {
-  PRESENCE_LABELS, SORT_LABELS, dirLabel, filterUsers, fullName, presenceOf, sortUsers,
+  DEFAULT_DIR, PRESENCE_LABELS, SORT_LABELS, dirLabel, filterUsers, fullName, presenceOf, sortUsers,
   type PremiumFilter, type SortDir, type UserSort,
 } from "./userList";
 import s from "./BlackHole.module.css";
@@ -175,8 +175,9 @@ function Users({ onChange }: { onChange: () => void }) {
           value={sort}
           aria-label="Сортировка"
           onChange={(e) => {
-            setSort(e.target.value as UserSort);
-            setDir("asc");
+            const next = e.target.value as UserSort;
+            setSort(next);
+            setDir(DEFAULT_DIR[next]);
           }}
         >
           {(Object.keys(SORT_LABELS) as UserSort[]).map((id) => (

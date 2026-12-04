@@ -13,9 +13,13 @@ export const SORT_LABELS: Record<UserSort, string> = {
   activity: "По последней активности",
 };
 
+/** Порядок при выборе сортировки: даты регистрации и имена — с начала, активность — сверху недавние. */
+export const DEFAULT_DIR: Record<UserSort, SortDir> = { registered: "asc", name: "asc", username: "asc", activity: "desc" };
+
 /** Как подписать направление: для дат — какие сверху, для имён — алфавит. */
 export function dirLabel(sort: UserSort, dir: SortDir): string {
   if (sort === "name" || sort === "username") return dir === "asc" ? "А → Я" : "Я → А";
+  if (sort === "activity") return dir === "asc" ? "Сначала давно не заходившие" : "Сначала недавно активные";
   return dir === "asc" ? "Сначала самые ранние" : "Сначала самые поздние";
 }
 

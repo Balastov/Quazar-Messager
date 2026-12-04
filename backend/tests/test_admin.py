@@ -14,8 +14,11 @@ from app.api import stars as api
 from app.core import deps
 from app.core.security import create_access_token, hash_password
 from app.core.premium import FREE_STARS as MAX_OWNED_STARS
+from app.core import presence
+from app.models.star import StarBan
 from app.models.user import User
-from app.schemas.star import CreateChannel, CreateStar, SendStarMessage
+from app.schemas.star import CreateChannel, CreateInvite, CreateStar, SendStarMessage, UpdateMemberPseudonym
+from app.schemas.user import UpdateProfile
 from app.schemas.user import UserLogin
 from tests.stars_base import StarsTestBase
 
@@ -115,8 +118,66 @@ class AdminTest(StarsTestBase):
             await self.call(api.create_channel, star.id, CreateChannel(kind="planet", name=f"П{i}"), user="carol")
         for i in range(MAX_OWNED_STARS + 1):
             await self.call(api.create_star, CreateStar(name=f"Моя {i}", kind="work"), user="carol")
+            await self.call(api.create_star, CreateStar(name=f"Игра {i}", kind="gaming"), user="carol")
         stars = await self.sup(admin.list_stars, q="", limit=100)
-        self.assertEqual(len(stars), MAX_OWNED_STARS + 2)
+        self.assertEqual(len(stars), 2 * (MAX_OWNED_STARS + 1) + 1)
+
+    async def test_superuser_joins_any_star_even_banned(self):
+        star = await self.star_with_roles()  # carol не участница, приглашения нет
+        async with self.Session() as db:
+            db.add(StarBan(star_id=star.id, user_id=self.uid("carol"), banned_by=self.uid("owner")))
+            await db.commit()
+        detail = await self.call(api.join_as_superuser, star.id, user="carol")
+        self.assertEqual(detail.my_role, "owner")  # участником действует как владелец
+        self.assertIn(self.uid("carol"), [m.user.id for m in detail.members])
+        member = next(m for m in detail.members if m.user.id == self.uid("carol"))
+        self.assertEqual(member.role, "member")
+        again = await self.call(api.join_as_superuser, star.id, user="carol")
+        self.assertEqual(len([m for m in again.members if m.user.id == self.uid("carol")]), 1)
+        listed = next(st for st in await self.sup(admin.list_stars, q="", limit=100) if st.id == star.id)
+        self.assertTrue(listed.i_am_member)
+        # Остальным — как будто Звезды нет.
+        other = await self.make_star(user="bob")
+        await self.expect_error(404, api.join_as_superuser, other.id, user="alice")
+
+    async def test_superuser_invite_join_ignores_ban(self):
+        star = await self.make_star()
+        async with self.Session() as db:
+            db.add(StarBan(star_id=star.id, user_id=self.uid("carol"), banned_by=self.uid("owner")))
+            db.add(StarBan(star_id=star.id, user_id=self.uid("bob"), banned_by=self.uid("owner")))
+            await db.commit()
+        invite = await self.call(api.create_invite, star.id, CreateInvite(), user="owner")
+        await self.call(api.join_by_invite, invite.code, user="carol")
+        await self.expect_error(403, api.join_by_invite, invite.code, user="bob")
+
+    async def test_superuser_names_and_aliases_skip_censorship(self):
+        from app.api import users as users_api
+
+        star = await self.make_star()
+        await self.join(star.id, "alice")
+        await self.call(api.join_as_superuser, star.id, user="carol")
+        for user, expected in (("alice", 422), ("carol", None)):
+            body = UpdateMemberPseudonym(pseudonym="Капитан Квазар")
+            if expected:
+                await self.expect_error(expected, api.update_member_pseudonym, star.id, self.uid(user), body, user=user)
+            else:
+                out = await self.call(api.update_member_pseudonym, star.id, self.uid(user), body, user=user)
+                self.assertEqual(out.user.pseudonym, "Капитан Квазар")
+        await self.expect_error(422, users_api.update_me, UpdateProfile(first_name="Капитан", last_name="Квазар"), user="alice")
+        async with self.Session() as db:
+            me = await db.get(User, self.uid("carol"))
+            out = await users_api.update_me(UpdateProfile(first_name="Капитан", last_name="Квазар"), current_user=me, db=db)
+        self.assertEqual((out.first_name, out.last_name), ("Капитан", "Квазар"))
+
+    async def test_user_list_reports_presence(self):
+        presence._announced[self.uid("alice")] = presence.AWAY
+        presence._announced[self.uid("bob")] = presence.ONLINE
+        try:
+            listed = {u.username: u.presence for u in await self.sup(admin.list_users, q="", filter="all", offset=0, limit=50)}
+        finally:
+            presence._announced.pop(self.uid("alice"), None)
+            presence._announced.pop(self.uid("bob"), None)
+        self.assertEqual((listed["alice"], listed["bob"], listed["owner"]), ("away", "online", "offline"))
 
     async def test_reports(self):
         await self.call(

@@ -88,7 +88,8 @@ class UpdateProfile(BaseModel):
     @field_validator("first_name", "last_name")
     @classmethod
     def name_valid(cls, v: str | None, info: ValidationInfo) -> str | None:
-        return normalize_person_name(v, NAME_LABELS[info.field_name])
+        # Цензуру проверяет PATCH /users/me: суперпользователей она не ограничивает.
+        return normalize_person_name(v, NAME_LABELS[info.field_name], censor=False)
 
 
 class UsernameCheckOut(BaseModel):

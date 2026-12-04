@@ -236,6 +236,8 @@ interface StarsState {
   lfgAction: (message: StarMessage, action: "join" | "leave" | "start" | "cancel") => Promise<void>;
   createStar: (name: string, kind: StarKind) => Promise<void>;
   joinByCode: (code: string) => Promise<void>;
+  /** Суперпользователь вступает в Звезду без приглашения; Звезда появляется в списке «моих». */
+  joinAsSuperuser: (starId: string) => Promise<void>;
   createChannel: (body: {
     kind: ChannelKind;
     name: string;
@@ -1423,6 +1425,10 @@ export const useStarsStore = create<StarsState>((set, get) => {
       adoptDetail(detail);
       set({ joinDialog: null });
       await get().selectStar(detail.id);
+    },
+
+    joinAsSuperuser: async (starId) => {
+      adoptDetail(await starsApi.joinAsSuperuser(starId));
     },
 
     createChannel: async (body) => {

@@ -56,7 +56,8 @@ class UpdateMemberPseudonym(BaseModel):
     @classmethod
     def _pseudonym(cls, value: str | None) -> str | None:
         from app.core.pseudonyms import normalize_pseudonym
-        return normalize_pseudonym(value)
+        # Цензуру проверяет обработчик: суперпользователей она не ограничивает.
+        return normalize_pseudonym(value, censor=False)
 
 
 class UpdateRolePermissions(BaseModel):

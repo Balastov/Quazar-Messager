@@ -54,6 +54,8 @@ class AdminUserOut(BaseModel):
     blocked_at: datetime | None
     blocked_reason: str | None
     online: bool = False
+    # Присутствие сейчас: online — в сети, away — отошёл (приложение открыто, но давно не трогали), offline.
+    presence: Literal["online", "away", "offline"] = "offline"
     # Quazar Premium: trial / purchase / gift / superuser; None — нет. premium_until None при активном — бессрочный.
     premium_kind: str | None = None
     premium_until: datetime | None = None
@@ -64,6 +66,7 @@ class AdminUserOut(BaseModel):
 def _user_out(u: User) -> AdminUserOut:
     out = AdminUserOut.model_validate(u)
     out.online = presence.is_online(u.id)
+    out.presence = presence.status_of(u.id)
     current = premium.state(u)
     out.premium_kind, out.premium_until = current.kind, current.until
     return out

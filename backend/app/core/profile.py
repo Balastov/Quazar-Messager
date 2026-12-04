@@ -68,9 +68,17 @@ def normalize_person_name(value: str | None, label: str = "Имя", *, censor: b
         raise ValueError("Недопустимые символы")
     if not any(ch.isalpha() for ch in v):
         raise ValueError("Нужна хотя бы одна буква")
-    if censor and (category := find_violation(v, nickname=False)):
-        raise ValueError(f"{label} содержит {violation_message(category)}")
+    if censor and (problem := name_violation(v, label)):
+        raise ValueError(problem)
     return v
+
+
+def name_violation(value: str | None, label: str = "Имя") -> str | None:
+    """Почему цензура не пропускает имя или фамилию; None — пропускает (или пусто)."""
+    if not value:
+        return None
+    category = find_violation(value, nickname=False)
+    return f"{label} содержит {violation_message(category)}" if category else None
 
 
 def display_name(first_name: str | None, last_name: str | None, username: str) -> str:

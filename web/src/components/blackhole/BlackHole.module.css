@@ -151,6 +151,36 @@
   background: var(--qz-online);
 }
 
+/* «Отошёл»: жёлтая точка, как у аватара. */
+.dotAway {
+  background: var(--qz-warn);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid var(--qz-border);
+  border-radius: 999px;
+  background: var(--qz-bg-soft);
+  color: var(--qz-text-muted);
+  font-size: calc(13px * var(--qz-text-scale));
+  cursor: pointer;
+}
+
+.chipOn {
+  border-color: var(--qz-accent-text);
+  background: var(--qz-accent-soft);
+  color: var(--qz-text);
+}
+
 .main {
   flex: 1 1 260px;
   min-width: 0;

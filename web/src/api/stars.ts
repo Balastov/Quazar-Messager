@@ -909,6 +909,8 @@ export const starsApi = {
     http.get<InvitePreview>(`/star-invites/${encodeURIComponent(code)}`).then((r) => r.data),
   joinInvite: (code: string) =>
     http.post<StarDetail>(`/star-invites/${encodeURIComponent(code)}/join`).then((r) => r.data),
+  /** Суперпользователь вступает в любую Звезду — без приглашения (остальным 404). */
+  joinAsSuperuser: (starId: string) => http.post<StarDetail>(`${base(starId)}/join`).then((r) => r.data),
 
   createChannel: (
     starId: string,

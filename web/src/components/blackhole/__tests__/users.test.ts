@@ -72,3 +72,59 @@ it("gifts Premium for a month, a year or forever", async () => {
   expect(adminApi.grantPremium).toHaveBeenCalledWith("a", 12);
   expect(host.textContent).toContain("Premium выдан до 16 ноября 2027");
 });
+
+const order = () => [...host.querySelectorAll("[class*=row]")].map((row) => /@(\w+)/.exec(row.textContent ?? "")?.[1]);
+const pick = async (label: string, value: string) => {
+  const select = host.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
+  await act(async () => { select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); });
+};
+
+it("sorts by registration (earliest on top) by default; order, status and Premium filters", async () => {
+  vi.mocked(adminApi.users).mockResolvedValue([
+    user({ id: "c", username: "carol", created_at: "2026-11-20T00:00:00Z", presence: "away", online: true }),
+    user({ id: "a", username: "alice", created_at: "2026-10-01T00:00:00Z", premium_kind: "gift" }),
+    user({ id: "b", username: "bob", created_at: "2026-11-05T00:00:00Z", presence: "online", online: true }),
+  ]);
+  await open();
+  expect(order()).toEqual(["alice", "bob", "carol"]);
+  expect(host.textContent).toContain("Сначала самые ранние");
+  await act(async () => button("↑ Сначала самые ранние").click());
+  expect(order()).toEqual(["carol", "bob", "alice"]);
+  await pick("Сортировка", "username");
+  expect(order()).toEqual(["alice", "bob", "carol"]);
+  expect(host.textContent).toContain("А → Я");
+
+  const chip = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="group"] button')].find((b) => b.textContent?.includes(label))!;
+  await act(async () => chip("В сети").click());
+  await act(async () => chip("Отошёл").click());
+  expect(order()).toEqual(["bob", "carol"]);
+  expect(chip("В сети").getAttribute("aria-pressed")).toBe("true");
+  expect(host.textContent).toContain("Найдено: 2");
+  await act(async () => chip("В сети").click());
+  expect(order()).toEqual(["carol"]);
+  await act(async () => chip("Отошёл").click());
+  await pick("Premium", "yes");
+  expect(order()).toEqual(["alice"]);
+  await pick("Premium", "no");
+  expect(order()).toEqual(["bob", "carol"]);
+});
+
+it("Stars: a resource owner joins any Star without an invite", async () => {
+  const { starsApi } = await import("../../../api/stars");
+  vi.spyOn(adminApi, "stars").mockResolvedValue([
+    { id: "s1", name: "Чужая", kind: "work", owner_id: "o", owner_name: "olga", member_count: 3, created_at: "2026-11-01T00:00:00Z", i_am_member: false },
+    { id: "s2", name: "Своя", kind: "gaming", owner_id: "me", owner_name: "me", member_count: 1, created_at: "2026-11-01T00:00:00Z", i_am_member: true },
+  ]);
+  const join = vi.spyOn(starsApi, "joinAsSuperuser").mockResolvedValue({ id: "s1", name: "Чужая", kind: "work", members: [], channels: [] } as never);
+  await open();
+  await act(async () => button("Звёзды").click());
+  await act(async () => { vi.advanceTimersByTime(300); });
+  await flush();
+  const rows = [...host.querySelectorAll("[class*=row]")];
+  expect(rows[1].textContent).not.toContain("Вступить");
+  await act(async () => button("Вступить").click());
+  await flush();
+  expect(join).toHaveBeenCalledWith("s1");
+  expect(host.querySelectorAll("[class*=row]")[0].textContent).toContain("вы участник");
+  expect(button("Вступить")).toBeUndefined();
+});

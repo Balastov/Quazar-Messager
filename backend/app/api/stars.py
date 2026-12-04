@@ -853,6 +853,40 @@ async def transfer_star(star_id: str, body: TransferStar, current_user: CurrentU
     return await _detail(db, star, me)
 
 
+@router.post("/{star_id}/join", response_model=StarDetailOut)
+async def join_as_superuser(star_id: str, current_user: CurrentUser, db: Db):
+    """Суперпользователь вступает в любую Звезду: без приглашения, бана и лимита участников.
+    Остальным Звезды, где их нет, не раскрываем — 404."""
+    if not current_user.is_superuser:
+        raise HTTPException(status_code=404, detail="Звезда не найдена")
+    star = (await db.execute(select(Star).where(Star.id == star_id).with_for_update())).scalar_one_or_none()
+    if not star:
+        raise HTTPException(status_code=404, detail="Звезда не найдена")
+    existing = (
+        await db.execute(select(StarMember).where(StarMember.star_id == star.id, StarMember.user_id == current_user.id))
+    ).scalar_one_or_none()
+    if existing:
+        await db.commit()
+        star, me = await _load_membership(db, star.id, current_user.id)
+        return await _detail(db, star, me)
+    return await _add_member(db, star, current_user)
+
+
+async def _add_member(db: AsyncSession, star: Star, user: User) -> StarDetailOut:
+    """Новый участник: запись, рассылка, приветствие и сценарии «вступил»."""
+    me = StarMember(star_id=star.id, user_id=user.id, role="member")
+    db.add(me)
+    await db.commit()
+    out = await _member_out(db, me)
+    await _broadcast(db, star.id, {"type": "star_member_upsert", "member": out.model_dump(mode="json")})
+    await _greet(db, star, user)
+    await workflows.on_member_joined(db, star, user)
+    if user.is_superuser:
+        # Суперпользователь и участником действует как владелец — так и в ответе.
+        star, me = await _load_membership(db, star.id, user.id)
+    return await _detail(db, star, me)
+
+
 @router.post("/{star_id}/leave", status_code=status.HTTP_204_NO_CONTENT)
 async def leave_star(star_id: str, current_user: CurrentUser, db: Db):
     star, _ = await _load_membership(db, star_id, current_user.id)
@@ -908,6 +942,10 @@ async def update_member_pseudonym(
     if not pseudonyms.can_change_pseudonym(actor.user_id, actor.role, target.user_id, target.role):
         raise _forbid("Можно менять свой псевдоним; владелец и админы могут менять псевдонимы участников без административной роли")
     previous = target.pseudonym
+    # Суперпользователи придумывают псевдонимы без цензуры Quazar («Капитан Квазар»).
+    if body.pseudonym != previous and not current_user.is_superuser:
+        if problem := pseudonyms.pseudonym_violation(body.pseudonym):
+            raise HTTPException(status_code=422, detail=problem)
     if previous != body.pseudonym:
         target.pseudonym = body.pseudonym
         target.pseudonym_version += 1
@@ -1086,23 +1124,21 @@ async def join_by_invite(code: str, current_user: CurrentUser, db: Db):
             select(StarBan.id).where(StarBan.star_id == star.id, StarBan.user_id == current_user.id)
         )
     ).scalar_one_or_none()
-    if banned:
+    # Суперпользователь вступает в любую Звезду: бан и лимит участников его не останавливают.
+    if banned and not current_user.is_superuser:
         raise _forbid("Вы заблокированы в этой Звезде")
     # В Звёздах владельца ресурса лимита участников нет.
-    if not await _is_superuser(db, star.owner_id) and await _member_count(db, star.id) >= rules.MAX_STAR_MEMBERS:
+    if (
+        not current_user.is_superuser
+        and not await _is_superuser(db, star.owner_id)
+        and await _member_count(db, star.id) >= rules.MAX_STAR_MEMBERS
+    ):
         raise HTTPException(
             status_code=409, detail=f"В Звезде уже {rules.MAX_STAR_MEMBERS} участников — мест нет."
         )
 
     invite.uses += 1
-    me = StarMember(star_id=star.id, user_id=current_user.id, role="member")
-    db.add(me)
-    await db.commit()
-    out = await _member_out(db, me)
-    await _broadcast(db, star.id, {"type": "star_member_upsert", "member": out.model_dump(mode="json")})
-    await _greet(db, star, current_user)
-    await workflows.on_member_joined(db, star, current_user)
-    return await _detail(db, star, me)
+    return await _add_member(db, star, current_user)
 
 
 async def _greet(db: AsyncSession, star: Star, user: User) -> None:

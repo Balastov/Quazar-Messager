@@ -27,8 +27,10 @@ class PseudonymRulesTest(unittest.TestCase):
 
     def test_account_name_censorship_also_applies_to_aliases(self):
         for name in ["хуй", "p1zda", "Администратор", "QuazarTeam", "с\u200dу\u200dк\u200dа"]:
-            with self.subTest(name=name), self.assertRaises(ValidationError):
-                UpdateMemberPseudonym(pseudonym=name)
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                normalize_pseudonym(name)
+            # Схема проверяет только форму: цензуру — обработчик (суперпользователей она не ограничивает).
+            self.assertTrue(UpdateMemberPseudonym(pseudonym=name).pseudonym)
         self.assertEqual(UpdateMemberPseudonym(pseudonym="Шебалин").pseudonym, "Шебалин")
         with self.assertRaises(ValidationError):
             UpdateMemberPseudonym()

@@ -3,7 +3,7 @@
 import unittest
 
 from app.core.censor import find_violation
-from app.core.profile import normalize_person_name, normalize_username
+from app.core.profile import name_violation, normalize_person_name, normalize_username
 from app.schemas.user import UpdateProfile
 
 
@@ -64,8 +64,11 @@ class TestValidators(unittest.TestCase):
 
     def test_field_label(self):
         with self.assertRaises(ValueError) as ctx:
-            UpdateProfile(last_name="Мразь")
+            normalize_person_name("Мразь", "Фамилия")
         self.assertIn("Фамилия содержит оскорбление", str(ctx.exception))
+        self.assertIn("Фамилия содержит оскорбление", name_violation("Мразь", "Фамилия"))
+        # Схема правки профиля цензуру не проверяет: это делает PATCH /users/me (суперпользователям можно всё).
+        self.assertEqual(UpdateProfile(last_name="Мразь").last_name, "Мразь")
 
     def test_existing_data_not_censored(self):
         # Перенос старого ника в имя — это уже существующие данные.

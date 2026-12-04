@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { adminApi, type AdminReport, type AdminStar, type AdminStats, type AdminUser } from "../../api/admin";
 import { useStarsStore } from "../../store/stars";
 import { useUiStore } from "../../store/ui";
@@ -11,18 +11,23 @@ import PremiumBadge from "../premium/PremiumBadge";
 import PremiumGrantDialog, { premiumLabel } from "./PremiumGrantDialog";
 import News from "./News";
 import { AuthLogDialog, AuthSummaryView } from "./AuthLog";
-import { compareUsers } from "../../utils/profile";
 import { stamp } from "./stamp";
+import {
+  PRESENCE_LABELS, SORT_LABELS, dirLabel, filterUsers, fullName, presenceOf, sortUsers,
+  type PremiumFilter, type SortDir, type UserSort,
+} from "./userList";
 import s from "./BlackHole.module.css";
 
 type Section = "users" | "stars" | "reports" | "tickets" | "news" | "auth";
 
 const REASON: Record<string, string> = { spam: "Спам", abuse: "Оскорбления", fraud: "Мошенничество", other: "Другое" };
 
-const fullName = (u: AdminUser) => [u.first_name, u.last_name].filter(Boolean).join(" ");
+/** Когда человек был в сети: сейчас, отошёл, дата и время ухода или «ещё не заходил». */
+const lastSeen = (u: AdminUser) =>
+  presenceOf(u) === "online" ? "сейчас" : presenceOf(u) === "away" ? "отошёл" : u.last_seen_at ? stamp(u.last_seen_at) : "ещё не заходил";
 
-/** Когда человек был в сети: сейчас, дата и время ухода или «ещё не заходил». */
-const lastSeen = (u: AdminUser) => (u.online ? "сейчас" : u.last_seen_at ? stamp(u.last_seen_at) : "ещё не заходил");
+const PRESENCES = ["online", "away", "offline"] as const;
+const DOT_CLASS = { online: `${s.dot} ${s.dotOn}`, away: `${s.dot} ${s.dotAway}`, offline: s.dot };
 
 /** «Чёрная дыра»: администрирование всего ресурса. Видна только его владельцам. */
 export default function BlackHoleView() {
@@ -102,6 +107,11 @@ function Users({ onChange }: { onChange: () => void }) {
   const myId = useAuthStore((st) => st.user?.id);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<"all" | "blocked" | "superusers">("all");
+  // По умолчанию — по дате регистрации, сверху самые ранние.
+  const [sort, setSort] = useState<UserSort>("registered");
+  const [dir, setDir] = useState<SortDir>("asc");
+  const [presence, setPresence] = useState<ReadonlySet<(typeof PRESENCES)[number]>>(new Set());
+  const [premium, setPremium] = useState<PremiumFilter>("all");
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [premiumFor, setPremiumFor] = useState<AdminUser | null>(null);
@@ -128,6 +138,11 @@ function Users({ onChange }: { onChange: () => void }) {
     };
   }, [q, filter]);
 
+  const shown = useMemo(
+    () => (users ? sortUsers(filterUsers(users, presence, premium), sort, dir) : []),
+    [users, presence, premium, sort, dir]
+  );
+
   const act = async (fn: () => Promise<AdminUser>) => {
     setError(null);
     try {
@@ -148,21 +163,61 @@ function Users({ onChange }: { onChange: () => void }) {
           <option value="blocked">Заблокированные</option>
           <option value="superusers">Владельцы ресурса</option>
         </select>
+        <select className={s.select} value={premium} aria-label="Premium" onChange={(e) => setPremium(e.target.value as PremiumFilter)}>
+          <option value="all">С Premium и без</option>
+          <option value="yes">С Premium</option>
+          <option value="no">Без Premium</option>
+        </select>
+      </div>
+      <div className={s.toolbar}>
+        <select
+          className={s.select}
+          value={sort}
+          aria-label="Сортировка"
+          onChange={(e) => {
+            setSort(e.target.value as UserSort);
+            setDir("asc");
+          }}
+        >
+          {(Object.keys(SORT_LABELS) as UserSort[]).map((id) => (
+            <option key={id} value={id}>{SORT_LABELS[id]}</option>
+          ))}
+        </select>
+        <button type="button" className={s.btn} onClick={() => setDir(dir === "asc" ? "desc" : "asc")} title="Поменять порядок">
+          {dir === "asc" ? "↑" : "↓"} {dirLabel(sort, dir)}
+        </button>
+        <div className={s.chips} role="group" aria-label="Статус">
+          {PRESENCES.map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={presence.has(id) ? `${s.chip} ${s.chipOn}` : s.chip}
+              aria-pressed={presence.has(id)}
+              onClick={() => {
+                const next = new Set(presence);
+                if (next.has(id)) next.delete(id);
+                else next.add(id);
+                setPresence(next);
+              }}
+            >
+              <span className={DOT_CLASS[id]} aria-hidden /> {PRESENCE_LABELS[id]}
+            </button>
+          ))}
+        </div>
       </div>
       {error && <div className={s.error}>{error}</div>}
       {users && (
         <p className={s.hint}>
-          {loading ? "Обновляем список…" : `${q.trim() || filter !== "all" ? "Найдено" : "Всего"}: ${users.length.toLocaleString("ru-RU")}`}
+          {loading
+            ? "Обновляем список…"
+            : `${q.trim() || filter !== "all" || presence.size || premium !== "all" ? "Найдено" : "Всего"}: ${shown.length.toLocaleString("ru-RU")}`}
         </p>
       )}
       {!users && loading && <p className={s.hint}>Загружаем пользователей…</p>}
       <div className={s.list}>
-        {users?.slice().sort((a, b) => compareUsers(
-          { username: a.username, display_name: fullName(a) },
-          { username: b.username, display_name: fullName(b) },
-        )).map((u) => (
+        {shown.map((u) => (
           <div key={u.id} className={u.blocked_at ? `${s.row} ${s.rowBlocked}` : s.row}>
-            <span className={u.online ? `${s.dot} ${s.dotOn}` : s.dot} title={u.online ? "в сети" : "не в сети"} />
+            <span className={DOT_CLASS[presenceOf(u)]} title={PRESENCE_LABELS[presenceOf(u)].toLowerCase()} />
             <div className={s.main}>
               <span className={s.name}>
                 {fullName(u) || <span className={s.nick}>имя не указано</span>} <span className={s.nick}>@{u.username}</span>
@@ -236,7 +291,7 @@ function Users({ onChange }: { onChange: () => void }) {
             </div>
           </div>
         ))}
-        {users && users.length === 0 && <p className={s.empty}>Никого не нашлось</p>}
+        {users && shown.length === 0 && <p className={s.empty}>Никого не нашлось</p>}
         {logFor && <AuthLogDialog user={logFor} onClose={() => setLogFor(null)} />}
         {premiumFor && (
           <PremiumGrantDialog
@@ -277,6 +332,20 @@ function Stars() {
     void useStarsStore.getState().selectStar(star.id);
   };
 
+  const [joining, setJoining] = useState<string | null>(null);
+  const join = async (star: AdminStar) => {
+    setJoining(star.id);
+    setError(null);
+    try {
+      await useStarsStore.getState().joinAsSuperuser(star.id);
+      setStars((list) => list?.map((item) => (item.id === star.id ? { ...item, i_am_member: true, member_count: item.member_count + 1 } : item)) ?? list);
+    } catch (err) {
+      setError(apiError(err));
+    } finally {
+      setJoining(null);
+    }
+  };
+
   return (
     <>
       <div className={s.toolbar}>
@@ -284,7 +353,8 @@ function Stars() {
       </div>
       <p className={s.hint}>
         В любой Звезде вы действуете как её владелец. Если вы не участник, вас нет в списке участников, а
-        изменения в ней видны после обновления.
+        изменения в ней видны после обновления. «Вступить» — стать участником любой Звезды без приглашения:
+        она появится в вашем Созвездии.
       </p>
       {error && <div className={s.error}>{error}</div>}
       <div className={s.list}>
@@ -300,6 +370,11 @@ function Stars() {
               </span>
             </div>
             <div className={s.actions}>
+              {!st.i_am_member && (
+                <button type="button" className={s.btn} disabled={joining === st.id} onClick={() => void join(st)}>
+                  {joining === st.id ? "Вступаем…" : "Вступить"}
+                </button>
+              )}
               <button type="button" className={s.btn} onClick={() => open(st)}>
                 Открыть
               </button>

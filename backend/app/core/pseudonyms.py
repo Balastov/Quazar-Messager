@@ -15,7 +15,8 @@ MAX_PSEUDONYM = 64
 T = TypeVar("T")
 
 
-def normalize_pseudonym(raw: str | None) -> str | None:
+def normalize_pseudonym(raw: str | None, *, censor: bool = True) -> str | None:
+    """Проверенный псевдоним. censor=False — без цензуры (её проверяет обработчик: суперпользователям можно)."""
     if raw is None:
         return None
     value = unicodedata.normalize("NFC", raw.strip())
@@ -35,9 +36,17 @@ def normalize_pseudonym(raw: str | None) -> str | None:
         raise ValueError("Псевдоним — не менее 3 символов; для иероглифов можно короче")
     if len(symbols) > MAX_PSEUDONYM:
         raise ValueError(f"Псевдоним — не длиннее {MAX_PSEUDONYM} символов")
-    if category := find_violation(value.replace("\u200c", "").replace("\u200d", ""), nickname=False):
-        raise ValueError(f"Псевдоним содержит {violation_message(category)}")
+    if censor and (problem := pseudonym_violation(value)):
+        raise ValueError(problem)
     return value
+
+
+def pseudonym_violation(value: str | None) -> str | None:
+    """Почему цензура не пропускает псевдоним; None — пропускает (или псевдоним убирают)."""
+    if not value:
+        return None
+    category = find_violation(value.replace("\u200c", "").replace("\u200d", ""), nickname=False)
+    return f"Псевдоним содержит {violation_message(category)}" if category else None
 
 
 def can_change_pseudonym(actor_id: str, actor_role: str, target_id: str, target_role: str) -> bool:

@@ -30,7 +30,8 @@ from app.core.e2e_users import get_direct_chat_partner_ids
 from app.core.phone import normalize_phone
 from app.core.security import verify_password
 from app.models.user import User
-from app.schemas.user import MeOut, UpdateProfile, UserOut
+from app.core.profile import name_violation
+from app.schemas.user import NAME_LABELS, MeOut, UpdateProfile, UserOut
 from app.ws.hub import manager
 from app.core import presence
 
@@ -135,10 +136,15 @@ async def update_me(
         if body.email and await email_taken(db, body.email, exclude_id=current_user.id):
             raise HTTPException(status_code=400, detail=TAKEN["email"])
         current_user.email = body.email
-    if "first_name" in fields:
-        current_user.first_name = body.first_name
-    if "last_name" in fields:
-        current_user.last_name = body.last_name
+    for field in ("first_name", "last_name"):
+        if field not in fields:
+            continue
+        value = getattr(body, field)
+        # Цензура — только для новых значений; суперпользователей не ограничивает («Капитан Квазар»).
+        if value != getattr(current_user, field) and not current_user.is_superuser:
+            if problem := name_violation(value, NAME_LABELS[field]):
+                raise HTTPException(status_code=422, detail=problem)
+        setattr(current_user, field, value)
     if "phone_discoverable" in fields:
         if body.phone_discoverable is None:
             raise HTTPException(status_code=422, detail="Выберите «Да» или «Нет»")

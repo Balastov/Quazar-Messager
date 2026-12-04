@@ -59,7 +59,11 @@ export interface AdminUser {
   blocked_at: string | null;
   blocked_reason: string | null;
   online: boolean;
+  /** Сейчас: в сети, отошёл (приложение открыто, но давно не трогали) или не в сети. */
+  presence?: AdminPresence;
 }
+
+export type AdminPresence = "online" | "away" | "offline";
 
 export interface AdminStar {
   id: string;

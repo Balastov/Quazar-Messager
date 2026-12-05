@@ -1,0 +1,234 @@
+{
+  "name": "Квазар · ежедневная сводка новостей",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Ежедневная сводка в Спутник Квазара\n\n1. Откройте узел **Настройки и темы**: вставьте адрес вебхука Спутника и Account ID Cloudflare, поправьте темы.\n2. В узле **ИИ пишет сводку** создайте учётные данные *Header Auth*: Name `Authorization`, Value `Bearer <токен Cloudflare>`.\n3. **Execute workflow** — проверка; сводка придёт в Спутник.\n4. Переключатель **Active** — дальше сводка приходит сама каждый день в 9:00 по Москве (время — в первом узле).\n\nНовости ищет Bing News по запросам тем, пересказывает модель gpt-oss-120b в Cloudflare Workers AI.",
+        "height": 300,
+        "width": 620
+      },
+      "name": "Описание",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -320
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "name": "Каждый день в 9:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================== Настройки сводки — меняйте здесь =====================\nconst SETTINGS = {\n  // Адрес вебхука Спутника: настройки Звезды → «Интеграции» → новый вебхук «Свой JSON».\n  // В адресе есть токен — это секрет, не публикуйте сценарий с ним.\n  webhookUrl: \"https://quazar-msg.ru/api/hooks/ВСТАВЬТЕ_АДРЕС_ВЕБХУКА\",\n  // Cloudflare → Workers AI → «Use REST API» → Account ID (32 символа).\n  cloudflareAccountId: \"ВСТАВЬТЕ_ACCOUNT_ID\",\n  model: \"@cf/openai/gpt-oss-120b\",\n  title: \"Сводка\",\n  hours: 26,         // берём новости не старше стольких часов\n  perTopic: 12,      // сколько свежих новостей по теме читает модель\n  pointsPerTopic: 5, // сколько пунктов по теме в сводке, не больше\n  style: \"\",         // пожелания к сводке своими словами: «короче», «больше цифр», «без политики»…\n};\n\n// Темы. name — заголовок в сводке; query — поиск по новостям (Bing News, можно «OR» и «-слово»);\n// feeds — свои RSS-ленты сайтов (необязательно). У темы нужен query или feeds.\nconst TOPICS = [\n  { name: \"Искусственный интеллект\", query: \"нейросети OR искусственный интеллект\" },\n  { name: \"Мессенджеры\", query: \"мессенджер\" },\n  // { name: \"Хабр\", feeds: [\"https://habr.com/ru/rss/news/?fl=ru\"] },\n];\n// ============================================================================\n\nconst out = [];\nfor (const topic of TOPICS) {\n  const urls = [...(topic.feeds || [])];\n  if (topic.query) {\n    urls.unshift(\"https://www.bing.com/news/search?format=rss&mkt=ru-RU&setlang=ru-RU\"\n      + \"&qft=\" + encodeURIComponent('sortbydate=\"1\"') + \"&q=\" + encodeURIComponent(topic.query));\n  }\n  for (const url of urls) out.push({ json: { topic: topic.name, url } });\n}\nif (!out.length) throw new Error(\"Добавьте хотя бы одну тему с query или feeds\");\nconst settings = { ...SETTINGS, topics: TOPICS.map((t) => t.name) };\nreturn out.map((item) => ({ json: { ...item.json, settings } }));\n"
+      },
+      "name": "Настройки и темы",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (X11; Linux x86_64) QuazarDigest/1.0"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "xml"
+            }
+          },
+          "timeout": 20000
+        }
+      },
+      "name": "Читаем новости",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Ленты → свежие новости по темам, без повторов → запрос к модели.\nconst sources = $(\"Настройки и темы\").all().map((item) => item.json);\nconst settings = sources[0].settings;\nconst since = Date.now() - settings.hours * 3600 * 1000;\nconst tz = \"Europe/Moscow\";\n\nconst ENTITIES = { amp: \"&\", lt: \"<\", gt: \">\", quot: '\"', apos: \"'\", nbsp: \" \", laquo: \"«\", raquo: \"»\", mdash: \"—\", ndash: \"–\", hellip: \"…\" };\nconst decode = (s) => s\n  .replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, \"$1\")\n  .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))\n  .replace(/&#(\\d+);/g, (_, d) => String.fromCodePoint(Number(d)))\n  .replace(/&([a-z]+);/gi, (m, name) => ENTITIES[name.toLowerCase()] ?? m);\nconst clean = (s) => decode(decode(s || \"\").replace(/<[^>]*>/g, \" \")).replace(/<[^>]*>/g, \" \").replace(/\\s+/g, \" \").trim();\nconst tag = (block, name) => {\n  const m = block.match(new RegExp(`<${name}(?:\\\\s[^>]*)?>([\\\\s\\\\S]*?)</${name}>`, \"i\"));\n  return m ? m[1] : \"\";\n};\nconst cut = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + \"…\" : s);\n\nfunction linkOf(block) {\n  let link = clean(tag(block, \"link\")) || decode((block.match(/<link\\b[^>]*href=\"([^\"]+)\"/i) || [])[1] || \"\");\n  // Bing отдаёт свою переадресацию, сама статья — в параметре url. URL() в Code-узле n8n нет.\n  const target = /^https?:\\/\\/(?:www\\.)?bing\\.com\\//i.test(link) && link.match(/[?&]url=([^&#]+)/);\n  if (target) {\n    try { link = decodeURIComponent(target[1]); } catch { return \"\"; }\n  }\n  // Метки utm_* только удлиняют ссылку в сообщении.\n  link = link.replace(/[?&]utm_[^&#]*/g, \"\").replace(/^([^?#]*)&/, \"$1?\");\n  return /^https?:\\/\\/[^\\s\"<>]+$/i.test(link) ? link : \"\";\n}\nconst hostOf = (url) => (url.match(/^https?:\\/\\/(?:www\\.)?([^/?#:]+)/i) || [])[1] || \"\";\n\nconst byTopic = new Map(settings.topics.map((name) => [name, []]));\nconst seen = new Set();\nconst failed = [];\nlet answered = 0;\n\n$input.all().forEach((item, i) => {\n  const paired = Array.isArray(item.pairedItem) ? item.pairedItem[0] : item.pairedItem;\n  const source = sources[paired?.item ?? i];\n  const xml = item.json.xml;\n  if (typeof xml !== \"string\" || !/<(rss|feed|rdf)/i.test(xml)) {\n    failed.push(source.url);\n    return;\n  }\n  answered++;\n  for (const block of xml.match(/<item[\\s>][\\s\\S]*?<\\/item>|<entry[\\s>][\\s\\S]*?<\\/entry>/gi) || []) {\n    const title = clean(tag(block, \"title\"));\n    const url = linkOf(block);\n    if (!title || !url) continue;\n    const raw = tag(block, \"pubDate\") || tag(block, \"published\") || tag(block, \"updated\") || tag(block, \"dc:date\");\n    const time = raw ? Date.parse(clean(raw)) : NaN;\n    if (!Number.isNaN(time) && time < since) continue;\n    const key = title.toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, \" \").trim().slice(0, 80);\n    if (seen.has(key) || seen.has(url)) continue;\n    seen.add(key);\n    seen.add(url);\n    const site = clean(tag(block, \"News:Source\") || tag(block, \"source\")) || hostOf(url);\n    byTopic.get(source.topic)?.push({ title, url, site, time, about: clean(tag(block, \"description\") || tag(block, \"summary\")) });\n  }\n});\n\nif (!answered) throw new Error(\"Ни один источник новостей не ответил: \" + failed.join(\", \"));\n\nconst links = {};\nconst fallback = [];\nconst parts = [];\nlet n = 0;\nfor (const [topic, news] of byTopic) {\n  news.sort((a, b) => (b.time || 0) - (a.time || 0));\n  const picked = news.slice(0, settings.perTopic);\n  parts.push(`## ${topic}`);\n  if (!picked.length) parts.push(\"(свежих новостей нет)\");\n  for (const it of picked) {\n    n++;\n    links[n] = it.url;\n    const when = Number.isNaN(it.time) ? \"\" : \", \" + new Date(it.time).toLocaleString(\"ru-RU\", { timeZone: tz, day: \"numeric\", month: \"long\", hour: \"2-digit\", minute: \"2-digit\" });\n    parts.push(`[${n}] ${cut(it.title, 200)} (${it.site}${when})` + (it.about ? `\\n${cut(it.about, 300)}` : \"\"));\n  }\n  fallback.push({ topic, news: picked.slice(0, settings.pointsPerTopic).map((it) => ({ title: cut(it.title, 160), url: it.url })) });\n}\nif (!n) return []; // за сутки ничего — сводку не шлём\n\nconst today = new Date().toLocaleDateString(\"ru-RU\", { timeZone: tz, day: \"numeric\", month: \"long\", year: \"numeric\", weekday: \"long\" });\nconst system = [\n  \"Ты готовишь утреннюю сводку новостей на русском для чата в мессенджере.\",\n  \"Пиши только по новостям из списка, ничего не придумывай и не добавляй от себя.\",\n  `Для каждой темы из списка: строка с названием темы жирным (**Тема**), затем до ${settings.pointsPerTopic} самых важных пунктов.`,\n  \"Пункт — строка «- », одно-два коротких предложения: что случилось и почему это важно. В конце пункта — номер новости в квадратных скобках, например [3]; если пункт объединяет несколько новостей об одном — [3][7].\",\n  \"Повторы одной новости из разных источников объединяй. Рекламу, мелочи и пересказы старого пропускай.\",\n  \"Если по теме нет ничего важного, напиши под ней «- Ничего важного».\",\n  \"Разметка: только **жирный** и списки «- ». Без заголовков с #, без таблиц, без ссылок и адресов — ссылки подставит программа по номерам.\",\n  \"Без вступления и заключения.\",\n  settings.style ? `Пожелания читателя: ${settings.style}` : \"\",\n].filter(Boolean).join(\"\\n\");\nconst user = `Сегодня: ${today}\\n\\n${parts.join(\"\\n\\n\")}`;\n\nreturn [{\n  json: {\n    request: { messages: [{ role: \"system\", content: system }, { role: \"user\", content: user }], max_tokens: 6000, temperature: 0.3 },\n    links,\n    fallback,\n    failed,\n  },\n}];\n"
+      },
+      "name": "Отбираем новости",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.cloudflare.com/client/v4/accounts/{{ $('Настройки и темы').first().json.settings.cloudflareAccountId }}/ai/run/{{ $('Настройки и темы').first().json.settings.model }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "name": "ИИ пишет сводку",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Ответ модели → сообщения для Спутника: номера новостей → ссылки, части не длиннее лимита вебхука.\nconst prepared = $(\"Отбираем новости\").first().json;\nconst settings = $(\"Настройки и темы\").first().json.settings;\nconst LIMIT = 3900; // вебхук Квазара обрезает текст после 4000 символов\n\nfunction replyText(payload) {\n  const result = payload && typeof payload === \"object\" ? (payload.result ?? payload) : null;\n  if (!result || typeof result !== \"object\") return \"\";\n  if (typeof result.response === \"string\") return result.response;\n  const content = result.choices?.[0]?.message?.content;\n  if (typeof content === \"string\") return content;\n  if (Array.isArray(result.output)) {\n    return result.output.filter((it) => it?.type === \"message\")\n      .flatMap((it) => it.content || []).filter((p) => p?.type === \"output_text\").map((p) => p.text || \"\").join(\"\");\n  }\n  return \"\";\n}\n\nconst today = new Date().toLocaleDateString(\"ru-RU\", { timeZone: \"Europe/Moscow\", weekday: \"long\", day: \"numeric\", month: \"long\" });\nconst header = `**${settings.title} · ${today}**`;\nlet body = replyText($input.first().json).trim()\n  .replace(/^```[^\\n]*\\n?|\\n?```$/g, \"\")\n  .replace(/<think>[\\s\\S]*?<\\/think>/g, \"\")\n  .replace(/^#{1,6}\\s*(.+)$/gm, \"**$1**\");\n\nlet text;\nif (body) {\n  const used = new Set();\n  // [3][7] или [3, 7] в конце пункта → ссылки на статьи.\n  body = body.replace(/(?:\\s*\\[(\\d+(?:\\s*,\\s*\\d+)*)\\])+/g, (group) => {\n    const urls = [...group.matchAll(/\\d+/g)].map((m) => prepared.links[m[0]]).filter((u) => u && !used.has(u));\n    urls.forEach((u) => used.add(u));\n    return urls.length ? \" \" + urls.join(\" \") : \"\";\n  });\n  text = `${header}\\n\\n${body.trim()}`;\n} else {\n  // Модель не ответила (лимит, сбой Cloudflare) — шлём хотя бы заголовки.\n  const error = $input.first().json.error;\n  const lines = [header, \"\", \"_ИИ сегодня не ответил, вот свежие заголовки._\"];\n  for (const { topic, news } of prepared.fallback) {\n    lines.push(\"\", `**${topic}**`);\n    lines.push(...(news.length ? news.map((it) => `- ${it.title} ${it.url}`) : [\"- Свежих новостей нет\"]));\n  }\n  if (error) console.log(\"Cloudflare:\", JSON.stringify(error).slice(0, 500));\n  text = lines.join(\"\\n\");\n}\nif (prepared.failed.length) text += `\\n\\n_Не ответили источники: ${prepared.failed.length}_`;\n\n// Делим по абзацам (темам), чтобы тема не рвалась посередине; слишком длинный абзац — по строкам.\nconst chunks = [];\nlet current = \"\";\nconst push = (piece, sep) => {\n  if (current && (current + sep + piece).length > LIMIT) {\n    chunks.push(current);\n    current = \"\";\n  }\n  if (piece.length > LIMIT) {\n    for (const line of piece.split(\"\\n\")) push(line.slice(0, LIMIT), \"\\n\");\n    return;\n  }\n  current = current ? current + sep + piece : piece;\n};\nfor (const paragraph of text.split(/\\n{2,}/)) push(paragraph, \"\\n\\n\");\nif (current) chunks.push(current);\nreturn chunks.map((chunk) => ({ json: { text: chunk } }));\n"
+      },
+      "name": "Собираем сообщения",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Настройки и темы').first().json.settings.webhookUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text }) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1500
+            }
+          }
+        }
+      },
+      "name": "В Спутник",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Каждый день в 9:00": {
+      "main": [
+        [
+          {
+            "node": "Настройки и темы",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Настройки и темы": {
+      "main": [
+        [
+          {
+            "node": "Читаем новости",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Читаем новости": {
+      "main": [
+        [
+          {
+            "node": "Отбираем новости",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Отбираем новости": {
+      "main": [
+        [
+          {
+            "node": "ИИ пишет сводку",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ИИ пишет сводку": {
+      "main": [
+        [
+          {
+            "node": "Собираем сообщения",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Собираем сообщения": {
+      "main": [
+        [
+          {
+            "node": "В Спутник",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Moscow"
+  },
+  "pinData": {},
+  "active": false
+}

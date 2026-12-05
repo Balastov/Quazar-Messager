@@ -16,6 +16,20 @@ function replyText(payload) {
   return "";
 }
 
+// Причина сбоя простыми словами — видна прямо в Спутнике, без поиска по запускам n8n.
+function whyNoAnswer(error) {
+  if (!error) return "пустой ответ модели";
+  const text = `${error.message || ""} ${error.description || ""}`;
+  const code = text.match(/^\s*(\d{3})\b|status code (\d{3})/) || [];
+  const status = Number(error.status || error.httpCode || code[1] || code[2]) || 0;
+  if (status === 401 || status === 403 || /"code":\s*(10000|6003|6111)\b|Authentication error/.test(text)) {
+    return "Cloudflare не принял токен — проверьте учётные данные в узле «ИИ пишет сводку»";
+  }
+  if (status === 429 || /"code":\s*4006\b|daily free allocation/i.test(text)) return "исчерпан дневной лимит Cloudflare";
+  if (/timeout|ETIMEDOUT|ECONNABORTED|ECONNRESET/i.test(text)) return "Cloudflare не ответил вовремя";
+  return status ? `ошибка Cloudflare ${status}` : "сбой запроса к Cloudflare";
+}
+
 const today = new Date().toLocaleDateString("ru-RU", { timeZone: "Europe/Moscow", weekday: "long", day: "numeric", month: "long" });
 const header = `**${settings.title} · ${today}**`;
 let body = replyText($input.first().json).trim()
@@ -36,7 +50,7 @@ if (body) {
 } else {
   // Модель не ответила (лимит, сбой Cloudflare) — шлём хотя бы заголовки.
   const error = $input.first().json.error;
-  const lines = [header, "", "_ИИ сегодня не ответил, вот свежие заголовки._"];
+  const lines = [header, "", `_ИИ сегодня не ответил (${whyNoAnswer(error)}), вот свежие заголовки._`];
   for (const { topic, news } of prepared.fallback) {
     lines.push("", `**${topic}**`);
     lines.push(...(news.length ? news.map((it) => `- ${it.title} ${it.url}`) : ["- Свежих новостей нет"]));

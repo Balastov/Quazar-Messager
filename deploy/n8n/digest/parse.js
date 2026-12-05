@@ -56,9 +56,25 @@ $input.all().forEach((item, i) => {
     seen.add(key);
     seen.add(url);
     const site = clean(tag(block, "News:Source") || tag(block, "source")) || hostOf(url);
-    byTopic.get(source.topic)?.push({ title, url, site, time, about: clean(tag(block, "description") || tag(block, "summary")) });
+    byTopic.get(source.topic)?.push({ src: source.url, title, url, site, time, about: clean(tag(block, "description") || tag(block, "summary")) });
   }
 });
+
+// Поровну от каждого источника: частая лента (Хабр — десятки статей в сутки) не вытесняет редкие блоги.
+const newest = (a, b) => (b.time || 0) - (a.time || 0);
+function pickFair(news, limit) {
+  const bySource = new Map();
+  for (const it of [...news].sort(newest)) {
+    if (!bySource.has(it.src)) bySource.set(it.src, []);
+    bySource.get(it.src).push(it);
+  }
+  const lists = [...bySource.values()];
+  const picked = [];
+  for (let round = 0; picked.length < limit && lists.some((list) => list.length > round); round++) {
+    for (const list of lists) if (list.length > round && picked.length < limit) picked.push(list[round]);
+  }
+  return picked.sort(newest);
+}
 
 if (!answered) throw new Error("Ни один источник новостей не ответил: " + failed.join(", "));
 
@@ -67,8 +83,7 @@ const fallback = [];
 const parts = [];
 let n = 0;
 for (const [topic, news] of byTopic) {
-  news.sort((a, b) => (b.time || 0) - (a.time || 0));
-  const picked = news.slice(0, settings.perTopic);
+  const picked = pickFair(news, settings.perTopic);
   parts.push(`## ${topic}`);
   if (!picked.length) parts.push("(свежих новостей нет)");
   for (const it of picked) {

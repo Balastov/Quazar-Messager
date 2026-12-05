@@ -8,27 +8,59 @@ const SETTINGS = {
   model: "@cf/openai/gpt-oss-120b",
   title: "Сводка",
   hours: 26,         // берём новости не старше стольких часов
-  perTopic: 12,      // сколько свежих новостей по теме читает модель
+  perTopic: 24,      // сколько свежих новостей по теме читает модель (поровну от каждого источника)
   pointsPerTopic: 5, // сколько пунктов по теме в сводке, не больше
-  style: "",         // пожелания к сводке своими словами: «короче», «больше цифр», «без политики»…
+  // Для кого сводка и что в ней важно — модель отбирает новости по этому описанию.
+  style: "Читатель — руководитель небольшой команды разработки (Python/FastAPI, React, React Native, Electron, WebRTC). "
+    + "Важно: новые инструменты и крупные версии, новые подходы к привычным инструментам, ИИ в работе разработчика; "
+    + "новые LLM, их цены и лимиты, новые игроки на рынке; развитие ИИ в России. "
+    + "Пропускай: политику, финансы и биржи, потребительские гаджеты, игры, курсы, вакансии, рекламные статьи. "
+    + "Если речь о ценах или лимитах — назови цифры. Английские новости пересказывай по-русски.",
 };
 
-// Темы. name — заголовок в сводке; query — поиск по новостям (Bing News, можно «OR» и «-слово»);
-// feeds — свои RSS-ленты сайтов (необязательно). У темы нужен query или feeds.
+// Темы. name — заголовок в сводке; query — поиск по русским новостям (Bing News): строка или список
+// коротких запросов — сложные с OR Bing понимает плохо; feeds — RSS-ленты сайтов. Нужно query или feeds.
 const TOPICS = [
-  { name: "Искусственный интеллект", query: "нейросети OR искусственный интеллект" },
-  { name: "Мессенджеры", query: "мессенджер" },
-  // { name: "Хабр", feeds: ["https://habr.com/ru/rss/news/?fl=ru"] },
+  {
+    name: "LLM: модели, цены, игроки",
+    feeds: [
+      "https://openai.com/news/rss.xml",
+      "https://blog.google/technology/ai/rss/",
+      "https://huggingface.co/blog/feed.xml",
+      "https://simonwillison.net/atom/everything/",
+      "https://the-decoder.com/feed/",
+      "https://www.latent.space/feed",
+    ],
+  },
+  {
+    name: "Инструменты и подходы",
+    feeds: [
+      "https://github.blog/changelog/feed/",
+      "https://hnrss.org/frontpage?points=300",
+      "https://feed.infoq.com/",
+      "https://thenewstack.io/feed/",
+      "https://martinfowler.com/feed.atom",
+      "https://newsletter.pragmaticengineer.com/feed",
+      "https://habr.com/ru/rss/hubs/programming/articles/?fl=ru",
+      "https://habr.com/ru/rss/hubs/devops/articles/?fl=ru",
+    ],
+  },
+  {
+    name: "ИИ в России",
+    query: ["GigaChat", "YandexGPT", "Алиса AI", "российские нейросети"],
+    feeds: ["https://habr.com/ru/rss/hubs/artificial_intelligence/articles/?fl=ru"],
+  },
+  // Конкуренты Квазара — уберите «//» в начале строки, чтобы включить:
+  // { name: "Корпоративные мессенджеры", query: ["корпоративный мессенджер", "мессенджер MAX"] },
 ];
 // ============================================================================
 
 const out = [];
 for (const topic of TOPICS) {
-  const urls = [...(topic.feeds || [])];
-  if (topic.query) {
-    urls.unshift("https://www.bing.com/news/search?format=rss&mkt=ru-RU&setlang=ru-RU"
-      + "&qft=" + encodeURIComponent('sortbydate="1"') + "&q=" + encodeURIComponent(topic.query));
-  }
+  const queries = [].concat(topic.query || []);
+  const urls = queries.map((q) => "https://www.bing.com/news/search?format=rss&mkt=ru-RU&setlang=ru-RU"
+    + "&qft=" + encodeURIComponent('sortbydate="1"') + "&q=" + encodeURIComponent(q));
+  urls.push(...(topic.feeds || []));
   for (const url of urls) out.push({ json: { topic: topic.name, url } });
 }
 if (!out.length) throw new Error("Добавьте хотя бы одну тему с query или feeds");

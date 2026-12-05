@@ -1,7 +1,7 @@
 {
   "version": "2.20.0",
-  "run_id": 47209412051,
-  "source_sha": "931951daab812578679e9397446b770edc6d47f3",
+  "run_id": 47566074791,
+  "source_sha": "c32968f46b87e59aa44347d4b48e03a1ee5a5ec9",
   "highlights": [
     "Черновик итогов встречи от ИИ по расшифровке записи (Cloudflare Workers AI, gpt-oss-120b).",
     "Звонки через TURN по TLS на 443 — соединяются через VPN и сети без UDP.",

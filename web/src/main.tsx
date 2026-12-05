@@ -19,6 +19,7 @@ import "./index.css";
 import { startDesktop } from "./platform/bootstrap";
 import { startAndroidPush } from "./platform/androidPush";
 import { startAndroidShare } from "./platform/androidShare";
+import { startAndroidSession } from "./platform/androidSession";
 import { installBackButton } from "./platform/backButton";
 import DesktopUpdates from "./components/DesktopUpdates";
 import AndroidUpdates from "./components/AndroidUpdates";
@@ -62,6 +63,8 @@ startDesktop();
 startAndroidPush();
 // …и «Поделиться» из другого приложения тоже.
 startAndroidShare();
+// …и уведомления с «Ответить» в шторке и частые чаты в окне «Поделиться» (2.21.0+).
+startAndroidSession();
 // …и системная кнопка «Назад»: закрывает открытое, а не сворачивает приложение.
 installBackButton();
 

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Частые чаты прямо в меню «Поделиться» (Direct Share): ярлыки публикует NotifyPlugin.setShareTargets. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="ru.quazarmsg.app.MainActivity">
+        <data android:mimeType="*/*" />
+        <category android:name="ru.quazarmsg.app.category.SHARE_TARGET" />
+    </share-target>
+</shortcuts>

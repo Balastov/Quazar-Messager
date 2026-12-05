@@ -1,11 +1,12 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.messages import messages_out, visible_to
+from app.api.messages import _assert_member, messages_out, visible_to
 from app.core.database import get_db
 from app.core import notify
 from app.core.deps import get_current_user
@@ -374,3 +375,43 @@ async def set_chat_ttl(
             "changed_by": current_user.id,
         },
     )
+
+
+class MarkRead(BaseModel):
+    # Прочитано до этого сообщения включительно; нет — всё, что есть сейчас.
+    up_to_message_id: str | None = Field(default=None, max_length=36)
+
+
+@router.post("/{chat_id}/read", status_code=status.HTTP_204_NO_CONTENT)
+async def mark_chat_read(
+    chat_id: str,
+    body: MarkRead,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """«Прочитано» без открытого чата — из уведомления на телефоне. То же, что прочитать чат в
+    приложении (WebSocket «status: read»): отметки у отправителей, счётчик непрочитанного."""
+    from app.ws.router import _handle_status  # ws.router сам импортирует api.messages
+
+    member = await _assert_member(chat_id, current_user.id, db)
+    chat = await db.get(Chat, chat_id)
+    query = select(Message.id).where(
+        Message.chat_id == chat_id,
+        Message.sender_id.is_not(None),
+        Message.sender_id != current_user.id,
+        visible_to(current_user.id),
+    )
+    if body.up_to_message_id:
+        cutoff = (await db.execute(select(Message.created_at).where(
+            Message.id == body.up_to_message_id, Message.chat_id == chat_id))).scalar_one_or_none()
+        if cutoff is None:
+            raise HTTPException(status_code=404, detail="Сообщение не найдено")
+        query = query.where(Message.created_at <= cutoff)
+    if chat.type == "group":
+        if member.last_read_at is not None:
+            query = query.where(Message.created_at > member.last_read_at)
+    else:
+        query = query.where(Message.status != "read")
+    ids = list((await db.execute(query.order_by(Message.created_at.desc()).limit(512))).scalars())
+    if ids:
+        await _handle_status({"status": "read", "message_ids": ids}, current_user.id)

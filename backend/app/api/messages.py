@@ -255,6 +255,10 @@ async def publish_message(
             "type": "chat_message", "title": f"{sender.display_name if sender else 'Новое сообщение'}{(' · ' + chat.name) if chat.type == 'group' and chat.name else ''}",
             "body": "Новое сообщение", "chat_id": chat.id, "message_id": message.id,
             "tag": f"quazar-message-{message.id}",
+            # Для уведомления, которое строит само приложение для Android (ответ прямо из шторки).
+            "chat_type": chat.type, "chat_name": chat.name if chat.type == "group" else None,
+            "sender_id": message.sender_id, "sender_name": sender.display_name if sender else None,
+            "sent_at": message.created_at.isoformat() if message.created_at else None,
             "ttl": max(1, min(86400, int((message.expires_at - _now()).total_seconds()))) if message.expires_at else 86400,
         })
 

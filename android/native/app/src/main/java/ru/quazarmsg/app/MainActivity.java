@@ -25,6 +25,7 @@ public class MainActivity extends BridgeActivity {
         // Свой модуль регистрируем до создания моста, иначе веб-часть его не увидит.
         registerPlugin(UpdaterPlugin.class);
         registerPlugin(SharePlugin.class);
+        registerPlugin(NotifyPlugin.class);
         super.onCreate(savedInstanceState);
         created = true;
         NotificationChannels.ensure(this);

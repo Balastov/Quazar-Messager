@@ -26,6 +26,12 @@ public class QuazarMessagingService extends MessagingService {
             if (!MainActivity.isVisible()) IncomingCall.show(this, IncomingCall.extras(data));
             return;
         }
+        if (message.getNotification() == null && MessageNotifications.handles(data)) {
+            // Сообщение (2.21.0+): уведомление с «Ответить» строим сами. Quazar на экране — сообщение
+            // и так видно, как и раньше уведомление не нужно.
+            if (!MainActivity.isVisible()) MessageNotifications.show(this, data);
+            return;
+        }
         super.onMessageReceived(message);
     }
 }

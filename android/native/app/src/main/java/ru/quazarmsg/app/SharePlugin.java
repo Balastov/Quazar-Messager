@@ -64,8 +64,12 @@ public class SharePlugin extends Plugin {
         }
         final String text = sharedText(intent);
         final List<Uri> uris = sharedUris(intent);
+        // Выбрали чат прямо в меню «Поделиться» (ярлык NotifyPlugin) — сайт отправит туда без вопроса.
+        final String shortcut = intent.getStringExtra("android.intent.extra.shortcut.ID");
+        if (shortcut != null && shortcut.startsWith("chat:")) NotifyPlugin.reportUsed(getContext(), shortcut);
         new Thread(() -> {
             JSObject share = collect(mine, text, uris);
+            if (shortcut != null && shortcut.startsWith("chat:")) share.put("chatId", shortcut.substring(5));
             synchronized (this) {
                 if (mine != generation) {
                     clearDir(mine);

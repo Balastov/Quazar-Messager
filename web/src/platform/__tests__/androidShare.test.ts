@@ -15,7 +15,7 @@ const { default: ShareDialog } = await import("../../components/chat/ShareDialog
 const { useChatStore } = await import("../../store/chat");
 const { useAuthStore } = await import("../../store/auth");
 
-type Share = { text?: string; files?: { path: string; name: string; type: string; size: number }[]; skipped?: string[] };
+type Share = { text?: string; chatId?: string; files?: { path: string; name: string; type: string; size: number }[]; skipped?: string[] };
 function fakePlugin(share: Share) {
   let listener: (() => void) | null = null;
   const plugin = {
@@ -83,6 +83,11 @@ describe("присланное из другого приложения", () => 
     expect(broken.release).toHaveBeenCalledTimes(1);
   });
 
+  it("чат из окна «Поделиться» Android приходит вместе с присланным", async () => {
+    await pullShare(fakePlugin({ text: " https://example.org ", chatId: "c-1" }));
+    expect(useShareStore.getState().incoming).toEqual({ text: "https://example.org", files: [], skipped: [], chatId: "c-1" });
+  });
+
   it("пустой ответ ничего не открывает (событие пришло дважды)", async () => {
     const plugin = fakePlugin({});
     await pullShare(plugin);
@@ -138,6 +143,8 @@ describe("окно «Отправить в…»", () => {
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
+    // Экран чатов готов принимать «открыть чат» (MessengerPage).
+    window.dispatchEvent(new Event("quazar-messenger-ready"));
     useAuthStore.setState({ user: { id: "me", username: "me" } as never });
     useChatStore.setState({ chats: [
       { id: "saved", type: "saved", name: null, members: [] },
@@ -172,6 +179,39 @@ describe("окно «Отправить в…»", () => {
     expect(useShareStore.getState().delivery).toMatchObject({ chatId: "c-bob", files: [pdf] });
     expect(document.body.textContent).not.toContain("Отправить в…");
     window.removeEventListener("quazar-open-chat", onOpen);
+  });
+
+  it("чат выбран в окне «Поделиться» Android — открывается сразу, без вопроса", async () => {
+    const opened: string[] = [];
+    const onOpen = (e: Event) => opened.push((e as CustomEvent<{ chatId: string }>).detail.chatId);
+    window.addEventListener("quazar-open-chat", onOpen);
+    act(() => root.render(createElement(ShareDialog)));
+    await act(async () => useShareStore.setState({ incoming: { text: "ссылка", files: [], skipped: [], chatId: "c-bob" } }));
+    expect(opened).toEqual(["c-bob"]);
+    expect(useShareStore.getState().delivery).toEqual({ text: "ссылка", files: [], skipped: [], chatId: "c-bob" });
+    expect(document.body.textContent).not.toContain("Отправить в…");
+    window.removeEventListener("quazar-open-chat", onOpen);
+  });
+
+  it("чат из Android выбран до готовности экрана чатов — откроется, когда экран готов", async () => {
+    const opened: string[] = [];
+    const onOpen = (e: Event) => opened.push((e as CustomEvent<{ chatId: string }>).detail.chatId);
+    window.addEventListener("quazar-open-chat", onOpen);
+    window.dispatchEvent(new Event("quazar-messenger-gone"));
+    act(() => root.render(createElement(ShareDialog)));
+    await act(async () => useShareStore.setState({ incoming: { text: "x", files: [], skipped: [], chatId: "c-bob" } }));
+    expect(opened).toEqual([]);
+    expect(useShareStore.getState().delivery).toMatchObject({ chatId: "c-bob" });
+    window.dispatchEvent(new Event("quazar-messenger-ready"));
+    expect(opened).toEqual(["c-bob"]);
+    window.removeEventListener("quazar-open-chat", onOpen);
+  });
+
+  it("выбранного в Android чата у нас нет — обычный выбор", () => {
+    act(() => root.render(createElement(ShareDialog)));
+    act(() => useShareStore.setState({ incoming: { text: "ссылка", files: [], skipped: [], chatId: "gone" } }));
+    expect(document.body.textContent).toContain("Отправить в…");
+    expect(useShareStore.getState().delivery).toBeNull();
   });
 
   it("закрыли окно — присланное забыто", () => {

@@ -76,6 +76,15 @@ function saveStore(store: TrustedKeyStore): void {
   storageSet(STORAGE_KEY, JSON.stringify(store));
 }
 
+/** userId → открытый ключ, которому доверяем (для ответа из уведомления в приложении Android). */
+export function trustedPublicKeys(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [userId, record] of Object.entries(loadStore())) {
+    if (record && typeof record.publicKey === "string" && record.publicKey) out[userId] = record.publicKey;
+  }
+  return out;
+}
+
 export function getTrustedKey(userId: string): TrustedKeyRecord | null {
   return loadStore()[userId] ?? null;
 }

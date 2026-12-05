@@ -22,6 +22,8 @@ export interface NativeShare {
   text?: string;
   files?: SharedFileRef[];
   skipped?: string[];
+  /** Чат, выбранный прямо в окне «Поделиться» Android (ярлык Direct Share, 2.21.0+). */
+  chatId?: string;
 }
 
 export interface AndroidSharePlugin {
@@ -47,6 +49,8 @@ export interface IncomingShare {
   files: File[];
   /** Файлы, которые не удалось взять: больше 50 МБ, не прочитались, слишком много. */
   skipped: string[];
+  /** Чат уже выбран в окне «Поделиться» Android — спрашивать не нужно (если он у нас есть). */
+  chatId?: string;
 }
 
 interface ShareState {
@@ -75,7 +79,7 @@ export const useShareStore = create<ShareState>((set, get) => ({
   deliver: (chatId) => {
     const incoming = get().incoming;
     if (!incoming) return;
-    set({ incoming: null, delivery: { ...incoming, chatId } });
+    set({ incoming: null, delivery: { text: incoming.text, files: incoming.files, skipped: incoming.skipped, chatId } });
     releaseNative();
   },
   dismiss: () => {
@@ -149,7 +153,8 @@ export async function pullShare(plugin: AndroidSharePlugin): Promise<void> {
   if (!files.length && !text && !skipped.length) { release(); return; }
   // Новое присланное заменяет то, что ещё не отправили (его копии приложение уже удалило).
   releaseCopies = release;
-  useShareStore.setState({ incoming: { text, files, skipped }, delivery: null });
+  const chatId = typeof share.chatId === "string" && share.chatId ? share.chatId : undefined;
+  useShareStore.setState({ incoming: { text, files, skipped, ...(chatId ? { chatId } : {}) }, delivery: null });
 }
 
 function pull(plugin: AndroidSharePlugin) {

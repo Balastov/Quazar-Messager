@@ -110,6 +110,40 @@ class MessageMappingTest(unittest.TestCase):
             self.assertTrue(all(isinstance(v, str) for v in message["data"].values()))
 
 
+class NativeMessagesTest(unittest.TestCase):
+    CHAT = {"type": "chat_message", "title": "Анна", "body": "Новое сообщение", "chat_id": "ch", "message_id": "m1",
+            "tag": "quazar-message-m1", "chat_type": "direct", "chat_name": None, "sender_id": "u1",
+            "sender_name": "Анна", "sent_at": "2026-12-06T10:00:00+00:00", "ttl": 3600}
+    STAR = {"type": "star_message", "title": "Анна · #общий · Звезда", "body": "Привет", "star_id": "s", "channel_id": "c",
+            "message_id": "m2", "thread_id": None, "sender_name": "Анна", "channel_name": "общий", "star_name": "Звезда",
+            "sent_at": "2026-12-06T10:00:00+00:00"}
+
+    def test_new_apps_build_the_notification_themselves(self):
+        chat = fcm.message_for(self.CHAT, "2.21.0")
+        self.assertNotIn("notification", chat)
+        self.assertEqual(chat["android"], {"priority": "high", "ttl": "3600s"})
+        self.assertEqual(chat["data"], {"kind": "message", "chatId": "ch", "messageId": "m1", "chatType": "direct",
+                                        "senderId": "u1", "sender": "Анна", "body": "Новое сообщение",
+                                        "sentAt": "2026-12-06T10:00:00+00:00", "title": "Анна", "tag": "quazar-chat-ch"})
+        star = fcm.message_for(self.STAR, "2.21.3")
+        self.assertNotIn("notification", star)
+        self.assertEqual(star["data"]["kind"], "star")
+        self.assertEqual(star["data"]["body"], "Привет")
+        self.assertEqual(star["data"]["channelName"], "общий")
+        self.assertNotIn("threadId", star["data"])
+        for message in (chat, star):
+            self.assertTrue(all(isinstance(v, str) for v in message["data"].values()))
+
+    def test_older_apps_keep_the_ready_notification(self):
+        for old in ("2.20.0", "2.6.0", None, "x"):
+            self.assertIn("notification", fcm.message_for(self.CHAT, old), old)
+            self.assertIn("notification", fcm.message_for(self.STAR, old), old)
+        # Остальное новые приложения получают как раньше.
+        self.assertIn("notification", fcm.message_for({"type": "inbox", "title": "t", "body": "b"}, "2.21.0"))
+        self.assertTrue(fcm.native_messages("3.0.0"))
+        self.assertFalse(fcm.native_messages("2.20.9"))
+
+
 class NativeCallsTest(unittest.TestCase):
     CALL = {"type": "incoming_call", "call_id": "c1", "chat_id": "ch", "caller_id": "u", "caller_name": "Анна",
             "media": {"video": False}, "ends_at_ms": 1795000000000, "decline_token": "k" * 64}

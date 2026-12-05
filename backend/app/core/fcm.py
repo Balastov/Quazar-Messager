@@ -134,6 +134,46 @@ def native_calls(app_version: str | None) -> bool:
         return False
 
 
+# С этой версии приложение само строит уведомление о сообщении — с «Ответить» и «Прочитано»
+# прямо в шторке (служебное сообщение FCM с данными). Более старые получают готовое уведомление.
+NATIVE_MESSAGES_VERSION = (2, 21, 0)
+
+
+def _version_at_least(app_version: str | None, wanted: tuple[int, int, int]) -> bool:
+    try:
+        return tuple(int(x) for x in (app_version or "").split(".")[:3]) >= wanted
+    except ValueError:
+        return False
+
+
+def native_messages(app_version: str | None) -> bool:
+    return _version_at_least(app_version, NATIVE_MESSAGES_VERSION)
+
+
+def _native_message(payload: dict[str, Any]) -> dict[str, Any] | None:
+    """Сообщение в чате или Спутнике — данными: уведомление с ответом покажет само приложение."""
+    kind = payload.get("type")
+    if kind == "chat_message" and payload.get("chat_id"):
+        chat_type = payload.get("chat_type") or "direct"
+        data = {"kind": "message", "chatId": payload.get("chat_id"), "messageId": payload.get("message_id"),
+                "chatType": chat_type, "chatName": payload.get("chat_name"),
+                "senderId": payload.get("sender_id"), "sender": payload.get("sender_name"),
+                # Текст личных сообщений зашифрован — серверу он не виден.
+                "body": payload.get("body") or "Новое сообщение", "sentAt": payload.get("sent_at"),
+                "title": payload.get("title"), "tag": f"quazar-chat-{payload.get('chat_id')}"}
+    elif kind == "star_message" and payload.get("star_id") and payload.get("channel_id"):
+        data = {"kind": "star", "starId": payload.get("star_id"), "channelId": payload.get("channel_id"),
+                "messageId": payload.get("message_id"), "threadId": payload.get("thread_id"),
+                "sender": payload.get("sender_name"), "channelName": payload.get("channel_name"),
+                "starName": payload.get("star_name"), "body": payload.get("body") or "",
+                "sentAt": payload.get("sent_at"), "title": payload.get("title"),
+                "tag": f"quazar-star-{payload.get('channel_id')}"}
+    else:
+        return None
+    return {"data": {k: str(v)[:1000] for k, v in data.items() if v not in (None, "")},
+            "android": {"priority": "high", "ttl": f"{_ttl(payload)}s"}}
+
+
 def message_for(payload: dict[str, Any], app_version: str | None = None) -> dict[str, Any] | None:
     """Уведомление Android для события сервера (то же, что показывает sw.js). None — не слать.
     app_version — версия приложения на телефоне: от неё зависит, как прислать звонок."""
@@ -153,6 +193,10 @@ def message_for(payload: dict[str, Any], app_version: str | None = None) -> dict
                 "declineToken": payload.get("decline_token")}
         return {"data": {k: str(v) for k, v in data.items() if v not in (None, "")},
                 "android": {"priority": "high", "ttl": f"{_ttl(payload)}s"}}
+    if native_messages(app_version):
+        native = _native_message(payload)
+        if native:
+            return native
     title = payload.get("title") or "Quazar"
     body = payload.get("body") or ""
     channel = CHANNEL_GENERAL

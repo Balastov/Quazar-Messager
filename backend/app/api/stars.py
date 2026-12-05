@@ -1832,6 +1832,9 @@ async def _push_message(
             "type": "star_message", "title": f"{sender_profile.pseudonym or sender.display_name} · #{channel.name} · {star_names.get(sid, star.name)}",
             "body": body[:200], "star_id": sid, "channel_id": channel.id, "message_id": message.id, "thread_id": message.thread_id,
             "tag": f"quazar-star-message-{message.id}",
+            "sender_name": sender_profile.pseudonym or sender.display_name, "channel_name": channel.name,
+            "star_name": star_names.get(sid, star.name),
+            "sent_at": message.created_at.isoformat() if message.created_at else None,
         })
 
 

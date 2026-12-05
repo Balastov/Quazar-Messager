@@ -50,6 +50,11 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
 
+            <!-- Частые чаты в «Поделиться» (ярлыки — NotifyPlugin). -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+
         </activity>
 
         <!-- Уведомления Firebase: значок, цвет и канал по умолчанию (каналы создаёт MainActivity). -->
@@ -87,6 +92,10 @@
             android:turnScreenOn="true" />
         <receiver
             android:name=".CallActionReceiver"
+            android:exported="false" />
+        <!-- «Ответить» и «Прочитано» в уведомлении о сообщении. -->
+        <receiver
+            android:name=".ReplyReceiver"
             android:exported="false" />
 
         <provider

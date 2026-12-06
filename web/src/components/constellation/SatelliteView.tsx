@@ -29,6 +29,9 @@ import { formatWhen } from "../../chat/when";
 import g from "./Gaming.module.css";
 import w from "./Work.module.css";
 import AcksDialog from "./AcksDialog";
+import StarReadersDialog from "./StarReadersDialog";
+import { socket } from "../../ws/socket";
+import { readCount, useStarReadsStore } from "../../store/starReads";
 import StarFileView from "./StarFileView";
 import NotifyDialog from "../NotifyDialog";
 import { channelLevel, levelSummary, roomDefaultLevel, settingKey, starLevel, useNotifyStore } from "../../notifications/levels";
@@ -172,6 +175,17 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
   const [dragging, setDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [acksOf, setAcksOf] = useState<StarMessage | null>(null);
+  const [readersOf, setReadersOf] = useState<StarMessage | null>(null);
+  // «Прочитали N из M» под своими сообщениями — в Спутниках (в чате комнаты — только «Кто прочитал»).
+  const channelReads = useStarReadsStore((st) => (room ? undefined : st.byChannel[channel.id]));
+  useEffect(() => {
+    if (room) return;
+    const load = () => void useStarReadsStore.getState().load(detail.id, channel.id).catch(() => undefined);
+    load();
+    // Связь вернулась — пока её не было, отметки могли уйти вперёд.
+    const off = socket.onStatus((open) => { if (open) load(); });
+    return () => { off(); };
+  }, [room, detail.id, channel.id]);
 
   useEffect(() => {
     void loadAssets(detail.id).catch(() => {});
@@ -380,6 +394,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
         onClick: () => void pinMessage(msg, !pinned).catch((err) => setError(apiError(err, "Не удалось закрепить"))),
       });
     }
+    if (msg.kind !== "system") actions.push({ label: "Кто прочитал", onClick: () => setReadersOf(msg) });
     if (msg.sender?.id === myId && editable(msg)) actions.push({ label: "Изменить", onClick: () => startEdit(msg) });
     actions.push({
       label: "Копировать текст",
@@ -681,6 +696,8 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
             onOpenThread={() => showThread(msg)}
             onAck={() => onAck(msg)}
             onShowAcks={msg.sender?.id === myId || isAdmin ? () => setAcksOf(msg) : undefined}
+            reads={msg.sender?.id === myId && msg.kind !== "system" ? readCount(channelReads, msg) : null}
+            onShowReaders={() => setReadersOf(msg)}
           />
         ))}
       </div>
@@ -878,6 +895,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
         <LfgDialog detail={detail} channelId={channel.id} roomFloorId={room ? channel.floor_id : null} onClose={() => setDialog(null)} />
       )}
       {acksOf && <AcksDialog message={acksOf} onClose={() => setAcksOf(null)} />}
+      {readersOf && <StarReadersDialog message={readersOf} onClose={() => setReadersOf(null)} />}
       {notifyOpen && (
         <NotifyDialog
           scope="channel"
@@ -943,6 +961,8 @@ export function SatelliteMessage({
   onOpenThread,
   onAck,
   onShowAcks,
+  reads,
+  onShowReaders,
   mention,
 }: {
   msg: StarMessage;
@@ -963,6 +983,9 @@ export function SatelliteMessage({
   onShowAcks?: () => void;
   /** Подсветка @имён. */
   mention?: MentionKind;
+  /** Своё сообщение в Спутнике: сколько его прочитали (кроме меня) и из скольких. */
+  reads?: { read: number; total: number } | null;
+  onShowReaders?: () => void;
 }) {
   const displayName = useStarDisplayName(detail);
   const trigger = useMessageMenuTrigger(onOpenMenu, onReply);
@@ -1052,6 +1075,17 @@ export function SatelliteMessage({
           <span className={s.messageTime}>
             {formatTime(msg.created_at)} <EditedMark at={msg.edited_at} onOpen={() => setShowEdits(true)} />
           </span>
+          {reads && reads.total > 0 && (
+            <button
+              type="button"
+              className={w.readCount}
+              onClick={onShowReaders}
+              title="Кто прочитал"
+              aria-label={`Прочитали ${reads.read} из ${reads.total}. Кто прочитал`}
+            >
+              {reads.read >= reads.total ? "✓✓" : "✓"} {reads.read} из {reads.total}
+            </button>
+          )}
         </div>
         {msg.reply_to && (
           <div className={s.messageExtra}>

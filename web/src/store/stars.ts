@@ -444,7 +444,7 @@ export const useStarsStore = create<StarsState>((set, get) => {
     if (nextActive && !get().details[nextActive]) void get().refreshStar(nextActive);
   }
 
-  function handleEvent(event: StarEvent) {
+  function handleEvent(event: Exclude<StarEvent, { type: "star_channel_reads" }>) {
     const { star_id: starId } = event;
     switch (event.type) {
       case "star_scheduled_changed": {
@@ -884,7 +884,10 @@ export const useStarsStore = create<StarsState>((set, get) => {
   }
 
   socket.on((event) => {
-    if (event.type.startsWith("star_")) handleEvent(event as StarEvent);
+    // star_channel_reads — «кто прочитал» (store/starReads), к Звезде не привязано.
+    if (event.type.startsWith("star_") && event.type !== "star_channel_reads") {
+      handleEvent(event as Exclude<StarEvent, { type: "star_channel_reads" }>);
+    }
     else if (event.type === "my_work_schedule") set({ mySchedule: event.schedule });
   });
 

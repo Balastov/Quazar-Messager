@@ -674,7 +674,7 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
     const own = msg.sender_id === currentUser?.id;
     const plain = isPlainText(msg.payload);
     const actions: MenuAction[] = [];
-    if (own && chat?.type === "group") actions.push({ label: "Кто прочитал", onClick: () => setReadersFor(msg.id) });
+    if (chat?.type === "group" && msg.sender_id) actions.push({ label: "Кто прочитал", onClick: () => setReadersFor(msg.id) });
     if (!inputDisabled) actions.push({ label: "Ответить", hint: altClickHint(), onClick: () => startReply(msg) });
     if (own && plain && !msg.forwarded_from && !inputDisabled) actions.push({ label: "Изменить", onClick: () => startEdit(msg) });
     if (plain) {
@@ -1188,9 +1188,10 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
         />
       )}
 
-      {readersFor && activeChatId && currentUser && chat?.type === "group" && msgs.some(msg => msg.id === readersFor && msg.sender_id === currentUser.id) && (
-        <ReadByDialog key={`${activeChatId}:${readersFor}`} chatId={activeChatId} messageId={readersFor} authorId={currentUser.id} onClose={() => setReadersFor(null)} />
-      )}
+      {readersFor && activeChatId && currentUser && chat?.type === "group" && (() => {
+        const target = msgs.find(msg => msg.id === readersFor && msg.sender_id);
+        return target ? <ReadByDialog key={`${activeChatId}:${readersFor}`} chatId={activeChatId} messageId={readersFor} authorId={target.sender_id!} onClose={() => setReadersFor(null)} /> : null;
+      })()}
       {menu && (
         <MessageMenu
           at={menu}

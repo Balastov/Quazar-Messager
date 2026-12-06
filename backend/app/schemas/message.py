@@ -69,5 +69,14 @@ class MessageReaderOut(BaseModel):
     read_at: datetime
 
 
+class MessageUnreadOut(BaseModel):
+    id: str
+    username: str
+    display_name: str
+    avatar_url: str | None
+
+
 class MessageReadersOut(BaseModel):
     readers: list[MessageReaderOut]
+    # Участники группы (вступившие до сообщения), которые его ещё не прочитали.
+    unread: list[MessageUnreadOut] = []

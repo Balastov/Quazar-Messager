@@ -27,6 +27,7 @@ from app.schemas.message import (
     SendMessage,
     SetReaction,
     MessageReaderOut,
+    MessageUnreadOut,
     MessageReadersOut,
 )
 from app.ws.hub import manager
@@ -438,16 +439,24 @@ async def message_readers(
     ))).scalar_one_or_none()
     if not message:
         raise HTTPException(status_code=404, detail="Сообщение не найдено")
-    if message.sender_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Кто прочитал сообщение, может видеть только его автор")
+    # Видят все участники группы (с 2.21.0; раньше — только автор).
     if (await db.execute(select(Chat.type).where(Chat.id == chat_id))).scalar_one() != "group":
         raise HTTPException(status_code=400, detail="Список прочитавших доступен только в групповом чате")
     rows = (await db.execute(select(User, MessageReadReceipt.read_at).join(
         MessageReadReceipt, MessageReadReceipt.user_id == User.id
-    ).where(MessageReadReceipt.message_id == message_id, User.id != current_user.id).order_by(MessageReadReceipt.read_at, User.id))).all()
+    ).where(MessageReadReceipt.message_id == message_id, User.id != message.sender_id).order_by(MessageReadReceipt.read_at, User.id))).all()
+    read_ids = {user.id for user, _ in rows}
+    waiting = (await db.execute(select(User).join(ChatMember, ChatMember.user_id == User.id).where(
+        ChatMember.chat_id == chat_id, ChatMember.joined_at <= message.created_at,
+        User.id != message.sender_id, User.id.not_in(read_ids) if read_ids else True,
+    ).order_by(User.id))).scalars().all()
     response.headers["Cache-Control"] = "no-store"
-    return MessageReadersOut(readers=[MessageReaderOut(id=user.id, username=user.username,
-        display_name=user.display_name, avatar_url=user.avatar_url, read_at=read_at) for user, read_at in rows])
+    return MessageReadersOut(
+        readers=[MessageReaderOut(id=user.id, username=user.username, display_name=user.display_name,
+                                  avatar_url=user.avatar_url, read_at=read_at) for user, read_at in rows],
+        unread=[MessageUnreadOut(id=user.id, username=user.username, display_name=user.display_name,
+                                 avatar_url=user.avatar_url) for user in waiting],
+    )
 
 
 class RevisionOut(BaseModel):

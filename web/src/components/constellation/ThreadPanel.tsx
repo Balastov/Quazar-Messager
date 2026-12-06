@@ -23,6 +23,7 @@ import g from "./Gaming.module.css";
 import w from "./Work.module.css";
 import { displayName } from "../../utils/profile";
 import { canCreateFromMessage } from "./StarTaskDialog";
+import StarReadersDialog from "./StarReadersDialog";
 
 const NO_ASSETS: StarAsset[] = [];
 
@@ -56,6 +57,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
   useLayoutEffect(() => { setEditing(null); setError(null); }, [draft.key]);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ msg: StarMessage; x: number; y: number } | null>(null);
+  const [readersOf, setReadersOf] = useState<StarMessage | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const composerHandle = useRef<ComposerHandle>(null);
@@ -143,6 +145,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
         },
       });
     }
+    if (msg.kind !== "system") list.push({ label: "Кто прочитал", onClick: () => setReadersOf(msg) });
     list.push({ label: "Копировать текст", onClick: () => void navigator.clipboard?.writeText(msg.text).catch(() => {}) });
     if (canDelete(msg)) {
       list.push({
@@ -355,6 +358,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
           onClose={closeMenu}
         />
       )}
+      {readersOf && <StarReadersDialog message={readersOf} onClose={() => setReadersOf(null)} />}
     </div>
   );
 }

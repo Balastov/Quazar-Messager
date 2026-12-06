@@ -218,6 +218,18 @@ export interface StarAcks {
   pending: StarUser[];
 }
 
+/** Кто прочитал сообщение ленты или ветки и кто ещё нет (без времени — отметка одна на канал). */
+export interface StarReaders {
+  read: StarUser[];
+  unread: StarUser[];
+}
+
+/** Отметки «прочитано до» всех, кто видит канал: по ним считаем «прочитали N из M». */
+export interface StarChannelReads {
+  audience: string[];
+  marks: Record<string, string>;
+}
+
 /** Своя роль с цветом: подпись и цвет имени, права не даёт. */
 /** Создание и правка роли. handle не прислали — сервер его не трогает; "" — убрать. */
 export interface TagBody {
@@ -719,6 +731,8 @@ export interface ChannelUnread {
 export type StarEvent =
   /** Я прочитал канал на другом устройстве (или в другой вкладке). */
   | { type: "star_channel_read"; star_id: string; channel_id: string; read_at: string }
+  /** Другие прочитали ленту канала: user_id → «прочитано до» (для «кто прочитал»; пачкой). */
+  | { type: "star_channel_reads"; channel_id: string; marks: Record<string, string> }
   | {
       type: "star_updated";
       star_id: string;
@@ -1139,6 +1153,10 @@ export const starsApi = {
     ).then((r) => r.data),
   ack: (starId: string, messageId: string) =>
     http.post<{ ack_count: number }>(`${base(starId)}/messages/${messageId}/ack`).then((r) => r.data),
+  channelReads: (starId: string, channelId: string) =>
+    http.get<StarChannelReads>(`${base(starId)}/channels/${channelId}/reads`).then((r) => r.data),
+  messageReaders: (starId: string, channelId: string, messageId: string) =>
+    http.get<StarReaders>(`${base(starId)}/channels/${channelId}/messages/${messageId}/readers`).then((r) => r.data),
   acks: (starId: string, messageId: string) =>
     http.get<StarAcks>(`${base(starId)}/messages/${messageId}/acks`).then((r) => r.data),
   setWorkHours: (starId: string, enabled: boolean, schedule?: WorkSchedule) =>

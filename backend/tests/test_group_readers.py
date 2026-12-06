@@ -1,4 +1,4 @@
-"""Прочтение групповых сообщений: точные подтверждения и доступ только автору."""
+"""Прочтение групповых сообщений: точные подтверждения; список видят все участники группы."""
 import asyncio
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -54,11 +54,21 @@ class GroupReadersTest(StarsTestBase):
         self.assertEqual(len(events), 2)
         self.assertEqual({uid for uid, _ in events}, {self.users["alice"].id})
 
-    async def test_only_author_can_request_the_list_including_group_owner_and_admin(self):
+    async def test_every_member_sees_the_list_outsider_does_not(self):
         message = await self.message(); await self.read(message)
-        for name in ["owner", "admin", "bob", "carol"]:
-            await self.expect_error(403, api.message_readers, self.group.id, message.id, user=name, response=Response())
-        self.assertEqual(len(await self.readers(message)), 1)
+        for name in ["owner", "admin", "bob", "alice"]:
+            self.assertEqual([r.id for r in await self.readers(message, user=name)], [self.users["bob"].id])
+        await self.expect_error(403, api.message_readers, self.group.id, message.id, user="carol", response=Response())
+
+    async def test_unread_lists_members_who_joined_before_the_message_except_author_and_readers(self):
+        message = await self.message(); await self.read(message)
+        async with self.Session() as db:
+            db.add(ChatMember(chat_id=self.group.id, user_id=self.users["carol"].id,
+                              joined_at=datetime.now(timezone.utc) + timedelta(seconds=5)))
+            await db.commit()
+        result = await self.call(api.message_readers, self.group.id, message.id, user="bob", response=Response())
+        self.assertEqual({u.id for u in result.unread}, {self.users["owner"].id, self.users["admin"].id})
+        self.assertEqual([u.id for u in result.readers], [self.users["bob"].id])
 
     async def test_own_history_contains_only_my_receipt_not_other_people(self):
         message = await self.message(); await self.read(message)

@@ -151,6 +151,21 @@
   font-size: calc(13px * var(--qz-text-scale));
 }
 
+/* «✓ 12 из 40» у своего сообщения в Спутнике — кто прочитал. */
+.readCount {
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--qz-text-muted);
+  font-size: calc(11px * var(--qz-text-scale));
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.readCount:hover {
+  color: var(--qz-text);
+}
+
 button.ackCount {
   cursor: pointer;
 }

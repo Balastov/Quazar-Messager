@@ -5,6 +5,7 @@ import { fetchKeyBackup, shortKeyId, type AccountProof } from "../../crypto/keys
 import { useAuthStore } from "../../store/auth";
 import { useE2EStore } from "../../store/e2e";
 import DeviceSessions from "../devices/DeviceSessions";
+import PasskeysCard from "./PasskeysCard";
 import AccountProofInput from "../profile/AccountProofInput";
 import { KeyHelpButton } from "./KeyWarning";
 import { useSettingsRun } from "./useSettingsRun";
@@ -65,9 +66,9 @@ export default function SecuritySection() {
         <section className={s.card} aria-label="Восстановление переписки" data-tour="security-backup">
           <h3 className={s.sectionTitle}>Восстановление переписки</h3>
           <p className={s.hint}>
-            Переписку на новом устройстве откроет другое ваше устройство — пароль не нужен. Если все
-            устройства потеряны, вход по номеру вернёт новые сообщения, а старые личные — только с
-            паролем для восстановления. Он необязателен.
+            Переписку на новом устройстве откроет другое ваше устройство или ключ доступа (ниже) — пароль
+            не нужен. Если потеряно всё, вход по номеру вернёт новые сообщения, а старые личные — только
+            пароль для восстановления. Он необязателен.
           </p>
           {hasServerBackup && <p className={s.statusOk}>✓ Пароль задан.</p>}
           {!hasServerBackup && !backupFormOpen ? (
@@ -130,6 +131,8 @@ export default function SecuritySection() {
         </section>
       )}
 
+      <PasskeysCard />
+
       <DeviceSessions />
 
       <section className={s.card} data-tour="security-more">
@@ -174,7 +177,7 @@ export default function SecuritySection() {
                     setRotateProof(null);
                     setProofRound((n) => n + 1);
                     setStatus(
-                      "Ключи обновлены. Задайте пароль для восстановления заново. На остальных устройствах переписку нужно будет открыть заново."
+                      "Ключи обновлены. На остальных устройствах переписку нужно будет открыть заново. Пароль для восстановления и переписку в ключах доступа сохраните заново."
                     );
                   })
                 }

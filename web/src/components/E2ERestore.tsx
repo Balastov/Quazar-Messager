@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { devicesApi, type DeviceSession } from "../api/devices";
+import { passkeysApi, type Passkey } from "../api/passkeys";
+import { passkeyCancelled, passkeysSupported, unlockWithPasskey } from "../auth/passkeys";
 import { clearReauth } from "../auth/reauth";
 import { loggedInByCode } from "../auth/loginVia";
 import { StaleBackupError, type AccountProof } from "../crypto/keys";
@@ -45,6 +47,14 @@ export default function E2ERestore({ onLater }: { onLater(): void }) {
   const userId = useE2EStore((st) => st.userId);
   const [others, setOthers] = useState<DeviceSession[] | null | undefined>(undefined);
   const [route, setRoute] = useState<Route | null>(null);
+  const [passkeys, setPasskeys] = useState<Passkey[]>([]);
+
+  useEffect(() => {
+    if (!passkeysSupported()) return;
+    let active = true;
+    void passkeysApi.list().then((list) => active && setPasskeys(list.filter((p) => p.key_backup))).catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -99,11 +109,39 @@ export default function E2ERestore({ onLater }: { onLater(): void }) {
   return (
     <div className={s.overlay}>
       <div className={s.panel} role="dialog" aria-modal="true" aria-label="Открыть переписку">
+        {userId && passkeys.length > 0 && route !== "backup" && <PasskeyUnlock userId={userId} passkeys={passkeys} />}
         {content}
         <button type="button" className={s.later} disabled={busy} onClick={onLater}>
           Позже
         </button>
       </div>
+    </div>
+  );
+}
+
+/** Ключ переписки лежит в ключе доступа — одно касание Face ID вместо второго устройства. */
+function PasskeyUnlock({ userId, passkeys }: { userId: string; passkeys: Passkey[] }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const open = async () => {
+    setBusy(true); setError("");
+    try {
+      const seed = await unlockWithPasskey(userId, passkeys);
+      if (!seed) throw new Error("Этот ключ доступа не открыл переписку — выберите другой способ ниже");
+      await useE2EStore.getState().unlockWithSeed(seed);
+    } catch (err) {
+      if (!passkeyCancelled(err)) setError(errorText(err, "Не удалось открыть переписку"));
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className={s.section}>
+      <h3 className={s.title}>Откройте переписку по Face ID или отпечатку</h3>
+      <p className={s.lead}>Ключ переписки хранится в вашем ключе доступа — другое устройство не понадобится.</p>
+      <button type="button" className={s.primary} disabled={busy} onClick={() => void open()}>
+        {busy ? "Открываем…" : "Открыть переписку"}
+      </button>
+      {error && <p className={s.statusErr} role="alert">{error}</p>}
+      <p className={s.hint}>Или другим способом:</p>
     </div>
   );
 }

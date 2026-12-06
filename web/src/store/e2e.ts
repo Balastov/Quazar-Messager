@@ -4,6 +4,7 @@ import {
   type AccountProof,
   adoptBackupAsAccountKey,
   createAndUploadBackup,
+  installAccountSeed,
   fetchKeyBackup,
   restoreFromBackup,
   rotateKeys,
@@ -33,6 +34,8 @@ interface E2EState {
   restoreFromServer: (password: string) => Promise<void>;
   restoreFromFile: (file: File, password: string) => Promise<void>;
   createBackup: (password: string) => Promise<string>;
+  /** Ключ переписки, полученный из ключа доступа. */
+  unlockWithSeed: (seed: Uint8Array) => Promise<void>;
   rotate: (proof: AccountProof) => Promise<void>;
   adoptBackup: (blob: string, backupPassword: string, proof: AccountProof) => Promise<void>;
   setRestorePromptOpen: (open: boolean) => void;
@@ -128,6 +131,13 @@ export const useE2EStore = create<E2EState>((set, get) => {
 
     createBackup: (password) =>
       exclusive((userId) => createAndUploadBackup(userId, password)),
+
+    unlockWithSeed: (seed) =>
+      exclusive(async (userId) => {
+        if (!(await installAccountSeed(userId, seed))) {
+          throw new BackupError("Ключ переписки в этом ключе доступа устарел — откройте переписку другим способом");
+        }
+      }),
 
     rotate: (proof) =>
       exclusive(async (userId) => {

@@ -8,6 +8,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.passkeys import forget_key_backups as forget_passkey_backups
 from app.core.avatars import (
     MAX_AVATAR_BYTES,
     delete_avatar_files,
@@ -87,6 +88,9 @@ async def _set_public_key_and_notify(
     )
 
     current_user.public_key = public_key
+    if key_changed:
+        # Копии ключа переписки в ключах доступа держат старый ключ — открывать им больше нечего.
+        await forget_passkey_backups(db, current_user.id)
     if key_changed or current_user.public_key_updated_at is None:
         current_user.public_key_updated_at = datetime.now(timezone.utc)
 

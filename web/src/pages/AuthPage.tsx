@@ -19,6 +19,8 @@ import CodeLogin from "../components/auth/CodeLogin";
 import RegistrationNickname from "../components/auth/RegistrationNickname";
 import { pathAfterLogin, pendingReturn } from "../auth/returnAfterLogin";
 import QuazarMark from "../components/brand/QuazarMark";
+import { passkeyCancelled, passkeysSupported, signInWithPasskey } from "../auth/passkeys";
+import { installAccountSeed } from "../crypto/keys";
 
 export default function AuthPage() {
   const [screen, setScreen] = useState<"welcome" | "login" | "register" | "profile" | "device">("welcome");
@@ -80,6 +82,22 @@ export default function AuthPage() {
       if (/Подтвердите телефон/.test(text)) { setProof(undefined); setScreen("register"); }
     } finally { setBusy(false); }
   };
+  const withPasskey = async () => {
+    if (busy) return;
+    setError(""); setBusy(true);
+    try {
+      const result = await signInWithPasskey();
+      // Ключ переписки из ключа доступа ставим до первой проверки ключей — переписка откроется сразу.
+      await setToken(result.token, async (user) => {
+        if (result.seed) await installAccountSeed(user.id, result.seed).catch(() => false);
+      });
+      navigate(pathAfterLogin(), { replace: true });
+    } catch (err) {
+      if (!passkeyCancelled(err)) setError(apiErrorText(err));
+    } finally { setBusy(false); }
+  };
+  const passkeyButton = passkeysSupported() && <button type="button" className={s.ghost} disabled={busy} onClick={() => void withPasskey()}>
+    Войти по Face ID или отпечатку</button>;
   const yandexButton = yandex && <><div className={s.or}>или</div><a className={s.yandex} href={authApi.yandexStartUrl}
     onClick={event => { if (desktop()) { event.preventDefault(); void startDesktopYandexLogin().catch(err => setError(apiErrorText(err))); } }}>
     <span className={s.yandexMark} aria-hidden>Я</span>Войти с Яндекс ID</a></>;
@@ -93,14 +111,17 @@ export default function AuthPage() {
     <h1 className={s.brandName}>Quazar</h1><p className={s.tagline}>Общение. Звонки. Люди.<br />В одном пространстве.</p>
     {returnTo && <p className={s.lead}>Войдите в Quazar — потом вернём вас в {returnTo.name}.</p>}
     <div className={s.actions}><button type="button" className={s.primary} onClick={() => go("login")}>Войти</button>
+      {passkeyButton}
       <button type="button" className={s.ghost} onClick={() => go("device")}>Войти по QR-коду</button>
       <button type="button" className={s.ghost} onClick={() => go("register")}>Создать аккаунт</button>{yandexButton}<DesktopDownloadButton /></div>
+    {error && <p className={s.error} role="alert">{error}</p>}
   </div></div>;
   return <div className={s.root}><div className={s.card}><div className={s.formCard}>
     <button type="button" className={s.back} onClick={() => go(screen === "profile" ? "register" : "welcome")}>← Назад</button>
     {(screen === "register" || screen === "profile") && <p className={s.hint}>Шаг {screen === "register" ? 1 : 2} из 2</p>}
     <h2 className={s.formTitle}>{screen === "login" ? "Вход" : screen === "profile" ? "Настройте профиль" : "Регистрация"}</h2>
     {screen === "login" && !legacy && <p className={s.lead}>Введите номер телефона и войдите звонком или кодом из Telegram. Уже вошли в Quazar на другом устройстве — получите туда код.</p>}
+    {screen === "login" && !legacy && passkeyButton}
     {screen === "login" && !legacy && <button type="button" className={s.ghost} onClick={() => go("device")}>Войти по QR-коду</button>}
     {screen === "register" && <p className={s.lead}>Сначала подтвердите телефон.</p>}
     <form className={s.form} onSubmit={event => void submit(event)}>

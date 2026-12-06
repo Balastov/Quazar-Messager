@@ -198,6 +198,19 @@ export async function restoreFromBackup(
   return publicKey;
 }
 
+/**
+ * Ключ переписки из ключа доступа: ставим, только если это и есть текущий ключ аккаунта.
+ * false — копия устарела (ключ аккаунта с тех пор сменили).
+ */
+export async function installAccountSeed(userId: string, seed: Uint8Array): Promise<boolean> {
+  const serverKey = await fetchAccountPublicKey(userId);
+  if (!serverKey || derivePublicKeyFromSeed(seed) !== serverKey) return false;
+  await saveIdentitySeed(seed, userId);
+  invalidateKeyCache(userId);
+  markBackupDone();
+  return true;
+}
+
 /** Подтверждение важного действия: пароль аккаунта или (аккаунт без пароля) код подтверждения через Яндекс. */
 export type AccountProof = { password: string } | { reauthCode: string } | { phoneProof: string };
 

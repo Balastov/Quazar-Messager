@@ -1,3 +1,4 @@
+import { markFreshLogin } from "../auth/freshLogin";
 import { forgetLoginMethod } from "../auth/loginVia";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
@@ -90,6 +91,7 @@ export const useAuthStore = create<AuthState>()(
             if (revision !== authRevision || persistedToken() !== initial) throw new Error("Вход отменён или аккаунт изменился");
             setAuthToken(token);
             set({ token, user, phonePromptPending: !user.phone_verified_at });
+            markFreshLogin();
             afterAuth(token, user.id);
           } catch (error) {
             if (http.defaults.headers.common["Authorization"] === `Bearer ${token}`) setAuthToken(get().token);

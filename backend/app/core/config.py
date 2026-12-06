@@ -81,6 +81,10 @@ class Settings(BaseSettings):
     YANDEX_CLIENT_SECRET: str = ""
     # Публичный адрес сайта — для адресов возврата после внешнего входа.
     PUBLIC_URL: str = "https://quazar-msg.ru"
+    # Ключи доступа (WebAuthn). Пусто — домен и origin берутся из PUBLIC_URL. Дополнительные origin —
+    # через запятую (например, https://www.quazar-msg.ru).
+    PASSKEY_RP_ID: str = ""
+    PASSKEY_EXTRA_ORIGINS: str = ""
 
     # Квазар как провайдер входа для Padma (docs/PADMA-SSO.md). Пусто — все /oauth/* отвечают 404.
     # Адреса возврата — через запятую, сравниваются точным совпадением строки.

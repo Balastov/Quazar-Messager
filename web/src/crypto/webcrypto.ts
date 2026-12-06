@@ -199,6 +199,30 @@ export async function importDeviceIdentities(accountId: string, seed: Uint8Array
   await replaceIdentity({ id: RECORD_ID, publicKeyB64: derivePublicKeyFromSeed(seed), seed: seedToBuffer(seed), accountId }, keys);
 }
 
+/** Добавить прежние ключи аккаунта в архив этого устройства (текущий ключ не меняется). Сколько добавлено. */
+export async function addLegacyIdentities(accountId: string, seeds: Uint8Array[]): Promise<number> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    let added = 0;
+    const tx = db.transaction(STORE, "readwrite");
+    const store = tx.objectStore(STORE);
+    const legacyReq = store.get(LEGACY_RECORD_ID);
+    legacyReq.onsuccess = () => {
+      const legacy = (legacyReq.result as StoredLegacyIdentities | undefined) ?? { id: LEGACY_RECORD_ID, keys: [] };
+      for (const seed of seeds) {
+        const publicKeyB64 = derivePublicKeyFromSeed(seed);
+        if (legacy.keys.some((k) => k.publicKeyB64 === publicKeyB64 && k.accountId === accountId)) continue;
+        legacy.keys.push({ publicKeyB64, seed: seedToBuffer(seed), accountId });
+        added++;
+      }
+      if (added) store.put(legacy);
+    };
+    tx.oncomplete = () => resolve(added);
+    tx.onerror = () => reject(tx.error ?? new Error("IndexedDB write failed"));
+    tx.onabort = () => reject(tx.error ?? new Error("IndexedDB write aborted"));
+  });
+}
+
 export async function clearIdentityKeys(): Promise<void> {
   const db = await openDb();
   return new Promise((resolve, reject) => {

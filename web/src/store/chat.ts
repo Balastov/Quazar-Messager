@@ -200,7 +200,7 @@ const NO_DEVICE_KEY_ERROR =
   "Личные сообщения на этом устройстве пока не читаются — откройте переписку.";
 
 const LOCKED_NEEDS_RESTORE = "🔒 Откройте переписку на этом устройстве, чтобы прочитать сообщение";
-const LOCKED_FOREIGN_KEY = "🔒 Сообщение пришло на ваше прежнее устройство — здесь его не открыть";
+const LOCKED_FOREIGN_KEY = "🔒 Сообщение пришло на ваше прежнее устройство — откроется здесь, когда вы зайдёте в Quazar на нём";
 
 /** Сообщение не расшифровалось на этом устройстве — его не исправить и не скопировать. */
 export function isUnreadable(payload: string): boolean {
@@ -767,6 +767,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         return;
       }
 
+      if (event.type === "key_archive") void useE2EStore.getState().syncArchive(true);
       if (event.type === "key_changed") {
         invalidateKeyCache(event.user_id);
         const myId = useAuthStore.getState().user?.id;
@@ -790,7 +791,8 @@ export const useChatStore = create<ChatState>((set, get) => {
   });
 
   useE2EStore.subscribe((st, prev) => {
-    if (st.status === prev.status) return;
+    // Сменилось состояние ключей или пришли прежние ключи — старые сообщения могли стать читаемыми.
+    if (st.status === prev.status && st.keyring === prev.keyring) return;
     if (st.status === "ready" || st.status === "needs_restore") {
       // Ключи устройства изменились: перечитываем историю и статус E2E.
       const activeChatId = get().activeChatId;

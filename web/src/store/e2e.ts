@@ -10,6 +10,7 @@ import {
   rotateKeys,
   syncIdentityWithServer,
 } from "../crypto/keys";
+import { syncKeyArchive } from "../crypto/keyArchive";
 import { logError } from "../utils/log";
 import { reportDeviceKey, resetDeviceKeyReport } from "../crypto/deviceKeyReport";
 
@@ -29,6 +30,8 @@ interface E2EState {
   restorePromptOpen: boolean;
   busy: boolean;
   error: string | null;
+  /** Растёт, когда на устройство пришли прежние ключи: историю пора расшифровать заново. */
+  keyring: number;
 
   sync: (userId: string) => Promise<void>;
   restoreFromServer: (password: string) => Promise<void>;
@@ -39,8 +42,13 @@ interface E2EState {
   rotate: (proof: AccountProof) => Promise<void>;
   adoptBackup: (blob: string, backupPassword: string, proof: AccountProof) => Promise<void>;
   setRestorePromptOpen: (open: boolean) => void;
+  /** Прежние ключи: забрать с сервера и положить свои (force — по событию с другого устройства). */
+  syncArchive: (force?: boolean) => Promise<void>;
   reset: () => void;
 }
+
+// Один раз на аккаунт и ключ за сеанс; дальше — по событию key_archive с другого устройства.
+const archiveSynced = new Set<string>();
 
 const initialState = {
   userId: null,
@@ -52,6 +60,7 @@ const initialState = {
   restorePromptOpen: false,
   busy: false,
   error: null,
+  keyring: 0,
 };
 
 export const useE2EStore = create<E2EState>((set, get) => {
@@ -99,6 +108,7 @@ export const useE2EStore = create<E2EState>((set, get) => {
             restorePromptOpen: false,
           });
           reportDeviceKey(userId, res.publicKey);
+          void get().syncArchive();
         } else {
           set({
             status: "needs_restore",
@@ -150,6 +160,21 @@ export const useE2EStore = create<E2EState>((set, get) => {
       }),
 
     setRestorePromptOpen: (open) => set({ restorePromptOpen: open }),
+
+    syncArchive: async (force = false) => {
+      const { userId, status, accountPublicKey } = get();
+      if (!userId || status !== "ready" || !accountPublicKey) return;
+      const key = `${userId}:${accountPublicKey}`;
+      if (archiveSynced.has(key) && !force) return;
+      archiveSynced.add(key);
+      try {
+        const added = await syncKeyArchive(userId);
+        if (added && get().userId === userId) set((st) => ({ keyring: st.keyring + 1 }));
+      } catch (err) {
+        archiveSynced.delete(key);
+        logError("key archive", err);
+      }
+    },
 
     reset: () => {
       resetDeviceKeyReport();

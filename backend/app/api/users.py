@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +30,7 @@ from app.core.e2e import decode_public_key_b64
 from app.core.e2e_users import get_direct_chat_partner_ids
 from app.core.phone import normalize_phone
 from app.core.security import verify_password
+from app.models.key_archive import KeyArchive
 from app.models.user import User
 from app.core.profile import name_violation
 from app.schemas.user import NAME_LABELS, MeOut, UpdateProfile, UserOut
@@ -40,6 +41,10 @@ router = APIRouter(prefix="/users", tags=["users"])
 
 BACKUP_PREFIX = "ENC_BACKUP:v1:"
 MAX_BACKUP_LEN = 16_384
+ARCHIVE_PREFIX = "KAR1:"
+MAX_ARCHIVE_LEN = 64_000
+# Больше копий не нужно: каждая новая содержит всё, что знало положившее её устройство.
+MAX_ARCHIVES = 20
 
 
 class UploadKeyBody(BaseModel):
@@ -55,6 +60,16 @@ class RotateKeyBody(AccountProof):
     password: str | None = None
     reauth_code: str | None = None
     public_key: str
+
+
+class KeyArchiveBody(BaseModel):
+    for_key: str = Field(min_length=40, max_length=64)
+    blob: str = Field(min_length=len(ARCHIVE_PREFIX) + 1, max_length=MAX_ARCHIVE_LEN)
+
+
+class KeyArchiveOut(BaseModel):
+    for_key: str
+    blob: str
 
 
 class KeyBackupBody(BaseModel):
@@ -348,6 +363,40 @@ async def save_key_backup(
 @router.get("/me/key-backup", response_model=KeyBackupOut)
 async def get_key_backup(current_user: Annotated[User, Depends(get_current_user)]):
     return KeyBackupOut(backup=current_user.key_backup)
+
+
+@router.get("/me/key-archive", response_model=list[KeyArchiveOut])
+async def get_key_archives(
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Прежние ключи переписки, запечатанные на ключи аккаунта. Новые первыми."""
+    rows = (await db.execute(select(KeyArchive).where(KeyArchive.user_id == current_user.id)
+        .order_by(KeyArchive.created_at.desc()).limit(MAX_ARCHIVES))).scalars().all()
+    return [KeyArchiveOut(for_key=row.for_key, blob=row.blob) for row in rows]
+
+
+@router.post("/me/key-archive", status_code=204)
+async def add_key_archive(
+    body: KeyArchiveBody,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Устройство с текущим и прежними ключами кладёт прежние, запечатанные на текущий ключ аккаунта.
+    Остальные устройства аккаунта узнают об этом и открывают старые сообщения."""
+    if not body.blob.startswith(ARCHIVE_PREFIX):
+        raise HTTPException(status_code=422, detail="Invalid archive format")
+    if not current_user.public_key or body.for_key != current_user.public_key:
+        raise HTTPException(status_code=409, detail="Ключ аккаунта сменился — обновите страницу")
+    db.add(KeyArchive(user_id=current_user.id, for_key=body.for_key, blob=body.blob,
+        created_at=datetime.now(timezone.utc)))
+    await db.flush()
+    stale = (await db.execute(select(KeyArchive.id).where(KeyArchive.user_id == current_user.id)
+        .order_by(KeyArchive.created_at.desc()).offset(MAX_ARCHIVES))).scalars().all()
+    if stale:
+        await db.execute(delete(KeyArchive).where(KeyArchive.id.in_(stale)))
+    await db.commit()
+    await manager.send_to_user(current_user.id, {"type": "key_archive"})
 
 
 @router.get("/search", response_model=list[UserOut])

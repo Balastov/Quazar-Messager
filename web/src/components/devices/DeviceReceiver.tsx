@@ -75,7 +75,7 @@ function ReceiveAttempt({ invite, onDone, onRestart }: { invite?: Extract<Device
       </>}
       {flow.account && <>
         <PairAccount flow={flow} />
-        <p className={s.hint}>Сверьте этот код на двух устройствах и подтвердите подключение на авторизованном.</p>
+        <p className={s.hint}>Подтвердите вход на другом устройстве. Если там показан код, он должен совпадать с этим.</p>
         <PairCode flow={flow} />
         {["approved", "consumed"].includes(flow.state) ? <>
           {!flow.transferred_keys && flow.account_public_key && <p className={s.hint}>Вход разрешён без переноса переписки. Для личных чатов понадобится восстановить ключи.</p>}

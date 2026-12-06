@@ -40,13 +40,10 @@ const CONTENT: Record<SettingsSection, ComponentType> = {
 };
 
 
-/** Точка у раздела «Безопасность»: красная — переписка не читается, жёлтая — не задан пароль для восстановления. */
-function useSecurityMark(): "alert" | "warn" | null {
+/** Красная точка у раздела «Безопасность» — переписка на этом устройстве не читается. Пароль для восстановления необязателен — о нём не напоминаем. */
+function useSecurityMark(): "alert" | null {
   const status = useE2EStore((st) => st.status);
-  const hasServerBackup = useE2EStore((st) => st.hasServerBackup);
-  if (status === "needs_restore") return "alert";
-  if (status === "ready" && !hasServerBackup) return "warn";
-  return null;
+  return status === "needs_restore" ? "alert" : null;
 }
 
 /**
@@ -99,8 +96,8 @@ export default function SettingsView() {
           </span>
           {id === "security" && mark && (
             <span
-              className={`${s.mark} ${mark === "alert" ? s.markAlert : s.markWarn}`}
-              aria-label={mark === "alert" ? "Переписка не читается" : "Не задан пароль для восстановления"}
+              className={`${s.mark} ${s.markAlert}`}
+              aria-label="Переписка не читается"
             />
           )}
           {phone && <ChevronRight size={18} className={s.chevron} aria-hidden />}

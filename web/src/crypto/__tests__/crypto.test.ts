@@ -7,6 +7,9 @@ import { derivePublicKeyFromSeed } from "../webcrypto";
 import { computeFingerprint, fingerprintMatches } from "../fingerprint";
 import {
   acceptPeerKeyChange,
+  dismissPeerKeyNotice,
+  getTrustedKey,
+  trustedPublicKeys,
   clearAllTrustedKeys,
   markPeerVerified,
   resolvePeerTrust,
@@ -131,5 +134,38 @@ describe("TOFU trust", () => {
     await acceptPeerKeyChange("user-1", me, peerB);
     const accepted = await resolvePeerTrust("user-1", me, peerB);
     expect(accepted.status).toBe("ok");
+  });
+
+  it("accepts a new key by itself when the old one was never verified", async () => {
+    clearAllTrustedKeys();
+    const me = randomKeyPair().publicKey;
+    const peerA = randomKeyPair().publicKey;
+    const peerB = randomKeyPair().publicKey;
+
+    await resolvePeerTrust("user-2", me, peerA);
+    const rekeyed = await resolvePeerTrust("user-2", me, peerB);
+    expect(rekeyed.status).toBe("rekeyed");
+    expect(getTrustedKey("user-2")?.publicKey).toBe(peerB);
+    expect(trustedPublicKeys()["user-2"]).toBe(peerB);
+    // Пометка держится, пока её не закрыли.
+    expect((await resolvePeerTrust("user-2", me, peerB)).status).toBe("rekeyed");
+
+    dismissPeerKeyNotice("user-2");
+    expect((await resolvePeerTrust("user-2", me, peerB)).status).toBe("unverified");
+  });
+
+  it("verifying the new key clears the notice and protects against the next change", async () => {
+    clearAllTrustedKeys();
+    const me = randomKeyPair().publicKey;
+    const peerA = randomKeyPair().publicKey;
+    const peerB = randomKeyPair().publicKey;
+    const peerC = randomKeyPair().publicKey;
+
+    await resolvePeerTrust("user-3", me, peerA);
+    await resolvePeerTrust("user-3", me, peerB);
+    await markPeerVerified("user-3", me);
+    expect((await resolvePeerTrust("user-3", me, peerB)).status).toBe("ok");
+    expect((await resolvePeerTrust("user-3", me, peerC)).status).toBe("changed");
+    expect(getTrustedKey("user-3")?.publicKey).toBe(peerB);
   });
 });

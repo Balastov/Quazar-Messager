@@ -43,13 +43,20 @@ function storageRemove(key: string): void {
   memoryStore.delete(key);
 }
 
-export type TrustStatus = "ok" | "new" | "unverified" | "changed" | "missing";
+/**
+ * rekeyed — собеседник сменил ключ, а вы его код не сверяли: новый ключ принят сам (как в WhatsApp),
+ * писать можно, в чате видна пометка. changed — сменился ключ, который вы сверяли: отправка ждёт,
+ * пока вы не подтвердите новый.
+ */
+export type TrustStatus = "ok" | "new" | "unverified" | "rekeyed" | "changed" | "missing";
 
 export interface TrustedKeyRecord {
   publicKey: string;
   fingerprint: string;
   trustedAt: string;
   verifiedAt?: string;
+  /** Когда ключ сменился сам (rekeyed); пропадает, когда пометку закрыли или код сверили. */
+  changedAt?: string;
 }
 
 export interface TrustCheckResult {
@@ -127,7 +134,15 @@ export async function resolvePeerTrust(
   }
 
   if (trusted.publicKey !== publicKey) {
-    return { status: "changed", publicKey, fingerprint, verified: false };
+    if (trusted.verifiedAt) return { status: "changed", publicKey, fingerprint, verified: false };
+    const store = loadStore();
+    store[userId] = { publicKey, fingerprint, trustedAt: trusted.trustedAt, changedAt: new Date().toISOString() };
+    saveStore(store);
+    return { status: "rekeyed", publicKey, fingerprint, verified: false };
+  }
+
+  if (trusted.changedAt) {
+    return { status: "rekeyed", publicKey, fingerprint, verified: false };
   }
 
   if (trusted.verifiedAt) {
@@ -143,6 +158,16 @@ export async function markPeerVerified(userId: string, myPublicKey: string): Pro
 
   const fingerprint = await computeFingerprint(myPublicKey, trusted.publicKey);
   upsertRecord(userId, trusted.publicKey, fingerprint, new Date().toISOString());
+  dismissPeerKeyNotice(userId);
+}
+
+/** Закрыть пометку «новый ключ» — ключ остаётся принятым, но не проверенным. */
+export function dismissPeerKeyNotice(userId: string): void {
+  const store = loadStore();
+  const record = store[userId];
+  if (!record?.changedAt) return;
+  delete record.changedAt;
+  saveStore(store);
 }
 
 export async function acceptPeerKeyChange(
@@ -152,6 +177,7 @@ export async function acceptPeerKeyChange(
 ): Promise<void> {
   const fingerprint = await computeFingerprint(myPublicKey, newPublicKey);
   upsertRecord(userId, newPublicKey, fingerprint, new Date().toISOString());
+  dismissPeerKeyNotice(userId);
   invalidateKeyCache(userId);
 }
 

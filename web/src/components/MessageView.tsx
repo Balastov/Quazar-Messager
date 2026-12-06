@@ -159,6 +159,7 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
     setShowE2ePanel,
     verifyActivePeer,
     acceptActivePeerKey,
+    dismissPeerKeyNotice,
   } = useChatStore();
   const currentUser = useAuthStore((st) => st.user);
   const setMobileChatOpen = useUiStore((st) => st.setMobileChatOpen);
@@ -736,6 +737,7 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
     }
     if (e2eTrust === "ok") return "E2E защищён";
     if (e2eTrust === "changed") return "Ключ изменился";
+    if (e2eTrust === "rekeyed") return "E2E · новый ключ";
     if (e2eReady) return "E2E";
     return e2eError ?? "E2E недоступно";
   })();
@@ -893,9 +895,23 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
         </div>
       )}
 
+      {isDirect && e2eTrust === "rekeyed" && (
+        <div className={s.bannerInfo}>
+          <span>У {peer.username} новый ключ шифрования — обычно это новое устройство. Сообщения отправляются как обычно.</span>
+          <span className={s.bannerButtons}>
+            <button type="button" className={s.bannerAction} onClick={() => setShowE2ePanel(true)}>
+              Проверить
+            </button>
+            <button type="button" className={s.bannerDismiss} onClick={() => void dismissPeerKeyNotice()} aria-label="Скрыть">
+              ✕
+            </button>
+          </span>
+        </div>
+      )}
+
       {isDirect && e2eTrust === "changed" && (
         <div className={s.bannerDanger}>
-          Ключ собеседника изменился — отправка ему приостановлена, пока вы не сверите код.
+          Изменился ключ, который вы проверяли, — отправка приостановлена, пока вы не сверите код.
           <button type="button" className={s.bannerAction} onClick={() => setShowE2ePanel(true)}>
             Что делать?
           </button>

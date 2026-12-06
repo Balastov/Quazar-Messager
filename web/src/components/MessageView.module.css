@@ -204,6 +204,13 @@
 }
 
 .bannerDismiss,
+.bannerButtons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .bannerAction {
   border: none;
   background: rgba(var(--qz-ink), 0.08);

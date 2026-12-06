@@ -169,7 +169,7 @@ it("warns before wiping the only copy of the key and wipes on request", async ()
   await flush();
   const box = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')!;
   await act(async () => Simulate.change(box, { target: { checked: true } } as never));
-  expect(text()).toContain("Ключ есть только на этом устройстве, а пароль для восстановления не задан");
+  expect(text()).toContain("Ключ есть только на этом устройстве. Если удалить его, старую переписку будет не прочитать нигде");
   await act(async () => Simulate.click(button("Удалить ключи и выйти")!));
   expect(logoutAndForgetDevice).toHaveBeenCalledWith("alice");
   expect(auth.logout).not.toHaveBeenCalled();

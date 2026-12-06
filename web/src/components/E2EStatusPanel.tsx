@@ -5,7 +5,7 @@ import s from "./E2EStatusPanel.module.css";
 interface Props {
   username: string;
   fingerprint: string | null;
-  trustStatus: "ok" | "new" | "unverified" | "changed" | "missing" | null;
+  trustStatus: "ok" | "new" | "unverified" | "rekeyed" | "changed" | "missing" | null;
   onVerify: () => void;
   onAcceptKey: () => void;
   onClose: () => void;
@@ -39,8 +39,10 @@ export default function E2EStatusPanel({
         return "Первый контакт — ключ ещё не проверен";
       case "unverified":
         return "Шифрование активно, ключ не проверен";
+      case "rekeyed":
+        return "Собеседник сменил ключ — новый ключ ещё не проверен";
       case "changed":
-        return "Ключ собеседника изменился";
+        return "Изменился ключ, который вы проверяли";
       default:
         return "Статус шифрования";
     }
@@ -65,11 +67,25 @@ export default function E2EStatusPanel({
         <p className={s.subtitle}>Чат с {username}</p>
         <p className={`${s.status} ${statusClass()}`}>{statusLabel()}</p>
 
+        {trustStatus === "rekeyed" && (
+          <div className={s.explain} aria-label="Что значит новый ключ">
+            <p>
+              Ключ меняется, когда собеседник входит заново, а старых устройств под рукой нет: потерял
+              телефон, переустановил приложение. Сообщения шифруются новым ключом и отправляются как
+              обычно, прежняя переписка у вас читается.
+            </p>
+            <p className={s.hint}>
+              Если переписка важная, сверьте код ниже с собеседником — голосом или лично. Совпал —
+              нажмите «Я проверил код»: если ключ сменится снова, Quazar остановит отправку и спросит вас.
+            </p>
+          </div>
+        )}
+
         {trustStatus === "changed" && (
           <div className={s.explain} aria-label="Что значит смена ключа">
             <h4 className={s.explainTitle}>Что это значит</h4>
             <p>
-              Собеседник сменил ключ шифрования. Чаще всего это безопасно: он создал новые ключи —
+              Собеседник сменил ключ, который вы раньше проверили. Чаще всего это безопасно: он создал новые ключи —
               например, потерял все устройства или не смог восстановить ключ на новом. Реже так
               выглядит попытка подменить ключ, чтобы читать вашу переписку.
             </p>

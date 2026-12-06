@@ -18,7 +18,6 @@ const { useTourStore, mergeProgress } = await import("../store");
 const { useAuthStore } = await import("../../store/auth");
 const { MAIN_TOUR, SETTINGS_TOUR, TOURS, stepPosition } = await import("../tours");
 const { useUiStore } = await import("../../store/ui");
-const { useE2EStore } = await import("../../store/e2e");
 const { SETTINGS_SECTIONS } = await import("../../components/settings/sections");
 const { default: securitySource } = await import("../../components/settings/SecuritySection.tsx?raw");
 const { default: devicesSource } = await import("../../components/devices/DeviceSessions.tsx?raw");
@@ -107,15 +106,11 @@ describe("settings tour", () => {
     }
   });
 
-  it("opens Security for its cards and skips the recovery password while chats are not readable here", () => {
+  it("opens Security for its cards and does not push a recovery password", () => {
     useUiStore.setState({ tab: "chats", settingsSection: null });
-    const backup = SETTINGS_TOUR.steps.find((step) => step.target === "security-backup")!;
     SETTINGS_TOUR.steps.find((step) => step.target === "security-e2e")!.prepare!();
     expect(useUiStore.getState()).toMatchObject({ tab: "settings", settingsSection: "security" });
-    useE2EStore.setState({ status: "needs_restore" });
-    expect(backup.when!()).toBe(false);
-    useE2EStore.setState({ status: "ready" });
-    expect(backup.when!()).toBe(true);
+    expect(SETTINGS_TOUR.steps.some((step) => step.target === "security-backup")).toBe(false);
   });
 });
 

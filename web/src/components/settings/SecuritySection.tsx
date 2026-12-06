@@ -18,6 +18,8 @@ export default function SecuritySection() {
   const accountPublicKey = useE2EStore((st) => st.accountPublicKey);
   const localPublicKey = useE2EStore((st) => st.localPublicKey);
   const [backupPassword, setBackupPassword] = useState("");
+  // Пароль необязателен — поле открываем, только когда человек сам решил его задать.
+  const [backupFormOpen, setBackupFormOpen] = useState(false);
   const [rotateProof, setRotateProof] = useState<AccountProof | null>(null);
   // Подтверждение одноразовое: после смены ключей поле подтверждения начинается заново.
   const [proofRound, setProofRound] = useState(0);
@@ -63,15 +65,19 @@ export default function SecuritySection() {
         <section className={s.card} aria-label="Восстановление переписки" data-tour="security-backup">
           <h3 className={s.sectionTitle}>Восстановление переписки</h3>
           <p className={s.hint}>
-            Необязательно. Без пароля переписку на новом устройстве откроет другое ваше устройство, а если
-            доступа к ним нет — проверка номера: новые сообщения будут читаться, но старые личные не
-            вернутся. С паролем для восстановления вернутся и старые.
+            Переписку на новом устройстве откроет другое ваше устройство — пароль не нужен. Если все
+            устройства потеряны, вход по номеру вернёт новые сообщения, а старые личные — только с
+            паролем для восстановления. Он необязателен.
           </p>
-          {hasServerBackup ? (
-            <p className={s.statusOk}>✓ Пароль задан.</p>
+          {hasServerBackup && <p className={s.statusOk}>✓ Пароль задан.</p>}
+          {!hasServerBackup && !backupFormOpen ? (
+            <div className={s.rowBtns}>
+              <button type="button" className={s.secondary} onClick={() => setBackupFormOpen(true)}>
+                Задать пароль для восстановления
+              </button>
+            </div>
           ) : (
-            <p className={s.hint}>Пароль не задан.</p>
-          )}
+          <>
           <input
             className={s.input}
             type="password"
@@ -119,6 +125,8 @@ export default function SecuritySection() {
               </button>
             )}
           </div>
+          </>
+          )}
         </section>
       )}
 

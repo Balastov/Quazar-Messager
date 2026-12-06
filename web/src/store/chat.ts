@@ -37,6 +37,8 @@ import {
 import { decryptMessage, encryptMessage, isEncrypted } from "../crypto/message";
 import {
   acceptPeerKeyChange,
+  dismissPeerKeyNotice,
+  getTrustedKey,
   markPeerVerified,
   resolvePeerTrust,
   type TrustCheckResult,
@@ -180,6 +182,8 @@ interface ChatState {
   setShowE2ePanel: (show: boolean) => void;
   verifyActivePeer: () => Promise<void>;
   acceptActivePeerKey: () => Promise<void>;
+  /** Закрыть пометку «у собеседника новый ключ». */
+  dismissPeerKeyNotice: () => Promise<void>;
   refreshE2EStatus: () => Promise<void>;
 }
 
@@ -771,6 +775,12 @@ export const useChatStore = create<ChatState>((set, get) => {
           await useE2EStore.getState().sync(myId);
           return;
         }
+        // Знакомый собеседник сменил ключ — принимаем сразу, не дожидаясь, пока откроют чат
+        // (а сверенный ключ так и останется «changed»: отправка ждёт подтверждения).
+        if (myId && getTrustedKey(event.user_id)) {
+          const keys = await loadAccountKeys().catch(() => null);
+          if (keys) await resolvePeerTrust(event.user_id, keys.publicKey, event.public_key).catch(() => {});
+        }
         const chat = get().chats.find((c) => c.id === get().activeChatId);
         if (chat && myId && getOtherUserId(chat, myId) === event.user_id) {
           await get().refreshE2EStatus();
@@ -867,6 +877,13 @@ export const useChatStore = create<ChatState>((set, get) => {
       if (!serverKey) return;
 
       await acceptPeerKeyChange(peerUserId, keys.publicKey, serverKey);
+      await get().refreshE2EStatus();
+    },
+
+    dismissPeerKeyNotice: async () => {
+      const { peerUserId } = get();
+      if (!peerUserId) return;
+      dismissPeerKeyNotice(peerUserId);
       await get().refreshE2EStatus();
     },
 

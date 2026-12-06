@@ -12,6 +12,11 @@ vi.mock("../../../store/auth", () => ({ useAuthStore: Object.assign((selector: (
 vi.mock("../../../api/devices", () => ({ devicesApi: { create: vi.fn(), status: vi.fn(), consume: vi.fn(), cancel: vi.fn(), discard: vi.fn(), claim: vi.fn(), approve: vi.fn(), reject: vi.fn(), invite: vi.fn(), owned: vi.fn(), accept: vi.fn() } }));
 vi.mock("../../../crypto/deviceTransfer", async original => ({ ...await original<typeof import("../../../crypto/deviceTransfer")>(), inspectTransfer: vi.fn(), sealDeviceKeys: vi.fn() }));
 vi.mock("../../../auth/deviceLink", async original => ({ ...await original<typeof import("../../../auth/deviceLink")>(), finishDeviceLogin: vi.fn() }));
+const scanned = vi.hoisted(() => ({ value: "" }));
+vi.mock("../DeviceQrScanner", async () => {
+  const { createElement: h } = await import("react");
+  return { default: ({ onScan }: { onScan(value: string): void }) => h("button", { type: "button", onClick: () => onScan(scanned.value) }, "Кадр с QR") };
+});
 const { devicesApi } = await import("../../../api/devices");
 const { inspectTransfer, sealDeviceKeys } = await import("../../../crypto/deviceTransfer");
 const { finishDeviceLogin, deviceLink } = await import("../../../auth/deviceLink");
@@ -195,4 +200,22 @@ it("cannot pass keys from a device that has none", async () => {
   await tick(0);
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("тоже нет ключа");
   expect(button("Передать ключи").disabled).toBe(true);
+});
+
+it("after scanning the QR with this device's camera approves in one tap, without comparing codes", async () => {
+  state.token = "trusted-session";
+  scanned.value = deviceLink({ kind: "request", id, key: receiver.publicKey });
+  vi.mocked(devicesApi.claim).mockImplementation(async body => latest = { ...base(), state: "claimed", account,
+    approver_public_key: body.public_key, receiver_public_key: receiver.publicKey });
+  vi.mocked(devicesApi.approve).mockImplementation(async () => ({ ...latest, state: "approved" }));
+  await act(async () => root.render(createElement(DeviceAuthorizer)));
+  await act(async () => button("Сканировать QR-код").click());
+  await act(async () => button("Кадр с QR").click());
+  await tick(0);
+  expect(devicesApi.claim).toHaveBeenCalledWith(expect.objectContaining({ request_id: id, expected_key: receiver.publicKey }));
+  expect(host.querySelector('input[type="checkbox"]')).toBeNull();
+  expect(host.textContent).toContain("это мошенники");
+  const approveButton = await enabled("Это моё устройство — разрешить вход");
+  await act(async () => approveButton.click());
+  expect(devicesApi.approve).toHaveBeenCalledWith(id, expect.stringMatching(/^[a-f0-9]{64}$/), null, false);
 });

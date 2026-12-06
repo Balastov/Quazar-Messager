@@ -1,7 +1,6 @@
 import type { TourId } from "../api/tutorials";
 import { useUiStore } from "../store/ui";
 import { useStarsStore } from "../store/stars";
-import { useE2EStore } from "../store/e2e";
 import { isPhoneLayout } from "../navigation/usePhoneLayout";
 import {
   activeStar,
@@ -394,13 +393,6 @@ export const SETTINGS_TOUR: Tour = {
       target: "security-e2e",
       title: "Шифрование переписки",
       text: "Личные сообщения шифруются прямо на ваших устройствах: прочитать их можете только вы и собеседник — даже Quazar их не видит. Здесь видно, читается ли переписка на этом устройстве.",
-      prepare: openSecurity,
-    },
-    {
-      target: "security-backup",
-      title: "Пароль для восстановления",
-      text: "Вернёт переписку, если все ваши устройства окажутся недоступны: телефон потерялся, компьютер сломался. Это не пароль от аккаунта — придумайте отдельный и сохраните его. Без него старые сообщения на новом устройстве не открыть.",
-      when: () => useE2EStore.getState().status === "ready",
       prepare: openSecurity,
     },
     {

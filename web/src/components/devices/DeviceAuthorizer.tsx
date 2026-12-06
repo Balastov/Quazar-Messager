@@ -9,9 +9,15 @@ import { KeyNumberApproval, type KeyOutcome } from "./KeyNumberApproval";
 import { PairAccount, PairCode, PairExpiry, PairQr, usePairLifetime } from "./PairWidgets";
 import s from "./Pairing.module.css";
 
-function Approval({ flow, keys, onChange }: { flow: PairView; keys: PairKeys; onChange(value: PairView): void }) {
+/**
+ * scanned — запрос открыт камерой этого устройства: ключ нового устройства пришёл прямо из QR на его экране,
+ * сервер подменить его не может, поэтому сверять код не просим (как в WhatsApp). Код из 8 знаков,
+ * ссылка и приглашение — сверка остаётся.
+ */
+function Approval({ flow, keys, onChange, scanned = false }: { flow: PairView; keys: PairKeys; onChange(value: PairView): void; scanned?: boolean }) {
   const userId = useAuthStore(state => state.user?.id);
-  const [binding, setBinding] = useState(""), [matches, setMatches] = useState(false), [withoutKeys, setWithoutKeys] = useState(false);
+  const [binding, setBinding] = useState(""), [checked, setMatches] = useState(false), [withoutKeys, setWithoutKeys] = useState(false);
+  const matches = checked || (scanned && flow.kind !== "keys");
   const [inspection, setInspection] = useState<Awaited<ReturnType<typeof inspectTransfer>> | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   useEffect(() => {
@@ -58,9 +64,14 @@ function Approval({ flow, keys, onChange }: { flow: PairView; keys: PairKeys; on
   return <div className={s.stack}>
     <p className={s.hint}>Подключается: <strong>{flow.device_name}</strong></p>
     <PairAccount flow={flow} />
-    <p className={s.hint}>На новом устройстве должен быть открыт сайт quazar-msg.ru или приложение Quazar. Подтверждайте только свой вход и сверьте код с его экраном.</p>
-    <PairCode flow={flow} onBinding={setBinding} />
-    <label className={s.check}><input type="checkbox" checked={matches} onChange={event => setMatches(event.target.checked)} />Код на обоих устройствах совпадает</label>
+    {scanned ? <>
+      <p className={s.hint}>Разрешайте, только если сами отсканировали QR с экрана своего телефона или компьютера. Если QR-код или ссылку вам прислали — это мошенники: закройте это окно, вход не состоится.</p>
+      <div hidden><PairCode flow={flow} onBinding={setBinding} /></div>
+    </> : <>
+      <p className={s.hint}>На новом устройстве должен быть открыт сайт quazar-msg.ru или приложение Quazar. Подтверждайте только свой вход и сверьте код с его экраном.</p>
+      <PairCode flow={flow} onBinding={setBinding} />
+      <label className={s.check}><input type="checkbox" checked={checked} onChange={event => setMatches(event.target.checked)} />Код на обоих устройствах совпадает</label>
+    </>}
     {inspection && !inspection.available && <>
       <p className={s.hint}>На этом устройстве нет доступного ключа личной переписки.</p>
       <label className={s.check}><input type="checkbox" checked={withoutKeys} onChange={event => setWithoutKeys(event.target.checked)} />Разрешить вход без переноса переписки. Ключи нужно будет восстановить отдельно.</label>
@@ -76,6 +87,7 @@ function Approval({ flow, keys, onChange }: { flow: PairView; keys: PairKeys; on
 export function DeviceAuthorizer({ link }: { link?: Extract<DeviceLink, { kind: "request" }> }) {
   const [keys] = useState(pairKeys), [flow, setFlow] = useState<PairView | null>(null);
   const [code, setCode] = useState(""), [scan, setScan] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [scanned, setScanned] = useState(false);
   const row = useRef(flow); row.current = flow;
   const accept = (value: PairView) => { const next = checkPairUpdate(row.current, value, keys, false); row.current = next; setFlow(next); };
   const mounted = usePairLifetime(keys, row, value => devicesApi.reject(value.id), true);
@@ -100,13 +112,14 @@ export function DeviceAuthorizer({ link }: { link?: Extract<DeviceLink, { kind: 
       if (mounted.current) {
         checkPairKey(value, keys, false);
         if (qr && value.receiver_public_key !== qr.key) throw new Error("Ключ QR-кода изменился");
+        setScanned(!!qr);
         accept(value);
       }
     } catch (err) { if (mounted.current) setError(apiErrorText(err)); }
     finally { if (mounted.current) setBusy(false); }
   };
   return <div className={s.stack}>
-    {flow ? <><Approval flow={flow} keys={keys} onChange={accept} /><PairExpiry flow={flow} /></> : link ? <p className={s.hint}>Открываем запрос подключения…</p> : <>
+    {flow ? <><Approval flow={flow} keys={keys} onChange={accept} scanned={scanned} /><PairExpiry flow={flow} /></> : link ? <p className={s.hint}>Открываем запрос подключения…</p> : <>
       <p className={s.hint}>На новом устройстве откройте «Войти по QR-коду», затем отсканируйте его QR или введите код.</p>
       <button type="button" className={s.secondary} onClick={() => setScan(value => !value)}>{scan ? "Закрыть камеру" : "Сканировать QR-код"}</button>
       {scan && <DeviceQrScanner onScan={value => {

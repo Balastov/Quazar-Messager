@@ -160,7 +160,7 @@ it("opens with the device route, then the phone check, with the recovery passwor
   await act(async () => Simulate.click(button("Нет доступа к другим устройствам")!));
   // Как в WhatsApp: без другого устройства — подтверждение, а не пароль.
   expect(host.textContent).toContain("Подтвердите, что это вы");
-  expect(host.textContent).toContain("собеседники увидят пометку «ключ шифрования изменился»");
+  expect(host.textContent).toContain("собеседники увидят пометку «новый ключ шифрования»");
   expect(host.textContent).toContain("На остальных ваших устройствах переписку нужно будет открыть заново");
   expect(host.textContent).toContain("с ним вернутся и старые сообщения");
   await act(async () => Simulate.click(button("Ввести пароль для восстановления")!));

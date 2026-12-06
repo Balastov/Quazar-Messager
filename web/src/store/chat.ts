@@ -197,10 +197,10 @@ export interface ScheduledView {
 const sentPlaintextById = new Map<string, string>();
 
 const NO_DEVICE_KEY_ERROR =
-  "Ключи шифрования на этом устройстве не восстановлены. Восстановите их из резервной копии.";
+  "Личные сообщения на этом устройстве пока не читаются — откройте переписку.";
 
-const LOCKED_NEEDS_RESTORE = "🔒 Восстановите ключи шифрования, чтобы прочитать сообщение";
-const LOCKED_FOREIGN_KEY = "🔒 Сообщение зашифровано ключом, которого нет на этом устройстве";
+const LOCKED_NEEDS_RESTORE = "🔒 Откройте переписку на этом устройстве, чтобы прочитать сообщение";
+const LOCKED_FOREIGN_KEY = "🔒 Сообщение пришло на ваше прежнее устройство — здесь его не открыть";
 
 /** Сообщение не расшифровалось на этом устройстве — его не исправить и не скопировать. */
 export function isUnreadable(payload: string): boolean {

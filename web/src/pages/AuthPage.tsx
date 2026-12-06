@@ -22,6 +22,7 @@ import QuazarMark from "../components/brand/QuazarMark";
 import { noPasskeys, passkeyCancelled, passkeysSupported, signInWithPasskey } from "../auth/passkeys";
 import { startDesktopPasskeyLogin } from "../auth/desktopPasskey";
 import { installAccountSeed } from "../crypto/keys";
+import { markFreshSignup } from "../auth/freshLogin";
 
 export default function AuthPage() {
   const [screen, setScreen] = useState<"welcome" | "login" | "register" | "profile" | "device">("welcome");
@@ -72,8 +73,10 @@ export default function AuthPage() {
       else if (screen === "profile") {
         if (!proof) { go("register"); return; }
         if (discoverable === null) { setError("Выберите, можно ли найти вас по номеру"); return; }
-        await finish((await authApi.register({ username: username.trim().replace(/^@/, ""), phone: e164,
-          phone_discoverable: discoverable, phone_verification_token: proof, first_name: firstName, last_name: lastName, email })).access_token);
+        const created = await authApi.register({ username: username.trim().replace(/^@/, ""), phone: e164,
+          phone_discoverable: discoverable, phone_verification_token: proof, first_name: firstName, last_name: lastName, email });
+        markFreshSignup();
+        await finish(created.access_token);
       }
     } catch (err) {
       const text = apiErrorText(err); setError(text);

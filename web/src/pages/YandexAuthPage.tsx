@@ -14,6 +14,8 @@ import PhoneCountryHint from "../components/profile/PhoneCountryHint";
 import s from "./AuthPage.module.css";
 import { forgetDesktopYandex } from "../auth/desktopYandex";
 import { pathAfterLogin } from "../auth/returnAfterLogin";
+import { markFreshSignup } from "../auth/freshLogin";
+
 
 const ERRORS: Record<string, string> = {
   mismatch: "Подтвердить можно только тем Яндекс ID, что привязан к аккаунту.",
@@ -165,6 +167,7 @@ function AlmostDone({ code, profile }: { code: string; profile: YandexProfile })
         first_name: firstName.trim() || null,
         last_name: lastName.trim() || null,
       });
+      markFreshSignup();
       await setToken(data.access_token);
       forgetDesktopYandex();
       navigate(pathAfterLogin(), { replace: true });

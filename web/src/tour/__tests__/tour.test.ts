@@ -20,6 +20,7 @@ const { MAIN_TOUR, SETTINGS_TOUR, TOURS, stepPosition } = await import("../tours
 const { useUiStore } = await import("../../store/ui");
 const { SETTINGS_SECTIONS } = await import("../../components/settings/sections");
 const { default: securitySource } = await import("../../components/settings/SecuritySection.tsx?raw");
+const { default: passkeysSource } = await import("../../components/settings/PasskeysCard.tsx?raw");
 const { default: devicesSource } = await import("../../components/devices/DeviceSessions.tsx?raw");
 const { findTarget, placeCard, spotlight } = await import("../geometry");
 const { isNewAccount, tourToOffer } = await import("../../components/tour/TourHost");
@@ -98,7 +99,7 @@ describe("settings tour", () => {
 
   it("points only at elements that exist", () => {
     const sections = new Set(SETTINGS_SECTIONS.map((section) => `settings-${section.id}`));
-    const source = securitySource + devicesSource;
+    const source = securitySource + passkeysSource + devicesSource;
     for (const { target } of SETTINGS_TOUR.steps) {
       if (target === "nav-settings") continue;
       if (target.startsWith("settings-")) expect(sections.has(target), target).toBe(true);
@@ -108,7 +109,7 @@ describe("settings tour", () => {
 
   it("opens Security for its cards and does not push a recovery password", () => {
     useUiStore.setState({ tab: "chats", settingsSection: null });
-    SETTINGS_TOUR.steps.find((step) => step.target === "security-e2e")!.prepare!();
+    SETTINGS_TOUR.steps.find((step) => step.target === "security-passkeys")!.prepare!();
     expect(useUiStore.getState()).toMatchObject({ tab: "settings", settingsSection: "security" });
     expect(SETTINGS_TOUR.steps.some((step) => step.target === "security-backup")).toBe(false);
   });

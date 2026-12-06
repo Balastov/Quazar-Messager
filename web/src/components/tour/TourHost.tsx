@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { signupStepPending } from "../../auth/freshLogin";
 import { useAuthStore } from "../../store/auth";
 import { useCallStore } from "../../store/call";
 import { useTourStore } from "../../tour/store";
@@ -19,6 +20,8 @@ const LATER_NOTICE_MS = 4500;
 function screenIsCalm(): boolean {
   const phase = useCallStore.getState().phase;
   if (phase !== "idle" && phase !== "ended") return false;
+  // Последний шаг регистрации — «Входить по Face ID?» — сначала он, потом обучение.
+  if (signupStepPending()) return false;
   return !document.querySelector('[role="dialog"], [aria-modal="true"], [data-notify-prompt]');
 }
 

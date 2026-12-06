@@ -30,13 +30,10 @@ export default function SecuritySection() {
 
   return (
     <>
-      <section className={s.card} aria-label="Шифрование переписки" data-tour="security-e2e">
-        <h3 className={s.sectionTitle}>Шифрование переписки</h3>
-        <p className={s.hint}>
-          Личные сообщения шифруются прямо на ваших устройствах — прочитать их можете только вы и
-          собеседник.
-        </p>
-        {ready && <p className={s.statusOk}>✓ Переписка на этом устройстве читается.</p>}
+      {/* Переписка читается — говорить не о чем; карточка появляется, только когда нужно действие. */}
+      {!ready && (
+      <section className={s.card} aria-label="Переписка на этом устройстве">
+        <h3 className={s.sectionTitle}>Переписка на этом устройстве</h3>
         {e2eStatus === "needs_restore" && (
           <p className={s.statusErr}>Личные сообщения на этом устройстве пока не читаются.</p>
         )}
@@ -61,10 +58,22 @@ export default function SecuritySection() {
           )}
         </div>
       </section>
+      )}
 
+      <PasskeysCard />
+
+      <DeviceSessions />
+
+      <section className={s.card} data-tour="security-more">
+        <details className={s.details}>
+          <summary>Дополнительно: пароль для восстановления и ключи шифрования</summary>
+          <p className={s.hint}>
+            Личные сообщения шифруются прямо на ваших устройствах — прочитать их можете только вы и
+            собеседник, даже Quazar их не видит. Делать для этого ничего не нужно.
+          </p>
       {ready && (
-        <section className={s.card} aria-label="Восстановление переписки" data-tour="security-backup">
-          <h3 className={s.sectionTitle}>Восстановление переписки</h3>
+        <div aria-label="Восстановление переписки">
+          <h3 className={s.sectionTitle}>Пароль для восстановления</h3>
           <p className={s.hint}>
             Переписку на новом устройстве откроет другое ваше устройство или ключ доступа (ниже) — пароль
             не нужен. Если потеряно всё, вход по номеру вернёт новые сообщения, а старые личные — только
@@ -128,16 +137,8 @@ export default function SecuritySection() {
           </div>
           </>
           )}
-        </section>
+        </div>
       )}
-
-      <PasskeysCard />
-
-      <DeviceSessions />
-
-      <section className={s.card} data-tour="security-more">
-        <details className={s.details}>
-          <summary>Подробнее о ключах шифрования</summary>
           <p className={s.hint}>
             Ключ аккаунта: <code>{shortKeyId(accountPublicKey)}</code>
             {localPublicKey && localPublicKey !== accountPublicKey && (

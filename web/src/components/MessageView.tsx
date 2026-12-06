@@ -159,7 +159,6 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
     setShowE2ePanel,
     verifyActivePeer,
     acceptActivePeerKey,
-    dismissPeerKeyNotice,
   } = useChatStore();
   const currentUser = useAuthStore((st) => st.user);
   const setMobileChatOpen = useUiStore((st) => st.setMobileChatOpen);
@@ -721,25 +720,17 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
   const peerStatus = peerStatusText;
   const onlineInGroup = groupOnline;
 
-  const e2eDotClass =
-    e2eTrust === "ok"
-      ? s.e2eDot
-      : e2eTrust === "changed"
-        ? s.e2eDotDanger
-        : s.e2eDotWarn;
-
   const subtitle = (() => {
-    if (isSaved) return "Видите только вы · E2E";
-    if (isSupport) return "Официальный аккаунт Квазара · без E2E";
+    // О шифровании в шапке — только когда нужно что-то сделать; в остальном оно просто работает.
+    if (isSaved) return "Видите только вы";
+    if (isSupport) return "Официальный аккаунт Квазара";
     if (isNews) return "Новости и обновления Quazar";
     if (!isDirect) {
-      return onlineInGroup > 0 ? `Группа · ${onlineInGroup} в сети · без E2E` : "Группа · без E2E";
+      return onlineInGroup > 0 ? `Группа · ${onlineInGroup} в сети` : "Группа";
     }
-    if (e2eTrust === "ok") return "E2E защищён";
     if (e2eTrust === "changed") return "Ключ изменился";
-    if (e2eTrust === "rekeyed") return "E2E · новый ключ";
-    if (e2eReady) return "E2E";
-    return e2eError ?? "E2E недоступно";
+    if (e2eReady === false) return "Переписка не открыта";
+    return "";
   })();
 
   const typingText = typingIds.length
@@ -813,10 +804,11 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
                       ]
                     }
                   >
-                    {peerStatus} ·{" "}
+                    {peerStatus}
+                    {subtitle ? " · " : ""}
                   </span>
                 )}
-                {isDirect && <span className={e2eDotClass} />}
+                {isDirect && e2eTrust === "changed" && <span className={s.e2eDotDanger} />}
                 {subtitle}
                 {chat?.ttl_seconds ? ` · ⏱ ${ttlLabel(chat.ttl_seconds)}` : ""}
               </>
@@ -892,20 +884,6 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
           <button type="button" className={s.bannerDismiss} onClick={dismissMigrationNotice}>
             ✕
           </button>
-        </div>
-      )}
-
-      {isDirect && e2eTrust === "rekeyed" && (
-        <div className={s.bannerInfo}>
-          <span>У {peer.username} новый ключ шифрования — обычно это новое устройство. Сообщения отправляются как обычно.</span>
-          <span className={s.bannerButtons}>
-            <button type="button" className={s.bannerAction} onClick={() => setShowE2ePanel(true)}>
-              Проверить
-            </button>
-            <button type="button" className={s.bannerDismiss} onClick={() => void dismissPeerKeyNotice()} aria-label="Скрыть">
-              ✕
-            </button>
-          </span>
         </div>
       )}
 

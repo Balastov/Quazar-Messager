@@ -150,6 +150,36 @@
   box-shadow: 0 0 0 3px var(--qz-accent-soft);
 }
 
+.field,
+.optionalFields {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+
+.fieldLabel {
+  font-size: calc(13px * var(--qz-text-scale));
+  font-weight: 600;
+}
+
+.optionalFields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.optionalFields > legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+.fieldHint {
+  margin: 0;
+  color: var(--qz-text-muted);
+  font-size: calc(12px * var(--qz-text-scale));
+  line-height: 1.4;
+}
+
 .error {
   color: var(--qz-danger);
   font-size: calc(13px * var(--qz-text-scale));
@@ -208,6 +238,18 @@
 .hintBad {
   color: var(--qz-danger);
 }
+
+.fieldStatus { margin: 0; }
+.fieldStatus:empty { height: 0; margin-top: -6px; }
+
+.nextAction {
+  margin: 0;
+  color: var(--qz-text-muted);
+  font-size: calc(13px * var(--qz-text-scale));
+  line-height: 1.4;
+}
+
+.nextAction:empty { display: none; }
 
 .skip {
   background: none;

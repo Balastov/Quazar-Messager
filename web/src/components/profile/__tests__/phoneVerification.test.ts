@@ -9,10 +9,9 @@ vi.mock("../../../store/auth", () => ({ useAuthStore: Object.assign(
   (selector: (state: typeof auth) => unknown) => selector(auth), { getState: () => auth },
 ) }));
 vi.mock("../../../api/phoneVerification", () => ({ phoneVerificationApi: { start: vi.fn(), status: vi.fn(), completeLogin: vi.fn() } }));
-vi.mock("../../../api/auth", () => ({ authApi: { providers: vi.fn(), register: vi.fn(), login: vi.fn(), phoneOptions: vi.fn(), signInMethods: vi.fn(), codeLoginStart: vi.fn(), codeLoginComplete: vi.fn() } }));
+vi.mock("../../../api/auth", () => ({ authApi: { providers: vi.fn(), register: vi.fn(), checkUsername: vi.fn(), login: vi.fn(), phoneOptions: vi.fn(), signInMethods: vi.fn(), codeLoginStart: vi.fn(), codeLoginComplete: vi.fn() } }));
 vi.mock("../../../api/users", () => ({ usersApi: { me: vi.fn() } }));
 vi.mock("../../../auth/reauth", () => ({ reauthCode: () => null }));
-vi.mock("../useUsernameCheck", () => ({ useUsernameCheck: () => ({ state: "ok" }) }));
 
 const { phoneVerificationApi } = await import("../../../api/phoneVerification");
 const { authApi } = await import("../../../api/auth");
@@ -43,6 +42,7 @@ beforeEach(() => {
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
   vi.mocked(authApi.providers).mockResolvedValue({ yandex: false, phone_verification: true });
   vi.mocked(authApi.phoneOptions).mockResolvedValue({password_login_allowed: false});
+  vi.mocked(authApi.checkUsername).mockResolvedValue({ available: true, reason: null });
   vi.mocked(phoneVerificationApi.start).mockImplementation(async () => pending());
   vi.mocked(phoneVerificationApi.status).mockImplementation(async () => ({ ...pending(), verification_token: null, state: "verified" }));
 });
@@ -50,13 +50,24 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); se
 
 it("starts verification only after a click and exposes the provider's dial number", async () => {
   const verified = vi.fn();
+  const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValueOnce(undefined);
   await act(async () => root.render(createElement(PhoneVerification, { phone, onVerified: verified })));
   expect(phoneVerificationApi.start).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("Позвоните на него с указанного телефона");
   await act(async () => button("Подтвердить телефон звонком").click());
   expect(phoneVerificationApi.start).toHaveBeenCalledWith(phone, false);
   expect(host.querySelector("a")?.getAttribute("href")).toBe("tel:+79863067372");
   expect(host.textContent).toContain("Позвоните с номера");
   expect(host.textContent).toContain("Звонок из России бесплатный");
+  expect([...host.querySelectorAll("p")].slice(-3).map(p => p.textContent)).toEqual([
+    "Если вы за компьютером, наберите проверочный номер на телефоне.",
+    "Робот скажет, что ваш номер подтверждён.",
+    "Через 5 секунд вы станете частью Quazar.",
+  ]);
+  await act(async () => button("Скопировать номер").click());
+  expect(copy).toHaveBeenCalledWith("+79863067372");
+  expect(host.textContent).toContain("Номер скопирован");
+  copy.mockRestore();
   expect(host.textContent).not.toContain("Ждём звонок");
   expect(verified).not.toHaveBeenCalled();
   await act(async () => vi.advanceTimersByTimeAsync(4000));
@@ -110,18 +121,53 @@ it("confirms the phone before collecting a nickname and never sends a registrati
   vi.mocked(authApi.register).mockResolvedValue({ access_token: "fresh-session", token_type: "bearer" });
   await act(async () => root.render(createElement(MemoryRouter, { future: { v7_startTransition: true, v7_relativeSplatPath: true } }, createElement(AuthPage))));
   await act(async () => button("Создать аккаунт").click());
+  expect(host.textContent).toContain("Шаг 1 из 2");
+  expect(host.textContent).not.toContain("Пароль для регистрации не нужен");
   expect(host.querySelector('input[type="password"]')).toBeNull();
-  expect(host.querySelector('input[placeholder="никнейм"]')).toBeNull();
+  expect(host.querySelector('input[autocomplete="username"]')).toBeNull();
   await change('input[type="tel"]', phone);
   await act(async () => button("Подтвердить телефон звонком").click());
   expect(authApi.register).not.toHaveBeenCalled();
   await act(async () => vi.advanceTimersByTimeAsync(4000));
-  await change('input[placeholder="никнейм"]', "new_user");
+  expect(host.textContent).toContain("Шаг 2 из 2");
+  expect(host.textContent).toContain("Никнейм — обязательно");
+  expect(host.textContent).toContain("@anna_ivanova");
+  const optionalFields = host.querySelector("fieldset");
+  expect(optionalFields?.querySelector("legend")?.textContent).toBe("Необязательные поля");
+  expect(optionalFields?.querySelectorAll("input:not([required])")).toHaveLength(3);
+  expect(host.textContent).toContain("другие пользователи увидят его в вашем профиле");
+  expect(host.textContent).toContain("Настройки → Конфиденциальность");
+  expect(host.textContent).toContain("Введите никнейм");
+  await change('input[autocomplete="username"]', "new_user");
+  expect(host.textContent).toContain("Проверяем никнейм");
+  await act(async () => vi.advanceTimersByTimeAsync(400));
+  expect(host.textContent).toContain("Никнейм свободен");
+  expect(button("Создать аккаунт").disabled).toBe(true);
   await act(async () => button("Нет").click());
   await act(async () => Simulate.submit(host.querySelector("form")!));
-  expect(authApi.register).toHaveBeenCalledWith(expect.objectContaining({ phone, phone_verification_token: token }));
+  expect(authApi.register).toHaveBeenCalledWith(expect.objectContaining({ phone, phone_verification_token: token, phone_discoverable: false }));
   expect(authApi.register).toHaveBeenCalledWith(expect.not.objectContaining({password: expect.anything()}));
   expect(auth.setToken).toHaveBeenCalledWith("fresh-session");
+});
+
+it("explains a failed nickname lookup and retries without changing the nickname", async () => {
+  vi.mocked(authApi.checkUsername).mockRejectedValueOnce(new Error("network unavailable"));
+  await act(async () => root.render(createElement(MemoryRouter, { future: { v7_startTransition: true, v7_relativeSplatPath: true } }, createElement(AuthPage))));
+  await act(async () => button("Создать аккаунт").click());
+  await change('input[type="tel"]', phone);
+  await act(async () => button("Подтвердить телефон звонком").click());
+  await act(async () => vi.advanceTimersByTimeAsync(4000));
+  await act(async () => button("Нет").click());
+  await change('input[autocomplete="username"]', "new_user");
+  await act(async () => vi.advanceTimersByTimeAsync(400));
+  expect(host.textContent).toContain("Не удалось проверить никнейм");
+  expect(button("Создать аккаунт").disabled).toBe(true);
+  await act(async () => button("Повторить проверку").click());
+  expect(host.textContent).toContain("Проверяем никнейм");
+  await act(async () => vi.advanceTimersByTimeAsync(400));
+  expect(authApi.checkUsername).toHaveBeenCalledTimes(2);
+  expect(authApi.checkUsername).toHaveBeenLastCalledWith("new_user");
+  expect(button("Создать аккаунт").disabled).toBe(false);
 });
 
 it("confirms an existing user's number from settings and reloads the updated profile", async () => {
@@ -240,6 +286,7 @@ it("a foreign number gets a Telegram code to type instead of a call, and wrong c
   vi.mocked(phoneVerificationApi.status).mockRejectedValueOnce(new Error("Неверный код. Осталось попыток: 4"))
     .mockResolvedValueOnce({ ...sent, verification_token: null, state: "verified" });
   await act(async () => root.render(createElement(PhoneVerification, { phone: uk, onVerified: verified })));
+  expect(host.textContent).not.toContain("Позвоните на него");
   await act(async () => button("Подтвердить телефон кодом из Telegram").click());
   expect(phoneVerificationApi.start).toHaveBeenCalledWith(uk, false);
   expect(host.querySelector("a[href^='tel:']")).toBeNull();

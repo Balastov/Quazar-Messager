@@ -15,9 +15,11 @@ export default function PhoneVerification({ phone, account = false, proof, onVer
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState("");
+  const [copyStatus, setCopyStatus] = useState("");
   // Номера не на +7 подтверждаются кодом в Telegram: звонить на российский номер из-за границы дорого.
   const expected = usePhoneMethod(phone);
   const telegram = attempt?.method ? attempt.method === "telegram" : expected === "telegram";
+  const callPhone = attempt?.call_phone;
   const label = telegram ? buttonLabel.replace("звонком", "кодом из Telegram") : buttonLabel;
   const [error, setError] = useState<string | null>(null);
   const round = useRef(0);
@@ -31,7 +33,7 @@ export default function PhoneVerification({ phone, account = false, proof, onVer
   }, [proof, account, phone]);
   const callback = useRef(onVerified); callback.current = onVerified;
   useEffect(() => {
-    round.current++; setAttempt(null); setBusy(false); setError(null); setCode("");
+    round.current++; setAttempt(null); setBusy(false); setError(null); setCode(""); setCopyStatus("");
     try {
       const saved = account === "reauth" ? null : JSON.parse(sessionStorage.getItem(`quazar-phone-check:${account}:${phone}`) ?? "null");
       if (saved?.phone === phone && saved.verification_token && Date.parse(saved.expires_at) > Date.now()) {
@@ -65,7 +67,7 @@ export default function PhoneVerification({ phone, account = false, proof, onVer
   const start = async () => {
     if (busy || disabled) return;
     const current = ++round.current, previous = attempt;
-    setBusy(true); setError(null); setAttempt(null); setCode("");
+    setBusy(true); setError(null); setAttempt(null); setCode(""); setCopyStatus("");
     try {
       const result = await phoneVerificationApi.start(phone, account);
       if (current === round.current) {
@@ -76,6 +78,15 @@ export default function PhoneVerification({ phone, account = false, proof, onVer
       // Повторную отправку отклонили (лимит раз в минуту) — прежний код остаётся в силе.
       if (current === round.current) { setAttempt(previous); setError(apiErrorText(err, "Не удалось начать проверку")); }
     } finally { if (current === round.current) setBusy(false); }
+  };
+  const copyCallNumber = async (number: string) => {
+    const current = round.current;
+    try {
+      await navigator.clipboard.writeText(number);
+      if (current === round.current) setCopyStatus("Номер скопирован");
+    } catch {
+      if (current === round.current) setCopyStatus("Не удалось скопировать номер. Наберите его вручную.");
+    }
   };
   const submitCode = async () => {
     const token = attempt?.verification_token, digits = code.replace(/\D/g, "");
@@ -108,14 +119,38 @@ export default function PhoneVerification({ phone, account = false, proof, onVer
       </div>
       <button type="button" className={s.secondary} disabled={busy || disabled} onClick={() => void start()}>Отправить код ещё раз</button>
     </> : attempt?.state === "pending" ? <>
-      <p className={layout.callLead}>Позвоните с номера <span className={layout.phone}>{formatPhoneDisplay(phone)}</span> на проверочный номер</p>
-      <p className={s.hint}>Разговаривать и вводить код не нужно. {isForeignPhone(phone)
+      <p className={layout.callLead}>
+        Позвоните с номера <span className={layout.phone}>{formatPhoneDisplay(phone)}</span>
+        <br />на проверочный номер
+      </p>
+      <p className={s.hint}>Разговаривать и вводить код не нужно.<br />{isForeignPhone(phone)
         ? "Проверочный номер российский: оператор может взять плату за международный звонок."
         : "Звонок из России бесплатный."}</p>
-      {attempt.call_phone && <a className={layout.callNumber} href={`tel:${attempt.call_phone}`}>Позвонить: {formatPhoneDisplay(attempt.call_phone)}</a>}
-      <p className={s.hint} role="status">После проверки страница обновится автоматически. Если у вас две SIM-карты, выберите SIM с указанным номером.</p>
+      {callPhone && <div className={layout.callActions}>
+        <a className={layout.callNumber} href={`tel:${callPhone}`}>Позвонить: {formatPhoneDisplay(callPhone)}</a>
+        {account === false && <button type="button" className={s.secondary} onClick={() => void copyCallNumber(callPhone)}>Скопировать номер</button>}
+      </div>}
+      {copyStatus && <p className={s.hint} role="status">{copyStatus}</p>}
+      {account === false ? (
+        <div className={layout.callInstructions}>
+          <p>Если вы за компьютером, наберите проверочный номер на телефоне.</p>
+          <p>Робот скажет, что ваш номер подтверждён.</p>
+          <p><strong>Через 5 секунд вы станете частью Quazar.</strong></p>
+        </div>
+      ) : (
+        <p className={s.hint} role="status">
+          После проверки страница обновится автоматически. Если у вас две SIM-карты, выберите SIM с указанным номером.
+        </p>
+      )}
     </> : <>
       {attempt && <p className={s.hint}>{attempt.state === "expired" ? "Время проверки истекло. Начните заново." : "Номер не подтверждён. Повторите проверку."}</p>}
+      {account === false && !telegram && (
+        <div className={layout.beforeCall}>
+          <p>После нажатия появится номер для звонка.</p>
+          <p>Позвоните на него с указанного телефона.</p>
+          <p>Код вводить не нужно.</p>
+        </div>
+      )}
       <button type="button" className={s.secondary} disabled={busy || disabled} onClick={() => void start()}>
         {busy ? (telegram ? "Отправляем код…" : "Подготавливаем проверку…") : label}
       </button>

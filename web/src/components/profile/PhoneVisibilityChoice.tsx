@@ -2,20 +2,20 @@ import { useId } from "react";
 import { EyeOff, Phone } from "lucide-react";
 import s from "./PhoneVisibilityChoice.module.css";
 
-export const PHONE_VISIBILITY_QUESTION = "Вас можно найти по номеру телефона?";
+export const PHONE_VISIBILITY_QUESTION = "Разрешить искать меня в Quazar по моему номеру?";
 
 const OPTIONS = [
   {
     value: true,
     label: "Да",
     Icon: Phone,
-    hint: "вас могут найти через поиск, зная ваш номер телефона.",
+    hint: "вас можно найти по номеру, и другие пользователи увидят его в вашем профиле.",
   },
   {
     value: false,
     label: "Нет",
     Icon: EyeOff,
-    hint: "вас найдут только по никнейму или по имени и фамилии. Номер не увидит никто.",
+    hint: "по номеру вас не найдут, и в вашем профиле он будет скрыт.",
   },
 ] as const;
 
@@ -26,11 +26,13 @@ interface Props {
   disabled?: boolean;
   /** Вопрос над переключателем (в окне он уже в заголовке). */
   showQuestion?: boolean;
+  showSettingsHint?: boolean;
 }
 
 /** «Да / Нет» с бегунком и расшифровкой вариантов. */
-export default function PhoneVisibilityChoice({ value, onChange, disabled, showQuestion = true }: Props) {
+export default function PhoneVisibilityChoice({ value, onChange, disabled, showQuestion = true, showSettingsHint = false }: Props) {
   const questionId = useId();
+  const settingsHintId = `${questionId}-settings`;
 
   const onKey = (e: React.KeyboardEvent) => {
     if (disabled) return;
@@ -51,6 +53,7 @@ export default function PhoneVisibilityChoice({ value, onChange, disabled, showQ
         role="radiogroup"
         aria-labelledby={showQuestion ? questionId : undefined}
         aria-label={showQuestion ? undefined : PHONE_VISIBILITY_QUESTION}
+        aria-describedby={showSettingsHint ? settingsHintId : undefined}
         className={s.track}
         data-value={value === null ? "none" : value ? "yes" : "no"}
         data-disabled={disabled || undefined}
@@ -65,6 +68,7 @@ export default function PhoneVisibilityChoice({ value, onChange, disabled, showQ
               type="button"
               role="radio"
               aria-checked={checked}
+              aria-describedby={`${questionId}-${v}`}
               // Пока не выбрано — в группу попадаем на «Да», дальше стрелками.
               tabIndex={checked || (value === null && v) ? 0 : -1}
               className={s.option}
@@ -80,10 +84,11 @@ export default function PhoneVisibilityChoice({ value, onChange, disabled, showQ
       <ul className={s.legend}>
         {OPTIONS.map(({ value: v, label, hint }) => (
           <li key={label} className={s.legendItem} data-state={value === null ? "none" : value === v ? "on" : "off"}>
-            <b>{label}</b> — {hint}
+            <b>{label}</b> — <span id={`${questionId}-${v}`}>{hint}</span>
           </li>
         ))}
       </ul>
+      {showSettingsHint && <p id={settingsHintId} className={s.settingsHint}>Выбор можно изменить в разделе «Настройки → Конфиденциальность».</p>}
     </div>
   );
 }

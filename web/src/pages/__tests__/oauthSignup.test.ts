@@ -73,7 +73,7 @@ it("prompt=create shows the short Padma signup: phone proof, then last and first
   } finally { vi.useRealTimers(); }
   expect(host.querySelector("input[autocomplete=username]")).toBeNull();
   expect(host.querySelector("input[type=email]")).toBeNull();
-  expect(host.textContent).not.toContain("Вас можно найти по номеру");
+  expect(host.querySelector('[role="radiogroup"]')).toBeNull();
   expect(button("Создать аккаунт").disabled).toBe(true);
   await change("input[aria-label='Фамилия']", "Иванов");
   await change("input[aria-label='Имя']", " Пётр ");

@@ -4,7 +4,7 @@ import { authApi } from "../api/auth";
 import { phoneVerificationApi } from "../api/phoneVerification";
 import { useAuthStore } from "../store/auth";
 import { formatPhoneInput, toE164 } from "../utils/phone";
-import { apiErrorText, USERNAME_MAX } from "../utils/profile";
+import { apiErrorText } from "../utils/profile";
 import { useUsernameCheck } from "../components/profile/useUsernameCheck";
 import PhoneVisibilityChoice from "../components/profile/PhoneVisibilityChoice";
 import ForgotPasswordDialog from "../components/profile/ForgotPasswordDialog";
@@ -16,6 +16,7 @@ import { startDesktopYandexLogin } from "../auth/desktopYandex";
 import DesktopDownloadButton from "../components/DesktopDownloadButton";
 import DeviceReceiver from "../components/devices/DeviceReceiver";
 import CodeLogin from "../components/auth/CodeLogin";
+import RegistrationNickname from "../components/auth/RegistrationNickname";
 import { pathAfterLogin, pendingReturn } from "../auth/returnAfterLogin";
 import QuazarMark from "../components/brand/QuazarMark";
 
@@ -40,6 +41,11 @@ export default function AuthPage() {
   const setToken = useAuthStore(st => st.setToken);
   const navigate = useNavigate();
   const check = useUsernameCheck(screen === "profile" ? username : "");
+  const nicknameBlocker = check.state === "idle" ? "Введите никнейм."
+    : check.state === "bad" ? "Исправьте никнейм по подсказке под полем."
+    : check.state === "checking" ? "Дождитесь проверки никнейма."
+    : check.state === "unavailable" ? "Повторите проверку никнейма."
+    : "";
   const e164 = toE164(phone);
   useEffect(() => { void authApi.providers().then(p => setYandex(p.yandex)).catch(() => {}); }, []);
   useEffect(() => {
@@ -56,7 +62,7 @@ export default function AuthPage() {
   const finish = async (token: string) => { await setToken(token); navigate(pathAfterLogin(), { replace: true }); };
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); setError("");
-    if (!e164) return;
+    if (!e164 || busy || (screen === "profile" && check.state !== "ok")) return;
     setBusy(true);
     try {
       if (screen === "login" && legacy) await finish((await authApi.login(e164, password)).access_token);
@@ -92,22 +98,34 @@ export default function AuthPage() {
   </div></div>;
   return <div className={s.root}><div className={s.card}><div className={s.formCard}>
     <button type="button" className={s.back} onClick={() => go(screen === "profile" ? "register" : "welcome")}>← Назад</button>
-    <h2 className={s.formTitle}>{screen === "login" ? "Вход" : screen === "profile" ? "Как вас представить?" : "Регистрация"}</h2>
+    {(screen === "register" || screen === "profile") && <p className={s.hint}>Шаг {screen === "register" ? 1 : 2} из 2</p>}
+    <h2 className={s.formTitle}>{screen === "login" ? "Вход" : screen === "profile" ? "Настройте профиль" : "Регистрация"}</h2>
     {screen === "login" && !legacy && <p className={s.lead}>Введите номер телефона и войдите звонком или кодом из Telegram. Уже вошли в Quazar на другом устройстве — получите туда код.</p>}
     {screen === "login" && !legacy && <button type="button" className={s.ghost} onClick={() => go("device")}>Войти по QR-коду</button>}
-    {screen === "register" && <p className={s.lead}>Сначала подтвердите телефон. Пароль для регистрации не нужен.</p>}
+    {screen === "register" && <p className={s.lead}>Сначала подтвердите телефон.</p>}
     <form className={s.form} onSubmit={event => void submit(event)}>
       {screen === "profile" ? <>
         <p className={s.hint}>✓ Телефон {phone} подтверждён</p>
-        <div className={s.nickField}><span className={s.nickAt}>@</span><input className={`${s.input} ${s.nickInput}`}
-          placeholder="никнейм" value={username} onChange={event => setUsername(event.target.value.replace(/\s/g, ""))}
-          maxLength={USERNAME_MAX + 1} required autoComplete="username" autoCapitalize="none" spellCheck={false} /></div>
-        <p className={check.state === "bad" ? s.hintBad : s.hint}>{check.state === "bad" ? check.message : "Латиницей: по нему вас найдут и @упомянут"}</p>
-        <div className={s.pair}><input className={s.input} placeholder="Имя" value={firstName} onChange={e => setFirstName(e.target.value)} maxLength={64} autoComplete="given-name" />
-          <input className={s.input} placeholder="Фамилия" value={lastName} onChange={e => setLastName(e.target.value)} maxLength={64} autoComplete="family-name" /></div>
-        <input className={s.input} type="email" placeholder="Почта — необязательно" value={email} onChange={e => setEmail(e.target.value)} maxLength={254} autoComplete="email" />
-        <PhoneVisibilityChoice value={discoverable} onChange={setDiscoverable} disabled={busy} />
-        <button className={s.submit} type="submit" disabled={busy || check.state !== "ok" || discoverable === null}>{busy ? "Создаём аккаунт…" : "Создать аккаунт"}</button>
+        <RegistrationNickname value={username} onChange={setUsername} check={check} />
+        <fieldset className={s.optionalFields}>
+          <legend className={s.fieldLabel}>Необязательные поля</legend>
+          <div className={s.pair}>
+            <label className={s.field}>Имя
+              <input className={s.input} value={firstName} onChange={event => setFirstName(event.target.value)} maxLength={64} autoComplete="given-name" />
+            </label>
+            <label className={s.field}>Фамилия
+              <input className={s.input} value={lastName} onChange={event => setLastName(event.target.value)} maxLength={64} autoComplete="family-name" />
+            </label>
+          </div>
+          <label className={s.field}>Почта
+            <input className={s.input} type="email" value={email} onChange={event => setEmail(event.target.value)} maxLength={254} autoComplete="email" />
+          </label>
+        </fieldset>
+        <PhoneVisibilityChoice value={discoverable} onChange={setDiscoverable} disabled={busy} showSettingsHint />
+        <p id="registration-next-action" className={s.nextAction} aria-live="polite">
+          {!busy && [nicknameBlocker, discoverable === null && "Выберите, можно ли найти вас по номеру."].filter(Boolean).join(" ")}
+        </p>
+        <button className={s.submit} type="submit" aria-describedby="registration-next-action" disabled={busy || check.state !== "ok" || discoverable === null}>{busy ? "Создаём аккаунт…" : "Создать аккаунт"}</button>
       </> : <>
         <input className={s.input} type="tel" inputMode="tel" aria-label="Номер телефона" placeholder="+7 (999) 000-00-00" value={phone}
           onChange={event => { setPhone(formatPhoneInput(event.target.value)); setProof(undefined); setError(""); }} required autoComplete="tel" />

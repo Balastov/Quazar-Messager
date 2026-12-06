@@ -5,7 +5,8 @@ import { useAuthStore } from "../store/auth";
 import { useUiStore } from "../store/ui";
 import { saveReauthCode } from "../auth/reauth";
 import { formatPhoneInput, isCompletePhone, toE164 } from "../utils/phone";
-import { apiErrorText, USERNAME_MAX } from "../utils/profile";
+import { apiErrorText } from "../utils/profile";
+import RegistrationNickname from "../components/auth/RegistrationNickname";
 import { useUsernameCheck } from "../components/profile/useUsernameCheck";
 import PhoneVisibilityChoice from "../components/profile/PhoneVisibilityChoice";
 import PhoneVerification from "../components/profile/PhoneVerification";
@@ -152,6 +153,7 @@ function AlmostDone({ code, profile }: { code: string; profile: YandexProfile })
     if (!isCompletePhone(phone)) return setError("Введите номер полностью: +7 (999) 000-00-00 или с кодом другой страны");
     if (phoneDiscoverable === null) return setError("Выберите, можно ли найти вас по номеру");
     if (!phoneProof) return setError("Подтвердите телефон");
+    if (loading || usernameCheck.state !== "ok") return;
     setLoading(true);
     try {
       const data = await authApi.yandexComplete({
@@ -184,38 +186,10 @@ function AlmostDone({ code, profile }: { code: string; profile: YandexProfile })
     <p className={s.hint}>Уже есть аккаунт? Войдите в него и привяжите Яндекс ID в настройках.</p>
   </Shell>;
   return (
-    <Shell title="Почти готово">
-      <p className={s.lead}>
-        Вы вошли через Яндекс ID. Осталось выбрать никнейм и указать телефон — по ним вас найдут знакомые.
-        {profile.email ? ` Почта ${profile.email} привяжется к аккаунту.` : ""}
-      </p>
+    <Shell title="Настройте профиль">
+      {profile.email && <p className={s.lead}>К аккаунту Quazar привяжется почта {profile.email} из Яндекс ID.</p>}
       <form className={s.form} onSubmit={(e) => void submit(e)}>
-        <div>
-          <div className={s.nickField}>
-            <span className={s.nickAt}>@</span>
-            <input
-              className={`${s.input} ${s.nickInput}`}
-              placeholder="никнейм"
-              value={username}
-              onChange={(e) => setUsername(e.target.value.replace(/\s/g, ""))}
-              maxLength={USERNAME_MAX + 1}
-              required
-              autoComplete="username"
-              autoCapitalize="none"
-              spellCheck={false}
-              autoFocus={!profile.username}
-            />
-          </div>
-          <p className={usernameCheck.state === "bad" ? s.hintBad : usernameCheck.state === "ok" ? s.hintOk : s.hint}>
-            {usernameCheck.state === "bad"
-              ? usernameCheck.message
-              : usernameCheck.state === "ok"
-                ? "Никнейм свободен"
-                : usernameCheck.state === "checking"
-                  ? "Проверяем…"
-                  : "Латиницей: по нему вас найдут и @упомянут"}
-          </p>
-        </div>
+        <RegistrationNickname value={username} onChange={setUsername} check={usernameCheck} autoFocus={!profile.username} />
         <input
           className={s.input}
           type="tel"
@@ -226,28 +200,22 @@ function AlmostDone({ code, profile }: { code: string; profile: YandexProfile })
           required
           autoComplete="tel"
         />
-        <div className={s.pair}>
-          <input
-            className={s.input}
-            placeholder="Имя"
-            value={firstName}
-            onChange={(e) => setFirstName(e.target.value)}
-            maxLength={64}
-            autoComplete="given-name"
-          />
-          <input
-            className={s.input}
-            placeholder="Фамилия"
-            value={lastName}
-            onChange={(e) => setLastName(e.target.value)}
-            maxLength={64}
-            autoComplete="family-name"
-          />
-        </div>
+        <fieldset className={s.optionalFields}>
+          <legend className={s.fieldLabel}>Необязательные поля</legend>
+          <div className={s.pair}>
+            <label className={s.field}>Имя
+              <input className={s.input} value={firstName} onChange={event => setFirstName(event.target.value)} maxLength={64} autoComplete="given-name" />
+            </label>
+            <label className={s.field}>Фамилия
+              <input className={s.input} value={lastName} onChange={event => setLastName(event.target.value)} maxLength={64} autoComplete="family-name" />
+            </label>
+          </div>
+        </fieldset>
         <div className={s.choice}>
-          <PhoneVisibilityChoice value={phoneDiscoverable} onChange={setPhoneDiscoverable} />
+          <PhoneVisibilityChoice value={phoneDiscoverable} onChange={setPhoneDiscoverable} showSettingsHint />
         </div>
         {error && <p className={s.error}>{error}</p>}
+        {phoneDiscoverable === null && <p className={s.nextAction}>Выберите, можно ли найти вас по номеру.</p>}
         <button
           className={s.submit}
           type="submit"

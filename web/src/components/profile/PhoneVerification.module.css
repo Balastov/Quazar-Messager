@@ -24,6 +24,15 @@
 
 .phone { white-space: nowrap; }
 
+.callActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.centered .callActions { justify-content: center; }
+
 /* Зелёная рамка без заливки: заметна рядом с подсказками и не спорит с главными кнопками. */
 .callNumber {
   padding: 10px 16px;
@@ -46,6 +55,34 @@
 
 .callNumber:hover {
   background: rgba(var(--qz-success-text-rgb), 0.08);
+}
+
+.beforeCall,
+.callInstructions {
+  display: grid;
+  gap: 5px;
+  max-width: 100%;
+  font-size: calc(13px * var(--qz-text-scale));
+  line-height: 1.45;
+  color: var(--qz-text-muted);
+}
+
+.beforeCall p,
+.callInstructions p { margin: 0; }
+
+.callInstructions {
+  width: 100%;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--qz-border);
+  border-radius: 12px;
+  background: var(--qz-glass-inner);
+  color: var(--qz-text);
+}
+
+.callInstructions strong {
+  color: var(--qz-text-strong);
+  font-weight: 600;
 }
 
 .codeRow {

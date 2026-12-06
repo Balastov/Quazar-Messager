@@ -115,10 +115,16 @@
   gap: 6px;
 }
 
-.legendItem {
+.legendItem,
+.settingsHint {
   font-size: calc(12px * var(--qz-text-scale));
   line-height: 1.45;
   color: var(--qz-text-muted);
+}
+
+.settingsHint { margin: 0; }
+
+.legendItem {
   transition: color 0.2s ease, opacity 0.2s ease;
 }
 

@@ -305,4 +305,22 @@
     padding: 0;
     align-items: stretch;
   }
+
+  /* Телефон: карточка — весь экран. Сверху — строка состояния и «островок» (в PWA на iPhone страница
+     под ними), снизу — полоска «домой»; содержимое — ближе к середине, как в звонилке. */
+  .card {
+    width: 100%;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    padding: calc(var(--qz-safe-top) + 14vh) 20px calc(28px + var(--qz-safe-bottom));
+  }
+
+  .pulse {
+    top: calc(var(--qz-safe-top) + 14vh + 12px);
+  }
+
+  .localPip {
+    top: calc(14px + var(--qz-safe-top));
+  }
 }

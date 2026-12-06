@@ -102,3 +102,23 @@ it("treats a closed Face ID window as cancel, not as an error", () => {
   expect(passkeyCancelled(new DOMException("x", "NotAllowedError"))).toBe(true);
   expect(passkeyCancelled(new Error("network"))).toBe(false);
 });
+
+it("inside the Android app goes through the native module and strips the PRF secret", async () => {
+  const native = { available: vi.fn(async () => ({ available: true })), create: vi.fn(), get: vi.fn() };
+  vi.stubGlobal("Capacitor", { getPlatform: () => "android", Plugins: { QuazarPasskeys: native } });
+  native.get.mockResolvedValue({ responseJson: JSON.stringify({ id: "AQID", rawId: "AQID", type: "public-key",
+    response: { clientDataJSON: "AQ", authenticatorData: "Aw", signature: "BA", userHandle: "BQ" },
+    clientExtensionResults: { prf: { results: { first: b64u(prf) } } } }) });
+  vi.mocked(passkeysApi.login).mockResolvedValue({ access_token: "tok", user_id: "alice", passkey_id: "p1",
+    key_backup: await sealSeed(seed, prf, "alice") });
+  const { passkeysSupported } = await import("../passkeys");
+  expect(passkeysSupported()).toBe(true);
+  expect((await signInWithPasskey()).seed).toEqual(seed);
+  const request = JSON.parse(native.get.mock.calls[0][0].requestJson);
+  expect(request.challenge).toBe(b64u(new Uint8Array([9, 9])));
+  expect(request.extensions.prf.eval.first).toMatch(/^[\w-]{43}$/);
+  expect(credentials.get).not.toHaveBeenCalled();
+  const sent = vi.mocked(passkeysApi.login).mock.calls[0][0];
+  expect((sent.credential as { clientExtensionResults: unknown }).clientExtensionResults).toEqual({});
+  expect(JSON.stringify(sent)).not.toContain(b64u(prf));
+});

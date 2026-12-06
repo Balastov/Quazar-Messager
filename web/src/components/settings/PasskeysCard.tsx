@@ -4,6 +4,7 @@ import { passkeysApi, type Passkey } from "../../api/passkeys";
 import { addPasskey, passkeyCancelled, passkeysSupported, storeChatKey } from "../../auth/passkeys";
 import { proofBody, type AccountProof } from "../../crypto/keys";
 import { useAuthStore } from "../../store/auth";
+import { desktop } from "../../platform/desktop";
 import { useE2EStore } from "../../store/e2e";
 import AccountProofInput from "../profile/AccountProofInput";
 import { apiErrorMessage } from "./useSettingsRun";
@@ -115,7 +116,9 @@ export default function PasskeysCard() {
         </>
       ) : (
         <p className={s.hint}>
-          В этом приложении ключи доступа пока не работают — добавьте ключ на сайте quazar-msg.ru в браузере.
+          {desktop()
+            ? "В приложении для компьютера ключ доступа добавляется на телефоне или на сайте quazar-msg.ru. Входить им сюда можно: «Войти по Face ID или отпечатку» откроет браузер."
+            : "В этом приложении ключи доступа пока не работают — добавьте ключ на сайте quazar-msg.ru или в приложении для Android."}
         </p>
       )}
       {status && <p className={s.statusOk}>{status}</p>}

@@ -5,7 +5,10 @@
 Так новый телефон открывает старую переписку одним касанием, без второго устройства и пароля.
 """
 
+import base64
+import hashlib
 import json
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any
 from urllib.parse import urlsplit
@@ -38,7 +41,7 @@ from app.core.deps import get_current_user
 from app.core.device_pairing import rate_limit
 from app.core.security import create_access_token
 from app.models.device import DeviceSession
-from app.models.passkey import Passkey, PasskeyChallenge
+from app.models.passkey import Passkey, PasskeyChallenge, PasskeyHandoff
 from app.models.user import User
 
 
@@ -70,7 +73,14 @@ def origins() -> list[str]:
     parts = urlsplit(settings.PUBLIC_URL)
     found = [f"{parts.scheme}://{parts.netloc}"]
     found += [o.strip().rstrip("/") for o in settings.PASSKEY_EXTRA_ORIGINS.split(",") if o.strip()]
+    found += [android_origin(h) for h in settings.PASSKEY_ANDROID_CERT_SHA256.split(",") if h.strip()]
     return found
+
+
+def android_origin(cert_sha256_hex: str) -> str:
+    """Так Credential Manager подписывает ответы приложения: base64url SHA-256 сертификата подписи."""
+    digest = bytes.fromhex(cert_sha256_hex.strip().replace(":", ""))
+    return "android:apk-key-hash:" + base64.urlsafe_b64encode(digest).decode().rstrip("=")
 
 
 class PasskeyOut(BaseModel):
@@ -220,9 +230,8 @@ async def login_options(request: Request, db: Db):
     return OptionsOut(challenge_id=row.id, options=json.loads(options_to_json(options)))
 
 
-@router.post("/login", response_model=LoginOut)
-async def login(body: LoginBody, request: Request, db: Db):
-    await rate_limit(db, "passkey-login-finish", client_ip(request), limit=30)
+async def verify_login(db: AsyncSession, body: LoginBody) -> tuple[Passkey, User]:
+    """Проверить ответ ключа доступа на вызов входа; обновляет счётчик, не коммитит."""
     challenge = await take_challenge(db, body.challenge_id, "login", None)
     credential_id = str(body.credential.get("rawId") or body.credential.get("id") or "")[:1400]
     passkey = (await db.execute(select(Passkey).where(Passkey.credential_id == credential_id)
@@ -242,9 +251,111 @@ async def login(body: LoginBody, request: Request, db: Db):
     passkey.sign_count = verified.new_sign_count
     passkey.backed_up = bool(verified.credential_backed_up)
     passkey.last_used_at = now()
+    return passkey, user
+
+
+@router.post("/login", response_model=LoginOut)
+async def login(body: LoginBody, request: Request, db: Db):
+    await rate_limit(db, "passkey-login-finish", client_ip(request), limit=30)
+    passkey, user = await verify_login(db, body)
     await db.commit()
     return LoginOut(access_token=create_access_token(user.id, method="passkey"), user_id=user.id, passkey_id=passkey.id,
                     key_backup=passkey.key_backup)
+
+
+# --- Приложение для компьютера: его страница не на quazar-msg.ru, WebAuthn там не работает. ---
+# Приложение открывает /passkey-desktop в системном браузере с challenge = SHA-256(verifier) и своим
+# временным открытым ключом box_key. Браузер подтверждает вход ключом доступа и получает одноразовый
+# код; если ключ доступа хранит ключ переписки, браузер запечатывает его на box_key. Код возвращается
+# в приложение ссылкой quazar-desktop://auth/passkey — но без verifier (он только в приложении) код
+# бесполезен, а запечатанный ключ откроет только приложение.
+
+HANDOFF_TTL = timedelta(minutes=5)
+B64U_43 = r"^[A-Za-z0-9_-]{43}$"
+
+
+class DesktopApproveBody(LoginBody):
+    challenge: str = Field(pattern=B64U_43)
+    box_key: str = Field(min_length=44, max_length=44)
+
+
+class DesktopApproveOut(BaseModel):
+    code: str
+    user_id: str
+    key_backup: str | None
+
+
+class DesktopSeedBody(BaseModel):
+    code: str = Field(max_length=64)
+    sealed_seed: str = Field(max_length=512)
+
+
+class DesktopExchangeBody(BaseModel):
+    code: str = Field(max_length=64)
+    verifier: str = Field(pattern=B64U_43)
+
+
+class DesktopExchangeOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user_id: str
+    sealed_seed: str | None
+
+
+def code_hash(code: str) -> str:
+    return hashlib.sha256(code.encode()).hexdigest()
+
+
+async def live_handoff(db: AsyncSession, code: str) -> PasskeyHandoff:
+    row = (await db.execute(select(PasskeyHandoff).where(PasskeyHandoff.code_hash == code_hash(code))
+                            .with_for_update())).scalar_one_or_none()
+    if row is None or row.used_at is not None or row.expires_at <= now():
+        raise HTTPException(status_code=400, detail="Код входа устарел. Начните вход в приложении заново")
+    return row
+
+
+@router.post("/desktop/approve", response_model=DesktopApproveOut)
+async def desktop_approve(body: DesktopApproveBody, request: Request, db: Db):
+    await rate_limit(db, "passkey-login-finish", client_ip(request), limit=30)
+    try:
+        if len(base64.b64decode(body.box_key, validate=True)) != 32:
+            raise ValueError
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Неверный ключ приложения") from exc
+    passkey, user = await verify_login(db, body)
+    await db.execute(delete(PasskeyHandoff).where(PasskeyHandoff.expires_at < now()))
+    code = secrets.token_urlsafe(24)
+    db.add(PasskeyHandoff(code_hash=code_hash(code), challenge=body.challenge, box_key=body.box_key,
+                          user_id=user.id, created_at=now(), expires_at=now() + HANDOFF_TTL))
+    await db.commit()
+    return DesktopApproveOut(code=code, user_id=user.id, key_backup=passkey.key_backup)
+
+
+@router.post("/desktop/seed", status_code=204)
+async def desktop_seed(body: DesktopSeedBody, db: Db):
+    """Ключ переписки, запечатанный браузером на временный ключ приложения. Один раз."""
+    row = await live_handoff(db, body.code)
+    if row.sealed_seed is not None:
+        raise HTTPException(status_code=409, detail="Ключ уже передан")
+    row.sealed_seed = body.sealed_seed
+    await db.commit()
+
+
+@router.post("/desktop/exchange", response_model=DesktopExchangeOut)
+async def desktop_exchange(body: DesktopExchangeBody, request: Request, db: Db):
+    await rate_limit(db, "passkey-desktop-exchange", client_ip(request), limit=30)
+    row = await live_handoff(db, body.code)
+    expected = base64.urlsafe_b64encode(hashlib.sha256(body.verifier.encode()).digest()).decode().rstrip("=")
+    if not secrets.compare_digest(expected, row.challenge):
+        raise HTTPException(status_code=400, detail="Код входа не от этого приложения")
+    row.used_at = now()
+    user = await db.get(User, row.user_id)
+    if not user or not user.is_active or user.blocked_at or user.is_official:
+        await db.commit()
+        raise HTTPException(status_code=403, detail="Вход недоступен")
+    await db.commit()
+    return DesktopExchangeOut(access_token=create_access_token(user.id, method="passkey"), user_id=user.id,
+                              sealed_seed=row.sealed_seed)
 
 
 @router.put("/{passkey_id}/key-backup", response_model=PasskeyOut)

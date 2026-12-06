@@ -49,14 +49,24 @@ function authUrl(value) {
     if (u.username || u.password || u.protocol !== 'https:') return null;
     if (u.origin === SERVER_ORIGIN && u.pathname === '/api/auth/yandex/start' && u.searchParams.get('client') === 'desktop' && /^[\w-]{43}$/.test(u.searchParams.get('challenge') ?? '')) return u.href;
     if (u.origin === 'https://oauth.yandex.ru' && u.pathname === '/authorize') return u.href;
+    // Вход ключом доступа: WebAuthn работает только на quazar-msg.ru, поэтому — в системном браузере.
+    if (u.origin === SERVER_ORIGIN && u.pathname === '/passkey-desktop' && !u.hash && [...u.searchParams.keys()].sort().join() === 'box,challenge'
+      && /^[\w-]{43}$/.test(u.searchParams.get('challenge') ?? '') && /^[\w-]{43}$/.test(u.searchParams.get('box') ?? '')) return u.href;
   } catch { /* invalid */ }
   return null;
 }
 function authReturn(value) {
   try {
     const u = new URL(value);
-    if (u.protocol !== 'quazar-desktop:' || u.hostname !== 'auth' || u.pathname !== '/yandex' || u.username || u.password || u.port || u.search || u.hash.length > 2048) return null;
+    if (u.protocol !== 'quazar-desktop:' || u.hostname !== 'auth' || u.username || u.password || u.port || u.search || u.hash.length > 2048) return null;
     const params = new URLSearchParams(u.hash.slice(1));
+    if (u.pathname === '/passkey') {
+      // Одноразовый код входа ключом доступа; без секрета приложения он бесполезен.
+      const code = params.get('code') ?? '';
+      if ([...params.keys()].join() !== 'code' || !/^[\w-]{16,64}$/.test(code)) return null;
+      return '#' + new URLSearchParams({ passkey: code }).toString();
+    }
+    if (u.pathname !== '/yandex') return null;
     if (![...params.keys()].length || [...params].some(([key, val]) => !['code', 'error', 'linked', 'reauth'].includes(key) || val.length > 256)) return null;
     return '#' + params.toString();
   } catch { return null; }

@@ -39,6 +39,13 @@ export const passkeysApi = {
   loginOptions: () => anonymous.post<PasskeyOptions>("/auth/passkeys/login/options").then((r) => r.data),
   login: (body: { challenge_id: string; credential: unknown }) =>
     anonymous.post<PasskeyLogin>("/auth/passkeys/login", body).then((r) => r.data),
+  // Приложение для компьютера входит через системный браузер (auth/desktopPasskey.ts).
+  desktopApprove: (body: { challenge_id: string; credential: unknown; challenge: string; box_key: string }) =>
+    anonymous.post<{ code: string; user_id: string; key_backup: string | null }>("/auth/passkeys/desktop/approve", body).then((r) => r.data),
+  desktopSeed: (code: string, sealedSeed: string) =>
+    anonymous.post("/auth/passkeys/desktop/seed", { code, sealed_seed: sealedSeed }),
+  desktopExchange: (code: string, verifier: string) =>
+    anonymous.post<{ access_token: string; user_id: string; sealed_seed: string | null }>("/auth/passkeys/desktop/exchange", { code, verifier }).then((r) => r.data),
   saveKeyBackup: (id: string, keyBackup: string | null) =>
     http.put<Passkey>(`/auth/passkeys/${id}/key-backup`, { key_backup: keyBackup }).then((r) => r.data),
   remove: (id: string) => http.delete(`/auth/passkeys/${id}`),

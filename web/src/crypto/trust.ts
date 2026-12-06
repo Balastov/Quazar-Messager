@@ -92,6 +92,11 @@ export function trustedPublicKeys(): Record<string, string> {
   return out;
 }
 
+/** Собеседники, чей код вы сверили: смена их ключа останавливает отправку (и ответ из уведомления). */
+export function verifiedPeerIds(): string[] {
+  return Object.entries(loadStore()).filter(([, record]) => !!record?.verifiedAt).map(([userId]) => userId);
+}
+
 export function getTrustedKey(userId: string): TrustedKeyRecord | null {
   return loadStore()[userId] ?? null;
 }

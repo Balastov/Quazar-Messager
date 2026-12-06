@@ -26,6 +26,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(UpdaterPlugin.class);
         registerPlugin(SharePlugin.class);
         registerPlugin(NotifyPlugin.class);
+        registerPlugin(PasskeyPlugin.class);
         super.onCreate(savedInstanceState);
         created = true;
         NotificationChannels.ensure(this);

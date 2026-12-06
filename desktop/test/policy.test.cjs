@@ -29,6 +29,15 @@ test('OAuth opens only the expected entry points and accepts no token-bearing de
   assert.ok(authUrl('https://oauth.yandex.ru/authorize?client_id=x'));
   assert.equal(authUrl('https://evil.test/authorize'), null);
   assert.equal(authUrl('https://quazar-msg.ru/api/auth/yandex/start?client=web'), null);
+  const key = 'a'.repeat(43);
+  assert.ok(authUrl(`https://quazar-msg.ru/passkey-desktop?challenge=${key}&box=${key}`));
+  assert.equal(authUrl(`https://quazar-msg.ru/passkey-desktop?challenge=${key}&box=${key}&next=x`), null);
+  assert.equal(authUrl(`https://quazar-msg.ru/passkey-desktop?challenge=short&box=${key}`), null);
+  assert.equal(authUrl(`https://evil.test/passkey-desktop?challenge=${key}&box=${key}`), null);
+  assert.equal(authReturn('quazar-desktop://auth/passkey#code=' + 'c'.repeat(32)), '#passkey=' + 'c'.repeat(32));
+  assert.equal(authReturn('quazar-desktop://auth/passkey#code=bad%20code'), null);
+  assert.equal(authReturn('quazar-desktop://auth/passkey#code=' + 'c'.repeat(32) + '&linked=1'), null);
+  assert.equal(authReturn('quazar-desktop://auth/other#code=' + 'c'.repeat(32)), null);
   assert.equal(authReturn('quazar-desktop://auth/yandex#code=one-time'), '#code=one-time');
   for (const value of ['quazar://auth/yandex#code=x', 'quazar-desktop://auth/yandex-extra#code=x', 'quazar-desktop://auth/yandex#access_token=x', 'quazar-desktop://evil/yandex#code=x']) assert.equal(authReturn(value), null);
   assert.notEqual(updateUrl('darwin', 'arm64'), updateUrl('darwin', 'x64'));

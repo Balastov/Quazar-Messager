@@ -12,7 +12,7 @@
  * В браузере и в старых версиях приложения модуля нет — всё это молча не работает.
  */
 import type { Chat } from "../api/types";
-import { trustedPublicKeys } from "../crypto/trust";
+import { trustedPublicKeys, verifiedPeerIds } from "../crypto/trust";
 import { useAuthStore } from "../store/auth";
 import { chatTitle, useChatStore } from "../store/chat";
 import { useE2EStore } from "../store/e2e";
@@ -31,6 +31,8 @@ export interface NotifySessionData {
   userId: string;
   publicKey?: string;
   trusted: Record<string, string>;
+  /** Чей код сверили: смена их ключа не даёт ответить из уведомления. Остальные новые ключи приложение принимает само. */
+  verified: string[];
 }
 
 export interface AndroidNotifyPlugin {
@@ -70,6 +72,7 @@ export function sessionData(): NotifySessionData | null {
     userId: user.id,
     ...(publicKey ? { publicKey } : {}),
     trusted: trustedPublicKeys(),
+    verified: verifiedPeerIds(),
   };
 }
 

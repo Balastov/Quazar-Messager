@@ -19,7 +19,8 @@ import CodeLogin from "../components/auth/CodeLogin";
 import RegistrationNickname from "../components/auth/RegistrationNickname";
 import { pathAfterLogin, pendingReturn } from "../auth/returnAfterLogin";
 import QuazarMark from "../components/brand/QuazarMark";
-import { passkeyCancelled, passkeysSupported, signInWithPasskey } from "../auth/passkeys";
+import { noPasskeys, passkeyCancelled, passkeysSupported, signInWithPasskey } from "../auth/passkeys";
+import { startDesktopPasskeyLogin } from "../auth/desktopPasskey";
 import { installAccountSeed } from "../crypto/keys";
 
 export default function AuthPage() {
@@ -86,6 +87,12 @@ export default function AuthPage() {
     if (busy) return;
     setError(""); setBusy(true);
     try {
+      if (desktop()) {
+        // Приложение для компьютера: подтверждение в браузере, код вернётся ссылкой quazar-desktop://.
+        await startDesktopPasskeyLogin();
+        setError("Подтвердите вход в открывшемся браузере — приложение войдёт само.");
+        return;
+      }
       const result = await signInWithPasskey();
       // Ключ переписки из ключа доступа ставим до первой проверки ключей — переписка откроется сразу.
       await setToken(result.token, async (user) => {
@@ -93,10 +100,11 @@ export default function AuthPage() {
       });
       navigate(pathAfterLogin(), { replace: true });
     } catch (err) {
-      if (!passkeyCancelled(err)) setError(apiErrorText(err));
+      if (noPasskeys(err)) setError("На этом телефоне нет ключа доступа Quazar. Войдите по номеру, а потом добавьте ключ.");
+      else if (!passkeyCancelled(err)) setError(apiErrorText(err));
     } finally { setBusy(false); }
   };
-  const passkeyButton = passkeysSupported() && <button type="button" className={s.ghost} disabled={busy} onClick={() => void withPasskey()}>
+  const passkeyButton = (passkeysSupported() || !!desktop()) && <button type="button" className={s.ghost} disabled={busy} onClick={() => void withPasskey()}>
     Войти по Face ID или отпечатку</button>;
   const yandexButton = yandex && <><div className={s.or}>или</div><a className={s.yandex} href={authApi.yandexStartUrl}
     onClick={event => { if (desktop()) { event.preventDefault(); void startDesktopYandexLogin().catch(err => setError(apiErrorText(err))); } }}>

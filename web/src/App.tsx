@@ -5,6 +5,8 @@ import MessengerPage from "./pages/MessengerPage";
 import GuestPage from "./pages/GuestPage";
 import HelpPage from "./pages/HelpPage";
 import YandexAuthPage from "./pages/YandexAuthPage";
+import DesktopPasskeyPage from "./pages/DesktopPasskeyPage";
+import PasskeyReturnPage from "./pages/PasskeyReturnPage";
 import DeviceConnectPage from "./pages/DeviceConnectPage";
 import OAuthAuthorizePage from "./pages/OAuthAuthorizePage";
 import AgentAuthorizePage from "./pages/AgentAuthorizePage";
@@ -34,6 +36,9 @@ export default function App() {
         />
         {/* Возврат из Яндекса: и вход, и привязка к уже открытому аккаунту. */}
         <Route path="/auth/yandex" element={<YandexAuthPage />} />
+        {/* Ключ доступа для приложения на компьютере: подтверждение в браузере и возврат кода в приложение. */}
+        <Route path="/passkey-desktop" element={<DesktopPasskeyPage />} />
+        <Route path="/auth/passkey" element={<PasskeyReturnPage />} />
         <Route path="/connect" element={<DeviceConnectPage />} />
         {/* «Войти в Padma через Квазар»: вход, подтверждение телефона, «Продолжить» (docs/PADMA-SSO.md). */}
         <Route path="/oauth/authorize" element={<OAuthAuthorizePage />} />

@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     # через запятую (например, https://www.quazar-msg.ru).
     PASSKEY_RP_ID: str = ""
     PASSKEY_EXTRA_ORIGINS: str = ""
+    # Приложение для Android шлёт ответы от имени подписи APK (origin android:apk-key-hash:…).
+    # SHA-256 сертификата подписи, hex, через запятую; по умолчанию — релизный (android/signing-certificate.sha256).
+    PASSKEY_ANDROID_CERT_SHA256: str = "a72dfcb0dbf5e73859b95ab50690f9ad53760bbb7db47b5911b179afd6d7c704"
 
     # Квазар как провайдер входа для Padma (docs/PADMA-SSO.md). Пусто — все /oauth/* отвечают 404.
     # Адреса возврата — через запятую, сравниваются точным совпадением строки.

@@ -55,8 +55,10 @@ afterEach(() => {
 describe("вход и ключи для ответа из уведомления", () => {
   it("свой ключ — только когда он ключ аккаунта; ключи собеседников — из доверенных", () => {
     useAuthStore.setState({ token: "t1", user: me as never });
-    memory.set("quazar_trusted_keys", JSON.stringify({ bob: { publicKey: "Qk9C", fingerprint: "f", trustedAt: "x" }, bad: {} }));
-    expect(sessionData()).toEqual({ apiBase: `${window.location.origin}/api`, token: "t1", userId: "me", trusted: { bob: "Qk9C" } });
+    memory.set("quazar_trusted_keys", JSON.stringify({ bob: { publicKey: "Qk9C", fingerprint: "f", trustedAt: "x" },
+      carol: { publicKey: "Q0FS", fingerprint: "f", trustedAt: "x", verifiedAt: "y" }, bad: {} }));
+    expect(sessionData()).toEqual({ apiBase: `${window.location.origin}/api`, token: "t1", userId: "me",
+      trusted: { bob: "Qk9C", carol: "Q0FS" }, verified: ["carol"] });
     useE2EStore.setState({ userId: "me", status: "needs_restore", accountPublicKey: "TUlORQ==" });
     expect(sessionData()?.publicKey).toBeUndefined();
     useE2EStore.setState({ status: "ready" });

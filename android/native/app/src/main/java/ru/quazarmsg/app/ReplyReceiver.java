@@ -125,8 +125,12 @@ public class ReplyReceiver extends BroadcastReceiver {
         }
         String trusted = session.trustedKey(peer);
         if (trusted != null && !trusted.equals(peerKey)) {
-            MessageNotifications.failed(context, key, data, "ключ собеседника изменился — откройте чат и подтвердите его");
-            return null;
+            if (session.strict(peer)) {
+                MessageNotifications.failed(context, key, data, "изменился ключ, который вы проверяли, — откройте чат и сверьте код");
+                return null;
+            }
+            // Как на сайте: ключ, который вы не сверяли, сменился (новое устройство) — пишем на новый.
+            NotifySession.acceptKey(context, session, peer, peerKey);
         }
         byte[] recipient = Base64.decode(peerKey, Base64.DEFAULT);
         byte[] mine = Base64.decode(session.publicKey, Base64.DEFAULT);

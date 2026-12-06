@@ -18,10 +18,39 @@
 
 ## Где работает
 
-Сайт и PWA в браузерах (Chrome, Edge, Safari, Firefox — вход; PRF — в Chrome/Edge и Safari 18+,
-в зависимости от менеджера ключей). Кнопок нет в приложении для компьютера (renderer не на
-quazar-msg.ru) и в обёртках Android/iOS: WebView без нативной поддержки WebAuthn. Для них нужен
-отдельный этап (Credential Manager на Android, associated domains на iOS) — это новая сборка APK/IPA.
+- **Сайт и PWA** в браузерах (Chrome, Edge, Safari, Firefox — вход; PRF — в Chrome/Edge и Safari 18+,
+  в зависимости от менеджера ключей).
+- **Android-приложение** (APK 2.21.0+): WebView не умеет WebAuthn, поэтому нативный плагин Capacitor
+  `QuazarPasskeys` (`android/native/.../PasskeyPlugin.java`, androidx.credentials 1.5.0). Сайт
+  передаёт ему запрос WebAuthn в JSON, ответ приходит тоже JSON; секрет PRF сайт вынимает из
+  `clientExtensionResults` и отправляет серверу пустой объект, как в браузере. Origin такого ответа —
+  `android:apk-key-hash:<base64url SHA-256 сертификата подписи>`; сервер принимает его из
+  `PASSKEY_ANDROID_CERT_SHA256` (по умолчанию — релизный сертификат). Google Password Manager пускает
+  приложение к ключам quazar-msg.ru, только если в `/.well-known/assetlinks.json` есть
+  `delegate_permission/common.get_login_creds` — без деплоя сайта кнопка в APK ответит «нет ключей».
+  Коды ошибок плагина: `cancelled` (закрыли окно), `none` (на телефоне нет ключа Quazar), `bad`.
+- **Приложение для компьютера** — вход через системный браузер (renderer на `quazar-app://`, WebAuthn
+  там невозможен), см. ниже. Добавить ключ в самом приложении нельзя — на телефоне или на сайте.
+- **iOS-приложение** — пока нет: нужен Apple Team ID для `webcredentials:quazar-msg.ru` в entitlements
+  и файла `/.well-known/apple-app-site-association`. Тогда WebAuthn в WKWebView заработает сам
+  (снять запрет `inIosApp` в `passkeysSupported`).
+
+## Вход в приложение для компьютера
+
+Как PKCE во входе через Яндекс (`web/src/auth/desktopPasskey.ts`):
+
+1. Приложение создаёт секрет `verifier` и временную пару X25519, хранит их 30 минут в localStorage
+   и открывает в браузере `https://quazar-msg.ru/passkey-desktop?challenge=b64u(SHA-256(verifier))&box=<b64u ключ>`
+   (`desktop/src/policy.cjs` пропускает только такой адрес).
+2. Браузер: «Подтвердить вход» → Face ID → `POST /auth/passkeys/desktop/approve` (обычная проверка
+   WebAuthn + challenge + box_key) → одноразовый код (запись `passkey_handoffs`, 5 минут, хранится
+   SHA-256 кода). Если ключ доступа хранит переписку, браузер открывает PKB1 секретом PRF и
+   запечатывает ключ переписки nacl.box на ключ приложения: `POST /desktop/seed` (один раз).
+   Затем ссылка `quazar-desktop://auth/passkey#code=…`.
+3. Приложение: `policy.authReturn` → `#passkey=<code>` → страница `/auth/passkey` →
+   `POST /desktop/exchange {code, verifier}` — сервер сверяет SHA-256(verifier) с challenge и отдаёт
+   токен (`amr=passkey`) и запечатанный ключ. Код одноразовый, без verifier бесполезен; ключ переписки
+   по дороге не видят ни сервер, ни ссылка.
 
 ## Сервер
 
@@ -52,7 +81,11 @@ SHA-256("quazar-e2e-backup-v1"), секрет всё равно свой у ка
 
 - `backend/tests/test_passkeys.py` — программный аутентификатор (P-256, CBOR как у браузера):
   добавление, вход, повтор вызова, чужой origin, удаление, блокировка, чужие ключи, смена ключа.
-- `web/src/auth/__tests__/passkeys.test.ts` — шифрование копии, PRF не уходит на сервер.
+- `backend/tests/test_passkeys.py::DesktopPasskeyTest` — approve → seed → exchange, чужой verifier,
+  повтор, просрочка; вход Android-приложения с origin `android:apk-key-hash:`.
+- `web/src/auth/__tests__/passkeys.test.ts` — шифрование копии, PRF не уходит на сервер (и через
+  нативный плагин Android); `desktopPasskey.test.ts` — путь приложение → браузер → приложение.
+- `desktop/test/policy.test.cjs` — какие адреса `/passkey-desktop` и возвраты пропускаются.
 - Живая проверка: headless Chrome + CDP `WebAuthn.addVirtualAuthenticator` с `hasPrf: true`, сервер с
   `PUBLIC_URL=http://localhost:3000`, сайт через `vite preview --host localhost`. Виртуальный
   аутентификатор живёт, пока открыта сессия CDP, — все шаги в одном скрипте.

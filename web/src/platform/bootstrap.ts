@@ -15,7 +15,9 @@ export function startDesktop() {
   };
   busy(); useCallStore.subscribe(busy); useVoiceStore.subscribe(busy);
   startOverlay(bridge);
-  const authReturn = (fragment: string) => window.location.assign(`/auth/yandex${fragment}`);
+  // Возврат из браузера: Яндекс ID или ключ доступа (#passkey=код, см. auth/desktopPasskey.ts).
+  const authReturn = (fragment: string) =>
+    window.location.assign(fragment.startsWith("#passkey=") ? `/auth/passkey${fragment}` : `/auth/yandex${fragment}`);
   bridge.onAuthReturn(authReturn);
   void bridge.takeAuthReturn().then(fragment => { if (fragment) authReturn(fragment); }).catch(() => {});
   bridge.onOpenLink?.(path => { openAppLink(path); });

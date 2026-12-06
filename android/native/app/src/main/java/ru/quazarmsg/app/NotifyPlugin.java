@@ -60,6 +60,9 @@ public class NotifyPlugin extends Plugin {
             if (publicKey != null && !publicKey.isEmpty()) json.put("publicKey", publicKey);
             JSObject trusted = call.getObject("trusted", new JSObject());
             json.put("trusted", trusted == null ? new JSONObject() : trusted);
+            // Сайт старше этой сборки списка не шлёт — тогда NotifySession строже (любая смена ключа — стоп).
+            JSArray verified = call.getArray("verified", null);
+            if (verified != null) json.put("verified", verified);
             NotifySession.save(getContext(), json);
             call.resolve();
         } catch (Exception e) {

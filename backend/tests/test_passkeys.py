@@ -70,7 +70,7 @@ class SoftAuthenticator:
                 "clientExtensionResults": {}}
 
 
-class PasskeyTest(StarsTestBase):
+class PasskeyBase(StarsTestBase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         self.alice = self.users["alice"]
@@ -109,6 +109,8 @@ class PasskeyTest(StarsTestBase):
         return await self.client.post("/auth/passkeys/login", json={
             "challenge_id": options["challenge_id"], "credential": device.get(options["options"], user_id or self.alice.id)})
 
+
+class PasskeyTest(PasskeyBase):
     async def test_add_passkey_then_sign_in_with_it_and_get_the_chat_key_copy(self):
         device, added = await self.add_passkey(key_backup="PKB1:шифротекст")
         self.assertEqual(added["name"], "iPhone")
@@ -154,6 +156,17 @@ class PasskeyTest(StarsTestBase):
         response = await self.client.post("/auth/passkeys/register", headers=self.auth(), json={
             "challenge_id": options["challenge_id"], "credential": SoftAuthenticator().create(options["options"])})
         self.assertEqual(response.status_code, 400, response.text)
+
+    async def test_android_app_signs_in_with_its_signing_certificate_origin(self):
+        origin = "android:apk-key-hash:py38sNv15zhZuVq1BpD5rVN2C7t9tHtZEbF5r9bXxwQ"
+        self.assertIn(origin, passkeys.origins())
+        device, _ = await self.add_passkey(SoftAuthenticator(origin=origin))
+        response = await self.login(device)
+        self.assertEqual(response.status_code, 200, response.text)
+        # Чужая подпись (пересобранный APK) — не наш origin.
+        fake = SoftAuthenticator(origin="android:apk-key-hash:" + b64u(os.urandom(32)))
+        fake.key, fake.credential_id = device.key, device.credential_id
+        self.assertEqual((await self.login(fake)).status_code, 401)
 
     async def test_foreign_origin_and_unknown_key_do_not_sign_in(self):
         device, _ = await self.add_passkey()
@@ -213,3 +226,49 @@ class PasskeyTest(StarsTestBase):
         await self.client.post("/auth/passkeys/login/options")
         async with self.Session() as db:
             self.assertEqual(len((await db.execute(select(PasskeyChallenge))).scalars().all()), 1)
+
+
+class DesktopPasskeyTest(PasskeyBase):
+    """Приложение для компьютера входит через системный браузер: код + секрет приложения (PKCE)."""
+
+    async def approve(self, device, verifier="v" * 43, box=None):
+        challenge = b64u(hashlib.sha256(verifier.encode()).digest())
+        options = (await self.client.post("/auth/passkeys/login/options")).json()
+        return await self.client.post("/auth/passkeys/desktop/approve", json={
+            "challenge_id": options["challenge_id"], "credential": device.get(options["options"], self.alice.id),
+            "challenge": challenge, "box_key": box or base64.b64encode(os.urandom(32)).decode()})
+
+    async def test_browser_approves_and_only_the_app_with_its_secret_gets_the_session(self):
+        device, _ = await self.add_passkey(key_backup="PKB1:копия")
+        response = await self.approve(device)
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        self.assertNotIn("access_token", data)  # браузер не входит сам
+        self.assertEqual(data["key_backup"], "PKB1:копия")
+        code = data["code"]
+        seed = await self.client.post("/auth/passkeys/desktop/seed", json={"code": code, "sealed_seed": "запечатано"})
+        self.assertEqual(seed.status_code, 204, seed.text)
+        again = await self.client.post("/auth/passkeys/desktop/seed", json={"code": code, "sealed_seed": "подмена"})
+        self.assertEqual(again.status_code, 409)
+
+        stolen = await self.client.post("/auth/passkeys/desktop/exchange", json={"code": code, "verifier": "x" * 43})
+        self.assertEqual(stolen.status_code, 400, stolen.text)
+        response = await self.client.post("/auth/passkeys/desktop/exchange", json={"code": code, "verifier": "v" * 43})
+        self.assertEqual(response.status_code, 200, response.text)
+        out = response.json()
+        self.assertEqual(out["sealed_seed"], "запечатано")
+        self.assertEqual(token_claims(out["access_token"])["amr"], "passkey")
+        replay = await self.client.post("/auth/passkeys/desktop/exchange", json={"code": code, "verifier": "v" * 43})
+        self.assertEqual(replay.status_code, 400)
+
+    async def test_expired_code_and_bad_box_key_are_rejected(self):
+        device, _ = await self.add_passkey()
+        bad = await self.approve(device, box="short")
+        self.assertEqual(bad.status_code, 422)
+        code = (await self.approve(device)).json()["code"]
+        from app.models.passkey import PasskeyHandoff
+        async with self.Session() as db:
+            await db.execute(update(PasskeyHandoff).values(expires_at=sessions.now() - timedelta(seconds=1)))
+            await db.commit()
+        response = await self.client.post("/auth/passkeys/desktop/exchange", json={"code": code, "verifier": "v" * 43})
+        self.assertEqual(response.status_code, 400)

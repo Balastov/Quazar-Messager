@@ -2,6 +2,7 @@ package ru.quazarmsg.app;
 
 import android.content.Context;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -30,8 +31,16 @@ final class NotifySession {
     final String publicKey;
     /** userId → открытый ключ, который сайт уже видел и которому доверяет. */
     final JSONObject trusted;
+    /**
+     * Чей код сверили на сайте. Ключ остальных, если он сменился, принимаем сами — как сайт (rekeyed).
+     * null — сайт старый и списка не прислал: тогда любая смена ключа останавливает ответ, как раньше.
+     */
+    final JSONArray verified;
+    private final JSONObject raw;
 
     private NotifySession(JSONObject json) {
+        raw = json;
+        verified = json.optJSONArray("verified");
         apiBase = json.optString("apiBase", "");
         token = json.optString("token", "");
         userId = json.optString("userId", "");
@@ -48,6 +57,26 @@ final class NotifySession {
     String trustedKey(String userId) {
         String key = trusted.optString(userId, "");
         return key.isEmpty() ? null : key;
+    }
+
+    /** Смена ключа этого собеседника требует подтверждения в чате. */
+    boolean strict(String userId) {
+        if (verified == null) return true;
+        for (int i = 0; i < verified.length(); i++) {
+            if (userId.equals(verified.optString(i))) return true;
+        }
+        return false;
+    }
+
+    /** Новый ключ непроверенного собеседника принят — запоминаем, сайт при синхронизации сделает то же. */
+    static void acceptKey(Context context, NotifySession session, String userId, String key) {
+        try {
+            session.trusted.put(userId, key);
+            session.raw.put("trusted", session.trusted);
+            save(context, session.raw);
+        } catch (Exception ignored) {
+            // Не запомнили — в следующий раз проверим ещё раз, ответ всё равно уйдёт.
+        }
     }
 
     private static File file(Context context) {

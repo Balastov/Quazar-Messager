@@ -27,6 +27,21 @@ class Passkey(Base):
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class PasskeyHandoff(Base):
+    """Вход в приложение для компьютера через браузер: одноразовый код + SHA-256 секрета приложения."""
+    __tablename__ = "passkey_handoffs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    challenge: Mapped[str] = mapped_column(String(43), nullable=False)  # base64url SHA-256(verifier)
+    box_key: Mapped[str] = mapped_column(String(44), nullable=False)  # временный X25519 приложения, base64
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    sealed_seed: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class PasskeyChallenge(Base):
     """Одноразовый вызов WebAuthn: живёт 5 минут, второй раз не принимается."""
     __tablename__ = "passkey_challenges"

@@ -92,6 +92,9 @@ export default function AppNav() {
   const isSuper = useAdminStore((st) => st.isSuper);
   const newsDrafts = useAdminStore((st) => st.newsDrafts);
   const ticketsUnread = useAdminStore((st) => st.ticketsUnread);
+  const openReports = useAdminStore((st) => st.openReports);
+  // Новое без числа (жалобы, новость ждёт одобрения) — зелёная точка; непрочитанные обращения — числом.
+  const holeNews = [openReports > 0 && "жалобы ждут решения", newsDrafts > 0 && "новость ждёт одобрения"].filter(Boolean).join(", ");
   const items = isSuper ? [...ITEMS, BLACK_HOLE] : ITEMS;
   // Всего непрочитанных — на значке «Чат». Чаты с выключенными уведомлениями не считаем.
   const unreadCounts = useUnreadStore((st) => st.counts);
@@ -126,8 +129,8 @@ export default function AppNav() {
         >
           <span className={s.iconWrap}>
             <Icon size={variant === "side" ? 22 : 20} />
-            {id === "blackhole" && newsDrafts > 0 && !ticketsUnread && (
-              <span className={s.attentionDot} aria-label="Новость ждёт одобрения" title="Новость об обновлении ждёт одобрения" />
+            {id === "blackhole" && holeNews && !ticketsUnread && (
+              <span className={s.attentionDot} aria-label={`В Чёрной дыре новое: ${holeNews}`} title={`Новое: ${holeNews}`} />
             )}
             {!!counts[id] && (
               <span className={s.unreadBadge} aria-hidden>

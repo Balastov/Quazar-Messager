@@ -69,15 +69,17 @@ export default function BlackHoleView() {
       <nav className={s.tabs}>
         {(
           [
-            ["users", "Пользователи"],
-            ["stars", "Звёзды"],
-            ["reports", `Жалобы${stats?.open_reports ? ` · ${stats.open_reports}` : ""}`],
-            ["tickets", `Обращения${stats?.queued_tickets ? ` · ${stats.queued_tickets}` : ""}`],
-            ["news", `Новости${stats?.news_drafts ? ` · ${stats.news_drafts}` : ""}`],
-            ["auth", "Входы"],
+            ["users", "Пользователи", false],
+            ["stars", "Звёзды", false],
+            ["reports", `Жалобы${stats?.open_reports ? ` · ${stats.open_reports}` : ""}`, !!stats?.open_reports],
+            // Зелёная — когда есть непрочитанное командой; число — сколько обращений в очереди.
+            ["tickets", `Обращения${stats?.queued_tickets ? ` · ${stats.queued_tickets}` : ""}`, !!stats?.unread_tickets],
+            ["news", `Новости${stats?.news_drafts ? ` · ${stats.news_drafts}` : ""}`, !!stats?.news_drafts],
+            ["auth", "Входы", false],
           ] as const
-        ).map(([id, label]) => (
-          <button key={id} type="button" className={section === id ? `${s.tab} ${s.tabOn}` : s.tab} onClick={() => setSection(id)}>
+        ).map(([id, label, fresh]) => (
+          <button key={id} type="button" onClick={() => setSection(id)} data-fresh={fresh || undefined}
+            className={[s.tab, section === id && s.tabOn, fresh && s.tabFresh].filter(Boolean).join(" ")}>
             {label}
           </button>
         ))}

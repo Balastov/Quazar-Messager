@@ -90,6 +90,17 @@
   font-weight: 600;
 }
 
+/* Есть новое: жалоба, непрочитанное обращение, новость ждёт одобрения — тот же зелёный, что у счётчиков. */
+.tabFresh {
+  border-color: var(--qz-online);
+  background: color-mix(in srgb, var(--qz-online) 16%, transparent);
+  color: var(--qz-text);
+}
+
+.tabFresh.tabOn {
+  background: color-mix(in srgb, var(--qz-online) 26%, transparent);
+}
+
 .body {
   margin-top: 14px;
   display: flex;

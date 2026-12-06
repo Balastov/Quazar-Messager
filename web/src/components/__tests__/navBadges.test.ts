@@ -47,3 +47,12 @@ it("hides a counter at zero", async () => {
   expect(label("Созвездие")).toBeUndefined();
   expect(label("Чёрная дыра")).toBeUndefined();
 });
+
+it("lights a dot on Black Hole for open reports or a news draft, not for nothing", async () => {
+  useAdminStore.setState({ticketsUnread: 0, openReports: 2, newsDrafts: 1});
+  await act(async () => root.render(createElement(AppNav)));
+  const dot = host.querySelector('aside [aria-label^="В Чёрной дыре новое"]');
+  expect(dot?.getAttribute("aria-label")).toBe("В Чёрной дыре новое: жалобы ждут решения, новость ждёт одобрения");
+  await act(async () => useAdminStore.setState({openReports: 0, newsDrafts: 0}));
+  expect(host.querySelector('aside [aria-label^="В Чёрной дыре новое"]')).toBeNull();
+});

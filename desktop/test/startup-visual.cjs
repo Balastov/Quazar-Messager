@@ -53,7 +53,10 @@ app.whenReady().then(async () => {
     return value;
   };
   const initial = await inspect(); assert.ok(initial.logo); assert.equal(initial.overflow, false); assert.ok(initial.animated > 0);
-  await pause(220); assert.notEqual((await inspect()).motion, initial.motion);
+  // Логотип плывёт: ждём сдвига до 3 с — на медленной машине CI первый кадр анимации бывает поздно.
+  let moved = false;
+  for (let i = 0; i < 15 && !moved; i++) { await pause(200); moved = (await inspect()).motion !== initial.motion; }
+  assert.ok(moved, 'Logo must float');
   await screenshot('checking');
   const downloading = await set('downloading', { version: nextVersion, progress: 63 });
   assert.equal(downloading.percent, '63%'); assert.equal(downloading.progress, 63); await screenshot('downloading');

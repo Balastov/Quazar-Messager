@@ -19,6 +19,16 @@ export interface AdminStats {
   unread_tickets?: number;
 }
 
+export interface RecordingTracksSettings {
+  enabled: boolean;
+  capture_unavailable_reason: string | null;
+  transcription_unavailable_reason: string | null;
+}
+
+export interface AdminServerSettings {
+  recording_tracks: RecordingTracksSettings;
+}
+
 export type AdminPremiumKind = "trial" | "purchase" | "gift" | "superuser";
 export type AdminNewsStatus = "draft" | "published" | "skipped" | "merged";
 export interface AdminNews {
@@ -174,6 +184,9 @@ export interface AdminSession {
 }
 
 export const adminApi = {
+  settings: () => http.get<AdminServerSettings>("/admin/settings").then(r => r.data),
+  setRecordingTracks: (enabled: boolean) =>
+    http.put<RecordingTracksSettings>("/admin/settings/recording-tracks", { enabled }).then(r => r.data),
   sessions: (userId: string) => http.get<AdminSession[]>(`/admin/users/${userId}/sessions`).then((r) => r.data),
   roomVisits: (userId: string) => http.get<AdminRoomVisit[]>(`/admin/users/${userId}/room-visits`).then((r) => r.data),
   authEvents: (userId: string) => http.get<AuthEvent[]>(`/admin/users/${userId}/auth-events`).then((r) => r.data),

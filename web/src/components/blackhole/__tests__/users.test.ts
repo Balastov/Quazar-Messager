@@ -61,6 +61,36 @@ it("loads the list page by page until the end", async () => {
   expect(host.textContent).toContain("@zed");
 });
 
+it("saves the server-wide recording switch from the settings tab", async () => {
+  vi.mocked(adminApi.users).mockResolvedValue([]);
+  const tracks = { enabled: false, capture_unavailable_reason: null, transcription_unavailable_reason: "Модель Silero недоступна." };
+  vi.spyOn(adminApi, "settings").mockResolvedValue({ recording_tracks: tracks });
+  const save = vi.spyOn(adminApi, "setRecordingTracks").mockResolvedValue({ ...tracks, enabled: true });
+
+  await open();
+  await act(async () => button("Настройки сервера").click());
+  const toggle = host.querySelector<HTMLInputElement>('[role="switch"]')!;
+  expect(toggle.checked).toBe(false);
+  expect(toggle.disabled).toBe(false);
+  expect(host.textContent).toContain("Модель Silero недоступна.");
+  await act(async () => toggle.click());
+  expect(save).toHaveBeenCalledWith(true);
+  expect(toggle.checked).toBe(true);
+  expect(host.textContent).toContain("Запись дорожек включена.");
+});
+
+it("explains why the recording switch cannot be enabled before deployment", async () => {
+  vi.mocked(adminApi.users).mockResolvedValue([]);
+  vi.spyOn(adminApi, "settings").mockResolvedValue({ recording_tracks: {
+    enabled: false, capture_unavailable_reason: "Серверный рекордер не установлен.", transcription_unavailable_reason: null,
+  } });
+
+  await open();
+  await act(async () => button("Настройки сервера").click());
+  expect(host.querySelector<HTMLInputElement>('[role="switch"]')?.disabled).toBe(true);
+  expect(host.textContent).toContain("Серверный рекордер не установлен.");
+});
+
 it("gifts Premium for a month, a year or forever", async () => {
   vi.mocked(adminApi.users).mockResolvedValue([user({ id: "a", username: "alice" })]);
   vi.mocked(adminApi.grantPremium).mockResolvedValue(user({ id: "a", username: "alice", premium_kind: "gift", premium_until: "2027-11-16T10:00:00Z" }));

@@ -9,11 +9,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import auth_log, news, premium, presence, room_visits, session_history, support, voice
+from app.core import auth_log, news, premium, presence, recording_tracks, room_visits, session_history, support, voice
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_superuser
@@ -23,6 +24,7 @@ from app.models.message import Message
 from app.models.moderation import UserReport
 from app.models.news import NewsDelivery, NewsRelease
 from app.models.room_visit import RoomVisit
+from app.models.server_settings import ServerSettings
 from app.models.star import Star, StarMember, StarMessage
 from app.models.user import User
 from app.ws.hub import manager
@@ -31,6 +33,45 @@ router = APIRouter(prefix="/admin", tags=["admin"], include_in_schema=False)
 
 Super = Annotated[User, Depends(get_superuser)]
 Db = Annotated[AsyncSession, Depends(get_db)]
+
+
+class RecordingTracksSettingsIn(BaseModel):
+    enabled: StrictBool
+
+
+class RecordingTracksSettingsOut(BaseModel):
+    enabled: bool
+    capture_unavailable_reason: str | None
+    transcription_unavailable_reason: str | None
+
+
+class ServerSettingsOut(BaseModel):
+    recording_tracks: RecordingTracksSettingsOut
+
+
+def _recording_tracks_settings(enabled: bool) -> RecordingTracksSettingsOut:
+    return RecordingTracksSettingsOut(
+        enabled=enabled,
+        capture_unavailable_reason=recording_tracks.capture_unavailable_reason(),
+        transcription_unavailable_reason=recording_tracks.transcription_unavailable_reason(),
+    )
+
+
+@router.get("/settings", response_model=ServerSettingsOut)
+async def get_server_settings(me: Super, db: Db):
+    return ServerSettingsOut(recording_tracks=_recording_tracks_settings(await recording_tracks.capture_requested(db)))
+
+
+@router.put("/settings/recording-tracks", response_model=RecordingTracksSettingsOut)
+async def update_recording_tracks_settings(body: RecordingTracksSettingsIn, me: Super, db: Db):
+    result = _recording_tracks_settings(body.enabled)
+    if body.enabled and result.capture_unavailable_reason:
+        raise HTTPException(409, result.capture_unavailable_reason)
+    await db.execute(insert(ServerSettings).values(id=1, recording_tracks_enabled=body.enabled).on_conflict_do_update(
+        index_elements=[ServerSettings.id], set_={"recording_tracks_enabled": body.enabled},
+    ))
+    await db.commit()
+    return result
 
 
 def _now() -> datetime:

@@ -9,6 +9,7 @@ import shutil
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from importlib.util import find_spec
 from pathlib import Path
 from uuid import UUID
 
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core import livekit, speaker_dialogue, star_files, transcription, voice
 from app.core.config import settings
 from app.models.recording import RecordingTrackChunk, RecordingTracks, RoomRecording
+from app.models.server_settings import ServerSettings
 from app.models.user import User
 
 log = logging.getLogger(__name__)
@@ -33,12 +35,38 @@ _starting: set[str] = set()
 _last_cleanup = 0.0
 
 
-def enabled() -> bool:
-    return settings.RECORDING_TRACKS_ENABLED and livekit.configured()
+async def capture_requested(db: AsyncSession) -> bool:
+    value = await db.scalar(select(ServerSettings.recording_tracks_enabled).where(ServerSettings.id == 1))
+    # Сохраняем старое поведение инсталляций, пока владелец не менял настройку в панели.
+    return settings.RECORDING_TRACKS_ENABLED if value is None else value
+
+
+def capture_unavailable_reason() -> str | None:
+    if not shutil.which(settings.RECORDING_TRACKS_BIN):
+        return "Серверный рекордер не установлен."
+    if not livekit.configured():
+        return "LiveKit не настроен."
+    return None
+
+
+async def enabled(db: AsyncSession) -> bool:
+    return capture_unavailable_reason() is None and await capture_requested(db)
+
+
+def transcription_unavailable_reason() -> str | None:
+    if not transcription.configured():
+        return "Распознавание речи через Cloudflare не настроено."
+    script = Path(settings.RECORDING_TRACKS_TOOLS) / "prepare.py"
+    if not script.is_file() or not shutil.which("ffmpeg") or any(find_spec(module) is None for module in ("numpy", "onnxruntime")):
+        return "На сервере не установлены инструменты подготовки звука."
+    model = Path(settings.RECORDING_TRACKS_MODELS) / "silero_vad.onnx"
+    if not model.is_file() or not os.access(model, os.R_OK):
+        return "Модель Silero для выделения речи недоступна."
+    return None
 
 
 def can_transcribe() -> bool:
-    return enabled() and transcription.configured()
+    return transcription_unavailable_reason() is None
 
 
 def root() -> Path:

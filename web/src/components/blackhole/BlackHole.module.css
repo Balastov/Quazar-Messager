@@ -150,6 +150,20 @@
   border-color: rgba(248, 113, 113, 0.35);
 }
 
+.serverSetting {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--qz-border);
+  border-radius: 12px;
+}
+
+.serverSetting > :is(h3, p) { margin: 0; }
+.serverSettingSwitch input:focus-visible + span {
+  outline: 2px solid var(--qz-accent);
+  outline-offset: 3px;
+}
+
 .dot {
   width: 8px;
   height: 8px;

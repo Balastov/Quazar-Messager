@@ -60,7 +60,7 @@ async def start_recording(star_id: str, channel_id: str, body: StartRecording, c
         raise _forbid("Включить запись могут модераторы и главный в комнате")
     if not recordings.inside(channel_id, current_user.id):
         raise HTTPException(status_code=409, detail="Сначала войдите в Комнату")
-    separate_tracks = recording_tracks.enabled() and me.role != "visitor"
+    separate_tracks = me.role != "visitor" and await recording_tracks.enabled(db)
     if separate_tracks:
         # У RoomRecording уже есть отдельная запись статуса. Пока она
         # создаётся, блокировка Комнаты не даст начать вторую запись.

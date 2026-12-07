@@ -10,7 +10,7 @@ from unittest import mock
 import httpx
 from fastapi import HTTPException
 
-from app.api import recordings as recording_api, stars
+from app.api import admin, recordings as recording_api, stars
 from app.core import recap_drafts, recording_tracks, recordings, transcription
 from app.core.config import settings
 from app.core.database import get_db
@@ -106,21 +106,29 @@ class RecordingTracksTest(StarsTestBase):
             return Child(path)
 
         with (
-            mock.patch.object(recording_tracks, "enabled", return_value=True),
+            mock.patch.object(recording_tracks, "capture_unavailable_reason", return_value=None),
             mock.patch.object(recordings, "inside", return_value=True),
             mock.patch.object(recordings, "set_flag", indicator),
             mock.patch.object(recording_tracks.livekit, "track_recorder_token", return_value="test"),
             mock.patch.object(recording_tracks.asyncio, "create_subprocess_exec", launch),
         ):
+            async with self.Session() as db:
+                await admin.update_recording_tracks_settings(admin.RecordingTracksSettingsIn(enabled=True), self.users["owner"], db)
             result = await self.call(
                 recording_api.start_recording, self.star.id, self.room.id, recording_api.StartRecording(), user="owner",
             )
             async with self.Session() as db:
                 self.assertEqual((await db.get(RecordingTracks, result.id)).capture_status, "capturing")
+                await admin.update_recording_tracks_settings(admin.RecordingTracksSettingsIn(enabled=False), self.users["owner"], db)
             await self.call(recording_api.stop_recording, self.star.id, result.id, user="owner")
-        self.assertEqual(order, ["on", "capture", "off"])
-        async with self.Session() as db:
-            self.assertEqual((await db.get(RecordingTracks, result.id)).capture_status, "ready")
+            later = await self.call(
+                recording_api.start_recording, self.star.id, self.room.id, recording_api.StartRecording(), user="owner",
+            )
+            async with self.Session() as db:
+                self.assertEqual((await db.get(RecordingTracks, result.id)).capture_status, "ready")
+                self.assertIsNone(await db.get(RecordingTracks, later.id))
+            await self.call(recording_api.stop_recording, self.star.id, later.id, user="owner")
+        self.assertEqual(order, ["on", "capture", "off", "on", "off"])
 
     async def test_http_queue_visibility_result_and_expiration(self):
         from app.main import app
@@ -148,7 +156,8 @@ class RecordingTracksTest(StarsTestBase):
         self.addCleanup(app.dependency_overrides.pop, get_db)
         url = f"/stars/{self.star.id}/recordings/{rid}/speaker-transcript"
         with (
-            mock.patch.object(recording_tracks, "can_transcribe", return_value=True),
+            mock.patch.object(settings, "RECORDING_TRACKS_ENABLED", False),
+            mock.patch.object(recording_tracks, "transcription_unavailable_reason", return_value=None),
             mock.patch.object(recording_tracks, "_tool", tool),
             mock.patch.object(transcription, "transcribe_segments", return_value=[transcription.SpeechSegment(0, 1, "Привет")]),
             mock.patch.object(recap_drafts, "configured", return_value=True),

@@ -56,7 +56,7 @@ async def get_speaker_transcript(star_id: str, rec_id: str, current_user: Curren
 async def request_speaker_transcript(star_id: str, rec_id: str, request: Request, current_user: CurrentUser, db: Db):
     await service.readable(db, star_id, rec_id, current_user.id)
     if not service.can_transcribe():
-        raise HTTPException(503, "Расшифровка по участникам через Cloudflare не настроена")
+        raise HTTPException(503, "Расшифровка по участникам недоступна на сервере")
     if request.headers.get("x-transcription-consent") != "cloudflare":
         raise HTTPException(422, "Подтвердите отправку речевых фрагментов в Cloudflare")
     job = await db.scalar(select(RecordingTracks).where(RecordingTracks.recording_id == rec_id).with_for_update())

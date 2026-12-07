@@ -3,7 +3,10 @@
 Нужна PostgreSQL (TEST_DATABASE_URL); без базы тесты пропускаются.
 """
 
-from fastapi import HTTPException
+from unittest import mock
+
+import httpx
+from fastapi import FastAPI, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import update
 
@@ -15,6 +18,8 @@ from app.core import deps
 from app.core.security import create_access_token, hash_password
 from app.core.premium import FREE_STARS as MAX_OWNED_STARS
 from app.core import presence
+from app.core.config import settings
+from app.core.database import get_db
 from app.models.star import StarBan
 from app.models.user import User
 from app.schemas.star import CreateChannel, CreateInvite, CreateStar, SendStarMessage, UpdateMemberPseudonym
@@ -57,6 +62,42 @@ class AdminTest(StarsTestBase):
         # В обычных ответах о людях признака роли нет.
         from app.schemas.user import UserOut
         self.assertNotIn("is_superuser", UserOut.model_fields)
+
+    async def test_server_recording_setting_access_readiness_and_persistence(self):
+        app = FastAPI()
+        app.include_router(admin.router)
+
+        async def database():
+            async with self.Session() as db:
+                yield db
+
+        app.dependency_overrides[get_db] = database
+
+        def headers(user):
+            return {"Authorization": f"Bearer {create_access_token(self.uid(user))}"}
+
+        path = "/admin/settings/recording-tracks"
+        with (
+            mock.patch.object(settings, "RECORDING_TRACKS_ENABLED", False),
+            mock.patch.object(admin.recording_tracks, "capture_unavailable_reason", return_value="Рекордер недоступен") as reason,
+        ):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                self.assertEqual((await client.get("/admin/settings", headers=headers("alice"))).status_code, 404)
+                self.assertEqual((await client.put(path, headers=headers("alice"), json={"enabled": True})).status_code, 404)
+                owner = headers("carol")
+                initial = (await client.get("/admin/settings", headers=owner)).json()["recording_tracks"]
+                self.assertFalse(initial["enabled"])
+                self.assertEqual(initial["capture_unavailable_reason"], "Рекордер недоступен")
+                self.assertEqual((await client.put(path, headers=owner, json={"enabled": True})).status_code, 409)
+                reason.return_value = None
+                self.assertEqual((await client.put(path, headers=owner, json={"enabled": "true"})).status_code, 422)
+                self.assertTrue((await client.put(path, headers=owner, json={"enabled": True})).json()["enabled"])
+                await self.sup(admin.grant_superuser, self.uid("alice"))
+                second_owner = headers("alice")
+                self.assertTrue((await client.get("/admin/settings", headers=second_owner)).json()["recording_tracks"]["enabled"])
+                reason.return_value = "Рекордер недоступен"
+                self.assertFalse((await client.put(path, headers=second_owner, json={"enabled": False})).json()["enabled"])
+                self.assertFalse((await client.get("/admin/settings", headers=owner)).json()["recording_tracks"]["enabled"])
 
     async def test_grant_revoke_and_last_owner(self):
         out = await self.sup(admin.grant_superuser, self.uid("alice"))

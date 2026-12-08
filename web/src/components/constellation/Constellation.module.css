@@ -607,6 +607,11 @@
 
 .planet {
   margin: auto;
+  /* Не помещается по высоте (ноутбук, масштаб Windows 125–150 %) — прокручивается, а не обрезается;
+     помещается — по центру, как раньше. */
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   max-width: 380px;
   padding: 24px;
   text-align: center;

@@ -6,6 +6,7 @@ import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field, field_validator
@@ -26,7 +27,7 @@ from app.api.stars import (
     floors_event,
 )
 from app.core import floors as floors_svc
-from app.core import star_assets, voice
+from app.core import inbox, notify, pseudonyms, room_chat, star_assets, voice, work_hours
 from app.core import stars as rules
 from app.core import shares
 from app.core.database import get_db
@@ -45,6 +46,7 @@ from app.models.star import (
     StarPoll,
     StarPollVote,
 )
+from app.models.notify import NotifySetting
 from app.models.user import User
 from app.schemas.star import LfgOut, PollOptionOut, PollOut, StarChannelOut
 from app.ws.hub import manager
@@ -59,12 +61,15 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-async def _post_message(db: AsyncSession, star_id: str, channel_id: str, user: User, kind: str, text: str, ref_id: str) -> None:
+async def _post_message(
+    db: AsyncSession, star_id: str, channel_id: str, user: User, kind: str, text: str, ref_id: str
+) -> StarMessage:
     message = StarMessage(star_id=star_id, channel_id=channel_id, sender_id=user.id, text=text, kind=kind, ref_id=ref_id)
     db.add(message)
     await db.commit()
     out = (await _messages_out(db, [(message, user)]))[0]
     await _broadcast(db, star_id, {"type": "star_message", "message": out.model_dump(mode="json")})
+    return message
 
 
 async def _not_shared(db: AsyncSession, channel) -> None:
@@ -472,8 +477,87 @@ async def create_lfg(star_id: str, channel_id: str, body: LfgBody, current_user:
     await db.flush()
     db.add(StarLfgMember(lfg_id=lfg.id, user_id=current_user.id))
     await db.flush()
-    await _post_message(db, star_id, channel_id, current_user, "lfg", body.title, lfg.id)
+    message = await _post_message(db, star_id, channel_id, current_user, "lfg", body.title, lfg.id)
+    await _announce_lfg(db, star, channel, current_user, lfg, message)
     return {"id": lfg.id}
+
+
+def _places(n: int) -> str:
+    if n % 10 == 1 and n % 100 != 11:
+        return f"{n} место"
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return f"{n} места"
+    return f"{n} мест"
+
+
+MONTHS = ("января", "февраля", "марта", "апреля", "мая", "июня",
+          "июля", "августа", "сентября", "октября", "ноября", "декабря")
+
+
+def lfg_when(star: Star, at: datetime | None, now: datetime | None = None) -> str:
+    """«сегодня в 21:00», «завтра в 09:30», «12 декабря в 19:00» — в часовом поясе Звезды."""
+    if at is None:
+        return ""
+    tz = ZoneInfo((star.work_hours or work_hours.DEFAULT_SCHEDULE)["tz"])
+    local, today = at.astimezone(tz), (now or _now()).astimezone(tz).date()
+    days = (local.date() - today).days
+    day = "сегодня" if days == 0 else "завтра" if days == 1 else f"{local.day} {MONTHS[local.month - 1]}"
+    return f"{day} в {local:%H:%M}"
+
+
+async def lfg_audience(db: AsyncSession, star: Star, channel: StarChannel, lfg: StarLfg) -> set[str]:
+    """Кто может записаться: видит ленту сбора, участник (не посетитель) и бывает на его этаже."""
+    members = {
+        m.user_id: m.role for m in (await db.execute(select(StarMember).where(StarMember.star_id == star.id))).scalars()
+    }
+    people = {uid for uid, role in members.items() if role != floors_svc.VISITOR}
+    if channel.kind == "planet":
+        people &= await room_chat.audience(db, star, channel)
+    if star.kind == "work" and lfg.floor_id:
+        people &= await floor_people(db, star, lfg.floor_id)
+    return people
+
+
+async def _announce_lfg(
+    db: AsyncSession, star: Star, channel: StarChannel, author: User, lfg: StarLfg, message: StarMessage
+) -> None:
+    """Новый сбор — всем, кто может записаться: в колокольчик и push (кто не заглушил Звезду или ленту)."""
+    free = lfg.slots - 1  # автор уже записан
+    people = await lfg_audience(db, star, channel, lfg) - {author.id}
+    if free <= 0 or not people:
+        return
+    now = _now()
+    settings: dict[str, dict[str, NotifySetting]] = {}
+    for row in (await db.execute(select(NotifySetting).where(
+        NotifySetting.user_id.in_(people),
+        ((NotifySetting.scope == "star") & (NotifySetting.target_id == star.id))
+        | ((NotifySetting.scope == "channel") & (NotifySetting.target_id == channel.id)),
+    ))).scalars():
+        settings.setdefault(row.user_id, {})[row.scope] = row
+    room = channel.kind == "planet"
+    people = {
+        uid for uid in people
+        if notify.star_level(settings.get(uid, {}).get("star"), settings.get(uid, {}).get("channel"), now, room=room)
+        != "none"
+    }
+    if not people:
+        return
+    who = await pseudonyms.name_in_star(db, star.id, author) or author.display_name
+    when = lfg_when(star, lfg.starts_at, now)
+    title = f"{who} собирает группу: «{lfg.title}»"
+    body = " · ".join(filter(None, [
+        when[:1].upper() + when[1:], f"свободно {_places(free)} из {lfg.slots}", star.name,
+    ])) + ". Успейте записаться, если интересно"
+    data = {"star_id": star.id, "channel_id": channel.id, "message_id": message.id, "lfg_id": lfg.id}
+    rows = await inbox.notify(db, people, "lfg_new", title, body, data)
+    # Push — как упоминание: кто оставил только личные @, тишину или «не беспокоить», его не получит.
+    targets = set(await notify.star_push_targets(db, star, channel, message, people))
+    for row in rows:
+        if row.user_id in targets:
+            notify.push_later([row.user_id], {
+                "type": "inbox", "title": title, "body": body, "tag": f"quazar-inbox-{row.id}",
+                "star_id": star.id, "channel_id": channel.id, "message_id": message.id, "notification_id": row.id,
+            })
 
 
 @router.post("/{star_id}/lfg/{lfg_id}/join", response_model=LfgOut)

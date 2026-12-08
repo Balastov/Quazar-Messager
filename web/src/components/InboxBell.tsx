@@ -15,6 +15,7 @@ const ICON: Record<string, string> = {
   booking_started: "▶️",
   booking_busy: "⚠️",
   booking_changed: "✏️",
+  lfg_new: "👥",
   mention: "@",
   thread_reply: "💬",
   reminder: "⏰",

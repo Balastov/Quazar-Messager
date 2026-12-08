@@ -16,11 +16,13 @@ from fastapi import UploadFile
 from pydantic import ValidationError
 from sqlalchemy import select
 
+from app.api import notify as notify_api
 from app.api import star_community as community
 from app.api import star_play as play
 from app.api import stars as api
 from app.core import voice
 from app.core.config import settings
+from app.models.inbox import InboxNotification
 from app.models.star import StarChannel
 from app.schemas.star import CreateChannel, SendStarMessage, SetStarReaction, UpdateChannel
 from tests.stars_base import StarsTestBase
@@ -255,6 +257,40 @@ class StarGamingTest(StarsTestBase):
         notified = {uid for uid, _ in self.events_of("star_lfg_start")}
         self.assertEqual(notified, {self.uid("alice"), self.uid("bob")})
         self.assertEqual({uid for uid, _ in self.pushes}, notified)
+
+    async def test_new_lfg_is_announced_to_everyone_who_can_join(self):
+        later: list[tuple[list[str], dict]] = []
+        with mock.patch.object(play.notify, "push_later", lambda ids, payload: later.append((ids, payload))):
+            # Боб заглушил Звезду, у модератора — только личные упоминания.
+            await self.call(notify_api.set_notify, "star", self.star.id, notify_api.NotifyBody(level="none"), user="bob")
+            await self.call(notify_api.set_notify, "star", self.star.id,
+                            notify_api.NotifyBody(level="mentions_only"), user="mod")
+            starts = datetime.now(timezone.utc) + timedelta(days=1)
+            await self.call(
+                play.create_lfg, self.star.id, self.sat.id,
+                play.LfgBody(title="Вечерний рейд", slots=5, starts_at=starts), user="alice",
+            )
+        async with self.Session() as db:
+            rows = (await db.execute(select(InboxNotification))).scalars().all()
+        self.assertEqual({r.user_id for r in rows}, {self.uid(n) for n in ("owner", "admin", "mod")})
+        row = rows[0]
+        self.assertEqual((row.kind, row.title), ("lfg_new", "alice собирает группу: «Вечерний рейд»"))
+        self.assertTrue(row.body.startswith("Завтра в "), row.body)
+        self.assertIn("свободно 4 места из 5 · Звезда. Успейте записаться, если интересно", row.body)
+        self.assertEqual(row.data["channel_id"], self.sat.id)
+        # Push — тем, кто не оставил себе только личные упоминания.
+        self.assertEqual({ids[0] for ids, _ in later}, {self.uid("owner"), self.uid("admin")})
+        self.assertEqual(later[0][1]["type"], "inbox")
+
+    async def test_lfg_when_and_places(self):
+        star = mock.Mock(work_hours=None)  # Москва
+        now = datetime(2026, 12, 9, 10, 0, tzinfo=timezone.utc)  # 13:00 МСК
+        self.assertEqual(play.lfg_when(star, None, now), "")
+        self.assertEqual(play.lfg_when(star, datetime(2026, 12, 9, 18, 0, tzinfo=timezone.utc), now), "сегодня в 21:00")
+        self.assertEqual(play.lfg_when(star, datetime(2026, 12, 9, 22, 30, tzinfo=timezone.utc), now), "завтра в 01:30")
+        self.assertEqual(play.lfg_when(star, datetime(2026, 12, 12, 16, 0, tzinfo=timezone.utc), now), "12 декабря в 19:00")
+        self.assertEqual([play._places(n) for n in (1, 2, 5, 11, 21, 24)],
+                         ["1 место", "2 места", "5 мест", "11 мест", "21 место", "24 места"])
 
     async def test_lfg_starts_by_itself_on_time(self):
         starts = datetime.now(timezone.utc) + timedelta(hours=1)

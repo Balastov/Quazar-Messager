@@ -34,6 +34,17 @@ function ago(iso: string, now = Date.now()): string {
  * Лента «Активность» в зелёном колокольчике.
  * side — в левом меню на компьютере, floating — круглая кнопка справа в шапке главных экранов на телефоне.
  */
+const PANEL_WIDTH = 360;
+const EDGE = 8;
+
+/** Где поставить панель под колокольчиком: правым краем к нему, если помещается; у колокольчика слева
+ * (колонка Звёзд на телефоне) — левым краем; и всегда целиком в экране. */
+export function floatingLeft(button: { left: number; right: number }, viewport: number): number {
+  const width = Math.min(PANEL_WIDTH, viewport - 2 * EDGE);
+  const preferred = button.right - width < EDGE ? button.left : button.right - width;
+  return Math.max(EDGE, Math.min(preferred, viewport - width - EDGE));
+}
+
 export default function InboxBell({ variant }: { variant: "side" | "floating" }) {
   const unread = useInboxStore((st) => st.unread);
   const [open, setOpen] = useState(false);
@@ -48,11 +59,7 @@ export default function InboxBell({ variant }: { variant: "side" | "floating" })
     const update = () => {
       const r = buttonRef.current?.getBoundingClientRect();
       if (!r) return;
-      setPlace(
-        variant === "side"
-          ? { left: r.right + 12, top: Math.max(8, r.top) }
-          : { right: Math.max(8, window.innerWidth - r.right), top: r.bottom + 8 }
-      );
+      setPlace(variant === "side" ? { left: r.right + 12, top: Math.max(8, r.top) } : { left: floatingLeft(r, window.innerWidth), top: r.bottom + 8 });
     };
     update();
     window.addEventListener("resize", update);

@@ -25,7 +25,7 @@ describe("groupMembers", () => {
       { ...m("two"), user: { ...m("two").user, display_name: "Zed", pseudonym: "Яна" } },
       { ...m("three"), user: { ...m("three").user, display_name: "Alice", pseudonym: "Аня" } },
     ];
-    expect(groupMembers(members, {}, undefined, now)[0].rows.map(row => row.member.user.id)).toEqual(["three", "two", "one"]);
+    expect(groupMembers(members, {}, undefined, { now })[0].rows.map(row => row.member.user.id)).toEqual(["three", "two", "one"]);
   });
   it("groups by status and sorts names, me always online", () => {
     const groups = groupMembers(
@@ -37,7 +37,7 @@ describe("groupMembers", () => {
         "влад": st({ status: "offline", lastSeen: new Date(now.getTime() - 5 * 60_000).toISOString() }),
       },
       "я",
-      now
+      { now }
     );
     expect(groups.map((g) => [g.title, g.rows.map((r) => r.member.user.id)])).toEqual([
       ["В сети", ["алла", "я", "яна"]],
@@ -55,7 +55,33 @@ describe("groupMembers", () => {
   });
 
   it("skips empty groups", () => {
-    expect(groupMembers([m("я")], {}, "я", now).map((g) => g.key)).toEqual(["online"]);
+    expect(groupMembers([m("я")], {}, "я", { now }).map((g) => g.key)).toEqual(["online"]);
+  });
+
+  it("shows visible room occupants online and restores their presence when they leave", () => {
+    const members = [m("unknown"), m("offline"), m("away"), m("outside")];
+    const byId = {
+      offline: st({ lastSeen: now.toISOString() }),
+      away: st({ status: "away", online: true, manual: { kind: "dnd", until: null } }),
+    };
+    const rooms = new Map([["unknown", "Classroom"], ["offline", "Classroom"], ["away", "Classroom"]]);
+
+    const [online, offline] = groupMembers(members, byId, undefined, { rooms, now });
+    expect(online.key).toBe("online");
+    expect(online.rows.map(({ status, room, text }) => [status?.status, room, text])).toEqual([
+      ["online", "Classroom", "не беспокоить"],
+      ["online", "Classroom", "в сети"],
+      ["online", "Classroom", "в сети"],
+    ]);
+    expect(offline.key).toBe("offline");
+    expect(offline.rows.map(({ member }) => member.user.id)).toEqual(["outside"]);
+
+    expect(groupMembers(members, byId, undefined, { now }).map(({ key, rows }) => [
+      key, rows.map(({ member }) => member.user.id),
+    ])).toEqual([
+      ["away", ["away"]],
+      ["offline", ["offline", "outside", "unknown"]],
+    ]);
   });
 
   it("sorts each status group by displayed name and script regardless of role or join date", () => {
@@ -66,7 +92,7 @@ describe("groupMembers", () => {
       { ...m("first", "moderator"), user: { ...m("first").user, display_name: "123" } },
     ];
     const snapshot = members.slice();
-    const groups = groupMembers(members, {}, undefined, now);
+    const groups = groupMembers(members, {}, undefined, { now });
     expect(groups[0].rows.map((r) => r.member.user.id)).toEqual(["zoya", "owner", "alice", "first"]);
     expect(members).toEqual(snapshot);
   });

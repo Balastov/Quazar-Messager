@@ -105,6 +105,19 @@ export default function MembersPanel({ detail, onClose, fullscreen = false }: Pr
     return actions;
   };
 
+  // Кто на какой Планете / в какой Комнате прямо сейчас.
+  const nouns = placeNouns(detail.kind);
+  const whereIs = useMemo(() => {
+    const names = new Map(detail.channels.map((c) => [c.id, c.name]));
+    const at = new Map<string, string>();
+    for (const [channelId, people] of Object.entries(detail.voice ?? {})) {
+      for (const p of people) {
+        if (!p.hidden) at.set(p.user_id, names.get(channelId) ?? "");
+      }
+    }
+    return at;
+  }, [detail.voice, detail.channels]);
+
   // eslint-disable-next-line react-hooks/exhaustive-deps -- minute: «12 мин назад» пересчитывается
   const groups = useMemo(() => {
     const searching = query.trim();
@@ -112,19 +125,8 @@ export default function MembersPanel({ detail, onClose, fullscreen = false }: Pr
     const members = searching
       ? detail.members.filter((m) => matchesMember(m, searching) || found.includes(m.user.id))
       : detail.members;
-    return groupMembers(members, byId, myId);
-  }, [detail.members, byId, myId, minute, query, phone, byPhone]);
-
-  // Кто на какой Планете / в какой Комнате прямо сейчас.
-  const nouns = placeNouns(detail.kind);
-  const whereIs = useMemo(() => {
-    const names = new Map(detail.channels.map((c) => [c.id, c.name]));
-    const at = new Map<string, string>();
-    for (const [channelId, people] of Object.entries(detail.voice ?? {})) {
-      for (const p of people) at.set(p.user_id, names.get(channelId) ?? "");
-    }
-    return at;
-  }, [detail.voice, detail.channels]);
+    return groupMembers(members, byId, myId, { rooms: whereIs });
+  }, [detail.members, byId, myId, minute, query, phone, byPhone, whereIs]);
 
   const write = (userId: string) => showOpenedChat(() => openDirectChat(userId));
 
@@ -185,9 +187,8 @@ export default function MembersPanel({ detail, onClose, fullscreen = false }: Pr
             <h4 className={s.membersGroupTitle}>
               {group.title} — {group.rows.length}
             </h4>
-            {group.rows.map(({ member, status, text, isMe }) => {
+            {group.rows.map(({ member, status, room, text, isMe }) => {
               const tone = presenceTone(status);
-              const room = whereIs.get(member.user.id);
               return (
                 <div
                   key={member.user.id}
@@ -199,6 +200,7 @@ export default function MembersPanel({ detail, onClose, fullscreen = false }: Pr
                       avatarUrl={member.user.avatar_url}
                       size="sm"
                       userId={member.user.id}
+                      presenceOverride={status}
                     />
                   </ProfileLink>
                   <div className={s.memberMain}>

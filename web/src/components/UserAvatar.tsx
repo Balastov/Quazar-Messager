@@ -1,5 +1,5 @@
 import { usePresence, usePresenceStore } from "../store/presence";
-import { activeManual, MANUAL_LABEL } from "../utils/presence";
+import { activeManual, MANUAL_LABEL, type PresenceStatus } from "../utils/presence";
 import s from "./UserAvatar.module.css";
 import { avatarInitials } from "../utils/profile";
 
@@ -11,10 +11,12 @@ interface Props {
   className?: string;
   /** С id — зелёная точка, когда человек в сети. */
   userId?: string | null;
+  presenceOverride?: PresenceStatus;
 }
 
-export default function UserAvatar({ username, avatarUrl, size = "md", className, userId }: Props) {
-  const presence = usePresence(userId);
+export default function UserAvatar({ username, avatarUrl, size = "md", className, userId, presenceOverride }: Props) {
+  const storedPresence = usePresence(userId);
+  const presence = presenceOverride ?? storedPresence;
   usePresenceStore((st) => st.minute); // истёк таймер ручного статуса — перерисуемся
   const manual = activeManual(presence);
   const status = presence?.status;

@@ -94,3 +94,19 @@ class StarUnreadTest(StarsTestBase):
         self.assertIn(safe.id, await self.unread("owner"))
         # Отметить прочитанным чужой закрытый чат нельзя.
         await self.expect_error(403, unread_api.mark_read, self.star.id, safe.id, unread_api.ReadBody(), user="bob")
+
+    async def test_closed_room_chats_count_only_for_those_who_can_read_them(self):
+        # Комната видна в списке, но чат закрытой комнаты читают только те, кто может войти:
+        # раньше остальным росло число, которое нельзя было сбросить (прочитать чат — 403).
+        cabinet = await self.call(
+            api.create_channel, self.star.id,
+            CreateChannel(kind="planet", name="Кабинет Боба", access="personal", cabinet_owner_id=self.uid("bob")),
+            user="owner",
+        )
+        async with self.Session() as db:
+            await db.execute(update(StarMember).values(unread_since=datetime.now(timezone.utc) - timedelta(hours=1)))
+            await db.commit()
+        await self.say("Заходите после обеда", user="bob", channel=cabinet)
+        await self.expect_error(403, unread_api.mark_read, self.star.id, cabinet.id, unread_api.ReadBody(), user="alice")
+        self.assertNotIn(cabinet.id, await self.unread("alice"))
+        self.assertIn(cabinet.id, await self.unread("admin"))

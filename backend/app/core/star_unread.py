@@ -10,7 +10,8 @@
 не открывали — с star_members.threads_since).
 
 Каналы — те, что человек видит в Звезде: свои Спутники, подключённые общие Спутники и чаты
-комнат, куда он может войти (доступ к этажам рабочей Звезды).
+комнат, которые он может читать (доступ к этажам рабочей Звезды; у закрытой комнаты — кто может
+в неё войти, см. room_chat).
 """
 from __future__ import annotations
 
@@ -22,7 +23,6 @@ from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.core import floors as floors_svc
 from app.core import room_chat, shares
 from app.models.star import Star, StarChannel, StarChannelRead, StarMember, StarMessage, StarThreadRead
 
@@ -42,9 +42,12 @@ def _now() -> datetime:
 async def _visible_channels(db: AsyncSession, star: Star, member: StarMember) -> list[str]:
     """Каналы с лентой, которые участник видит в этой Звезде."""
     own = list((await db.execute(select(StarChannel).where(StarChannel.star_id == star.id))).scalars())
-    view = await floors_svc.view_of(db, star, member)
     ids = [c.id for c in own if c.kind == "satellite"]
-    ids += [c.id for c in own if c.kind == "planet" and room_chat.has_chat(c) and view.sees_room(c)]
+    if any(room_chat.has_chat(c) for c in own):
+        # Чат комнаты — по тем же правилам, что и сам чат: закрытую комнату видно в списке,
+        # но читает её чат только тот, кто может войти. Иначе число не сбросить (прочитать — 403).
+        hidden = await room_chat.hidden_rooms(db, star, member)
+        ids += [c.id for c in own if room_chat.has_chat(c) and c.id not in hidden]
     ids += [c.id for c in await shares.shared_into(db, star.id) if c.kind == "satellite"]
     return ids
 

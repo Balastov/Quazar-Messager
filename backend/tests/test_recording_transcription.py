@@ -85,10 +85,10 @@ class RecordingTranscriptionTest(StarsTestBase):
         self.chunk = mock.Mock(side_effect=lambda _source, _target, start, seconds: f"{start}:{seconds}".encode())
         async def provider(data):
             await asyncio.sleep(0.01)
-            return "Текст " + data.decode()
+            return transcription.SpeechText("Текст " + data.decode(), None)
         self.provider = mock.AsyncMock(side_effect=provider)
         for obj, name, value in ((service, "normalize", self.normalize), (service, "audio_chunk", self.chunk),
-                                 (transcription, "transcribe", self.provider)):
+                                 (transcription, "transcribe_timed", self.provider)):
             patcher = mock.patch.object(obj, name, value); patcher.start(); self.addCleanup(patcher.stop)
         self.app = FastAPI(); self.app.include_router(api.router)
         async def database():
@@ -177,9 +177,25 @@ class RecordingTranscriptionTest(StarsTestBase):
             self.assertIsNone(await db.get(RecordingTranscript, self.rec.id))
         self.assertIn((await self.client.get(self.url)).status_code, (404, 409))
 
+    async def test_pauses_split_meeting_into_paragraphs_with_absolute_time(self):
+        S = transcription.SpeechSegment
+        self.provider.side_effect = [
+            transcription.SpeechText("x", [S(0.5, 4, "Всем привет."), S(4.2, 10, "Начнём с релиза."),
+                                           S(14, 20, "Вопросы есть?"), S(20.5, 22, "Нет.")]),
+            # Таймкоды за пределами пятиминутной части — не верим им, остаётся один блок.
+            transcription.SpeechText("Вторая часть.", [S(0, 400, "Вторая часть.")]),
+            transcription.SpeechText("", []),
+        ]
+        await self.start()
+        await service.run_next(self.Session)
+        saved = (await self.client.get(self.url)).json()
+        self.assertEqual(saved["status"], "ready")
+        self.assertEqual(saved["text"], "[00:00:00]\nВсем привет. Начнём с релиза.\n\n"
+                                        "[00:00:14]\nВопросы есть? Нет.\n\n[00:05:00]\nВторая часть.")
+
     async def test_provider_failure_requires_manual_retry_and_preserves_progress(self):
         await self.start()
-        self.provider.side_effect = ["Первая часть", HTTPException(502, "Cloudflare недоступен")]
+        self.provider.side_effect = [transcription.SpeechText("Первая часть", None), HTTPException(502, "Cloudflare недоступен")]
         await service.run_next(self.Session)
         saved = (await self.client.get(self.url)).json()
         self.assertEqual((saved["status"], saved["processed_seconds"]), ("failed", 300))
@@ -206,7 +222,7 @@ class RecordingTranscriptionTest(StarsTestBase):
             async with self.Session() as db:
                 await db.execute(update(User).where(User.id == self.users["alice"].id).values(is_superuser=False))
                 await db.commit()
-            return "Первая часть"
+            return transcription.SpeechText("Первая часть", None)
         self.provider.side_effect = revoke_after_first_chunk
         await self.start()
         with mock.patch.multiple(settings, TRANSCRIPTION_USER_MINUTES_PER_DAY=0,

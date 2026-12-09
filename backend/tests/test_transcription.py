@@ -38,6 +38,7 @@ class ProviderTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(base64.b64decode(body["audio"]), b"FLAC")
             self.assertEqual((body["language"], body["task"], body["vad_filter"]), ("ru", "transcribe", True))
             self.assertNotIn("key", body)
+            self.assertEqual(body["initial_prompt"], asr.PUNCTUATION_PROMPT)
             self.assertEqual(request.headers["authorization"], "Bearer private-secret")
             return httpx.Response(200, json={"success": True, "result": {"text": " Привет! "}})
         self.assertEqual(await asr.transcribe(b"FLAC", transport=httpx.MockTransport(handler)), "Привет!")
@@ -79,6 +80,25 @@ class ProviderTest(unittest.IsolatedAsyncioTestCase):
                     lambda _: httpx.Response(200, json={"success": True, "result": result}),
                 ))
             self.assertEqual(raised.exception.status_code, 502)
+
+    async def test_prompt_echo_is_removed_and_meeting_text_survives_missing_timestamps(self):
+        def reply(result):
+            return httpx.MockTransport(lambda _: httpx.Response(200, json={"success": True, "result": result}))
+        self.assertEqual(await asr.transcribe(b"x", transport=reply({"text": asr.PUNCTUATION_PROMPT})), "")
+        got = await asr.transcribe_timed(b"x", transport=reply({"text": " Привет  всем "}))
+        self.assertEqual(got, asr.SpeechText("Привет всем", None))
+        got = await asr.transcribe_timed(b"x", transport=reply({"text": "Привет", "segments": [
+            {"start": 1, "end": 2, "text": asr.PUNCTUATION_PROMPT}, {"start": 3, "end": 4, "text": " Привет"}]}))
+        self.assertEqual(got, asr.SpeechText("Привет", [asr.SpeechSegment(3, 4, "Привет")]))
+
+    def test_paragraphs_break_on_pauses_and_long_speech(self):
+        S = asr.SpeechSegment
+        # Короткая реплика не отрывается от следующей даже после паузы; длинная пауза — всегда абзац.
+        self.assertEqual(asr.paragraphs([S(0, 2, "Да."), S(4, 6, "Итак."), S(12, 13, "Ещё.")]),
+                         [(0, "Да. Итак."), (12, "Ещё.")])
+        # Монолог без пауз режется на конце предложения после 45 секунд, без точек — на 90.
+        talk = [S(i * 10, i * 10 + 10, f"фраза {i}" + ("." if i == 5 else "")) for i in range(17)]
+        self.assertEqual([start for start, _ in asr.paragraphs(talk)], [0, 60, 150])
 
     def test_limits_and_non_audio_never_start_decoder(self):
         with mock.patch.object(asr.subprocess, "run") as run:

@@ -90,6 +90,21 @@ async def reserve_usage(db: AsyncSession, user_id: str, seconds: int) -> None:
     await db.commit()
 
 
+# Образец «как писать» перед звуком (Whisper initial_prompt): без него Whisper на русском
+# часто отдаёт сплошной поток без точек и запятых. Только слова-связки, без тем и имён, —
+# иначе они могли бы просочиться в расшифровку и итоги встречи.
+PUNCTUATION_PROMPT = "Так, ну что ж, начнём. Да, понятно, хорошо. А как именно, расскажете?"
+
+# Абзацы расшифровки встречи: новый — после паузы, но не дробим короткие реплики;
+# длинный монолог режем на конце предложения, совсем длинный — где придётся.
+PARAGRAPH_PAUSE = 1.5
+PARAGRAPH_LONG_PAUSE = 5.0
+PARAGRAPH_MIN_SECONDS = 8.0
+PARAGRAPH_SOFT_SECONDS = 45.0
+PARAGRAPH_MAX_SECONDS = 90.0
+SENTENCE_END = (".", "!", "?", "…")
+
+
 @dataclass(frozen=True)
 class SpeechSegment:
     start: float
@@ -97,38 +112,87 @@ class SpeechSegment:
     text: str
 
 
+@dataclass(frozen=True)
+class SpeechText:
+    text: str
+    # None — провайдер не вернул пригодных таймкодов, остаётся только сплошной текст.
+    segments: list[SpeechSegment] | None
+
+
 async def _recognize(data: bytes, *, timed: bool, transport: httpx.AsyncBaseTransport | None) -> dict:
     provider = ai_providers.speech()
     if provider is None:
         raise HTTPException(503, "Распознавание речи не настроено на сервере")
-    return await provider.recognize(data, timed=timed, transport=transport)
+    return await provider.recognize(data, timed=timed, prompt=PUNCTUATION_PROMPT, transport=transport)
+
+
+def _without_prompt(text: str) -> str:
+    """На тишине Whisper иногда «дочитывает» подсказку — её в тексте быть не должно."""
+    return " ".join(text.replace(PUNCTUATION_PROMPT, " ").split())
+
+
+def _segments(result: dict) -> list[SpeechSegment]:
+    segments = result.get("segments")
+    if not isinstance(segments, list) or not segments:
+        raise ValueError("missing segments")
+    parsed = []
+    for item in segments:
+        start, end, text = item["start"], item["end"], item["text"]
+        if (type(start) not in (int, float) or type(end) not in (int, float)
+                or not math.isfinite(start) or not math.isfinite(end)
+                or start < 0 or end < start or not isinstance(text, str)):
+            raise ValueError("invalid timestamps")
+        text = _without_prompt(text)
+        if text and end > start:
+            parsed.append(SpeechSegment(start, end, text))
+    if _without_prompt(result["text"]) and not parsed:
+        raise ValueError("missing timed speech")
+    return parsed
 
 
 async def transcribe(data: bytes, *, transport: httpx.AsyncBaseTransport | None = None) -> str:
-    return (await _recognize(data, timed=False, transport=transport))["text"].strip()
+    return _without_prompt((await _recognize(data, timed=False, transport=transport))["text"])
+
+
+async def transcribe_timed(data: bytes, *, transport: httpx.AsyncBaseTransport | None = None) -> SpeechText:
+    """Как transcribe (с VAD), но ещё и фразы с таймкодами, если провайдер их вернул."""
+    result = await _recognize(data, timed=False, transport=transport)
+    try:
+        segments = _segments(result)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        segments = None
+    return SpeechText(_without_prompt(result["text"]), segments)
 
 
 async def transcribe_segments(
     data: bytes, *, transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[SpeechSegment]:
     result = await _recognize(data, timed=True, transport=transport)
-    segments = result.get("segments")
-    if not result["text"].strip() and not segments:
+    if not _without_prompt(result["text"]) and not result.get("segments"):
         return []
     try:
-        if not isinstance(segments, list) or not segments:
-            raise ValueError("missing segments")
-        parsed = []
-        for item in segments:
-            start, end, text = item["start"], item["end"], item["text"]
-            if (type(start) not in (int, float) or type(end) not in (int, float)
-                    or not math.isfinite(start) or not math.isfinite(end)
-                    or start < 0 or end < start or not isinstance(text, str)):
-                raise ValueError("invalid timestamps")
-            if text.strip() and end > start:
-                parsed.append(SpeechSegment(start, end, text))
-        if result["text"].strip() and not parsed:
-            raise ValueError("missing timed speech")
-        return parsed
+        return _segments(result)
     except (KeyError, TypeError, ValueError, OverflowError):
         raise HTTPException(502, "Cloudflare вернул расшифровку без корректных таймкодов") from None
+
+
+def paragraphs(segments: list[SpeechSegment]) -> list[tuple[float, str]]:
+    """Фразы → абзацы (начало абзаца в секундах, текст) по паузам между фразами."""
+    result: list[tuple[float, list[str]]] = []
+    first = last = 0.0
+    for segment in segments:
+        if result:
+            gap, length = segment.start - last, last - first
+            ended = result[-1][1][-1].endswith(SENTENCE_END)
+            if (gap >= PARAGRAPH_LONG_PAUSE
+                    or (gap >= PARAGRAPH_PAUSE and length >= PARAGRAPH_MIN_SECONDS)
+                    or (ended and length >= PARAGRAPH_SOFT_SECONDS)
+                    or length >= PARAGRAPH_MAX_SECONDS):
+                result.append((segment.start, []))
+                first = segment.start
+        else:
+            result.append((segment.start, []))
+            first = segment.start
+        result[-1][1].append(segment.text)
+        last = max(last, segment.end)
+    return [(start, " ".join(texts)) for start, texts in result]

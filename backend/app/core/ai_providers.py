@@ -53,9 +53,10 @@ class SpeechProvider(Protocol):
     provider: str
     model: str
 
-    async def recognize(self, audio: bytes, *, timed: bool,
+    async def recognize(self, audio: bytes, *, timed: bool, prompt: str | None = None,
                         transport: httpx.AsyncBaseTransport | None = None) -> dict:
-        """{"text": str, "segments": [{"start", "end", "text"}] (при timed)}."""
+        """{"text": str, "segments": [{"start", "end", "text"}]}; при timed сегменты обязательны.
+        prompt — образец текста перед звуком (Whisper initial_prompt): стиль, пунктуация."""
 
 
 class ChatProvider(Protocol):
@@ -175,13 +176,15 @@ class CloudflareSpeech:
     model: str
     provider: str = "cloudflare"
 
-    async def recognize(self, audio: bytes, *, timed: bool,
+    async def recognize(self, audio: bytes, *, timed: bool, prompt: str | None = None,
                         transport: httpx.AsyncBaseTransport | None = None) -> dict:
         try:
             body = {"audio": base64.b64encode(audio).decode("ascii"), "language": "ru",
                     "task": "transcribe", "vad_filter": not timed}
             if timed:
                 body["condition_on_previous_text"] = False
+            if prompt:
+                body["initial_prompt"] = prompt
             async with httpx.AsyncClient(timeout=45, transport=transport) as client:
                 response = await client.post(_cloudflare_url(self.keys, self.model), json=body,
                                              headers={"Authorization": f"Bearer {self.keys.api_token}"})

@@ -92,6 +92,16 @@ def timestamp(seconds: int) -> str:
     return f"{seconds // 3600:02}:{seconds % 3600 // 60:02}:{seconds % 60:02}"
 
 
+def chunk_text(recognized: transcription.SpeechText, start: int, seconds: int) -> str:
+    """Часть встречи → абзацы «[чч:мм:сс]\nтекст» по паузам. Без таймкодов (или с таймкодами
+    за пределами части) — одним блоком с началом части, как раньше."""
+    segments = recognized.segments
+    if not segments or any(segment.end > seconds + 2 for segment in segments):
+        return f"[{timestamp(start)}]\n{recognized.text}" if recognized.text else ""
+    return "\n\n".join(f"[{timestamp(start + int(offset))}]\n{text}"
+                         for offset, text in transcription.paragraphs(segments))
+
+
 async def process(factory: async_sessionmaker, recording_id: str) -> None:
     """Вызывается только под advisory lock; каждый успешный фрагмент сохраняется отдельно."""
     try:
@@ -156,15 +166,15 @@ async def process(factory: async_sessionmaker, recording_id: str) -> None:
                 audio = await _prepare(audio_chunk, normalized, chunk, start, seconds)
                 async with factory() as db:
                     await transcription.reserve_usage(db, user_id, seconds)
-                result = await transcription.transcribe(audio)
+                block = chunk_text(await transcription.transcribe_timed(audio), start, seconds)
                 async with factory() as db:
                     job = await db.get(RecordingTranscript, recording_id)
                     if not job:
                         return
                     # Проверяем доступность исходника ещё раз: запись могли удалить за время ASR.
                     await readable_recording(db, star_id, recording_id, user_id)
-                    if result:
-                        job.text += ("\n\n" if job.text else "") + f"[{timestamp(start)}]\n{result}"
+                    if block:
+                        job.text += ("\n\n" if job.text else "") + block
                     job.processed_seconds = start + seconds
                     await db.commit()
     except HTTPException as exc:

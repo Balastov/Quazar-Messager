@@ -82,8 +82,8 @@ class AiProvidersTest(StarsTestBase):
             self.assertTrue(transcription.configured() and recap_drafts.configured())
 
         # Новый ключ — в подсказке его хвост; пустое поле при следующем сохранении ключ не стирает.
-        self.assertEqual((await self.save(token="panel-token-0123456789wxyz")).json()["cloudflare"]["token_hint"], "…wxyz")
-        self.assertEqual((await self.save()).json()["cloudflare"]["token_hint"], "…wxyz")
+        self.assertEqual((await self.save(token="panel-token-0123456789wxyz", account=OTHER_ACCOUNT)).json()["cloudflare"]["token_hint"], "…wxyz")
+        self.assertEqual((await self.save(account=OTHER_ACCOUNT)).json()["cloudflare"]["token_hint"], "…wxyz")
         # После перезапуска — то же самое из базы.
         ai_providers.set_stored(None)
         async with self.Session() as db:

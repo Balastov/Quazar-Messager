@@ -268,3 +268,28 @@ class RecordingTracksTest(StarsTestBase):
         async with self.Session() as db:
             usage = await db.scalar(select(TranscriptionUsage).where(TranscriptionUsage.bucket == f"user:{actor}"))
             self.assertEqual((usage.requests, usage.seconds), (4, 8))
+
+    async def test_pause_and_resume_reach_the_track_recorder(self):
+        class Stdin:
+            def __init__(self):
+                self.lines = []
+
+            def is_closing(self):
+                return False
+
+            def write(self, data):
+                self.lines.append(data)
+
+            async def drain(self):
+                return None
+
+        class Child:
+            def __init__(self):
+                self.stdin = Stdin()
+
+        child = Child()
+        with mock.patch.dict(recording_tracks._captures, {"rec-1": child}):
+            await recording_tracks.set_paused("rec-1", True)
+            await recording_tracks.set_paused("rec-1", False)
+            await recording_tracks.set_paused("other", True)  # рекордера нет — ничего не делаем
+        self.assertEqual(child.stdin.lines, [b"pause\n", b"resume\n"])

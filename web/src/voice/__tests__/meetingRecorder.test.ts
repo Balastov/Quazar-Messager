@@ -72,6 +72,35 @@ describe("ChunkUploader", () => {
   });
 });
 
+describe("pause", () => {
+  it("asks the server with an empty chunk while paused and stops if the recording is gone", async () => {
+    const sent: [RecordingKind, number, number][] = [];
+    let stopped = false;
+    const onDead = vi.fn();
+    const up = new ChunkUploader(async (kind, seq, data) => {
+      if (stopped) throw refused(409, "Запись остановил модератор — то, что успело записаться, сохранено в чате комнаты");
+      sent.push([kind, seq, data.size]);
+    }, onDead, noWait);
+    up.push("audio", blob("a"));
+    await up.drain();
+    await up.probe();
+    // Пустой кусок с очередным номером: сервер его не пишет, только отвечает, идёт ли запись.
+    expect(sent).toEqual([["audio", 0, 1], ["audio", 1, 0]]);
+    stopped = true;
+    await up.probe();
+    expect(up.dead).toBe(true);
+    expect(onDead).toHaveBeenCalledWith("Запись остановил модератор — то, что успело записаться, сохранено в чате комнаты");
+  });
+
+  it("keeps quiet when there is no connection for the probe", async () => {
+    const onDead = vi.fn();
+    const up = new ChunkUploader(async () => { throw offline(); }, onDead, noWait);
+    await up.probe();
+    expect(up.dead).toBe(false);
+    expect(onDead).not.toHaveBeenCalled();
+  });
+});
+
 describe("recording helpers", () => {
   it("picks the first supported type and stores its base mime", () => {
     const type = chooseType(["video/webm;codecs=vp9", "video/webm", "video/mp4"], (t) => t !== "video/webm;codecs=vp9");

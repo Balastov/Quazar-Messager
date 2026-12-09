@@ -430,6 +430,11 @@ async def lifespan(app: FastAPI):
             "ALTER TABLE room_recordings ADD COLUMN IF NOT EXISTS stopped_by VARCHAR(36) "
             "REFERENCES users(id) ON DELETE SET NULL"
         ))
+        # Пауза записи встречи: с какого момента на паузе и сколько секунд простояла до этого.
+        await conn.execute(text("ALTER TABLE room_recordings ADD COLUMN IF NOT EXISTS paused_at TIMESTAMP WITH TIME ZONE"))
+        await conn.execute(text(
+            "ALTER TABLE room_recordings ADD COLUMN IF NOT EXISTS paused_seconds INTEGER NOT NULL DEFAULT 0"
+        ))
         # Владельцы ресурса из окружения сервера.
         names = [n.strip().lower() for n in settings.SUPERUSER_BOOTSTRAP.split(",") if n.strip()]
         if names:

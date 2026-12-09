@@ -72,6 +72,8 @@ type capture struct {
 	errors []string
 	seen   map[string]bool
 	active map[string]*trackWriter
+	// Запись на паузе: звук никого не сохраняется, пока её не продолжат.
+	paused bool
 }
 
 func newCapture(dir string, started time.Time) *capture {
@@ -104,6 +106,30 @@ func (c *capture) event(kind string, participant *lksdk.RemoteParticipant, publi
 		c.seen[event.ParticipantID] = true
 	}
 	c.events = append(c.events, event)
+}
+
+// setPaused ставит запись на паузу или продолжает её: на паузе пакеты всех дорожек отбрасываются,
+// после продолжения начинается новый фрагмент, привязанный ко времени прихода пакета.
+func (c *capture) setPaused(paused bool) {
+	c.mu.Lock()
+	if c.closed || c.paused == paused {
+		c.mu.Unlock()
+		return
+	}
+	c.paused = paused
+	writers := make([]*trackWriter, 0, len(c.active))
+	for _, writer := range c.active {
+		writers = append(writers, writer)
+	}
+	c.mu.Unlock()
+	for _, writer := range writers {
+		writer.setPaused(paused)
+	}
+	if paused {
+		c.event("recording_paused", nil, nil)
+	} else {
+		c.event("recording_resumed", nil, nil)
+	}
 }
 
 func (c *capture) failure(err error) {
@@ -140,7 +166,7 @@ func (c *capture) startTrack(remote *webrtc.TrackRemote, pub *lksdk.RemoteTrackP
 	c.nextTrack++
 	writer := &trackWriter{
 		dir: c.dir, started: c.started, ordinal: c.nextTrack,
-		muted: pub.IsMuted(),
+		muted: pub.IsMuted(), paused: c.paused,
 		info: track{
 			UserID: participant.Identity(), DisplayName: participant.Name(), ParticipantID: participant.SID(),
 			TrackID: pub.SID(), Channels: codec.Channels, Segments: []segment{},
@@ -276,8 +302,11 @@ type recordedSegment struct {
 type packetArrival struct {
 	sequence uint16
 	at       time.Time
-	muted    bool
-	epoch    uint32
+	// muted — микрофон выключен или запись на паузе: пакет не сохраняется.
+	muted bool
+	epoch uint32
+	// Почему началась эпоха: микрофон включили или запись продолжили.
+	resumed string
 }
 
 type trackWriter struct {
@@ -296,24 +325,35 @@ type trackWriter struct {
 	mu      sync.Mutex
 	reports []senderReport
 	muted   bool
+	paused  bool
 	epoch   uint32
+	resumed string
+}
+
+// silence меняет состояние «не сохранять»; когда звук снова сохраняется, начинается новая эпоха.
+func (w *trackWriter) silence(change func(), reason string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	before := w.muted || w.paused
+	change()
+	if before && !(w.muted || w.paused) {
+		w.epoch++
+		w.resumed = reason
+	}
 }
 
 func (w *trackWriter) setMuted(muted bool) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.muted != muted {
-		w.muted = muted
-		if !muted {
-			w.epoch++
-		}
-	}
+	w.silence(func() { w.muted = muted }, "microphone_resumed")
+}
+
+func (w *trackWriter) setPaused(paused bool) {
+	w.silence(func() { w.paused = paused }, "recording_resumed")
 }
 
 func (w *trackWriter) received(sequence uint16) packetArrival {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return packetArrival{sequence: sequence, at: time.Now(), muted: w.muted, epoch: w.epoch}
+	return packetArrival{sequence: sequence, at: time.Now(), muted: w.muted || w.paused, epoch: w.epoch, resumed: w.resumed}
 }
 
 func (w *trackWriter) addReport(report senderReport) {
@@ -384,7 +424,10 @@ func (w *trackWriter) write(packet *rtp.Packet, arrival packetArrival) error {
 		if newEpoch || delta < -tolerance || delta > tolerance {
 			boundary := "rtp_gap"
 			if newEpoch {
-				boundary = "microphone_resumed"
+				boundary = arrival.resumed
+				if boundary == "" {
+					boundary = "microphone_resumed"
+				}
 			}
 			if err := w.seal(); err != nil {
 				return err

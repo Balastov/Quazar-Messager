@@ -54,6 +54,9 @@ class RoomRecording(Base):
     )
     # Включилась сама по брони «Записывать встречу» (app/core/auto_record.py); пусто — вручную.
     booking_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    # Запись на паузе с этого момента (пусто — пишется); сколько секунд стояла на паузе раньше.
+    paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paused_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
 
 class RecordingTracks(Base):

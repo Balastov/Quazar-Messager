@@ -8,7 +8,7 @@ import { useDoorsStore } from "../../store/doors";
 import { canShareScreen, useVoiceStore, type VoicePeer } from "../../store/voice";
 import UserAvatar from "../UserAvatar";
 import ProfileLink from "../profile/ProfileLink";
-import { IconBack, IconGear, IconPlanet, IconStarCamera, IconStarCameraOff, IconStarMic, IconStarMicOff, IconNoiseFilter, IconScreenShare, IconScreenStop, IconStarAudioSettings, IconStarHeadphones, IconStarHeadphonesOff, IconStarInvite, IconStarVolume } from "../icons";
+import { IconBack, IconGear, IconPlanet, IconStarCamera, IconStarCameraOff, IconStarMic, IconStarMicOff, IconNoiseFilter, IconScreenShare, IconScreenStop, IconStarAudioSettings, IconStarHeadphones, IconStarHeadphonesOff, IconStarInvite, IconStarVolume, IconPlayerPause, IconPlayerPlay } from "../icons";
 import { ActiveTime, activeSince } from "./ActiveTime";
 import Dialog from "./Dialog";
 import AudioDevices from "../AudioDevices";
@@ -163,7 +163,9 @@ export default function PlanetView({ detail, channel, onBack, onEdit }: Props) {
                 ? "🔒 по приглашениям · "
                 : `${nouns.one} · `}
           {listenOnly ? "🎧 только слушать · " : ""}
-          {presence.some((p) => p.recording) ? "🔴 идёт запись · " : ""}
+          {presence.some((p) => p.recording)
+            ? presence.some((p) => p.recording && p.recording_paused_at) ? "⏸ запись на паузе · " : "🔴 идёт запись · "
+            : ""}
           {room ? `${room} · ` : ""}
           {presence.length} из {capacity}
           {activeSince(detail, channel.id) && (
@@ -584,6 +586,8 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
   const [recordDialogOpen, setRecordDialogOpen] = useState(false);
   const recorderHere = presence.find((p) => p.recording);
   const myRecordingHere = recording.active?.channelId === channel.id;
+  // Моя запись — сразу по нажатию, чужая — как показывает сервер.
+  const recordingPaused = myRecordingHere ? !!recording.active?.paused : !!recorderHere?.recording_paused_at;
   const canRecord =
     detail.kind === "work" &&
     hasRoomChat(channel) &&
@@ -609,13 +613,18 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
     <>
       <div className={s.voiceControls} role="toolbar" aria-label="Управление разговором">
         {(recorderHere || myRecordingHere) && (
-          <div className={s.recordingBadge} role="status">
-            <span className={s.recordingDot} aria-hidden />
-            Идёт запись{recorderHere ? ` · ${recorderHere.user_id === myId ? "вы" : presenceName(detail, recorderHere)}` : ""}
+          <div className={recordingPaused ? `${s.recordingBadge} ${s.recordingBadgePaused}` : s.recordingBadge} role="status">
+            <span className={recordingPaused ? s.recordingPausedMark : s.recordingDot} aria-hidden />
+            {recordingPaused ? "Запись на паузе" : "Идёт запись"}
+            {recorderHere ? ` · ${recorderHere.user_id === myId ? "вы" : presenceName(detail, recorderHere)}` : ""}
             {(recorderHere?.recording_since || myRecordingHere) && (
               <>
                 {" · "}
-                <RecordingClock since={recorderHere?.recording_since ?? recording.active!.startedAt} />
+                <RecordingClock
+                  since={recorderHere?.recording_since ?? recording.active!.startedAt}
+                  pausedAt={recorderHere?.recording_paused_at}
+                  pausedMs={recorderHere?.recording_paused_ms}
+                />
               </>
             )}
           </div>
@@ -727,6 +736,17 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
         {recorderHere && !myRecordingHere && recorderHere.user_id !== myId && !visitor &&
           roleRank(detail.my_role) >= roleRank("moderator") && (
             <ControlButton
+              icon={recordingPaused ? <IconPlayerPlay /> : <IconPlayerPause />}
+              pressed={recordingPaused}
+              label={recordingPaused
+                ? `Продолжить запись — её ведёт ${presenceName(detail, recorderHere)}`
+                : `Поставить на паузу запись, которую ведёт ${presenceName(detail, recorderHere)}`}
+              onClick={() => void recording.pauseInRoom(detail.id, channel.id, !recordingPaused)}
+            />
+          )}
+        {recorderHere && !myRecordingHere && recorderHere.user_id !== myId && !visitor &&
+          roleRank(detail.my_role) >= roleRank("moderator") && (
+            <ControlButton
               icon={<span aria-hidden>⏹</span>}
               tone="off"
               label={`Остановить запись — её ведёт ${presenceName(detail, recorderHere)}`}
@@ -738,6 +758,17 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
               }}
             />
           )}
+        {myRecordingHere && (
+          <ControlButton
+            icon={recordingPaused ? <IconPlayerPlay /> : <IconPlayerPause />}
+            pressed={recordingPaused}
+            label={recordingPaused
+              ? "Продолжить запись"
+              : "Поставить запись на паузу — пока она на паузе, ничего не записывается"}
+            disabled={recording.stopping}
+            onClick={() => void recording.setPaused(!recordingPaused)}
+          />
+        )}
         {myRecordingHere ? (
           <ControlButton
             icon={<span aria-hidden>⏹</span>}
@@ -793,6 +824,7 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
             <li>Записывается звук всех участников и показ экрана, отдельно — только звук.</li>
             <li>Если включена расшифровка по участникам, сервер также сохранит отдельные дорожки микрофонов.</li>
             <li>Пишет ваш браузер: не закрывайте вкладку, пока идёт запись.</li>
+            <li>Запись можно поставить на паузу ⏸ — на паузе ничего не записывается.</li>
             <li>Запись появится в чате комнаты, её увидят те, кто может войти в комнату. Хранится 90 дней.</li>
           </ul>
           <div className={s.dialogActions}>

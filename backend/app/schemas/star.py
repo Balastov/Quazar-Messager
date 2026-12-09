@@ -332,6 +332,9 @@ class VoiceParticipantOut(BaseModel):
     # Ведёт запись встречи — все в комнате видят «Идёт запись» и сколько она уже идёт.
     recording: bool = False
     recording_since: datetime | None = None
+    # Запись на паузе с этого момента; сколько миллисекунд стояла на паузе раньше.
+    recording_paused_at: datetime | None = None
+    recording_paused_ms: int = 0
     # Включил камеру; camera_blocked — модератор выключил её и пока не разрешает.
     camera: bool = False
     camera_blocked: bool = False

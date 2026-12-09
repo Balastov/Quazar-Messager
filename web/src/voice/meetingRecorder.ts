@@ -134,6 +134,18 @@ export class ChunkUploader {
     return this.queue.length;
   }
 
+  /** Спросить сервер, идёт ли ещё запись, без нового куска (на паузе кусков нет): пустой кусок с
+   * очередным номером. Остановили — очередь «умирает» и сообщает причину. */
+  async probe(kind: RecordingKind = "audio"): Promise<void> {
+    if (this.dead || this.queue.length || this.pumping) return;
+    try {
+      await this.send(kind, this.next[kind], new Blob([]));
+    } catch (err) {
+      const reason = refusal(err);
+      if (reason) this.die(reason);
+    }
+  }
+
   /** Дождаться, пока всё уйдёт (или очередь сдастся через timeoutMs). */
   async drain(timeoutMs = DRAIN_MS): Promise<void> {
     this.giveUpAt = this.now() + timeoutMs;
@@ -283,10 +295,32 @@ export class MeetingRecorder {
     return this.stopping;
   }
 
-  /** Отдать накопленное сейчас, не дожидаясь 10 секунд: так быстрее узнаём, что запись остановили. */
+  /** Отдать накопленное сейчас, не дожидаясь 10 секунд: так быстрее узнаём, что запись остановили.
+   * На паузе кусков нет — спрашиваем сервер пустым куском. */
   ping(): void {
+    if (this.paused) {
+      void this.uploader.probe();
+      return;
+    }
     for (const recorder of this.recorders) {
       if (recorder.state === "recording") recorder.requestData();
+    }
+  }
+
+  /** На паузе ни видео, ни звук не пишутся; после продолжения файл идёт дальше без пропуска. */
+  get paused(): boolean {
+    return this.recorders.some((recorder) => recorder.state === "paused");
+  }
+
+  setPaused(paused: boolean): void {
+    if (this.stopping) return;
+    for (const recorder of this.recorders) {
+      if (paused && recorder.state === "recording") {
+        recorder.requestData(); // то, что сказали до паузы, — сразу на сервер
+        recorder.pause();
+      } else if (!paused && recorder.state === "paused") {
+        recorder.resume();
+      }
     }
   }
 

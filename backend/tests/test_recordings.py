@@ -267,3 +267,70 @@ class RecordingsTest(StarsTestBase):
         self.assertEqual((await self.client.post(url, headers=self.bearer("mod"))).status_code, 204)
         late = await self.chunk(rec_id, "audio", 1, b"b")
         self.assertEqual(late.json()["detail"], "Запись уже остановлена")
+
+    async def pause(self, user, action="pause"):
+        return await self.client.post(f"/stars/{self.star.id}/planets/{self.room.id}/recording/{action}",
+                                      headers=self.bearer(user))
+
+    def presence_of(self, user):
+        return next(p for p in voice.presence(self.room.id) if p["user_id"] == self.uid(user))
+
+    async def test_the_recording_is_paused_and_resumed_by_its_author_or_a_moderator(self):
+        self.assertEqual((await self.pause("mod")).status_code, 404)  # записи нет
+        await self.enter("bob")  # главный в комнате
+        await self.enter("alice")
+        rec_id = (await self.start("bob")).json()["id"]
+        t0 = datetime.now(timezone.utc)
+        clock = mock.patch.object(recordings, "_now", lambda: t0)
+        clock.start()
+        self.addCleanup(clock.stop)
+        # Просто участник чужую запись на паузу не ставит.
+        self.assertEqual((await self.pause("alice")).status_code, 403)
+        self.assertEqual((await self.pause("bob")).status_code, 204)
+        mine = self.presence_of("bob")
+        self.assertTrue(mine["recording"])
+        self.assertEqual(datetime.fromisoformat(mine["recording_paused_at"]), t0)
+        self.assertEqual(mine["recording_paused_ms"], 0)
+        # Гости по ссылке тоже видят паузу.
+        self.assertTrue(json.loads(self.lk.metadata[voice.room_name(self.room.id)])["recording_paused"])
+        self.assertTrue(any(e["type"] == "star_voice" and any(p.get("recording_paused_at") for p in e["participants"])
+                            for _, e in self.events))
+        # Повторное нажатие ничего не ломает; куски, отданные при паузе, принимаются.
+        self.assertEqual((await self.pause("bob")).status_code, 204)
+        self.assertEqual((await self.chunk(rec_id, "video", 0, b"vid", user="bob")).status_code, 204)
+        # Модератор продолжает чужую запись через 90 секунд.
+        clock.stop()
+        clock = mock.patch.object(recordings, "_now", lambda: t0 + timedelta(seconds=90))
+        clock.start()
+        self.assertEqual((await self.pause("mod", "resume")).status_code, 204)
+        mine = self.presence_of("bob")
+        self.assertIsNone(mine["recording_paused_at"])
+        self.assertEqual(mine["recording_paused_ms"], 90_000)
+        self.assertNotIn("recording_paused", json.loads(self.lk.metadata[voice.room_name(self.room.id)]))
+        # Ещё одна пауза — и запись останавливают, не снимая с паузы: пауза тоже засчитана.
+        await self.pause("mod")
+        clock.stop()
+        clock = mock.patch.object(recordings, "_now", lambda: t0 + timedelta(seconds=120))
+        clock.start()
+        self.assertEqual((await self.stop(rec_id, user="bob")).status_code, 204)
+        async with self.Session() as db:
+            rec = await db.get(RoomRecording, rec_id)
+            self.assertEqual((rec.status, rec.paused_at, rec.paused_seconds), ("finished", None, 120))
+        self.assertEqual((await self.pause("bob", "resume")).status_code, 404)
+
+    async def test_the_pause_comes_back_after_a_backend_restart(self):
+        await self.enter("mod")
+        rec_id = (await self.start("mod")).json()["id"]
+        await self.pause("mod")
+        await self.chunk(rec_id, "audio", 0, b"a")
+        # Перезапуск: присутствие собирается заново, флаги записи пропали.
+        participant = next(p for p in voice.participants(self.room.id) if p.user_id == self.uid("mod"))
+        participant.recording, participant.recording_since, participant.recording_paused_at = False, None, None
+        async with self.Session() as db:
+            await recordings.sweep(db)
+            rec = await db.get(RoomRecording, rec_id)
+        mine = self.presence_of("mod")
+        self.assertTrue(mine["recording"])
+        self.assertEqual(datetime.fromisoformat(mine["recording_paused_at"]), rec.paused_at)
+        # И время записи — с её настоящего начала, а не с перезапуска.
+        self.assertEqual(datetime.fromisoformat(mine["recording_since"]), rec.started_at)

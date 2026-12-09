@@ -75,6 +75,9 @@ class VoiceParticipant:
     recording: bool = False
     # С какого момента идёт запись: все видят, сколько она уже длится.
     recording_since: datetime | None = None
+    # Запись на паузе с этого момента; сколько миллисекунд она стояла на паузе раньше (время записи без пауз).
+    recording_paused_at: datetime | None = None
+    recording_paused_ms: int = 0
     # Имя гостя по ссылке (у участников Звезды имя берут из списка участников).
     guest_name: str | None = None
     # Имя в Звезде и фото из токена: по ним посетителя по ссылке видят участники, а он — их.
@@ -93,6 +96,8 @@ class VoiceParticipant:
             "camera_blocked": self.camera_blocked,
             "recording": self.recording,
             "recording_since": self.recording_since.isoformat() if self.recording_since else None,
+            "recording_paused_at": self.recording_paused_at.isoformat() if self.recording_paused_at else None,
+            "recording_paused_ms": self.recording_paused_ms,
             "guest_name": self.guest_name,
             "name": self.name,
             "avatar_url": self.avatar_url,
@@ -404,9 +409,27 @@ async def set_recording(star_id: str, channel_id: str, user_id: str, on: bool) -
         return False
     participant.recording = on
     participant.recording_since = datetime.now(timezone.utc) if on else None
+    participant.recording_paused_at, participant.recording_paused_ms = None, 0
     await broadcast(star_id, channel_id)
     await _remember_start(channel_id)
     return True
+
+
+async def set_recording_pause(star_id: str, channel_id: str, user_id: str, since: datetime | None,
+                              paused_at: datetime | None, paused_ms: int) -> None:
+    """Запись этого человека на паузе (paused_at) или снова пишется: все в комнате видят «Запись на паузе»,
+    а время записи не идёт. since — начало записи (после перезапуска бэкенда — из базы)."""
+    participant = _participant(channel_id, user_id)
+    if not participant or not participant.recording:
+        return
+    before = (participant.recording_since, participant.recording_paused_at, participant.recording_paused_ms)
+    if since is not None:
+        participant.recording_since = since
+    participant.recording_paused_at, participant.recording_paused_ms = paused_at, paused_ms
+    if (participant.recording_since, paused_at, paused_ms) == before:
+        return
+    await broadcast(star_id, channel_id)
+    await _remember_start(channel_id)
 
 
 def cameras(channel_id: str) -> list[VoiceParticipant]:
@@ -667,6 +690,11 @@ async def _remember_start(channel_id: str) -> None:
         meta["recording_by"] = recorder.user_id
         if recorder.recording_since:
             meta["recording_since"] = recorder.recording_since.isoformat()
+        if recorder.recording_paused_at:
+            meta["recording_paused"] = True
+            meta["recording_paused_at"] = recorder.recording_paused_at.isoformat()
+        if recorder.recording_paused_ms:
+            meta["recording_paused_ms"] = recorder.recording_paused_ms
     try:
         await livekit.room_service.update_room_metadata(room_name(channel_id), json.dumps(meta))
     except livekit.LiveKitError as exc:

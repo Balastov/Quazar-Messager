@@ -6,7 +6,7 @@
  * и в других программах.
  */
 import { create } from "zustand";
-import type { StarDetail } from "../api/stars";
+import type { StarDetail, VoicePresence } from "../api/stars";
 import { presenceName } from "../components/constellation/rules";
 import { useAuthStore } from "../store/auth";
 import { useDoorsStore, type Invite, type MyKnock } from "../store/doors";
@@ -224,12 +224,22 @@ export function overlaySnapshot(
     reconnecting: voice.status === "reconnecting",
     peers: shown.map(row),
     more: candidates.length - shown.length,
-    recording: recorder && detail
-      ? { by: recorder.user_id === myId ? "вы" : presenceName(detail, recorder), since: recorder.recording_since ?? null }
-      : null,
+    recording: recorder && detail ? overlayRecording(recorder, recorder.user_id === myId ? "вы" : presenceName(detail, recorder)) : null,
     focus: null,
     toasts: [],
   };
+}
+
+/** Запись для оверлея. Оверлей приложения сам считает время от since и паузу не знает: на паузе —
+ * «на паузе» без времени, а после неё начало сдвигается на время пауз. */
+export function overlayRecording(
+  recorder: Pick<VoicePresence, "recording_since" | "recording_paused_at" | "recording_paused_ms">,
+  by: string
+): { by: string; since: string | null } {
+  if (recorder.recording_paused_at) return { by: `${by} · на паузе`, since: null };
+  const since = recorder.recording_since ? Date.parse(recorder.recording_since) : NaN;
+  if (!Number.isFinite(since) || !recorder.recording_paused_ms) return { by, since: recorder.recording_since ?? null };
+  return { by, since: new Date(since + (recorder.recording_paused_ms ?? 0)).toISOString() };
 }
 
 /** Личный звонок: я и собеседник. Входящий, который ещё звонит, — не разговор, его не показываем. */

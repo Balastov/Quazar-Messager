@@ -13,7 +13,7 @@ const sockets = vi.hoisted(() => ({ handlers: [] as ((event: unknown) => void)[]
 vi.mock("../../ws/socket", () => ({ socket: { on: (h: (event: unknown) => void) => { sockets.handlers.push(h); return () => {}; },
   onStatus: () => () => {}, send: vi.fn(), isOpen: () => true } }));
 
-const { overlaySnapshot, callOverlaySnapshot, overlayHotkey, overlayFocus, overlayToasts, overlayAction, startOverlay, useOverlayPrefs, speakingOnly,
+const { overlaySnapshot, overlayRecording, callOverlaySnapshot, overlayHotkey, overlayFocus, overlayToasts, overlayAction, startOverlay, useOverlayPrefs, speakingOnly,
   OVERLAY_MAX_PEERS, SPEAKING_LINGER_MS } = await import("../overlay");
 const { useDoorsStore } = await import("../../store/doors");
 const { emptyRoom } = await import("../../store/roomActivities");
@@ -72,6 +72,15 @@ describe("запись и личный звонок", () => {
     expect(overlaySnapshot(voice, detail, PREFS)?.recording).toBeNull();
     expect(overlaySnapshot(voice, withVoice, PREFS, "me")?.recording).toEqual({ by: "Боб", since: "2026-11-26T10:00:00Z" });
     expect(overlaySnapshot(voice, withVoice, PREFS, "bob")?.recording).toEqual({ by: "вы", since: "2026-11-26T10:00:00Z" });
+  });
+
+  it("запись на паузе: «на паузе» без времени, после паузы время без неё", () => {
+    // Оверлей уже выпущенного приложения сам считает время от since и о паузе не знает.
+    const rec = { recording_since: "2026-11-26T10:00:00Z", recording_paused_ms: 0 };
+    expect(overlayRecording({ ...rec, recording_paused_at: "2026-11-26T10:05:00Z" }, "Боб"))
+      .toEqual({ by: "Боб · на паузе", since: null });
+    expect(overlayRecording({ ...rec, recording_paused_ms: 90_000 }, "вы"))
+      .toEqual({ by: "вы", since: "2026-11-26T10:01:30.000Z" });
   });
 
   it("звонок: «Вызов», потом «Звонок» с собеседником; входящий, который ещё звонит, — нет", () => {

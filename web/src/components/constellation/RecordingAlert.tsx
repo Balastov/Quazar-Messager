@@ -8,10 +8,16 @@ import Dialog from "./Dialog";
 import { presenceName } from "./rules";
 import s from "./Constellation.module.css";
 
-/** Сколько идёт запись: «0:07», «12:34», «1:02:03». */
-export function recordingElapsed(since: string | number, now = Date.now()): string {
+/** Сколько идёт запись: «0:07», «12:34», «1:02:03». На паузе время стоит, прошлые паузы не считаются. */
+export function recordingElapsed(
+  since: string | number,
+  now = Date.now(),
+  pause: { pausedAt?: string | number | null; pausedMs?: number } = {}
+): string {
   const start = typeof since === "number" ? since : Date.parse(since);
-  const total = Number.isFinite(start) ? Math.max(0, Math.floor((now - start) / 1000)) : 0;
+  const pausedAt = pause.pausedAt == null ? NaN : typeof pause.pausedAt === "number" ? pause.pausedAt : Date.parse(pause.pausedAt);
+  const end = Number.isFinite(pausedAt) ? Math.min(now, pausedAt) : now;
+  const total = Number.isFinite(start) ? Math.max(0, Math.floor((end - start - (pause.pausedMs ?? 0)) / 1000)) : 0;
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const seconds = String(total % 60).padStart(2, "0");
@@ -19,13 +25,23 @@ export function recordingElapsed(since: string | number, now = Date.now()): stri
 }
 
 /** Время записи, обновляется раз в секунду (перерисовывается только оно). */
-export function RecordingClock({ since }: { since: string | number }) {
+export function RecordingClock({
+  since,
+  pausedAt,
+  pausedMs,
+}: {
+  since: string | number;
+  /** Запись на паузе с этого момента — время стоит. */
+  pausedAt?: string | number | null;
+  /** Сколько запись стояла на паузе раньше. */
+  pausedMs?: number;
+}) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  return <span className={s.recordingClock}>{recordingElapsed(since, now)}</span>;
+  return <span className={s.recordingClock}>{recordingElapsed(since, now, { pausedAt, pausedMs })}</span>;
 }
 
 // «Больше не показывать» — по комнатам: в этой комнате окно больше не появится, в других — да.

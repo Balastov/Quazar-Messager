@@ -143,8 +143,26 @@ describe("гость по ссылке", () => {
   it("читает из метаданных комнаты, кто записывает и с какого времени", () => {
     expect(roomRecording(JSON.stringify({ active_since: "x" }))).toBeNull();
     expect(roomRecording(JSON.stringify({ recording: true, recording_by: "bob", recording_since: "2026-11-26T10:00:00Z" })))
-      .toEqual({ by: "bob", since: "2026-11-26T10:00:00Z" });
-    expect(roomRecording(JSON.stringify({ recording: true }))).toEqual({ by: null, since: null });
+      .toEqual({ by: "bob", since: "2026-11-26T10:00:00Z", pausedAt: null, pausedMs: 0 });
+    expect(roomRecording(JSON.stringify({ recording: true }))).toEqual({ by: null, since: null, pausedAt: null, pausedMs: 0 });
     expect(roomRecording("{oops")).toBeNull();
+    // Запись на паузе: гость видит паузу и время без пауз.
+    expect(roomRecording(JSON.stringify({
+      recording: true, recording_since: "2026-11-26T10:00:00Z", recording_paused: true,
+      recording_paused_at: "2026-11-26T10:05:00Z", recording_paused_ms: 60_000,
+    }))).toMatchObject({ pausedAt: "2026-11-26T10:05:00Z", pausedMs: 60_000 });
+  });
+});
+
+describe("время записи с паузами", () => {
+  const since = Date.parse("2026-11-26T10:00:00Z");
+  it("на паузе стоит, а прошлые паузы не считает", () => {
+    const now = since + 10 * 60_000;
+    expect(recordingElapsed(since, now)).toBe("10:00");
+    // На паузе с 10:05 — время стоит на 5:00, сколько бы ни прошло.
+    expect(recordingElapsed(since, now, { pausedAt: since + 5 * 60_000 })).toBe("5:00");
+    // Раньше простояла на паузе 2 минуты — их не считаем.
+    expect(recordingElapsed(since, now, { pausedMs: 120_000 })).toBe("8:00");
+    expect(recordingElapsed(since, now, { pausedAt: "2026-11-26T10:07:00Z", pausedMs: 120_000 })).toBe("5:00");
   });
 });

@@ -181,6 +181,19 @@ async def _disconnect(recording_id: str) -> asyncio.subprocess.Process | None:
     return proc
 
 
+async def set_paused(recording_id: str, paused: bool) -> None:
+    """Пауза записи: рекордер перестаёт сохранять звук дорожек, после «resume» — снова пишет
+    (tools/track-recorder: строки «pause»/«resume» в stdin). Рекордера нет — ничего не делаем."""
+    proc = _captures.get(recording_id)
+    if proc is None or proc.stdin is None or proc.stdin.is_closing():
+        return
+    try:
+        proc.stdin.write(b"pause\n" if paused else b"resume\n")
+        await asyncio.wait_for(proc.stdin.drain(), 2)
+    except (OSError, TimeoutError, ConnectionError):
+        log.warning("Could not %s track capture %s", "pause" if paused else "resume", recording_id)
+
+
 async def abort_capture(recording_id: str) -> None:
     await _disconnect(recording_id)
     _limited.discard(recording_id)

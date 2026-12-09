@@ -182,9 +182,7 @@ async def stop_recording(star_id: str, rec_id: str, current_user: CurrentUser, d
     return Response(status_code=204)
 
 
-@router.post("/{star_id}/planets/{channel_id}/recording/stop", status_code=status.HTTP_204_NO_CONTENT)
-async def stop_room_recording(star_id: str, channel_id: str, current_user: CurrentUser, db: Db):
-    """Остановить запись, которая идёт в комнате (модератор — чужую: кто-то забыл про неё или пишет без спроса)."""
+async def _room_recording(db: AsyncSession, channel_id: str) -> RoomRecording:
     rec = (
         await db.execute(
             select(RoomRecording)
@@ -194,5 +192,36 @@ async def stop_room_recording(star_id: str, channel_id: str, current_user: Curre
     ).scalars().first()
     if not rec:
         raise HTTPException(status_code=404, detail="В комнате сейчас не идёт запись")
+    return rec
+
+
+async def _pause(db: AsyncSession, star_id: str, channel_id: str, user_id: str, paused: bool) -> None:
+    """Пауза: тот, кто включил запись, или модератор Звезды (и выше) — как и остановка."""
+    _, me = await _load_viewer(db, star_id, user_id)
+    rec = await _room_recording(db, channel_id)
+    if rec.star_id != star_id:
+        raise HTTPException(status_code=404, detail="В комнате сейчас не идёт запись")
+    if rec.started_by != user_id and not rules.is_staff(me.role):
+        raise _forbid("Поставить чужую запись на паузу может модератор Звезды")
+    await recordings.set_paused(db, rec, paused)
+
+
+@router.post("/{star_id}/planets/{channel_id}/recording/pause", status_code=status.HTTP_204_NO_CONTENT)
+async def pause_room_recording(star_id: str, channel_id: str, current_user: CurrentUser, db: Db):
+    """Поставить запись в комнате на паузу: пока она на паузе, ни видео, ни звук не пишутся."""
+    await _pause(db, star_id, channel_id, current_user.id, True)
+    return Response(status_code=204)
+
+
+@router.post("/{star_id}/planets/{channel_id}/recording/resume", status_code=status.HTTP_204_NO_CONTENT)
+async def resume_room_recording(star_id: str, channel_id: str, current_user: CurrentUser, db: Db):
+    await _pause(db, star_id, channel_id, current_user.id, False)
+    return Response(status_code=204)
+
+
+@router.post("/{star_id}/planets/{channel_id}/recording/stop", status_code=status.HTTP_204_NO_CONTENT)
+async def stop_room_recording(star_id: str, channel_id: str, current_user: CurrentUser, db: Db):
+    """Остановить запись, которая идёт в комнате (модератор — чужую: кто-то забыл про неё или пишет без спроса)."""
+    rec = await _room_recording(db, channel_id)
     await _stop(db, star_id, rec, current_user.id)
     return Response(status_code=204)

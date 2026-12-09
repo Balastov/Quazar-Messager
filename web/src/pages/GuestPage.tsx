@@ -71,6 +71,10 @@ const NAME_KEY = "quazar-guest-name";
 export interface GuestRecording {
   by: string | null;
   since: string | null;
+  /** На паузе с этого момента (null — пишется). */
+  pausedAt: string | null;
+  /** Сколько миллисекунд запись стояла на паузе раньше. */
+  pausedMs: number;
 }
 
 export function roomRecording(metadata: string | undefined): GuestRecording | null {
@@ -80,6 +84,8 @@ export function roomRecording(metadata: string | undefined): GuestRecording | nu
     return {
       by: typeof meta.recording_by === "string" ? meta.recording_by : null,
       since: typeof meta.recording_since === "string" ? meta.recording_since : null,
+      pausedAt: meta.recording_paused && typeof meta.recording_paused_at === "string" ? meta.recording_paused_at : null,
+      pausedMs: typeof meta.recording_paused_ms === "number" ? meta.recording_paused_ms : 0,
     };
   } catch {
     return null;
@@ -452,8 +458,8 @@ export default function GuestPage() {
 
   const controls = <div className={s.controls}>
     {recording && <div className={s.recording} role="status">
-      ● Идёт запись встречи{recorderName ? ` · ${recorderName}` : ""}
-      {recording.since && <> · <RecordingClock since={recording.since} /></>}
+      {recording.pausedAt ? "⏸ Запись встречи на паузе" : "● Идёт запись встречи"}{recorderName ? ` · ${recorderName}` : ""}
+      {recording.since && <> · <RecordingClock since={recording.since} pausedAt={recording.pausedAt} pausedMs={recording.pausedMs} /></>}
     </div>}
     {recordingAlert}
     {needsUnlock && <button type="button" className={s.primary} onClick={() => void roomRef.current?.startAudio().then(() => setNeedsUnlock(false))}>

@@ -8,6 +8,10 @@
  * (star_auto_record) — включаем сами, если я в этой комнате и браузер умеет писать. Не вышло — молчим:
  * через 15 секунд сервер попросит другого участника. Когда в моей комнате кто-то включил запись,
  * играет короткий сигнал (флаг recording в присутствии комнаты), когда запись закончилась — другой.
+ *
+ * Пауза — состояние на сервере (recording_paused_at в присутствии): поставить на паузу может включивший
+ * или модератор, браузер включившего ставит на паузу свой MediaRecorder, когда видит её в присутствии
+ * (свою паузу — сразу по нажатию). На паузу и обратно — те же сигналы, что при выключении и включении.
  */
 import { create } from "zustand";
 import { starsApi } from "../api/stars";
@@ -20,8 +24,8 @@ import { useStarsStore } from "./stars";
 import { setBeforeLeave, useVoiceStore } from "./voice";
 
 interface RecordingState {
-  /** Идущая моя запись: в какой комнате и с какого времени. */
-  active: { starId: string; channelId: string; startedAt: number } | null;
+  /** Идущая моя запись: в какой комнате, с какого времени и не на паузе ли. */
+  active: { starId: string; channelId: string; startedAt: number; paused: boolean } | null;
   starting: boolean;
   stopping: boolean;
   /** Что сказать: не получилось начать или запись остановилась сама. */
@@ -32,6 +36,10 @@ interface RecordingState {
   stop: (leaving?: boolean) => Promise<void>;
   /** Модератор останавливает чужую запись в комнате. */
   stopInRoom: (starId: string, channelId: string) => Promise<void>;
+  /** Поставить мою запись на паузу или продолжить. */
+  setPaused: (paused: boolean) => Promise<void>;
+  /** Модератор ставит чужую запись в комнате на паузу или продолжает её. */
+  pauseInRoom: (starId: string, channelId: string, paused: boolean) => Promise<void>;
   clearNotice: () => void;
 }
 
@@ -68,7 +76,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
       recorder = next;
       setBeforeLeave(() => get().stop(true));
       set({
-        active: { starId, channelId, startedAt: next.startedAt },
+        active: { starId, channelId, startedAt: next.startedAt, paused: false },
         // Включилась без нажатия — объясняем, откуда запись и что её ведёт моё приложение.
         notice: bookingId ? "Запись включилась сама — так задано в брони встречи. Её ведёт ваше приложение: " +
           "если выйдете, запись продолжит другой участник." : null,
@@ -101,6 +109,33 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
       await starsApi.stopRoomRecording(starId, channelId);
     } catch (err) {
       set({ notice: apiError(err, "Не получилось остановить запись") });
+    }
+  },
+
+  setPaused: async (paused) => {
+    const current = recorder;
+    const active = get().active;
+    if (!current || !active || active.paused === paused) return;
+    // Сразу у себя: «поставил на паузу» не должно записать ещё полсекунды разговора.
+    current.setPaused(paused);
+    set({ active: { ...active, paused }, notice: null });
+    try {
+      await starsApi.pauseRoomRecording(active.starId, active.channelId, paused);
+    } catch (err) {
+      if (recorder !== current) return;
+      current.setPaused(!paused);
+      const now = get().active;
+      if (now) set({ active: { ...now, paused: !paused } });
+      set({ notice: apiError(err, paused ? "Не получилось поставить запись на паузу" : "Не получилось продолжить запись") });
+    }
+  },
+
+  pauseInRoom: async (starId, channelId, paused) => {
+    set({ notice: null });
+    try {
+      await starsApi.pauseRoomRecording(starId, channelId, paused);
+    } catch (err) {
+      set({ notice: apiError(err, paused ? "Не получилось поставить запись на паузу" : "Не получилось продолжить запись") });
     }
   },
 
@@ -149,13 +184,14 @@ if (typeof window !== "undefined") {
 
 /** Кто ведёт запись в моей комнате (ключ «комната:человек»), чтобы сигнал звучал один раз. */
 let heardRecording: string | null = null;
+let heardPaused = false;
 
-function recordingInMyRoom(): string | null {
+function recordingInMyRoom(): { key: string; paused: boolean } | null {
   const voice = useVoiceStore.getState();
   if (voice.status !== "connected" || !voice.starId || !voice.channelId) return null;
   const presence = useStarsStore.getState().details[voice.starId]?.voice?.[voice.channelId] ?? [];
-  const who = presence.find((p) => p.recording)?.user_id;
-  return who ? `${voice.channelId}:${who}` : null;
+  const recorder = presence.find((p) => p.recording);
+  return recorder ? { key: `${voice.channelId}:${recorder.user_id}`, paused: !!recorder.recording_paused_at } : null;
 }
 
 /** Я всё ещё в той комнате, где шла запись (а не вышел из неё сам). */
@@ -165,16 +201,22 @@ function stillIn(key: string): boolean {
 }
 
 function checkRecordingSound() {
-  const key = recordingInMyRoom();
+  const now = recordingInMyRoom();
+  const key = now?.key ?? null;
   if (key && key !== heardRecording) void playStarSound("recordOn");
   else if (!key && heardRecording && stillIn(heardRecording)) void playStarSound("recordOff");
+  // Ту же запись поставили на паузу или продолжили.
+  else if (key && now!.paused !== heardPaused) void playStarSound(now!.paused ? "recordOff" : "recordOn");
   heardRecording = key;
+  heardPaused = !!now?.paused;
 }
 
 useStarsStore.subscribe(checkRecordingSound);
 
 /** Сервер уже показывал «Идёт запись» у меня — значит, пропажа флага значит, что запись остановили. */
 let sawMyFlag = false;
+/** Пауза моей записи, какой её последний раз показывал сервер: следуем только за её сменой. */
+let serverPaused: boolean | null = null;
 
 // Модератор остановил мою запись: флаг пропал из присутствия. Сразу отдаём кусок — сервер
 // ответит, что запись остановлена, и она закончится у меня тоже (не ждём 10 секунд). Если флаг
@@ -184,12 +226,21 @@ function watchMyFlag() {
   const myId = useAuthStore.getState().user?.id;
   if (!recorder || !active || !myId) {
     sawMyFlag = false;
+    serverPaused = null;
     return;
   }
   const presence = useStarsStore.getState().details[active.starId]?.voice?.[active.channelId];
   const mine = presence?.find((p) => p.user_id === myId);
-  if (mine?.recording) sawMyFlag = true;
-  else if (sawMyFlag && mine) {
+  if (mine?.recording) {
+    sawMyFlag = true;
+    // Паузу поставил или снял модератор (или я — с другой вкладки): делаем так же.
+    const paused = !!mine.recording_paused_at;
+    if (serverPaused !== null && paused !== serverPaused && paused !== active.paused) {
+      recorder.setPaused(paused);
+      useRecordingStore.setState({ active: { ...active, paused } });
+    }
+    serverPaused = paused;
+  } else if (sawMyFlag && mine) {
     sawMyFlag = false;
     recorder.ping();
   }

@@ -108,13 +108,24 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         </button>
       </div>
       {recorder && (
-        <span className={s.voiceBarRecording} role="status" title={`Идёт запись — записывает ${recorderName}`}>
-          <span className={s.recordingDot} aria-hidden />
+        <span
+          className={s.voiceBarRecording}
+          role="status"
+          title={recorder.recording_paused_at ? `Запись на паузе — её ведёт ${recorderName}` : `Идёт запись — записывает ${recorderName}`}
+        >
+          <span className={recorder.recording_paused_at ? s.recordingPausedMark : s.recordingDot} aria-hidden />
           {/* Сжимается только имя: точка и время записи видны всегда. */}
-          <span className={s.voiceBarRecordingWho}>Идёт запись · {recorderName}</span>
+          <span className={s.voiceBarRecordingWho}>
+            {recorder.recording_paused_at ? "Запись на паузе" : "Идёт запись"} · {recorderName}
+          </span>
           {recorder.recording_since && (
             <span className={s.voiceBarRecordingTime}>
-              {" · "}<RecordingClock since={recorder.recording_since} />
+              {" · "}
+              <RecordingClock
+                since={recorder.recording_since}
+                pausedAt={recorder.recording_paused_at}
+                pausedMs={recorder.recording_paused_ms}
+              />
             </span>
           )}
         </span>

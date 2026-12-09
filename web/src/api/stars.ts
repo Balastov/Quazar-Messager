@@ -572,6 +572,10 @@ export interface VoicePresence {
   recording?: boolean;
   /** С какого момента идёт запись — все видят, сколько она уже длится. */
   recording_since?: string | null;
+  /** Запись на паузе с этого момента (null — пишется). */
+  recording_paused_at?: string | null;
+  /** Сколько миллисекунд запись стояла на паузе раньше: время записи идёт без пауз. */
+  recording_paused_ms?: number;
   /** Главный в комнате «По приглашениям». */
   is_host?: boolean;
   /** «Скрывать, кто в комнате»: здесь кто-то есть, но кто — мне не сообщают (user_id — hidden-N). */
@@ -1042,6 +1046,9 @@ export const starsApi = {
   /** Остановить запись, которая идёт в комнате (модератор — чужую). */
   stopRoomRecording: (starId: string, channelId: string) =>
     http.post(`${base(starId)}/planets/${channelId}/recording/stop`),
+  /** Поставить запись в комнате на паузу или продолжить (включивший или модератор). */
+  pauseRoomRecording: (starId: string, channelId: string, paused: boolean) =>
+    http.post(`${base(starId)}/planets/${channelId}/recording/${paused ? "pause" : "resume"}`),
   /** Размеры, длительность и обложка (JPEG; null — без неё) своего видео — до отправки сообщения. */
   setFileVideo: (starId: string, fileId: string, meta: { w: number; h: number; dur: number }, thumb: Uint8Array | null) =>
     http

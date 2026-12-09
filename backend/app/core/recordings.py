@@ -129,6 +129,37 @@ async def set_flag(star_id: str, channel_id: str, user_id: str | None, on: bool)
         await voice.set_recording(star_id, channel_id, user_id, on)
 
 
+def paused_ms(rec: RoomRecording) -> int:
+    """Сколько миллисекунд запись простояла на паузе до текущей паузы."""
+    return (rec.paused_seconds or 0) * 1000
+
+
+async def show_pause(rec: RoomRecording) -> None:
+    """Пауза — в присутствии комнаты: «Запись на паузе», время записи не идёт."""
+    if rec.started_by:
+        await voice.set_recording_pause(rec.star_id, rec.channel_id, rec.started_by, rec.started_at,
+                                        rec.paused_at, paused_ms(rec))
+
+
+async def set_paused(db: AsyncSession, rec: RoomRecording, paused: bool) -> bool:
+    """Поставить запись на паузу или продолжить. Браузер включившего видит паузу в присутствии и
+    ставит свой MediaRecorder на паузу, рекордер дорожек — по команде. False — уже так."""
+    from app.core import recording_tracks
+
+    if rec.status != "recording" or (rec.paused_at is not None) == paused:
+        return False
+    now = _now()
+    if paused:
+        rec.paused_at = now
+    else:
+        rec.paused_seconds = (rec.paused_seconds or 0) + max(0, round((now - rec.paused_at).total_seconds()))
+        rec.paused_at = None
+    await db.commit()
+    await recording_tracks.set_paused(rec.id, paused)
+    await show_pause(rec)
+    return True
+
+
 async def finish(db: AsyncSession, rec: RoomRecording, reason: str) -> None:
     """Завершить запись: файлы — в файлы Звезды, сообщение «Запись встречи» — в чат комнаты."""
     from app.api.stars import _broadcast, _messages_out
@@ -141,6 +172,9 @@ async def finish(db: AsyncSession, rec: RoomRecording, reason: str) -> None:
     await recording_tracks.stop_capture(db, rec.id)
     rec.status = "finished"
     rec.ended_at = _now()
+    if rec.paused_at is not None:
+        rec.paused_seconds = (rec.paused_seconds or 0) + max(0, round((rec.ended_at - rec.paused_at).total_seconds()))
+        rec.paused_at = None
     await db.commit()
     await set_flag(rec.star_id, rec.channel_id, rec.started_by, False)
     log.info("recording %s finished (%s)", rec.id, reason)
@@ -209,6 +243,7 @@ async def sweep(db: AsyncSession, now: datetime | None = None) -> int:
             done += 1
         elif inside(rec.channel_id, rec.started_by):
             await set_flag(rec.star_id, rec.channel_id, rec.started_by, True)
+            await show_pause(rec)
     old = (
         await db.execute(
             select(RoomRecording).where(RoomRecording.status == "finished", RoomRecording.started_at < now - RETENTION)

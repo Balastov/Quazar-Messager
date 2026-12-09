@@ -41,3 +41,18 @@ it("stays quiet about the recording when I leave the room myself", () => {
   presence(false);
   expect(play).not.toHaveBeenCalled();
 });
+
+it("sounds when the recording in my room is paused and resumed", () => {
+  presence(true);
+  play.mockClear();
+  const paused = (at: string | null) =>
+    useStarsStore.setState({
+      details: { s1: { voice: { p1: [{ user_id: "bob", joined_at: "", recording: true, recording_paused_at: at }] } } } as never,
+    });
+  paused("2026-12-09T10:00:00Z");
+  expect(play).toHaveBeenLastCalledWith("recordOff");
+  paused("2026-12-09T10:00:00Z"); // ничего не поменялось — тихо
+  paused(null);
+  expect(play).toHaveBeenLastCalledWith("recordOn");
+  expect(play).toHaveBeenCalledTimes(2);
+});

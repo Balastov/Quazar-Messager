@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,6 +90,69 @@ func TestUnmutePreservesSilenceWhenSFUSplicesRTP(t *testing.T) {
 	if len(parts) != 2 || parts[0].DurationSamples != 960 || parts[1].OffsetUS != 1_500_000 ||
 		parts[1].Boundary != "microphone_resumed" {
 		t.Fatalf("mute interval was compressed: %+v", parts)
+	}
+}
+
+func TestPauseDropsAudioAndResumesInANewSegment(t *testing.T) {
+	started := time.Unix(1_800_000_000, 0)
+	w := trackWriter{dir: t.TempDir(), started: started, ordinal: 1, info: track{Channels: 1}}
+	write := func(i int, at time.Duration) {
+		t.Helper()
+		arrival := w.received(uint16(i))
+		arrival.at = started.Add(at)
+		pkt := &rtp.Packet{Header: rtp.Header{Timestamp: uint32(i * 960)}, Payload: testOpus}
+		if err := w.write(pkt, arrival); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(0, time.Second)
+	w.setPaused(true)
+	write(1, 1020*time.Millisecond) // на паузе — не сохраняется
+	write(2, 1040*time.Millisecond)
+	// Микрофон выключили и включили на паузе — запись всё ещё на паузе.
+	w.setMuted(true)
+	w.setMuted(false)
+	write(3, 1060*time.Millisecond)
+	w.setPaused(false)
+	write(4, 5*time.Second)
+	if err := w.seal(); err != nil {
+		t.Fatal(err)
+	}
+	parts := w.finish().Segments
+	if len(parts) != 2 || parts[0].DurationSamples != 960 || parts[1].DurationSamples != 960 ||
+		parts[1].OffsetUS != 5_000_000 || parts[1].Boundary != "recording_resumed" {
+		t.Fatalf("pause was not cut out: %+v", parts)
+	}
+}
+
+func TestPausedCaptureStartsNewTracksPaused(t *testing.T) {
+	c := newCapture(t.TempDir(), time.Now())
+	writer := &trackWriter{}
+	c.active["TR_1"] = writer
+	c.setPaused(true)
+	c.setPaused(true)
+	if !writer.received(1).muted || len(c.events) != 1 || c.events[0].Type != "recording_paused" {
+		t.Fatalf("pause not applied: %+v", c.events)
+	}
+	c.setPaused(false)
+	if arrival := writer.received(2); arrival.muted || arrival.resumed != "recording_resumed" {
+		t.Fatalf("resume not applied: %+v", arrival)
+	}
+	if len(c.events) != 2 || c.events[1].Type != "recording_resumed" {
+		t.Fatalf("missing events: %+v", c.events)
+	}
+}
+
+func TestControlLines(t *testing.T) {
+	pauses := make(chan bool, 4)
+	readControl(strings.NewReader("pause\nnoise\nresume\n"), pauses)
+	close(pauses)
+	var got []bool
+	for paused := range pauses {
+		got = append(got, paused)
+	}
+	if len(got) != 2 || !got[0] || got[1] {
+		t.Fatalf("control lines: %v", got)
 	}
 }
 

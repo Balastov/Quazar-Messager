@@ -70,7 +70,7 @@ it("shows sections side by side on a computer and remembers the open one", async
 it("opens a section as its own screen on a phone and goes back to the list", async () => {
   phoneWidth(true);
   await act(async () => root.render(createElement(SettingsView)));
-  expect(text()).toContain("Шумоподавление, микрофон и динамики");
+  expect(text()).toContain("Шумоподавление, микрофон, динамики и горячие клавиши");
   expect(text()).not.toContain("content:");
   await act(async () => Simulate.click(section("calls")));
   expect(text()).toContain("content:Calls");

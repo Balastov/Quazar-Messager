@@ -116,6 +116,24 @@ test('Ctrl+Shift+M / Ctrl+Shift+D are global only while in a room and Quazar is 
   assert.equal(FakeWindow.created[0].calls.some(c => c[0] === 'allWorkspaces'), false);
 });
 
+test('keys chosen in the Quazar window replace Ctrl+Shift+M / Ctrl+Shift+D, typing keys are never global', () => {
+  const { overlay, keys, hotkeys } = setup({ platform: 'win32' });
+  overlay.update(room({ keys: { mic: 'F8', deafen: 'Alt+Super+`' } }));
+  assert.deepEqual([...keys.keys()].sort(), ['Alt+Super+`', 'F8']);
+  keys.get('F8')(); keys.get('Alt+Super+`')();
+  assert.deepEqual(hotkeys, ['mic', 'deafen']);
+  // Сменили клавишу — старую отпускаем сразу; «не назначено» и печатные клавиши — не ловим.
+  overlay.update(room({ keys: { mic: 'Control+num5', deafen: null } }));
+  assert.deepEqual([...keys.keys()], ['Control+num5']);
+  overlay.update(room({ keys: { mic: 'M', deafen: 'Shift+D' } }));
+  assert.equal(keys.size, 0);
+  // Чужие и кривые значения не проходят, одно сочетание — одно действие.
+  assert.deepEqual(sanitizeOverlay(room({ keys: { mic: 'Shift+Control+M', deafen: 'Control+Pause' } })).keys, { mic: null, deafen: null });
+  assert.deepEqual(sanitizeOverlay(room({ keys: { mic: 'F9', deafen: 'F9' } })).keys, { mic: 'F9', deafen: null });
+  // Старое окно Quazar клавиш не присылает — как раньше.
+  assert.deepEqual(sanitizeOverlay(room()).keys, { mic: 'Control+Shift+M', deafen: 'Control+Shift+D' });
+});
+
 test('a hotkey taken by another program does not break the overlay', () => {
   const { overlay } = setup();
   overlay.globalShortcut.register = () => { throw new Error('taken'); };

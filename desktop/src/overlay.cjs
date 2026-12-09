@@ -14,7 +14,11 @@ const MARGIN = 16;
 // всплывашка — отступы, заголовок (у сообщения — две строки), подпись, ряд кнопок; GAP — между блоками.
 const PAD = 16, HEADER = 24, REC = 22, FOCUS = 22, ROW = 28, MORE = 20, PLACE = 30;
 const TOAST_PAD = 16, TITLE = 18, INFO_TITLE = 34, SUB = 16, ACTIONS = 30, GAP = 6;
-const KEYS = { 'Control+Shift+M': 'mic', 'Control+Shift+D': 'deafen' };
+// Клавиши микрофона и звука в других программах: назначает человек в окне Quazar («Горячие клавиши»);
+// старое окно Quazar их не присылает — тогда Ctrl+Shift+M и Ctrl+Shift+D, как раньше.
+const DEFAULT_KEYS = { mic: 'Control+Shift+M', deafen: 'Control+Shift+D' };
+const ACCELERATOR_KEY = /^([A-Z0-9]|F([1-9]|1[0-9]|2[0-4])|Space|Tab|Backspace|Delete|Insert|Return|Up|Down|Left|Right|Home|End|PageUp|PageDown|PrintScreen|Scrolllock|[-=[\]\\;',./`]|num[0-9]|numadd|numsub|nummult|numdiv|numdec|MediaPlayPause|MediaNextTrack|MediaPreviousTrack|MediaStop|VolumeMute|VolumeUp|VolumeDown)$/;
+const MODIFIERS = ['Control', 'Alt', 'Shift', 'Super'];
 // Размер оверлея и непрозрачность фона панели (%), по умолчанию — как в первой версии.
 const SCALES = [0.75, 1, 1.25, 1.5];
 const OPACITY = 78;
@@ -46,6 +50,7 @@ function sanitizeOverlay(value) {
   return {
     enabled: value.enabled !== false,
     globalKeys: value.globalKeys !== false,
+    keys: hotkeys(value.keys),
     corner: custom ? 'custom' : CORNERS.includes(value.corner) ? value.corner : 'top-left',
     // Своё место (после «Переместить»): левый верхний угол оверлея от угла рабочей области монитора.
     position: custom ? { x, y } : null,
@@ -62,6 +67,32 @@ function sanitizeOverlay(value) {
     // Какой монитор (id из screen.getAllDisplays); null или исчезнувший монитор — основной.
     display: Number.isSafeInteger(value.display) ? value.display : null,
   };
+}
+
+/** «Control+Shift+M», «F8»: модификаторы по порядку, без повторов; без модификатора — только клавиши, которые не печатают. */
+function accelerator(value) {
+  if (typeof value !== 'string' || value.length > 40) return null;
+  const parts = value.split('+');
+  const key = parts.pop();
+  if (!ACCELERATOR_KEY.test(key)) return null;
+  let last = -1;
+  for (const part of parts) {
+    const at = MODIFIERS.indexOf(part);
+    if (at <= last) return null;
+    last = at;
+  }
+  // Без Ctrl/Alt/Super клавиша перестала бы печататься в других программах — такие не берём.
+  const silent = /^(F([1-9]|1[0-9]|2[0-4])|Insert|PrintScreen|Scrolllock|Media.+|Volume.+)$/.test(key);
+  if (!silent && !parts.some(part => part !== 'Shift')) return null;
+  return value;
+}
+
+/** Какие клавиши ловить: { mic, deafen } — accelerator или null (не ловить). */
+function hotkeys(value) {
+  if (!value || typeof value !== 'object') return { ...DEFAULT_KEYS };
+  const mic = accelerator(value.mic);
+  const deafen = accelerator(value.deafen);
+  return { mic, deafen: deafen === mic ? null : deafen };
 }
 
 /** Кто записывает и с какого момента (мс), чтобы оверлей сам показывал, сколько идёт запись. */
@@ -158,7 +189,9 @@ class Overlay {
     this.state = null;
     this.window = null;
     this.loaded = false;
-    this.keysOn = false;
+    this.keysOn = '';
+    // Зарегистрированные сейчас клавиши: accelerator → действие.
+    this.registered = new Map();
     this.sent = '';
     this.bounds = '';
     this.taken = '[]';
@@ -287,22 +320,29 @@ class Overlay {
     this.onMoved({ display: display.id, ...position });
   }
 
-  /** Ctrl+Shift+M и Ctrl+Shift+D в других программах — только пока я в комнате и окно Quazar не впереди. */
+  /** Клавиши микрофона и звука в других программах — только пока я в комнате и окно Quazar не впереди. */
   setKeys(on) {
-    if (on === this.keysOn) return;
-    this.keysOn = on;
+    const wanted = on && this.state ? this.state.keys : null;
+    const key = JSON.stringify(wanted);
+    if (key === this.keysOn) return;
+    this.keysOn = key;
+    for (const accelerator of this.registered.keys()) {
+      if (this.globalShortcut.isRegistered(accelerator)) this.globalShortcut.unregister(accelerator);
+    }
+    this.registered.clear();
+    // Клавиши сняли (окно Quazar впереди) — последний результат о занятых остаётся в силе.
+    if (!wanted) return;
     const taken = [];
-    for (const [accelerator, action] of Object.entries(KEYS)) {
-      if (!on) { if (this.globalShortcut.isRegistered(accelerator)) this.globalShortcut.unregister(accelerator); continue; }
+    for (const action of ['mic', 'deafen']) {
+      const accelerator = wanted[action];
+      if (!accelerator) continue;
       // Клавиши заняты другой программой — внутри Quazar они всё равно работают; окно Quazar об этом скажет.
       let ok = false;
-      try { ok = this.globalShortcut.register(accelerator, () => this.onHotkey(action)) !== false; } catch { /* занято */ }
-      if (!ok) taken.push(action);
+      try { ok = this.globalShortcut.register(accelerator, () => this.onHotkey(action)) !== false; } catch { /* занято или неизвестно */ }
+      if (ok) this.registered.set(accelerator, action); else taken.push(action);
     }
-    // Клавиши сняли (окно Quazar впереди) — последний результат остаётся в силе.
-    if (!on) return;
-    const key = JSON.stringify(taken);
-    if (key !== this.taken) { this.taken = key; this.onKeys(taken); }
+    const report = JSON.stringify(taken);
+    if (report !== this.taken) { this.taken = report; this.onKeys(taken); }
   }
 
   dispose() {
@@ -313,4 +353,4 @@ class Overlay {
   }
 }
 
-module.exports = { Overlay, sanitizeOverlay, overlayBounds, toastHeight, displayList, pickDisplay, mainInFront, CORNERS, MAX_PEERS, MAX_TOASTS, SCALES };
+module.exports = { Overlay, sanitizeOverlay, accelerator, overlayBounds, toastHeight, displayList, pickDisplay, mainInFront, CORNERS, MAX_PEERS, MAX_TOASTS, SCALES };

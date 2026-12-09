@@ -17,11 +17,11 @@ export interface DesktopBridge {
   setOverlay?(state: import("./overlay").OverlayState | null): void;
   /** Число непрочитанных на значке приложения; icon — кружок для панели задач Windows (с 2.17.0). */
   setBadge?(value: { count: number; icon: string | null }): void;
-  /** Ctrl+Shift+M / Ctrl+Shift+D нажали в другой программе (с 2.11.0). */
+  /** Клавишу микрофона или звука нажали в другой программе (с 2.11.0): «mic» / «deafen». */
   onHotkey?(callback: (action: string) => void): () => void;
   /** Мониторы для оверлея (с 2.12.0). */
   listDisplays?(): Promise<{ id: number; name: string; primary: boolean }[]>;
-  /** Какие из Ctrl+Shift+M / Ctrl+Shift+D заняты другой программой (с 2.12.0). */
+  /** Какие из клавиш («mic», «deafen») заняты другой программой (с 2.12.0). */
   onOverlayKeys?(callback: (taken: string[]) => void): () => void;
   /** «Переместить»: оверлей виден и перетаскивается, пока не нажмут «Готово» (с 2.12.0). */
   placeOverlay?(on: boolean): void;

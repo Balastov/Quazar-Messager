@@ -951,11 +951,12 @@ useCallStore.subscribe((st, prev) => {
   else if ((st.phase === "ended" || st.phase === "idle") && TALKING.includes(prev.phase)) void playCallSound("ended");
 });
 
-// Ctrl+Shift+M — микрофон и в личном звонке, как на Планете (в другой программе — через оверлей десктопа).
+// Клавиша микрофона (по умолчанию Ctrl+Shift+M) — и в личном звонке, как в комнате
+// (в другой программе — через оверлей десктопа).
 if (typeof window !== "undefined") {
   window.addEventListener("keydown", (e) => {
     const call = useCallStore.getState();
-    if (call.phase !== "active" || hotkey(e) !== "mic") return;
+    if (call.phase !== "active" || hotkey(e, useVoiceStore.getState().keys) !== "mic") return;
     e.preventDefault();
     call.toggleMute();
   });

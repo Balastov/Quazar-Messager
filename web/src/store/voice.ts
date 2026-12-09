@@ -1243,7 +1243,7 @@ if (typeof window !== "undefined") {
   window.addEventListener("keydown", (e) => {
     const voice = useVoiceStore.getState();
     if (voice.status !== "connected") return;
-    const action = hotkey(e);
+    const action = hotkey(e, voice.keys);
     if (action) {
       e.preventDefault();
       if (action === "deafen") void voice.toggleDeafen();

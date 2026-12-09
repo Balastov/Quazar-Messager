@@ -15,7 +15,7 @@ import AudioDevices from "../AudioDevices";
 import RoomActivities, { type RoomSharer } from "./RoomActivities";
 import ScreenShareDialog from "../ScreenShareDialog";
 import { Soundboard, VoiceKeysSettings } from "./VoicePanels";
-import { keyLabel } from "../../voice/keys";
+import { actionKey, comboLabel, keyLabel } from "../../voice/keys";
 import { apiError, can, canStopScreen, HIDDEN_PEOPLE_HINT, MAX_CAMERAS, outranks, passUntil, presenceAvatar, presenceName, ROOM_LABEL, roomDoor, screenLimit, splitHidden } from "./rules";
 import { placeNouns, roomWords } from "./words";
 import RoomTools from "./RoomTools";
@@ -595,14 +595,19 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
     (roleRank(detail.my_role) >= roleRank("moderator") || !!mine?.is_host) &&
     canRecordMeetings();
 
+  // Назначенные клавиши — в подсказках кнопок: «(Ctrl+Shift+D)».
+  const keyHint = (action: "mic" | "deafen") => {
+    const key = actionKey(voice.keys, action);
+    return key ? ` (${comboLabel(key)})` : "";
+  };
   // «Не слышать собеседников»: между шумоподавлением и камерой (в «Только слушать» — после значка).
   const deafenButton = (
     <ControlButton
       icon={voice.deafened ? <IconStarHeadphonesOff /> : <IconStarHeadphones />}
       tone={voice.deafened ? "off" : "default"}
       label={voice.deafened
-        ? "Вы никого не слышите — включить звук собеседников (Ctrl+Shift+D)"
-        : "Выключить звук собеседников и свой микрофон (Ctrl+Shift+D)"}
+        ? `Вы никого не слышите — включить звук собеседников${keyHint("deafen")}`
+        : `Выключить звук собеседников и свой микрофон${keyHint("deafen")}`}
       pressed={voice.deafened}
       disabled={voice.status !== "connected"}
       onClick={() => void voice.toggleDeafen()}
@@ -657,8 +662,8 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
                   : voice.micUnavailable
                     ? "Включить микрофон"
                     : voice.micOn
-                      ? "Выключить микрофон"
-                      : "Включить микрофон"
+                      ? `Выключить микрофон${keyHint("mic")}`
+                      : `Включить микрофон${keyHint("mic")}`
               }
               pressed={voice.micOn}
               disabled={voice.serverMuted || voice.status !== "connected" || voice.keys.ptt}

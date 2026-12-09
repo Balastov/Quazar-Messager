@@ -2,7 +2,7 @@
  * Оверлей поверх окон (десктоп): кто в комнате или в личном звонке и кто говорит, идёт ли запись,
  * «Орбита фокуса», а ещё всплывашки с кнопками — звонок, стук, приглашение, «Скоро встреча» —
  * когда окно Quazar не впереди. Окно рисует десктоп-приложение; отсюда уходит только снимок
- * и настройки оверлея, обратно приходят нажатые кнопки. Ctrl+Shift+M и Ctrl+Shift+D десктоп ловит
+ * и настройки оверлея, обратно приходят нажатые кнопки. Клавиши микрофона и звука десктоп ловит
  * и в других программах.
  */
 import { create } from "zustand";
@@ -22,6 +22,7 @@ import { useStarsStore } from "../store/stars";
 import { useVoiceStore, type VoicePeer } from "../store/voice";
 import { displayName } from "../utils/profile";
 import { SpeakingMonitor } from "../voice/speaking";
+import { accelerator, actionKey, type VoiceKeyPrefs } from "../voice/keys";
 import type { DesktopBridge } from "./desktop";
 import { useOverlayMessages, type OverlayMessage } from "./overlayMessages";
 
@@ -111,6 +112,23 @@ export interface OverlayState extends OverlayPrefs {
   recording: OverlayRecording | null;
   focus: OverlayFocus | null;
   toasts: OverlayToast[];
+  /**
+   * Клавиши для других программ (Electron accelerator, с 2.24.0): null — не ловить.
+   * Старые версии приложения поле не читают и ловят Ctrl+Shift+M / Ctrl+Shift+D.
+   */
+  keys?: OverlayKeys;
+}
+
+export interface OverlayKeys {
+  mic: string | null;
+  deafen: string | null;
+}
+
+/** Что ловить в других программах: «печатные» клавиши — нет; при рации клавиша микрофона не нужна. */
+export function overlayKeys(prefs: VoiceKeyPrefs): OverlayKeys {
+  const mic = prefs.ptt ? null : accelerator(actionKey(prefs, "mic"));
+  const deafen = accelerator(actionKey(prefs, "deafen"));
+  return { mic, deafen: deafen === mic ? null : deafen };
 }
 
 export const OVERLAY_MAX_PEERS = 12;
@@ -470,7 +488,7 @@ export function speakingOnly(lastSpoke: Map<string, number>, now: number, wakeAt
   };
 }
 
-/** Клавиша пришла из другой программы: то же, что Ctrl+Shift+M / Ctrl+Shift+D в окне Quazar. */
+/** Клавиша пришла из другой программы: то же, что клавиши микрофона и звука в окне Quazar. */
 export function overlayHotkey(action: unknown): void {
   const call = useCallStore.getState();
   if (call.phase === "active") {
@@ -553,7 +571,8 @@ export function startOverlay(bridge: DesktopBridge): void {
       if (messages.wakeIn !== null) wakeAt(messages.wakeIn);
     }
     // Не в комнате: оверлей нужен для всплывашек или пока его переставляют.
-    const state = base ? { ...base, toasts } : toasts.length || useOverlayPrefs.getState().placing ? { ...emptyOverlay(prefs), toasts } : null;
+    const shown = base ? { ...base, toasts } : toasts.length || useOverlayPrefs.getState().placing ? { ...emptyOverlay(prefs), toasts } : null;
+    const state = shown && { ...shown, keys: overlayKeys(useVoiceStore.getState().keys) };
     if (wake) clearTimeout(wake);
     wake = state && wakeIn < Infinity ? setTimeout(push, wakeIn + 20) : null;
     if (!state) lastSpoke.clear();

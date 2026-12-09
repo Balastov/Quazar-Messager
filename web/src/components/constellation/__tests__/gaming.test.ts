@@ -15,11 +15,12 @@ describe("voice keys", () => {
     expect(keyLabel("ShiftLeft")).toBe("Shift Left");
   });
 
-  it("recognises hotkeys only with Ctrl+Shift", () => {
-    expect(hotkey(key("KeyM", { ctrlKey: true, shiftKey: true }))).toBe("mic");
-    expect(hotkey(key("KeyD", { ctrlKey: true, shiftKey: true }))).toBe("deafen");
-    expect(hotkey(key("KeyM", { ctrlKey: true }))).toBeNull();
-    expect(hotkey(key("KeyM", { ctrlKey: true, shiftKey: true, altKey: true }))).toBeNull();
+  it("recognises the default hotkeys only with Ctrl+Shift", () => {
+    const prefs = { ptt: false, pttKey: "Backquote" };
+    expect(hotkey(key("KeyM", { ctrlKey: true, shiftKey: true }), prefs)).toBe("mic");
+    expect(hotkey(key("KeyD", { ctrlKey: true, shiftKey: true }), prefs)).toBe("deafen");
+    expect(hotkey(key("KeyM", { ctrlKey: true }), prefs)).toBeNull();
+    expect(hotkey(key("KeyM", { ctrlKey: true, shiftKey: true, altKey: true }), prefs)).toBeNull();
   });
 
   it("leaves typing alone", () => {

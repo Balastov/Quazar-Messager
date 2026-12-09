@@ -216,6 +216,8 @@ interface StarsState {
   book: (channelId: string, body: BookingRequest) => Promise<void>;
   /** Встречу серии можно отменить одну, с этой и дальше или всю серию. */
   cancelBooking: (booking: StarBooking, scope?: CancelScope) => Promise<void>;
+  /** Бронь пришла с сервера (повестку сохранили или отметили пункт) — заменить в списке. */
+  putBooking: (starId: string, booking: StarBooking) => void;
   /** Изменить бронь; у встречи серии — эту, эту и следующие или все. */
   updateBooking: (
     booking: StarBooking,
@@ -1317,7 +1319,8 @@ export const useStarsStore = create<StarsState>((set, get) => {
     },
 
     loadBookings: async (starId) => {
-      const list = await starsApi.bookings(starId);
+      // С запасом назад: повестку только что закончившейся встречи ещё отмечают (agenda.ts, MEETING_LATE_MS).
+      const list = await starsApi.bookings(starId, new Date(Date.now() - 30 * 60_000).toISOString());
       set((s) => ({ bookings: { ...s.bookings, [starId]: list } }));
     },
 
@@ -1333,6 +1336,15 @@ export const useStarsStore = create<StarsState>((set, get) => {
       if (!starId) return;
       await starsApi.updateBooking(starId, booking.id, body, scope);
       await get().loadBookings(starId);
+    },
+
+    putBooking: (starId, booking) => {
+      set((s) => ({
+        bookings: {
+          ...s.bookings,
+          [starId]: (s.bookings[starId] ?? []).map((b) => (b.id === booking.id ? booking : b)),
+        },
+      }));
     },
 
     cancelBooking: async (booking, scope = "one") => {

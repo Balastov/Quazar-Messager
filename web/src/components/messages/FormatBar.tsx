@@ -41,14 +41,18 @@ export default function FormatBar({
   onFormat,
   disabled,
   className,
+  checklist = false,
 }: {
   onFormat: (kind: FormatKind) => void;
   disabled?: boolean;
   className?: string;
+  /** Кнопка «Чек-лист» — там, где галочки рисуются (повестка встречи). */
+  checklist?: boolean;
 }) {
+  const buttons = checklist ? [...BUTTONS, { kind: "checklist" as FormatKind, label: "☑" }] : BUTTONS;
   return (
     <div className={className ? `${f.bar} ${className}` : f.bar} role="toolbar" aria-label="Форматирование">
-      {BUTTONS.map((b) => (
+      {buttons.map((b) => (
         <button
           key={b.kind}
           type="button"

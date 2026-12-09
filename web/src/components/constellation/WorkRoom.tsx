@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { IconCross, IconPencil } from "../icons";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { IconAgenda, IconCross, IconPencil } from "../icons";
 import { createPortal } from "react-dom";
 import axios from "axios";
 import {
@@ -35,6 +35,11 @@ import s from "./Constellation.module.css";
 import g from "./Gaming.module.css";
 import w from "./Work.module.css";
 import { displayName } from "../../utils/profile";
+import { AGENDA_PLACEHOLDER, AgendaDialog, AgendaText, agendaProgress } from "./AgendaView";
+import { agendaRights, meetingInRoom } from "./agenda";
+import ComposerInput, { type ComposerHandle } from "../messages/ComposerInput";
+import FormatBar from "../messages/FormatBar";
+import a from "./Agenda.module.css";
 
 const SIGN_CLASS: Partial<Record<DoorSignKind, string>> = {
   dnd: w.signDnd,
@@ -191,9 +196,11 @@ function RoomBookings({ detail, channel }: { detail: StarDetail; channel: StarCh
   const [open, setOpen] = useState(false);
   const [cancelling, setCancelling] = useState<StarBooking | null>(null);
   const [editingBooking, setEditingBooking] = useState<StarBooking | null>(null);
+  const [agendaOf, setAgendaOf] = useState<{ booking: StarBooking; edit: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const list = upcomingBookings(bookings, channel.id, now);
   const current = currentBooking(bookings, channel.id, now);
+  const meeting = meetingInRoom(bookings, channel.id, now);
   const isAdmin = detail.my_role === "owner" || detail.my_role === "admin";
   const nameOf = (id: string | null) =>
     displayName(detail.members.find((m) => m.user.id === id)?.user) ?? "бывший участник";
@@ -229,6 +236,17 @@ function RoomBookings({ detail, channel }: { detail: StarDetail; channel: StarCh
               {b.title}
               {invited ? " · вас позвали" : ""}
             </span>
+            {(b.agenda || agendaRights(detail, b, myId, now).edit) && (
+              <button
+                type="button"
+                className={`${w.bookingIcon} ${a.bookingAgenda}`}
+                aria-label={`Повестка «${b.title}»`}
+                title={b.agenda ? `Повестка${agendaProgress(b.agenda) ? ` · сделано ${agendaProgress(b.agenda)}` : ""}` : "Написать повестку"}
+                onClick={() => setAgendaOf({ booking: b, edit: !b.agenda })}
+              >
+                <IconAgenda size={16} />
+              </button>
+            )}
             {(mine || isAdmin) && (
               <>
                 <button
@@ -265,7 +283,21 @@ function RoomBookings({ detail, channel }: { detail: StarDetail; channel: StarCh
           </div>
         );
       })}</div>}
+      {meeting && (meeting.agenda || agendaRights(detail, meeting, myId, now).edit) && (
+        <MeetingAgenda detail={detail} booking={meeting} onOpen={(edit) => setAgendaOf({ booking: meeting, edit })} />
+      )}
       {error && <div className={s.error}>{error}</div>}
+      {agendaOf &&
+        createPortal(
+          <AgendaDialog
+            key={agendaOf.booking.id}
+            detail={detail}
+            booking={agendaOf.booking}
+            startEditing={agendaOf.edit}
+            onClose={() => setAgendaOf(null)}
+          />,
+          document.body
+        )}
       {open && createPortal(<BookingDialog detail={detail} channel={channel} onClose={() => setOpen(false)} />, document.body)}
       {editingBooking &&
         createPortal(
@@ -280,6 +312,40 @@ function RoomBookings({ detail, channel }: { detail: StarDetail; channel: StarCh
         )}
       {cancelling &&
         createPortal(<CancelSeriesDialog booking={cancelling} onClose={() => setCancelling(null)} />, document.body)}
+    </div>
+  );
+}
+
+/** Повестка идущей встречи в инструментах комнаты: галочки под рукой, свернуть можно. */
+function MeetingAgenda({ detail, booking, onOpen }: { detail: StarDetail; booking: StarBooking; onOpen: (edit: boolean) => void }) {
+  const myId = useAuthStore((st) => st.user?.id);
+  const [shown, setShown] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const rights = agendaRights(detail, booking, myId);
+  const text = booking.agenda ?? "";
+  const progress = agendaProgress(text);
+  return (
+    <div className={a.inline}>
+      <div className={a.inlineHead}>
+        <button type="button" className={a.inlineToggle} aria-expanded={shown} onClick={() => setShown((v) => !v)}>
+          <span aria-hidden>{shown ? "▾" : "▸"}</span>
+          <span className={a.inlineTitle} title={`Повестка «${booking.title}»`}>
+            Повестка
+          </span>
+          {progress && <span className={a.inlineProgress}>· сделано {progress}</span>}
+        </button>
+        <button
+          type="button"
+          className={`${s.secondary} ${s.small}`}
+          onClick={() => onOpen(rights.edit)}
+        >
+          {rights.edit ? (text ? "Изменить" : "Написать") : "Открыть"}
+        </button>
+      </div>
+      {shown && text && <AgendaText detail={detail} booking={booking} canCheck={rights.check} onError={setError} />}
+      {shown && !text && <span className={s.hint}>Повестки нет — её можно написать прямо сейчас.</span>}
+      {shown && text && !rights.check && <span className={s.hint}>Отмечать пункты можно, войдя в Комнату.</span>}
+      {error && <div className={s.error}>{error}</div>}
     </div>
   );
 }
@@ -406,6 +472,8 @@ export function BookingDialog({
   const [from, setFrom] = useState(localTime(start));
   const [to, setTo] = useState(localTime(editing ? new Date(editing.ends_at) : defaultEnd(start)));
   const [title, setTitle] = useState(editing?.title ?? "");
+  const [agenda, setAgenda] = useState("");
+  const agendaInput = useRef<ComposerHandle | null>(null);
   const [attendees, setAttendees] = useState<Set<string>>(new Set(editing?.attendees ?? []));
   // «Записывать встречу»: новая бронь — с записью, у старых брони (до автозаписи) — без.
   const [record, setRecord] = useState(editing ? !!editing.record : true);
@@ -521,6 +589,7 @@ export function BookingDialog({
         ends_at: endsAt.toISOString(),
         attendees: [...attendees],
         record,
+        ...(agenda.trim() ? { agenda } : {}),
         ...(rule
           ? { repeat: rule, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, skip_busy: skipBusy }
           : {}),
@@ -713,6 +782,28 @@ export function BookingDialog({
             </div>
             <span className={w.repeatSummary}>
               🔁 {capitalize(describeRepeat(rule, first))}, {from}–{to}
+            </span>
+          </div>
+        )}
+        {!editing && (
+          <div className={s.label}>
+            Повестка
+            <FormatBar checklist onFormat={(kind) => agendaInput.current?.format(kind)} />
+            <ComposerInput
+              handleRef={agendaInput}
+              className={a.agendaField}
+              value={agenda}
+              onValueChange={setAgenda}
+              submitOnEnter={false}
+              limitToViewport={false}
+              maxHeight={260}
+              maxLength={10_000}
+              aria-label="Повестка встречи"
+              placeholder={AGENDA_PLACEHOLDER}
+            />
+            <span className={s.hint}>
+              Необязательно. Пункты чек-листа отмечают во время встречи.
+              {rule && " Каждая встреча серии начнётся с этой повестки, отметки у каждой свои."}
             </span>
           </div>
         )}

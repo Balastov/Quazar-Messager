@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
@@ -28,6 +29,7 @@ from app.api.stars import (
     broadcast_member,
     thread_root,
 )
+from app.core import agenda as agenda_svc
 from app.core import floors as floors_svc
 from app.core import inbox, presence, recurrence, star_audit, star_unread, work_hours
 from app.core.database import get_db
@@ -303,6 +305,8 @@ class BookingBody(BaseModel):
     skip_busy: bool = False
     # «Записывать встречу» (app/core/auto_record.py): по умолчанию — да.
     record: bool = True
+    # Повестка (app/core/agenda.py); у серии — с неё начинается каждая встреча.
+    agenda: str = Field("", max_length=agenda_svc.MAX_AGENDA)
 
     @field_validator("title")
     @classmethod
@@ -326,6 +330,11 @@ class BookingOut(BaseModel):
     repeat: dict | None = None
     # Встреча запишется сама («Записывать встречу»).
     record: bool = False
+    # Повестка и её версия (полную правку сохраняют от версии, с которой начали).
+    agenda: str = ""
+    agenda_version: int = 0
+    agenda_updated_by: str | None = None
+    agenda_updated_at: datetime | None = None
 
 
 def _out(booking: StarBooking, rules: dict[str, dict]) -> BookingOut:
@@ -333,6 +342,8 @@ def _out(booking: StarBooking, rules: dict[str, dict]) -> BookingOut:
         id=booking.id, channel_id=booking.channel_id, title=booking.title, starts_at=booking.starts_at,
         ends_at=booking.ends_at, created_by=booking.created_by, attendees=booking.attendees,
         series_id=booking.series_id, repeat=rules.get(booking.series_id or ""), record=booking.record,
+        agenda=booking.agenda or "", agenda_version=booking.agenda_version or 0,
+        agenda_updated_by=booking.agenda_updated_by, agenda_updated_at=booking.agenda_updated_at,
     )
 
 
@@ -506,6 +517,7 @@ async def create_booking(star_id: str, channel_id: str, body: BookingBody, curre
     booking = StarBooking(
         star_id=star_id, channel_id=channel_id, title=body.title, starts_at=body.starts_at,
         ends_at=body.ends_at, created_by=current_user.id, attendees=attendees, record=body.record,
+        agenda=agenda_svc.clean(body.agenda),
     )
     db.add(booking)
     await db.commit()
@@ -534,7 +546,7 @@ async def _create_series(
     series = StarBookingSeries(
         star_id=star.id, channel_id=channel.id, title=body.title, created_by=user.id, attendees=attendees,
         rule=rule, tz=tz, first_starts_at=body.starts_at, duration_min=int(duration.total_seconds() // 60),
-        generated_until=body.starts_at, record=body.record,
+        generated_until=body.starts_at, record=body.record, agenda=agenda_svc.clean(body.agenda),
     )
     duration = timedelta(minutes=series.duration_min)
     horizon = _now() + BOOK_AHEAD
@@ -565,7 +577,8 @@ async def _create_series(
     await db.flush()
     created = [
         StarBooking(star_id=star.id, channel_id=channel.id, title=body.title, starts_at=start, ends_at=end,
-                    created_by=user.id, attendees=attendees, series_id=series.id, record=body.record)
+                    created_by=user.id, attendees=attendees, series_id=series.id, record=body.record,
+                    agenda=series.agenda)
         for index, (start, end) in enumerate(spans) if index not in busy
     ]
     db.add_all(created)
@@ -623,7 +636,7 @@ async def extend_series(db: AsyncSession, now: datetime | None = None) -> int:
         created = [
             StarBooking(star_id=series.star_id, channel_id=series.channel_id, title=series.title, starts_at=start,
                         ends_at=end, created_by=series.created_by, attendees=attendees, series_id=series.id,
-                        record=series.record)
+                        record=series.record, agenda=series.agenda or "")
             for index, (start, end) in enumerate(spans) if index not in busy
         ]
         db.add_all(created)
@@ -929,6 +942,87 @@ async def booking_tick(db: AsyncSession, now: datetime | None = None) -> int:
                     log.warning("meeting status for %s failed", uid)
         done += 1
     return done
+
+
+# --- Повестка встречи -------------------------------------------------------------------
+
+
+class AgendaBody(BaseModel):
+    text: str = Field(max_length=agenda_svc.MAX_AGENDA)
+    # Версия, от которой начали править: кто-то сохранил раньше — 409 с актуальной повесткой.
+    base_version: int
+
+
+class AgendaCheck(BaseModel):
+    # Строка пункта (с 0) и его текст после «[ ]»: строки могли сдвинуться — найдём по тексту.
+    line: int = Field(ge=0, le=10_000)
+    item: str = Field(max_length=agenda_svc.MAX_AGENDA)
+    checked: bool
+
+
+async def _agenda_booking(db: AsyncSession, star_id: str, booking_id: str, user_id: str):
+    star, me = await _load_membership(db, star_id, user_id)
+    booking = (
+        await db.execute(
+            select(StarBooking).where(StarBooking.id == booking_id, StarBooking.star_id == star_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if not booking:
+        raise HTTPException(status_code=404, detail="Бронь не найдена")
+    return star, me, booking
+
+
+async def _agenda_saved(db: AsyncSession, booking: StarBooking, text: str, user_id: str) -> BookingOut:
+    booking.agenda = text
+    booking.agenda_version = (booking.agenda_version or 0) + 1
+    booking.agenda_updated_by = user_id
+    booking.agenda_updated_at = _now()
+    await db.commit()
+    await _bookings_event(db, booking.star_id, booking.channel_id)
+    return _out(booking, await _series_rules(db, booking))
+
+
+async def _series_rules(db: AsyncSession, booking: StarBooking) -> dict[str, dict]:
+    if not booking.series_id:
+        return {}
+    rule = (await db.execute(
+        select(StarBookingSeries.rule).where(StarBookingSeries.id == booking.series_id)
+    )).scalar_one_or_none()
+    return {booking.series_id: rule} if rule else {}
+
+
+@router.put("/{star_id}/bookings/{booking_id}/agenda", response_model=BookingOut)
+async def save_agenda(star_id: str, booking_id: str, body: AgendaBody, current_user: CurrentUser, db: Db):
+    """Повестка целиком: автор брони, модераторы и выше, во время встречи — и главный в комнате."""
+    _, me, booking = await _agenda_booking(db, star_id, booking_id, current_user.id)
+    if not agenda_svc.can_edit(me, booking, _now()):
+        raise _forbid("Повестку правят автор брони, модераторы, админы и владелец, а во время встречи — и главный в комнате")
+    if body.base_version != (booking.agenda_version or 0):
+        latest = _out(booking, await _series_rules(db, booking))
+        await db.rollback()
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content={"detail": "Пока вы правили, повестку изменили. Сверьте с новой версией.",
+                     "booking": latest.model_dump(mode="json")},
+        )
+    text = agenda_svc.clean(body.text)
+    if text == (booking.agenda or ""):
+        return _out(booking, await _series_rules(db, booking))
+    return await _agenda_saved(db, booking, text, current_user.id)
+
+
+@router.post("/{star_id}/bookings/{booking_id}/agenda/check", response_model=BookingOut)
+async def check_agenda_item(star_id: str, booking_id: str, body: AgendaCheck, current_user: CurrentUser, db: Db):
+    """Отметить пункт чек-листа (или снять отметку). Без версии: двое отмечают разные пункты — оба сохранятся."""
+    _, me, booking = await _agenda_booking(db, star_id, booking_id, current_user.id)
+    if not agenda_svc.can_check(me, booking, _now()):
+        raise _forbid("Отмечать пункты можно во время встречи, находясь в комнате")
+    text = agenda_svc.toggle(booking.agenda or "", body.line, body.item, body.checked)
+    if text is None:
+        raise HTTPException(status_code=409, detail="Этого пункта в повестке уже нет — обновите её")
+    if text == booking.agenda:
+        return _out(booking, await _series_rules(db, booking))
+    return await _agenda_saved(db, booking, text, current_user.id)
 
 
 # --- Табличка на двери кабинета --------------------------------------------------------

@@ -4,7 +4,7 @@
  * применяет результат.
  */
 
-export type FormatKind = "bold" | "italic" | "strike" | "code" | "codeblock" | "quote" | "bullet" | "numbered";
+export type FormatKind = "bold" | "italic" | "strike" | "code" | "codeblock" | "quote" | "bullet" | "numbered" | "checklist";
 
 export interface Edit {
   value: string;
@@ -52,13 +52,16 @@ function lineRange(value: string, start: number, end: number): [number, number] 
   return [a, nl < 0 ? value.length : nl];
 }
 
-const PREFIX_RE: Record<"quote" | "bullet" | "numbered", RegExp> = {
+type PrefixKind = "quote" | "bullet" | "numbered" | "checklist";
+
+const PREFIX_RE: Record<PrefixKind, RegExp> = {
   quote: /^> ?/,
-  bullet: /^ *[-*•] +/,
+  bullet: /^ *[-*•] +(?!\[[ xX]\])/,
   numbered: /^ *\d{1,4}[.)] +/,
+  checklist: /^ *[-*•] +\[[ xX]\] */,
 };
 
-function prefixLines(value: string, start: number, end: number, kind: "quote" | "bullet" | "numbered"): Edit {
+function prefixLines(value: string, start: number, end: number, kind: PrefixKind): Edit {
   const [a, b] = lineRange(value, start, end);
   const lines = value.slice(a, b).split("\n");
   const re = PREFIX_RE[kind];
@@ -70,8 +73,10 @@ function prefixLines(value: string, start: number, end: number, kind: "quote" | 
       if (all) return line.replace(re, "");
       if (!line.trim() && lines.length > 1) return line;
       // Другой вид списка или цитата — заменяем, а не наслаиваем.
-      const bare = kind === "quote" ? line : line.replace(PREFIX_RE.bullet, "").replace(PREFIX_RE.numbered, "");
-      const prefix = kind === "quote" ? "> " : kind === "bullet" ? "- " : `${++n}. `;
+      const bare = kind === "quote"
+        ? line
+        : line.replace(PREFIX_RE.checklist, "").replace(PREFIX_RE.bullet, "").replace(PREFIX_RE.numbered, "");
+      const prefix = kind === "quote" ? "> " : kind === "bullet" ? "- " : kind === "checklist" ? "- [ ] " : `${++n}. `;
       return prefix + bare;
     })
     .join("\n");
@@ -95,7 +100,7 @@ export function applyFormat(value: string, start: number, end: number, kind: For
   const mark = WRAP[kind];
   if (mark) return wrapInline(value, start, end, mark);
   if (kind === "codeblock") return codeBlock(value, start, end);
-  return prefixLines(value, start, end, kind as "quote" | "bullet" | "numbered");
+  return prefixLines(value, start, end, kind as PrefixKind);
 }
 
 /** «```код```» в одну строку блок не открывает. */
@@ -126,14 +131,16 @@ export function continueList(value: string, start: number, end: number): Edit | 
   const a = value.lastIndexOf("\n", start - 1) + 1;
   const nl = value.indexOf("\n", start);
   const line = value.slice(a, start);
-  const m = /^( *)([-*•]|\d{1,4}[.)]|>)( +)/.exec(line);
+  const m = /^( *)([-*•]|\d{1,4}[.)]|>)( +)(\[[ xX]\] +)?/.exec(line);
   if (!m) return null;
   const marker = m[0];
+  // Пункт чек-листа продолжается пустым пунктом чек-листа.
+  const box = m[4] ? "[ ] " : "";
   if (!line.slice(marker.length).trim() && !value.slice(start, nl < 0 ? value.length : nl).trim()) {
     return { value: value.slice(0, a) + value.slice(start), start: a, end: a };
   }
   const num = /^\d+/.exec(m[2]);
-  const nextMarker = num ? `${m[1]}${Number(num[0]) + 1}${m[2].slice(num[0].length)} ` : `${m[1]}${m[2]} `;
+  const nextMarker = (num ? `${m[1]}${Number(num[0]) + 1}${m[2].slice(num[0].length)} ` : `${m[1]}${m[2]} `) + box;
   const insert = `\n${nextMarker}`;
   return { value: value.slice(0, start) + insert + value.slice(end), start: start + insert.length, end: start + insert.length };
 }
@@ -171,4 +178,5 @@ export const FORMAT_HINTS: Record<FormatKind, string> = {
   quote: `Цитата (${MOD}⇧9)`,
   bullet: `Список (${MOD}⇧8)`,
   numbered: `Нумерованный список (${MOD}⇧7)`,
+  checklist: "Чек-лист",
 };

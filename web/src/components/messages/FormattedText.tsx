@@ -8,6 +8,9 @@ export type RenderLeaf = (text: string, key: string) => ReactNode;
 
 const plainLeaf: RenderLeaf = (text) => text;
 
+/** Отметить пункт чек-листа (или снять отметку). Нет — галочки только для чтения. */
+export type ToggleTask = (task: NonNullable<ListItem["task"]>, checked: boolean) => void;
+
 function InlineParts({ parts, leaf, k }: { parts: Inline[]; leaf: RenderLeaf; k: string }) {
   return (
     <>
@@ -62,25 +65,43 @@ function CodeBlock({ lang, text }: { lang: string; text: string }) {
   );
 }
 
-function List({ ordered, items, leaf, k }: { ordered: boolean; items: ListItem[]; leaf: RenderLeaf; k: string }) {
+function List({ ordered, items, leaf, k, onToggle }: {
+  ordered: boolean; items: ListItem[]; leaf: RenderLeaf; k: string; onToggle?: ToggleTask;
+}) {
   const Tag = ordered ? "ol" : "ul";
   return (
     <Tag className={f.list}>
-      {items.map((item, i) => (
-        <li
-          key={i}
-          value={ordered ? item.n : undefined}
-          style={item.depth ? { marginLeft: `${item.depth * 1.2}em` } : undefined}
-          className={item.depth % 2 ? f.nested : undefined}
-        >
-          <InlineParts parts={item.children} leaf={leaf} k={`${k}.${i}`} />
-        </li>
-      ))}
+      {items.map((item, i) => {
+        const task = item.task;
+        const classes = [item.depth % 2 ? f.nested : "", task ? f.task : "", task?.checked ? f.taskDone : ""].filter(Boolean);
+        const text = <InlineParts parts={item.children} leaf={leaf} k={`${k}.${i}`} />;
+        return (
+          <li
+            key={i}
+            value={ordered ? item.n : undefined}
+            style={item.depth ? { marginLeft: `${item.depth * 1.2}em` } : undefined}
+            className={classes.join(" ") || undefined}
+          >
+            {task ? (
+              <label className={f.taskLabel}>
+                <input
+                  type="checkbox"
+                  className={f.taskBox}
+                  checked={task.checked}
+                  disabled={!onToggle}
+                  onChange={(e) => onToggle?.(task, e.target.checked)}
+                />
+                <span>{text}</span>
+              </label>
+            ) : text}
+          </li>
+        );
+      })}
     </Tag>
   );
 }
 
-function Blocks({ blocks, leaf, k }: { blocks: Block[]; leaf: RenderLeaf; k: string }) {
+function Blocks({ blocks, leaf, k, onToggle }: { blocks: Block[]; leaf: RenderLeaf; k: string; onToggle?: ToggleTask }) {
   return (
     <>
       {blocks.map((b, i) => {
@@ -95,7 +116,7 @@ function Blocks({ blocks, leaf, k }: { blocks: Block[]; leaf: RenderLeaf; k: str
         if (b.t === "quote")
           return (
             <blockquote key={key} className={f.quote}>
-              <Blocks blocks={b.children} leaf={leaf} k={key} />
+              <Blocks blocks={b.children} leaf={leaf} k={key} onToggle={onToggle} />
             </blockquote>
           );
         if (b.t === "heading") {
@@ -107,7 +128,7 @@ function Blocks({ blocks, leaf, k }: { blocks: Block[]; leaf: RenderLeaf; k: str
           );
         }
         if (b.t === "rule") return <hr key={key} className={f.rule} />;
-        return <List key={key} ordered={b.ordered} items={b.items} leaf={leaf} k={key} />;
+        return <List key={key} ordered={b.ordered} items={b.items} leaf={leaf} k={key} onToggle={onToggle} />;
       })}
     </>
   );
@@ -121,20 +142,25 @@ export default function FormattedText({
   text,
   leaf = plainLeaf,
   headings = false,
+  tasks = false,
+  onToggleTask,
 }: {
   text: string;
   leaf?: RenderLeaf;
   /** Заголовки «#» и черта «---» — для заметок Спутника. */
   headings?: boolean;
+  /** Чек-листы «- [ ]» / «- [x]» — для повестки встречи. */
+  tasks?: boolean;
+  onToggleTask?: ToggleTask;
 }) {
   const blocks = useMemo(
-    () => (headings || hasMarkup(text) ? parseBlocks(text, { headings }) : null),
-    [text, headings]
+    () => (headings || tasks || hasMarkup(text) ? parseBlocks(text, { headings, tasks }) : null),
+    [text, headings, tasks]
   );
   if (!blocks) return <div className={f.p}>{leaf(text, "t")}</div>;
   return (
     <div className={f.root}>
-      <Blocks blocks={blocks} leaf={leaf} k="b" />
+      <Blocks blocks={blocks} leaf={leaf} k="b" onToggle={onToggleTask} />
     </div>
   );
 }

@@ -506,6 +506,8 @@ class StarBookingSeries(Base):
     finished: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # «Записывать встречу» — у новых встреч серии (app/core/auto_record.py).
     record: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Повестка, с которой начинается каждая новая встреча серии (дальше у каждой — своя).
+    agenda: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -540,6 +542,14 @@ class StarBooking(Base):
     record: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # Запись этой встречи кто-то остановил — сама она больше не включится.
     record_stopped: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Повестка: текст с разметкой и чек-листами «- [ ]» / «- [x]» (app/core/agenda.py). version растёт
+    # с каждой правкой: полную правку сохраняют от версии, с которой начали, — чужое не затрётся молча.
+    agenda: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    agenda_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    agenda_updated_by: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    agenda_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

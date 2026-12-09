@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import LinkifiedText, { type MentionKind } from "../LinkifiedText";
-import FormattedText from "../messages/FormattedText";
+import FormattedText, { type ToggleTask } from "../messages/FormattedText";
 import g from "./Gaming.module.css";
 import w from "./Work.module.css";
 
@@ -13,6 +13,8 @@ export default function StarText({
   linkClassName,
   mention,
   headings,
+  tasks,
+  onToggleTask,
 }: {
   text: string;
   /** имя → адрес картинки */
@@ -22,11 +24,16 @@ export default function StarText({
   mention?: MentionKind;
   /** Заголовки и черта — в заметках Спутника. */
   headings?: boolean;
+  /** Чек-листы — в повестке встречи. */
+  tasks?: boolean;
+  onToggleTask?: ToggleTask;
 }) {
   return (
     <FormattedText
       text={text}
       headings={headings}
+      tasks={tasks}
+      onToggleTask={onToggleTask}
       leaf={(chunk, key) => <StarLeaf key={key} text={chunk} emoji={emoji} linkClassName={linkClassName} mention={mention} />}
     />
   );

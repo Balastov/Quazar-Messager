@@ -28,7 +28,13 @@ export type Block =
 export interface BlockOptions {
   /** «# », «## », «### » — заголовки, «---» — черта. В сообщениях выключено: «# 1» в чате — не заголовок. */
   headings?: boolean;
+  /** «- [ ] пункт» / «- [x] пункт» — чек-лист (повестка встречи). В сообщениях выключено. */
+  tasks?: boolean;
+  /** Номер первой строки text в исходном тексте (для цитат внутри: отметка пункта ищет строку). */
+  offset?: number;
 }
+
+const TASK_RE = /^\[([ xX])\](?: +(.*))?$/;
 
 // Закрывающие «#» — только через пробел: «# Язык C#» остаётся как есть.
 const HEADING_RE = /^(#{1,3}) +(.+?)(?: +#+)? *$/;
@@ -40,6 +46,8 @@ export interface ListItem {
   /** Отступ: 0 — верхний уровень. */
   depth: number;
   children: Inline[];
+  /** Пункт чек-листа (только с tasks): отмечен ли, строка в исходном тексте (с 0) и текст после «[ ]». */
+  task?: { checked: boolean; line: number; source: string };
 }
 
 type Mark = "bold" | "italic" | "strike";
@@ -274,9 +282,10 @@ export function parseBlocks(text: string, options: BlockOptions = {}): Block[] {
 
     if (quoteLine(line) !== null) {
       const inner: string[] = [];
+      const first = i;
       while (i < lines.length && quoteLine(lines[i]) !== null) inner.push(quoteLine(lines[i++])!);
       endPara();
-      blocks.push({ t: "quote", children: parseBlocks(inner.join("\n"), options) });
+      blocks.push({ t: "quote", children: parseBlocks(inner.join("\n"), { ...options, offset: (options.offset ?? 0) + first }) });
       continue;
     }
 
@@ -302,7 +311,11 @@ export function parseBlocks(text: string, options: BlockOptions = {}): Block[] {
       const items: ListItem[] = [];
       let next: ReturnType<typeof listLine> = item;
       while (next && next.ordered === item.ordered) {
-        items.push({ n: next.n, depth: next.depth, children: parseInline(next.text) });
+        const task = options.tasks ? TASK_RE.exec(next.text) : null;
+        items.push(task
+          ? { n: next.n, depth: next.depth, children: parseInline(task[2] ?? ""),
+            task: { checked: task[1] !== " ", line: (options.offset ?? 0) + i, source: task[2] ?? "" } }
+          : { n: next.n, depth: next.depth, children: parseInline(next.text) });
         i++;
         next = i < lines.length ? listLine(lines[i]) : null;
       }

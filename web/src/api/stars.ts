@@ -86,6 +86,11 @@ export interface StarBooking {
   repeat?: RepeatRule | null;
   /** «Записывать встречу»: запись включится сама, когда встреча начнётся. */
   record?: boolean;
+  /** Повестка: текст с разметкой и чек-листами «- [ ]»; версия растёт с каждой правкой. */
+  agenda?: string;
+  agenda_version?: number;
+  agenda_updated_by?: string | null;
+  agenda_updated_at?: string | null;
 }
 
 export interface BookingRequest {
@@ -100,6 +105,8 @@ export interface BookingRequest {
   skip_busy?: boolean;
   /** «Записывать встречу» (по умолчанию на сервере — да). */
   record?: boolean;
+  /** Повестка; у серии — с неё начинается каждая встреча. */
+  agenda?: string;
 }
 
 /** Ответ 409 на серию: в какие дни комната занята. */
@@ -1179,6 +1186,14 @@ export const starsApi = {
     http
       .put<StarBooking>(`${base(starId)}/bookings/${bookingId}`, body, { params: scope === "one" ? undefined : { scope } })
       .then((r) => r.data),
+  /** Повестка целиком от версии, с которой начали править (409 — кто-то успел раньше). */
+  saveAgenda: (starId: string, bookingId: string, text: string, baseVersion: number) =>
+    http
+      .put<StarBooking>(`${base(starId)}/bookings/${bookingId}/agenda`, { text, base_version: baseVersion })
+      .then((r) => r.data),
+  /** Отметить пункт чек-листа: строка и текст пункта (строки могли сдвинуться — сервер найдёт по тексту). */
+  checkAgenda: (starId: string, bookingId: string, body: { line: number; item: string; checked: boolean }) =>
+    http.post<StarBooking>(`${base(starId)}/bookings/${bookingId}/agenda/check`, body).then((r) => r.data),
   cancelBooking: (starId: string, bookingId: string, scope: CancelScope = "one") =>
     http.delete(`${base(starId)}/bookings/${bookingId}`, { params: scope === "one" ? undefined : { scope } }),
   doorSign: (

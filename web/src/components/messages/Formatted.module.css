@@ -60,6 +60,41 @@ ul.list li.nested {
   list-style-type: circle;
 }
 
+/* Пункт чек-листа (повестка встречи): галочка вместо маркера. */
+.list li.task {
+  list-style: none;
+  margin-left: -1.4em;
+}
+
+.taskLabel {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.taskBox {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin: 0.15em 0 0;
+  accent-color: var(--qz-accent);
+  cursor: pointer;
+}
+
+.taskBox:disabled {
+  cursor: default;
+}
+
+.taskBox:disabled + span {
+  cursor: text;
+}
+
+.taskDone > .taskLabel > span {
+  color: var(--qz-text-muted);
+  text-decoration: line-through;
+}
+
 .pre {
   position: relative;
   min-width: 0;

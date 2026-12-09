@@ -335,6 +335,15 @@ export const IconPencil = (p: IconProps) => (
   </Svg>
 );
 
+/** Повестка: листок с галочкой и строками. */
+export const IconAgenda = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="4.5" y="3.5" width="15" height="17" rx="2.5" />
+    <path d="M8 9l1.5 1.5L12 8" />
+    <path d="M14 9.5h2.5M8 14.5h8.5M8 17.5h5.5" />
+  </Svg>
+);
+
 /** Крестик: отменить, убрать. */
 export const IconCross = (p: IconProps) => (
   <Svg {...p}>

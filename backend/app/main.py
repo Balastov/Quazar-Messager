@@ -373,6 +373,13 @@ async def lifespan(app: FastAPI):
             "ALTER TABLE star_bookings ADD COLUMN IF NOT EXISTS series_id VARCHAR(36) "
             "REFERENCES star_booking_series(id) ON DELETE SET NULL",
             "CREATE INDEX IF NOT EXISTS ix_star_bookings_series_id ON star_bookings (series_id)",
+            # Повестка встречи (app/core/agenda.py).
+            "ALTER TABLE star_bookings ADD COLUMN IF NOT EXISTS agenda TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE star_bookings ADD COLUMN IF NOT EXISTS agenda_version INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE star_bookings ADD COLUMN IF NOT EXISTS agenda_updated_by VARCHAR(36) "
+            "REFERENCES users(id) ON DELETE SET NULL",
+            "ALTER TABLE star_bookings ADD COLUMN IF NOT EXISTS agenda_updated_at TIMESTAMP WITH TIME ZONE",
+            "ALTER TABLE star_booking_series ADD COLUMN IF NOT EXISTS agenda TEXT NOT NULL DEFAULT ''",
         ):
             await conn.execute(text(ddl))
         await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMP WITH TIME ZONE"))

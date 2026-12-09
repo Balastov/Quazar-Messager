@@ -11,10 +11,12 @@ import { usersApi } from "../api/users";
 import { useAuthStore } from "./auth";
 import {
   activeCustom,
+  activeGame,
   activeManual,
   presenceText,
   statusFromEvent,
   type CustomStatus,
+  type GameActivity,
   type ManualKind,
   type ManualStatus,
   type PresenceKind,
@@ -37,6 +39,7 @@ type ServerStatus = {
   last_seen: string | null;
   manual?: ManualStatus | null;
   custom?: CustomStatus | null;
+  game?: GameActivity | null;
 };
 type PresenceEvent = ({ type: "presence" } & ServerStatus) | { type: "presence_snapshot"; users: ServerStatus[] };
 
@@ -107,6 +110,13 @@ export function useCustomStatus(userId: string | null | undefined): CustomStatus
   const status = usePresence(userId);
   usePresenceStore((st) => st.minute);
   return activeCustom(status);
+}
+
+/** Во что человек играет сейчас (только в сети); раз в минуту — чтобы время шло. */
+export function useGame(userId: string | null | undefined): GameActivity | null {
+  const status = usePresence(userId);
+  usePresenceStore((st) => st.minute);
+  return activeGame(status);
 }
 
 /** Поставить свой статус; пустые значок и текст — снять. */

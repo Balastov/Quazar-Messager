@@ -680,7 +680,6 @@
   width: 100%;
 }
 
-.primary:disabled,
 /* «Справка» под кнопкой «Пригласить людей»: тихая ссылка, а не ещё одна кнопка. */
 .helpLink {
   align-self: center;
@@ -698,6 +697,7 @@
   text-decoration: underline;
 }
 
+.primary:disabled,
 .secondary:disabled,
 .danger:disabled {
   opacity: 0.45;

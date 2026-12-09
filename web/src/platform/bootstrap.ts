@@ -4,6 +4,7 @@ import { useVoiceStore } from "../store/voice";
 import { useAuthStore } from "../store/auth";
 import { socket } from "../ws/socket";
 import { startOverlay } from "./overlay";
+import { startGames } from "./games";
 import { openAppLink } from "./openAppLink";
 
 export function startDesktop() {
@@ -15,6 +16,7 @@ export function startDesktop() {
   };
   busy(); useCallStore.subscribe(busy); useVoiceStore.subscribe(busy);
   startOverlay(bridge);
+  startGames(bridge);
   // Возврат из браузера: Яндекс ID или ключ доступа (#passkey=код, см. auth/desktopPasskey.ts).
   const authReturn = (fragment: string) =>
     window.location.assign(fragment.startsWith("#passkey=") ? `/auth/passkey${fragment}` : `/auth/yandex${fragment}`);

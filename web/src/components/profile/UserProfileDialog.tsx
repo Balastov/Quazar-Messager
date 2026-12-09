@@ -18,6 +18,7 @@ import Dialog from "../constellation/Dialog";
 import PremiumBadge from "../premium/PremiumBadge";
 import OfficialBadge from "../support/OfficialBadge";
 import CustomStatusBadge from "../status/CustomStatusBadge";
+import GameBadge from "../status/GameBadge";
 import UserAvatar from "../UserAvatar";
 import { IconChat, IconPhone, IconVideo } from "../icons";
 import c from "../constellation/Constellation.module.css";
@@ -134,6 +135,7 @@ function UserProfileDialog({ target, onClose }: { target: ProfileTarget; onClose
           )
         )}
         <CustomStatusBadge userId={userId} />
+        <GameBadge userId={userId} />
       </div>
 
       {error && <p className={c.error}>{error}</p>}

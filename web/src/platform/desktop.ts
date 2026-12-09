@@ -41,6 +41,12 @@ export interface DesktopBridge {
   /** Ссылка с сайта «Открыть в приложении» (с 2.19.0). */
   takeOpenLink?(): Promise<string | null>;
   onOpenLink?(callback: (path: string) => void): () => void;
+  /** Во что играю (с 2.23.0): включить определение и дать списки игр. */
+  setGames?(config: { enabled: boolean; known: { name: string; exe: string[] }[]; custom: { name: string; exe: string[] }[] }): void;
+  /** Найденная игра или null. */
+  onGame?(callback: (game: { name: string; since: string } | null) => void): () => void;
+  /** Программы с окнами — для «Добавить игру». */
+  listPrograms?(): Promise<{ exe: string; title: string }[]>;
 }
 declare global { interface Window { quazarDesktop?: DesktopBridge } }
 export function desktop(): DesktopBridge | undefined { return window.quazarDesktop; }

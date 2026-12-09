@@ -16,6 +16,12 @@ export interface CustomStatus {
   until: string | null;
 }
 
+/** Во что играет (присылает приложение для компьютера): название и с какого момента (ISO). */
+export interface GameActivity {
+  name: string;
+  since: string;
+}
+
 export interface PresenceStatus {
   /** online — работает с Quazar сейчас; away — отошёл(ла); offline — нет соединения. */
   status: PresenceKind;
@@ -27,6 +33,7 @@ export interface PresenceStatus {
   lastSeen: string | null;
   manual: ManualStatus | null;
   custom?: CustomStatus | null;
+  game?: GameActivity | null;
 }
 
 /** Событие сервера → статус. Старый сервер не присылал status — выводим из online. */
@@ -37,6 +44,7 @@ export function statusFromEvent(e: {
   last_seen: string | null;
   manual?: ManualStatus | null;
   custom?: CustomStatus | null;
+  game?: GameActivity | null;
 }): PresenceStatus {
   const status = e.status ?? (e.online ? "online" : "offline");
   return {
@@ -46,7 +54,29 @@ export function statusFromEvent(e: {
     lastSeen: e.last_seen,
     manual: e.manual ?? null,
     custom: e.custom ?? null,
+    game: e.game ?? null,
   };
+}
+
+/** Игра — только пока человек в сети. */
+export function activeGame(status: PresenceStatus | undefined): GameActivity | null {
+  return status?.online && status.game?.name ? status.game : null;
+}
+
+/** «5 мин», «1 ч 20 мин», «2 ч»; меньше минуты — пусто. */
+export function gameDuration(since: string, now = new Date()): string {
+  const minutes = Math.floor((now.getTime() - new Date(since).getTime()) / 60_000);
+  if (!Number.isFinite(minutes) || minutes < 1) return "";
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (!h) return `${m} мин`;
+  return m ? `${h} ч ${m} мин` : `${h} ч`;
+}
+
+/** «Играет в Dota 2 · 1 ч 20 мин». */
+export function gameText(game: GameActivity, now = new Date()): string {
+  const duration = gameDuration(game.since, now);
+  return `Играет в ${game.name}${duration ? ` · ${duration}` : ""}`;
 }
 
 /** Свой статус, если он ещё действует. */

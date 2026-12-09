@@ -10,6 +10,8 @@
 Ручной статус («на встрече», «не беспокоить», с таймером) хранится в users и показывается
 поверх online/away/offline; истёкший клиенты не показывают сами (until в событии).
 Свой статус (значок, текст, «до») — отдельно от ручного и ни на что не влияет: только подпись.
+Игра («Играет в Dota 2») — от приложения для компьютера (событие game): живёт, пока открыто
+соединение, которое её прислало; при «Не беспокоить» не показывается. См. core/games.py.
 
 Статус человека видят те, с кем у него общий чат или Звезда, и те, у кого он в контактах.
 При каждом подключении человек получает сводку по всем, чей статус он видит (и свой).
@@ -20,11 +22,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import datetime, timezone
 
 from fastapi import WebSocket
 from sqlalchemy import select, union, update
 
+from app.core import games
 from app.core.database import AsyncSessionLocal
 from app.models.chat import ChatMember
 from app.models.contact import UserContact
@@ -53,6 +57,14 @@ _going_offline: dict[str, asyncio.Task] = {}
 _manual: dict[str, tuple[str, datetime | None]] = {}
 # Свой статус тех, кто подключён: user_id → {"icon", "text", "until"}.
 _custom: dict[str, dict] = {}
+# Во что играет (по соединению приложения для компьютера): websocket → {"name", "since"}.
+_games: dict[WebSocket, dict] = {}
+# Последняя объявленная игра человека — чтобы рассылать только изменения.
+_shown_game: dict[str, dict | None] = {}
+# Рассылка об игре — не чаще раза в GAME_EVERY_SEC на человека; более частое — одной отложенной.
+_game_sent_at: dict[str, float] = {}
+_game_later: dict[str, asyncio.Task] = {}
+GAME_EVERY_SEC = 5.0
 
 
 def _manual_out(kind: str | None, until: datetime | None) -> dict | None:
@@ -73,6 +85,15 @@ def _custom_out(raw: dict | None) -> dict | None:
         except (TypeError, ValueError):
             return None
     return {"icon": raw.get("icon"), "text": raw.get("text") or "", "until": until}
+
+
+def game_of(user_id: str) -> dict | None:
+    """Во что играет: последняя начатая игра среди соединений; при «Не беспокоить» — ничего."""
+    manual = _manual.get(user_id)
+    if manual and (_manual_out(*manual) or {}).get("kind") == "dnd":
+        return None
+    found = [_games[ws] for ws in manager.user_connections.get(user_id, []) if ws in _games]
+    return max(found, key=lambda g: g["since"]) if found else None
 
 
 def status_of(user_id: str) -> str:
@@ -133,6 +154,9 @@ def _status_event(
         manual = _manual_out(*_manual[user_id])
     if custom is None and user_id in _custom:
         custom = _custom_out(_custom[user_id])
+    game = game_of(user_id) if status != OFFLINE else None
+    if status != OFFLINE:
+        _shown_game[user_id] = game
     return {
         "user_id": user_id,
         "status": status,
@@ -142,6 +166,7 @@ def _status_event(
         "last_seen": last_seen.isoformat() if status == OFFLINE and last_seen else None,
         "manual": manual,
         "custom": custom,
+        "game": game,
     }
 
 
@@ -275,12 +300,56 @@ async def on_activity(user_id: str, websocket: WebSocket, active: bool) -> None:
         await _refresh(user_id)
 
 
+async def on_game(user_id: str, websocket: WebSocket, name: object, since: object = None) -> None:
+    """Приложение для компьютера: начал играть (name) или закончил (name пустое)."""
+    if name:
+        clean = games.clean_name(name)
+        if not clean:
+            return  # не строка или нецензурное — не принимаем, прежнее остаётся
+        previous = _games.get(websocket)
+        if previous and previous["name"] == clean:
+            return
+        _games[websocket] = {"name": clean, "since": games.clean_since(since)}
+    elif _games.pop(websocket, None) is None:
+        return
+    await _announce_game(user_id)
+
+
+async def _announce_game(user_id: str) -> None:
+    """Игра человека изменилась — разослать (и его устройствам), если он в сети."""
+    if user_id in _game_later:
+        return  # отложенная рассылка уже ждёт и возьмёт последнее состояние
+    wait = _game_sent_at.get(user_id, -GAME_EVERY_SEC) + GAME_EVERY_SEC - time.monotonic()
+    if wait > 0:
+        _game_later[user_id] = asyncio.create_task(_announce_game_later(user_id, wait))
+        return
+    if user_id not in _announced or game_of(user_id) == _shown_game.get(user_id):
+        return
+    _game_sent_at[user_id] = time.monotonic()
+    event = {"type": "presence", **_status_event(user_id, None)}
+    try:
+        await manager.broadcast_to_users([*await audience(user_id), user_id], event)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("game broadcast for %s failed: %s", user_id, exc)
+
+
+async def _announce_game_later(user_id: str, wait: float) -> None:
+    try:
+        await asyncio.sleep(wait)
+    except asyncio.CancelledError:
+        return
+    _game_later.pop(user_id, None)
+    await _announce_game(user_id)
+
+
 async def on_disconnect(user_id: str, websocket: WebSocket | None = None) -> None:
     if websocket is not None:
         _active.pop(websocket, None)
+        _games.pop(websocket, None)
     if manager.user_connections.get(user_id):
         # Ушло, например, активное устройство, а свёрнутый телефон остался — «отошёл».
         await _refresh(user_id)
+        await _announce_game(user_id)
         return
     if user_id in _going_offline:
         return
@@ -307,15 +376,21 @@ async def _go_offline_later(user_id: str) -> None:
     await _announce(user_id, _status_event(user_id, now))
     _manual.pop(user_id, None)
     _custom.pop(user_id, None)
+    _shown_game.pop(user_id, None)
+    _game_sent_at.pop(user_id, None)
 
 
 def reset() -> None:
     """Для тестов."""
-    for task in _going_offline.values():
+    for task in [*_going_offline.values(), *_game_later.values()]:
         task.cancel()
     _going_offline.clear()
+    _game_later.clear()
+    _game_sent_at.clear()
     _announced.clear()
     _away_since.clear()
     _active.clear()
     _manual.clear()
     _custom.clear()
+    _games.clear()
+    _shown_game.clear()

@@ -24,6 +24,7 @@ class TestPresence(StarsTestBase):
         patches = [
             mock.patch.object(presence, "session_factory", self.Session),
             mock.patch.object(presence, "OFFLINE_GRACE_SEC", 0.05),
+            mock.patch.object(presence, "GAME_EVERY_SEC", 0),
         ]
         for p in patches:
             p.start()
@@ -261,6 +262,79 @@ class TestPresence(StarsTestBase):
         self.assertIn(self.uid("carol"), seen_by_alice)
         self.assertNotIn(self.uid("mod"), seen_by_alice)
         self.assertNotIn(self.uid("admin"), await presence.audience(self.uid("carol")))
+
+    # --- Во что играет ---
+
+    def games(self, about: str, to: str = "bob") -> list:
+        return [e.get("game") and e["game"]["name"] for uid, e in self.events
+                if e["type"] == "presence" and e["user_id"] == self.uid(about) and uid == self.uid(to)]
+
+    async def test_game_goes_to_audience_and_vanishes_with_its_connection(self):
+        desktop = await self.connect("alice")
+        phone = await self.connect("alice")
+        self.events.clear()
+        await presence.on_game(self.uid("alice"), desktop, "  Dota   2 ", "2000-01-01T00:00:00+00:00")
+        self.assertEqual(self.games("alice"), ["Dota 2"])
+        self.assertEqual(self.games("alice", to="alice"), ["Dota 2"])  # и другим моим устройствам
+        game = presence.game_of(self.uid("alice"))
+        self.assertNotEqual(game["since"][:4], "2000")  # старше суток — считаем с «сейчас»
+        # Повтор той же игры — без рассылки; сводка новичку — с игрой.
+        await presence.on_game(self.uid("alice"), phone, None)
+        self.assertEqual(self.games("alice"), ["Dota 2"])
+        bob = await self.connect("bob")
+        snapshot = next(e for ws, e in self.snapshots if ws is bob and e["type"] == "presence_snapshot")
+        self.assertEqual(next(u for u in snapshot["users"] if u["user_id"] == self.uid("alice"))["game"], game)
+        # Закрыли приложение для компьютера, телефон остался — игра пропала.
+        self.events.clear()
+        await self.disconnect("alice", desktop)
+        self.assertEqual(self.games("alice"), [None])
+
+    async def test_game_finishes_hides_under_dnd_and_ignores_junk(self):
+        ws = await self.connect("alice")
+        self.events.clear()
+        await presence.on_game(self.uid("alice"), ws, "x" * 300)
+        self.assertEqual(len(presence.game_of(self.uid("alice"))["name"]), 100)
+        # Мусор не принимают — прежняя игра остаётся.
+        await presence.on_game(self.uid("alice"), ws, {"name": "Hades"})
+        self.assertEqual(len(presence.game_of(self.uid("alice"))["name"]), 100)
+        # Чаще раза в GAME_EVERY_SEC не рассылаем, но последнее изменение не теряется: уходит позже.
+        with mock.patch.object(presence, "GAME_EVERY_SEC", 0.1):
+            await presence.on_game(self.uid("alice"), ws, None)
+            await presence.on_game(self.uid("alice"), ws, "Hades")
+            await presence.on_game(self.uid("alice"), ws, None)
+            await presence.on_game(self.uid("alice"), ws, "Hades")
+            self.assertEqual(len(self.games("alice")), 1)
+            await asyncio.sleep(0.2)
+            self.assertEqual(self.games("alice")[-1], "Hades")
+            self.assertEqual(len(self.games("alice")), 2)
+            await asyncio.sleep(0.15)
+        # «Не беспокоить» скрывает игру, снятие — возвращает.
+        await presence.set_manual(self.uid("alice"), "dnd", None)
+        self.assertEqual(self.games("alice")[-1], None)
+        await presence.set_manual(self.uid("alice"), None, None)
+        self.assertEqual(self.games("alice")[-1], "Hades")
+
+    async def test_offline_has_no_game(self):
+        ws = await self.connect("alice")
+        await presence.on_game(self.uid("alice"), ws, "Hades")
+        await self.disconnect("alice", ws)
+        await asyncio.sleep(0.1)
+        offline = [e for uid, e in self.events if e["type"] == "presence" and e["user_id"] == self.uid("alice")
+                   and e["status"] == "offline"]
+        self.assertEqual(offline[-1]["game"], None)
+
+    async def test_known_games_list(self):
+        from fastapi import Response
+
+        from app.api.games import known_games
+        from app.core import games
+
+        rows = await known_games(Response())
+        self.assertIn({"name": "Dota 2", "exe": ["dota2.exe", "dota2"]}, rows)
+        for row in rows:
+            self.assertTrue(all(exe == exe.lower() for exe in row["exe"]), row)
+        self.assertEqual(len({r["name"] for r in rows}), len(rows))
+        self.assertIsNone(games.clean_name("   "))
 
 
 if __name__ == "__main__":

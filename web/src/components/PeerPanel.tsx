@@ -6,6 +6,7 @@ import { useCallStore } from "../store/call";
 import { CHAT_DEFAULT, chatLevel, levelSummary, settingKey, useNotifyStore } from "../notifications/levels";
 import NotifyDialog from "./NotifyDialog";
 import CustomStatusBadge from "./status/CustomStatusBadge";
+import GameBadge from "./status/GameBadge";
 import UserAvatar from "./UserAvatar";
 import { usePresence, usePresenceText } from "../store/presence";
 import { presenceTone } from "../utils/presence";
@@ -99,6 +100,7 @@ export default function PeerPanel() {
                 : (peerStatusText ?? "В Quazar")}
         </div>
         {peer.id && <CustomStatusBadge userId={peer.id} />}
+        {peer.id && <GameBadge userId={peer.id} />}
       </div>
 
       <div className={s.actions}>

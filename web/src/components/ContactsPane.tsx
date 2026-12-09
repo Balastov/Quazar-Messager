@@ -9,6 +9,7 @@ import { useUiStore } from "../store/ui";
 import { useUnreadStore } from "../store/unread";
 import { chatLevel, useNotifyStore } from "../notifications/levels";
 import CustomStatusBadge from "./status/CustomStatusBadge";
+import GameBadge from "./status/GameBadge";
 import {
   canSearchUsers,
   formatPhoneDisplay,
@@ -460,6 +461,7 @@ export default function ContactsPane() {
                     {row.bot && <OfficialBadge />}
                     {!row.bot && row.user.is_premium && <PremiumBadge />}
                     {!row.bot && <CustomStatusBadge userId={row.user.id} compact />}
+                    {!row.bot && <GameBadge userId={row.user.id} compact />}
                   </div>
                   <span className={s.preview}>@{row.user.username}</span>
                 </div>
@@ -500,6 +502,7 @@ export default function ContactsPane() {
                   {(chat.type === "support" || chat.type === "news") && <OfficialBadge />}
                   {chat.type === "direct" && "premium" in peer && peer.premium && <PremiumBadge />}
                   {chat.type === "direct" && <CustomStatusBadge userId={peer.id} compact />}
+                  {chat.type === "direct" && <GameBadge userId={peer.id} compact />}
                   {quiet && (
                     <span title="Уведомления выключены" aria-label="Уведомления выключены">
                       🔕

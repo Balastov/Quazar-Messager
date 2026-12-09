@@ -5,6 +5,7 @@ import StatusPicker from "./StatusPicker";
 import PremiumBadge from "./premium/PremiumBadge";
 import CustomStatusEditor from "./status/CustomStatusEditor";
 import CustomStatusBadge from "./status/CustomStatusBadge";
+import GameBadge from "./status/GameBadge";
 import { useChatStore } from "../store/chat";
 import { useStarsStore } from "../store/stars";
 import { useUiStore, type AppTab } from "../store/ui";
@@ -175,7 +176,7 @@ export default function AppNav() {
             >
               <UserAvatar username={displayName(user)} avatarUrl={user.avatar_url} size="sm" userId={user.id} />
               <span className={s.profileName}>
-                <CustomStatusBadge userId={user.id} compact /> {displayName(user)}
+                <CustomStatusBadge userId={user.id} compact /> <GameBadge userId={user.id} compact /> {displayName(user)}
                 {user.is_premium && <PremiumBadge size={11} />}
               </span>
             </button>

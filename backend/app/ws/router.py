@@ -88,6 +88,9 @@ async def websocket_endpoint(websocket: WebSocket, token: str, state: str = "act
             elif event_type == "activity":
                 await presence.on_activity(user_id, websocket, data.get("state") != "idle")
 
+            elif event_type == "game":
+                await presence.on_game(user_id, websocket, data.get("name"), data.get("since"))
+
             elif event_type == "send_message":
                 await _handle_send_message(data, user_id)
 

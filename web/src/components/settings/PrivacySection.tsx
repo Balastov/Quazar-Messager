@@ -3,6 +3,7 @@ import { previewsEnabled, setPreviewsEnabled } from "../../chat/linkPreview";
 import { useAuthStore } from "../../store/auth";
 import { useContactsStore } from "../../store/contacts";
 import ContactsImport from "../ContactsImport";
+import GamesSettings from "./GamesSettings";
 import PhoneVisibilitySetting from "../profile/PhoneVisibilitySetting";
 import { useSettingsRun } from "./useSettingsRun";
 import s from "../SettingsView.module.css";
@@ -45,6 +46,8 @@ export default function PrivacySection() {
           чтобы сервер узнавал ваши ссылки.
         </p>
       </section>
+
+      <GamesSettings />
 
       <section className={s.card}>
         <h3 className={s.sectionTitle}>Контакты из телефона</h3>

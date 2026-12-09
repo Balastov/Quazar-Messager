@@ -39,6 +39,7 @@ import { activityTracker } from "../presence/activity";
 import { useVoiceStore } from "../store/voice";
 import E2EKeyGate from "../components/E2EKeyGate";
 import PasskeyOffer from "../components/PasskeyOffer";
+import GamePrompt from "../components/GamePrompt";
 import ContactsPrompt from "../components/ContactsPrompt";
 import s from "./MessengerPage.module.css";
 import PhoneVisibilityGate from "../components/profile/PhoneVisibilityGate";
@@ -354,6 +355,7 @@ export default function MessengerPage() {
       <UserProfileHost />
       <E2EKeyGate />
       <PasskeyOffer />
+      <GamePrompt />
       <PhoneVisibilityGate />
       <PhoneVerificationPrompt />
       <ReturnToPlace />

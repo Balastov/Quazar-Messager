@@ -33,4 +33,8 @@ contextBridge.exposeInMainWorld('quazarDesktop', {
   // Ссылка с сайта «Открыть в приложении» (с 2.19.0): путь вида /invite/<код>.
   takeOpenLink: () => ipcRenderer.invoke('desktop:take-link'),
   onOpenLink: callback => subscribe('desktop:open-link', callback),
+  // Во что играю (с 2.23.0): { enabled, known, custom }; в ответ — { name, since } или null.
+  setGames: config => ipcRenderer.send('desktop:games', config ?? null),
+  onGame: callback => subscribe('desktop:game', callback),
+  listPrograms: () => ipcRenderer.invoke('desktop:programs'),
 });

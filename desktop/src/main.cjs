@@ -11,6 +11,7 @@ const { applyBadge } = require('./badge.cjs');
 const { waitForMainWindow } = require('./startup-window.cjs');
 const { DesktopLauncher } = require('./launch.cjs');
 const { Overlay, displayList } = require('./overlay.cjs');
+const { Games } = require('./games.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'quazar-app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 app.setName('Quazar');
@@ -22,7 +23,7 @@ if (process.platform === 'win32') app.setAppUserModelId('ru.quazar.messenger');
 let window = null, tray = null, quitting = false, busy = false, updates = null;
 let startupWindow = null, startup = null, starting = true, opening = false;
 let pendingAuth = null, pendingLink = null, rendererReady = false;
-let launcher = null, pendingLaunch = false, overlay = null;
+let launcher = null, pendingLaunch = false, overlay = null, games = null;
 const notifications = new Map();
 const mainSender = event => !!window && !window.isDestroyed() && trustedMainFrame(event, window.webContents);
 const show = () => { const target = starting ? startupWindow : window; if (target && !target.isDestroyed()) { if (target.isMinimized()) target.restore(); target.show(); target.focus(); } };
@@ -101,7 +102,7 @@ else {
       onOpen: () => { if (process.platform === 'darwin') app.focus({ steal: true }); show(); } });
     for (const name of ['focus', 'blur', 'show', 'hide', 'minimize', 'restore']) window.on(name, () => overlay?.refresh());
     window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) { overlay?.place(false); overlay?.update(null); } });
-    app.on('will-quit', () => overlay?.dispose());
+    app.on('will-quit', () => { overlay?.dispose(); games?.stop(); });
     installCapture({ session: ses, BrowserWindow, desktopCapturer, ipcMain, getWindow: () => window });
 
     const { autoUpdater } = require('electron-updater');
@@ -137,6 +138,10 @@ else {
     ipcMain.on('desktop:badge', (event, value) => { if (mainSender(event)) applyBadge({ app, window, nativeImage }, value); });
     ipcMain.handle('desktop:displays', guarded(() => displayList(screen)));
     ipcMain.on('desktop:overlay-place', (event, on) => { if (mainSender(event)) overlay?.place(on === true); });
+    // Во что играю (с 2.23.0): страница включает определение и получает только название игры.
+    games = new Games({ onChange: value => send('desktop:game', value) });
+    ipcMain.on('desktop:games', (event, value) => { if (mainSender(event)) games.configure(value); });
+    ipcMain.handle('desktop:programs', guarded(() => games.programs()));
     // Из страницы оверлея — только «курсор над кнопкой» и нажатая кнопка.
     ipcMain.on('overlay:hover', (event, on) => { if (overlay?.fromOverlay(event)) overlay.hover(on === true); });
     ipcMain.on('overlay:action', (event, value) => { if (overlay?.fromOverlay(event)) overlay.action(value?.toast, value?.action); });

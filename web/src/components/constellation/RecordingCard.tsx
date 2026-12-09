@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { starsApi, type StarDetail, type StarFile, type StarMessage } from "../../api/stars";
 import { formatSize } from "../../attachments/file";
+import { useAuthStore } from "../../store/auth";
 import { apiError } from "./rules";
-import { keptUntil, recordingWhen, RETENTION_DAYS } from "./recordingText";
+import { canDeleteRecording, filesGoneText, keptUntil, recordingWhen } from "./recordingText";
+import { useStarDisplayName } from "./StarProfiles";
 import r from "./RecordingCard.module.css";
 import RecordingTranscript from "./RecordingTranscript";
 import SpeakerTranscript from "./SpeakerTranscript";
@@ -26,16 +28,21 @@ export default function RecordingCard({ message, detail }: { message: StarMessag
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recapOpen, setRecapOpen] = useState(false);
+  const myId = useAuthStore((s) => s.user?.id);
+  const displayName = useStarDisplayName(detail);
+  const nameOf = (userId: string) =>
+    displayName(detail.members.find((mb) => mb.user.id === userId)?.user) ?? "бывший участник";
+  const canDelete = canDeleteRecording(rec, myId, detail.my_role);
   const hasRecap = detail.kind === "work" && detail.my_role !== "visitor"
     && (rec.status === "finished" || rec.status === "expired");
 
-  const run = async (fn: () => Promise<void>) => {
+  const run = async (fn: () => Promise<void>, failed = "Не получилось открыть запись") => {
     setBusy(true);
     setError(null);
     try {
       await fn();
     } catch (err) {
-      setError(apiError(err, "Не получилось открыть запись"));
+      setError(apiError(err, failed));
     } finally {
       setBusy(false);
     }
@@ -46,7 +53,7 @@ export default function RecordingCard({ message, detail }: { message: StarMessag
       <div className={r.title}>🎥 Запись встречи</div>
       <div className={r.meta}>{recordingWhen(rec)}</div>
       {rec.status === "expired" ? (
-        <div className={r.meta}>Файлы удалены: записи хранятся {RETENTION_DAYS} дней</div>
+        <div className={r.meta}>{filesGoneText(rec, nameOf)}</div>
       ) : rec.status === "empty" ? (
         <div className={r.meta}>Ничего не записалось</div>
       ) : rec.status === "recording" ? (
@@ -77,6 +84,24 @@ export default function RecordingCard({ message, detail }: { message: StarMessag
               <button type="button" className={r.secondary} disabled={busy}
                 onClick={() => void run(() => download(message.star_id, rec.audio!))}>
                 ⬇ Звук · {formatSize(rec.audio.size)}
+              </button>
+            )}
+            {canDelete && (
+              <button
+                type="button"
+                className={r.danger}
+                disabled={busy}
+                onClick={() => {
+                  if (!window.confirm("Удалить видео, звук и расшифровку этой встречи? Вернуть их будет нельзя. "
+                    + "Сообщение «Запись встречи» и итоги встречи останутся.")) return;
+                  // Карточку поменяет событие star_recording — у всех сразу, включая меня.
+                  void run(async () => {
+                    setVideo(null);
+                    await starsApi.deleteRecordingFiles(message.star_id, rec.id);
+                  }, "Не получилось удалить запись");
+                }}
+              >
+                Удалить
               </button>
             )}
           </div>

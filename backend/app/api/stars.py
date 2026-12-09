@@ -1447,7 +1447,8 @@ async def _recordings_out(db: AsyncSession, ids: list[str]) -> dict[str, "Record
     return {
         r.id: RecordingOut(id=r.id, status=r.status, started_by=r.started_by, started_at=r.started_at,
                            ended_at=r.ended_at, video=files.get(r.video_file_id), audio=files.get(r.audio_file_id),
-                           has_speaker_tracks=r.id in speaker_tracks)
+                           has_speaker_tracks=r.id in speaker_tracks,
+                           files_deleted_by=r.files_deleted_by, files_deleted_at=r.files_deleted_at)
         for r in recs
     }
 

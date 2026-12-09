@@ -7,7 +7,8 @@
 Остановили, включивший вышел из комнаты или пропал больше чем на STALE_AFTER — запись завершается:
 файлы переупаковываются ffmpeg без перекодирования (браузерная WebM без длительности и меток плохо
 перематывается), становятся файлами Звезды и уходят сообщением «Запись встречи» в чат комнаты. Видят
-те же, кто видит чат комнаты. Через RETENTION файлы удаляются, сообщение остаётся с пометкой.
+те же, кто видит чат комнаты. Через RETENTION файлы удаляются, сообщение остаётся с пометкой; раньше
+их может удалить включивший запись или модератор («Удалить» на записи, итоги встречи остаются).
 
 Все в комнате видят «Идёт запись»: флаг recording у включившего в присутствии комнаты (voice).
 """
@@ -250,14 +251,7 @@ async def sweep(db: AsyncSession, now: datetime | None = None) -> int:
         )
     ).scalars().all()
     for rec in old:
-        await db.execute(delete(RecordingTracks).where(RecordingTracks.recording_id == rec.id))
-        await db.execute(delete(RecordingTranscript).where(RecordingTranscript.recording_id == rec.id))
-        for fid in (rec.video_file_id, rec.audio_file_id):
-            file = await db.get(StarFile, fid)
-            if file:
-                await db.delete(file)
-            star_files.delete_file(fid)
-        rec.status = "expired"
+        await _drop_files(db, rec)
         done += 1
     if old:
         await db.commit()
@@ -265,3 +259,38 @@ async def sweep(db: AsyncSession, now: datetime | None = None) -> int:
         for rec in old:
             await remove_files(rec.id)
     return done
+
+
+async def _drop_files(db: AsyncSession, rec: RoomRecording) -> None:
+    """Убрать видео, звук и обе расшифровки; запись (сообщение в чате) и итоги встречи остаются.
+    Коммит и папка дорожек на диске (recording_tracks.remove_files) — за вызывающим."""
+    from app.models.meeting_recap import RecapDraft
+
+    await db.execute(delete(RecordingTracks).where(RecordingTracks.recording_id == rec.id))
+    await db.execute(delete(RecordingTranscript).where(RecordingTranscript.recording_id == rec.id))
+    # Черновик итогов, который ещё ждёт очереди, готовить уже не из чего; готовый остаётся.
+    draft = await db.get(RecapDraft, rec.id)
+    if draft and draft.status == "queued":
+        draft.status, draft.error = "failed", "Расшифровку удалили вместе с записью"
+    for fid in (rec.video_file_id, rec.audio_file_id):
+        file = await db.get(StarFile, fid)
+        if file:
+            await db.delete(file)
+        star_files.delete_file(fid)
+    rec.status = "expired"
+
+
+async def delete_files(db: AsyncSession, rec: RoomRecording, user_id: str) -> None:
+    """«Удалить» на записи встречи: файлы и расшифровки — сразу, у всех карточка меняется на «Файлы удалены»."""
+    from app.api.stars import _broadcast, _recordings_out
+    from app.core.recording_tracks import remove_files
+
+    await _drop_files(db, rec)
+    rec.files_deleted_by, rec.files_deleted_at = user_id, _now()
+    await db.commit()
+    await remove_files(rec.id)
+    log.info("recording %s files deleted by %s", rec.id, user_id)
+    if rec.message_id:
+        out = (await _recordings_out(db, [rec.id]))[rec.id]
+        await _broadcast(db, rec.star_id, {"type": "star_recording", "channel_id": rec.channel_id,
+                                           "message_id": rec.message_id, "recording": out.model_dump(mode="json")})

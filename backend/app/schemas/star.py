@@ -452,13 +452,16 @@ class RecordingOut(BaseModel):
     """Запись встречи в комнате (сообщение kind == "recording")."""
 
     id: str
-    # recording — идёт; finished — готова; expired — файлы удалены через 90 дней; empty — ничего не записалось.
+    # recording — идёт; finished — готова; expired — файлы удалены (через 90 дней или вручную); empty — ничего не записалось.
     status: str
     started_by: str | None
     started_at: datetime
     ended_at: datetime | None
     video: StarFileOut | None = None
     audio: StarFileOut | None = None
+    # Файлы удалили вручную (статус expired): кто и когда; пусто — удалились сами через 90 дней.
+    files_deleted_by: str | None = None
+    files_deleted_at: datetime | None = None
 
 
 class StarFileListItem(StarFileOut):

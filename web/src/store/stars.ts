@@ -689,6 +689,11 @@ export const useStarsStore = create<StarsState>((set, get) => {
             .map((m) => (m.reply_to?.id === event.message_id ? { ...m, reply_to: null } : m))
         );
         break;
+      case "star_recording":
+        patchMessages(event.channel_id, (list) =>
+          list.map((m) => (m.id === event.message_id ? { ...m, recording: event.recording } : m))
+        );
+        break;
       case "star_message_edited":
         patchMessages(event.channel_id, (list) =>
           list.map((m) => {

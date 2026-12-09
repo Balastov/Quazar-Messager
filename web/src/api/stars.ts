@@ -531,13 +531,16 @@ export interface KnockEvent {
 export interface StarRecording {
   id: string;
   has_speaker_tracks?: boolean;
-  /** recording — идёт; finished — готова; expired — удалена через 90 дней; empty — ничего не записалось. */
+  /** recording — идёт; finished — готова; expired — файлы удалены (через 90 дней или вручную); empty — ничего не записалось. */
   status: "recording" | "finished" | "expired" | "empty";
   started_by: string | null;
   started_at: string;
   ended_at: string | null;
   video?: StarFile | null;
   audio?: StarFile | null;
+  /** Файлы удалили кнопкой «Удалить»: кто и когда (нет — удалились сами через 90 дней). */
+  files_deleted_by?: string | null;
+  files_deleted_at?: string | null;
 }
 
 export interface RecordingTranscript {
@@ -815,6 +818,8 @@ export type StarEvent =
       /** Правка сообщения бота: новые кнопки ([] — убрать). Нет — кнопки прежние. */
       buttons?: BotButton[];
     }
+  /** У записи встречи удалили видео, звук и расшифровки — карточка в чате комнаты меняется. */
+  | { type: "star_recording"; star_id: string; channel_id: string; message_id: string; recording: StarRecording }
   /** Закреплённые в Спутнике изменились (свежие первыми). */
   | { type: "star_pins"; star_id: string; channel_id: string; message_ids: string[] }
   | { type: "star_bookmarks"; star_id: string; channel_id: string; bookmarks: StarBookmark[] }
@@ -1047,6 +1052,9 @@ export const starsApi = {
   stopRoomRecording: (starId: string, channelId: string) =>
     http.post(`${base(starId)}/planets/${channelId}/recording/stop`),
   /** Поставить запись в комнате на паузу или продолжить (включивший или модератор). */
+  /** Удалить видео, звук и расшифровки записи; сообщение «Запись встречи» и итоги остаются. */
+  deleteRecordingFiles: (starId: string, recordingId: string) =>
+    http.delete(`${base(starId)}/recordings/${recordingId}/files`),
   pauseRoomRecording: (starId: string, channelId: string, paused: boolean) =>
     http.post(`${base(starId)}/planets/${channelId}/recording/${paused ? "pause" : "resume"}`),
   /** Размеры, длительность и обложка (JPEG; null — без неё) своего видео — до отправки сообщения. */

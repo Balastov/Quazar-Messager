@@ -435,6 +435,14 @@ async def lifespan(app: FastAPI):
         await conn.execute(text(
             "ALTER TABLE room_recordings ADD COLUMN IF NOT EXISTS paused_seconds INTEGER NOT NULL DEFAULT 0"
         ))
+        # Файлы записи удалили вручную: кто и когда (сама запись и итоги остаются).
+        await conn.execute(text(
+            "ALTER TABLE room_recordings ADD COLUMN IF NOT EXISTS files_deleted_by VARCHAR(36) "
+            "REFERENCES users(id) ON DELETE SET NULL"
+        ))
+        await conn.execute(text(
+            "ALTER TABLE room_recordings ADD COLUMN IF NOT EXISTS files_deleted_at TIMESTAMP WITH TIME ZONE"
+        ))
         # Владельцы ресурса из окружения сервера.
         names = [n.strip().lower() for n in settings.SUPERUSER_BOOTSTRAP.split(",") if n.strip()]
         if names:

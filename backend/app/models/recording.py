@@ -30,7 +30,7 @@ class RoomRecording(Base):
         ForeignKey("star_channels.id", ondelete="CASCADE"), nullable=False, index=True
     )
     started_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    # recording — идёт; finished — готова (сообщение в чате); expired — файлы удалены через 90 дней.
+    # recording — идёт; finished — готова (сообщение в чате); expired — файлы удалены (через 90 дней или вручную).
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="recording", index=True)
     # Подпись для имён файлов в местном времени включившего («21.11 14:00»).
     label: Mapped[str] = mapped_column(String(40), nullable=False, default="")
@@ -57,6 +57,10 @@ class RoomRecording(Base):
     # Запись на паузе с этого момента (пусто — пишется); сколько секунд стояла на паузе раньше.
     paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     paused_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    # Видео, звук и расшифровки удалили вручную («Удалить» на записи): кто и когда. Статус тогда — expired,
+    # как после 90 дней; сообщение «Запись встречи» и итоги остаются.
+    files_deleted_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    files_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class RecordingTracks(Base):

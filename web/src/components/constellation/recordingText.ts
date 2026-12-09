@@ -1,5 +1,6 @@
 /** Подписи к записи встречи в чате комнаты. */
-import type { StarRecording } from "../../api/stars";
+import type { MyStarRole, StarRecording } from "../../api/stars";
+import { isStaff } from "../../store/stars";
 
 export const RETENTION_DAYS = 90;
 
@@ -27,4 +28,25 @@ export function recordingWhen(rec: Pick<StarRecording, "started_at" | "ended_at"
 export function keptUntil(startedAt: string): string {
   const until = new Date(new Date(startedAt).getTime() + RETENTION_DAYS * 86_400_000);
   return `до ${two(until.getDate())}.${two(until.getMonth() + 1)}`;
+}
+
+/** «Удалить» видео, звук и расшифровки: тот, кто включил запись, или модератор — как остановить и поставить на паузу. */
+export function canDeleteRecording(
+  rec: Pick<StarRecording, "status" | "started_by">,
+  myId: string | null | undefined,
+  role: MyStarRole,
+): boolean {
+  if (rec.status !== "finished" || !myId || role === "visitor") return false;
+  return rec.started_by === myId || isStaff(role);
+}
+
+/** Подпись вместо файлов: удалили вручную («… удалены · Имя, 09.12») или сами через 90 дней. */
+export function filesGoneText(
+  rec: Pick<StarRecording, "files_deleted_by" | "files_deleted_at">,
+  nameOf: (userId: string) => string,
+): string {
+  if (!rec.files_deleted_at) return `Файлы удалены: записи хранятся ${RETENTION_DAYS} дней`;
+  const at = new Date(rec.files_deleted_at);
+  const who = rec.files_deleted_by ? `${nameOf(rec.files_deleted_by)}, ` : "";
+  return `Видео, звук и расшифровка удалены · ${who}${two(at.getDate())}.${two(at.getMonth() + 1)}`;
 }

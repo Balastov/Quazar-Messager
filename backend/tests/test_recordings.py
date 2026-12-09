@@ -334,3 +334,76 @@ class RecordingsTest(StarsTestBase):
         self.assertEqual(datetime.fromisoformat(mine["recording_paused_at"]), rec.paused_at)
         # И время записи — с её настоящего начала, а не с перезапуска.
         self.assertEqual(datetime.fromisoformat(mine["recording_since"]), rec.started_at)
+
+    async def test_delete_removes_files_and_transcripts_but_keeps_the_message_and_the_recap(self):
+        from app.models.meeting_recap import MeetingRecap, RecapDraft
+        from app.models.recording import RecordingTrackChunk, RecordingTracks
+        from app.models.transcription import RecordingTranscript
+
+        await self.enter("bob")  # главный в комнате, не модератор Звезды
+        rec_id = (await self.start("bob")).json()["id"]
+        url = f"/stars/{self.star.id}/recordings/{rec_id}/files"
+        await self.chunk(rec_id, "video", 0, b"vid", user="bob")
+        await self.chunk(rec_id, "audio", 0, b"aud", user="bob")
+        # Пока запись идёт, в чате её ещё нет — удалять нечего.
+        self.assertEqual((await self.client.delete(url, headers=self.bearer("bob"))).status_code, 404)
+        await self.stop(rec_id, user="bob")
+        async with self.Session() as db:
+            rec = await db.get(RoomRecording, rec_id)
+            video_id, audio_id = rec.video_file_id, rec.audio_file_id
+            db.add(RecordingTranscript(recording_id=rec_id, status="ready", text="[00:00]\nпривет"))
+            db.add(RecordingTracks(recording_id=rec_id, capture_status="ready", status="ready"))
+            await db.flush()
+            db.add(RecordingTrackChunk(recording_id=rec_id, file="0001.wav", segments=[]))
+            db.add(MeetingRecap(recording_id=rec_id, title="Итоги встречи", decisions="Решили", actions=[]))
+            db.add(RecapDraft(recording_id=rec_id, status="queued", source="mixed"))
+            await db.commit()
+        tracks = Path(settings.MEDIA_ROOT) / "recording_tracks" / rec_id
+        tracks.mkdir(parents=True)
+        (tracks / "raw.ogg").write_bytes(b"x")
+
+        # Просто участник чужую запись не удаляет, а кто не видит чат комнаты — не видит и записи.
+        self.assertEqual((await self.client.delete(url, headers=self.bearer("alice"))).status_code, 403)
+        self.assertEqual((await self.client.delete(url, headers=self.bearer("carol"))).status_code, 404)
+        with mock.patch.object(api, "_broadcast", mock.AsyncMock()) as broadcast:
+            self.assertEqual((await self.client.delete(url, headers=self.bearer("bob"))).status_code, 204)
+        self.assertFalse(tracks.exists())
+        event = broadcast.call_args.args[2]
+        self.assertEqual((event["type"], event["recording"]["status"], event["recording"]["video"]),
+                         ("star_recording", "expired", None))
+        self.assertEqual(event["recording"]["files_deleted_by"], self.uid("bob"))
+
+        async with self.Session() as db:
+            rec = await db.get(RoomRecording, rec_id)
+            self.assertEqual((rec.status, rec.files_deleted_by), ("expired", self.uid("bob")))
+            self.assertIsNotNone(rec.files_deleted_at)
+            for fid in (video_id, audio_id):
+                self.assertIsNone(await db.get(StarFile, fid))
+                self.assertFalse(star_files.file_path(fid).exists())
+            self.assertIsNone(await db.get(RecordingTranscript, rec_id))
+            self.assertIsNone(await db.get(RecordingTracks, rec_id))
+            # Итоги встречи остаются; черновик, которому не из чего готовиться, — с понятной ошибкой.
+            self.assertEqual((await db.get(MeetingRecap, rec_id)).decisions, "Решили")
+            draft = await db.get(RecapDraft, rec_id)
+            self.assertEqual((draft.status, draft.error), ("failed", "Расшифровку удалили вместе с записью"))
+        message = next(m for m in await self.feed("alice") if m.kind == "recording")
+        self.assertEqual((message.recording.status, message.recording.video, message.recording.audio),
+                         ("expired", None, None))
+        self.assertEqual(message.recording.files_deleted_by, self.uid("bob"))
+        # Повтор — не ошибка: файлов уже нет.
+        self.assertEqual((await self.client.delete(url, headers=self.bearer("bob"))).status_code, 204)
+
+    async def test_a_moderator_deletes_someone_elses_recording(self):
+        await self.enter("bob")
+        rec_id = (await self.start("bob")).json()["id"]
+        await self.chunk(rec_id, "video", 0, b"vid", user="bob")
+        await self.stop(rec_id, user="bob")
+        url = f"/stars/{self.star.id}/recordings/{rec_id}/files"
+        self.assertEqual((await self.client.delete(url, headers=self.bearer("mod"))).status_code, 204)
+        async with self.Session() as db:
+            rec = await db.get(RoomRecording, rec_id)
+            self.assertEqual((rec.status, rec.files_deleted_by), ("expired", self.uid("mod")))
+        # И 90-дневная очистка такую запись больше не трогает.
+        async with self.Session() as db:
+            await recordings.sweep(db, recordings._now() + timedelta(days=91))
+            self.assertEqual((await db.get(RoomRecording, rec_id)).files_deleted_by, self.uid("mod"))

@@ -219,6 +219,26 @@ async def resume_room_recording(star_id: str, channel_id: str, current_user: Cur
     return Response(status_code=204)
 
 
+@router.delete("/{star_id}/recordings/{rec_id}/files", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_recording_files(star_id: str, rec_id: str, current_user: CurrentUser, db: Db):
+    """Удалить видео, звук и расшифровки записи встречи. Сообщение «Запись встречи» и итоги остаются.
+    Может тот, кто включил запись, или модератор Звезды (и выше) — как остановить или поставить на паузу."""
+    _, me = await _load_viewer(db, star_id, current_user.id)
+    rec = (
+        await db.execute(select(RoomRecording).where(RoomRecording.id == rec_id).with_for_update())
+    ).scalar_one_or_none()
+    # Сообщение «Запись встречи» появляется после остановки: идущую запись удалить нельзя.
+    if not rec or rec.star_id != star_id or not rec.message_id:
+        raise HTTPException(status_code=404, detail="Запись не найдена")
+    await _chat(db, star_id, rec.channel_id, current_user.id)
+    if rec.started_by != current_user.id and not rules.is_staff(me.role):
+        raise _forbid("Удалить чужую запись может модератор Звезды")
+    if rec.status != "finished":
+        return Response(status_code=204)  # файлов уже нет
+    await recordings.delete_files(db, rec, current_user.id)
+    return Response(status_code=204)
+
+
 @router.post("/{star_id}/planets/{channel_id}/recording/stop", status_code=status.HTTP_204_NO_CONTENT)
 async def stop_room_recording(star_id: str, channel_id: str, current_user: CurrentUser, db: Db):
     """Остановить запись, которая идёт в комнате (модератор — чужую: кто-то забыл про неё или пишет без спроса)."""

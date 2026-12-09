@@ -158,3 +158,34 @@
   background: var(--qz-outgoing);
   filter: brightness(1.08);
 }
+
+/* «Позвать в Комнату …»: я в комнате этой Звезды, а он — нет. */
+.inviteAction {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--qz-border);
+  background: rgba(var(--qz-ink), 0.03);
+  color: var(--qz-text);
+  font: inherit;
+  font-size: calc(13px * var(--qz-text-scale));
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.inviteAction:hover:not(:disabled) {
+  border-color: var(--qz-border-strong);
+  background: rgba(var(--qz-accent-rgb), 0.15);
+}
+
+.inviteAction:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

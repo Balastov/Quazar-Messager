@@ -231,3 +231,23 @@ export function screenLimit(kind: StarKind): number {
 
 /** Сколько камер одновременно в одной комнате (так же считает сервер). */
 export const MAX_CAMERAS = 9;
+
+/**
+ * Комната/Планета, куда можно позвать человека из его профиля: я сейчас в ней (в этой Звезде),
+ * он участник Звезды и не внутри, а звать в эту комнату мне можно — как кнопкой «Позвать» в комнате.
+ */
+export function profileInviteRoom(
+  detail: StarDetail | undefined,
+  voice: { status: string; starId: string | null; channelId: string | null },
+  myId: string | undefined,
+  userId: string,
+): StarChannel | null {
+  if (!detail || !myId || userId === myId || detail.my_role === "visitor") return null;
+  if (voice.status === "idle" || voice.starId !== detail.id || !voice.channelId) return null;
+  const channel = detail.channels.find((c) => c.id === voice.channelId);
+  if (!channel || channel.kind !== "planet") return null;
+  if (!detail.members.some((m) => m.user.id === userId)) return null;
+  if ((detail.voice?.[channel.id] ?? []).some((p) => p.user_id === userId)) return null;
+  const door = roomDoor(detail, channel, myId);
+  return door.kind === "open" || door.canAnswer ? channel : null;
+}

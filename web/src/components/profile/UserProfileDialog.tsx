@@ -11,6 +11,10 @@ import { usePresence, usePresenceText } from "../../store/presence";
 import { useProfileStore, type ProfileTarget } from "../../store/profile";
 import { useStarsStore } from "../../store/stars";
 import { useUiStore } from "../../store/ui";
+import { useVoiceStore } from "../../store/voice";
+import { useDoorsStore } from "../../store/doors";
+import { apiError, profileInviteRoom } from "../constellation/rules";
+import { placeNouns } from "../constellation/words";
 import { presenceTone } from "../../utils/presence";
 import { formatPhoneDisplay } from "../../utils/phone";
 import { showOpenedChat } from "../../chat/showOpenedChat";
@@ -20,7 +24,7 @@ import OfficialBadge from "../support/OfficialBadge";
 import CustomStatusBadge from "../status/CustomStatusBadge";
 import GameBadge from "../status/GameBadge";
 import UserAvatar from "../UserAvatar";
-import { IconChat, IconPhone, IconVideo } from "../icons";
+import { IconChat, IconPhone, IconStarInvite, IconVideo } from "../icons";
 import c from "../constellation/Constellation.module.css";
 import s from "./UserProfile.module.css";
 
@@ -58,6 +62,13 @@ function UserProfileDialog({ target, onClose }: { target: ProfileTarget; onClose
   const [calling, setCalling] = useState(false);
   const blocked = useIsBlocked(userId);
   const callBusy = useCallStore((st) => st.phase !== "idle" && st.phase !== "ended");
+  // Я в Комнате/на Планете этой Звезды, а его там нет — «Позвать» прямо из профиля.
+  const voiceStatus = useVoiceStore((st) => st.status);
+  const voiceStarId = useVoiceStore((st) => st.starId);
+  const voiceChannelId = useVoiceStore((st) => st.channelId);
+  const inviteRoom = profileInviteRoom(star, { status: voiceStatus, starId: voiceStarId, channelId: voiceChannelId }, myId, userId);
+  const [invited, setInvited] = useState<string | null>(null);
+  const [inviting, setInviting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -102,6 +113,19 @@ function UserProfileDialog({ target, onClose }: { target: ProfileTarget; onClose
     } catch {
       setError("Не удалось позвонить");
       setCalling(false);
+    }
+  };
+  const invite = async () => {
+    if (!star || !inviteRoom) return;
+    setInviting(true);
+    setError(null);
+    try {
+      await useDoorsStore.getState().invite(star.id, inviteRoom.id, userId);
+      setInvited(inviteRoom.id);
+    } catch (err) {
+      setError(apiError(err));
+    } finally {
+      setInviting(false);
     }
   };
   const callTitle = blocked ? "Вы заблокировали этого человека" : callBusy ? "Сейчас идёт другой звонок" : undefined;
@@ -197,6 +221,20 @@ function UserProfileDialog({ target, onClose }: { target: ProfileTarget; onClose
             </>
           )}
         </div>
+      )}
+
+      {inviteRoom && star && (
+        <button
+          type="button"
+          className={s.inviteAction}
+          disabled={inviting || invited === inviteRoom.id}
+          onClick={() => void invite()}
+        >
+          <IconStarInvite size={18} />
+          {invited === inviteRoom.id
+            ? `Позвали ${placeNouns(star.kind).into} «${inviteRoom.name}» ✓`
+            : `Позвать ${placeNouns(star.kind).into} «${inviteRoom.name}»`}
+        </button>
       )}
     </Dialog>
   );

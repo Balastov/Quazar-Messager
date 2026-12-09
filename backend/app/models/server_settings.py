@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, CheckConstraint
+from sqlalchemy import JSON, Boolean, CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -12,3 +12,6 @@ class ServerSettings(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     recording_tracks_enabled: Mapped[bool] = mapped_column(Boolean)
+    # ИИ-провайдеры (app/core/ai_providers.py): ключи и выбранные модели; ключи API — зашифрованы
+    # (secret_box). NULL — в панели не сохраняли, берётся окружение (CLOUDFLARE_*).
+    ai: Mapped[dict | None] = mapped_column(JSON, nullable=True)

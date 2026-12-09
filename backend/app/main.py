@@ -12,7 +12,7 @@ from sqlalchemy import text
 from app.core.avatars import avatars_dir
 from app.core.backgrounds import backgrounds_dir
 from app.core.star_assets import stars_media_dir
-from app.core import attachments, news, recap_drafts, recording_tracks, recording_transcription, scheduler, support, voice
+from app.core import ai_providers, attachments, news, recap_drafts, recording_tracks, recording_transcription, scheduler, support, voice
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, Base, engine
 from app.core.legacy_usernames import migrate_legacy_usernames
@@ -443,6 +443,8 @@ async def lifespan(app: FastAPI):
         await conn.execute(text(
             "ALTER TABLE room_recordings ADD COLUMN IF NOT EXISTS files_deleted_at TIMESTAMP WITH TIME ZONE"
         ))
+        # ИИ-провайдеры для расшифровки и итогов: выбор и зашифрованные ключи (Настройки сервера).
+        await conn.execute(text("ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS ai JSON"))
         # Владельцы ресурса из окружения сервера.
         names = [n.strip().lower() for n in settings.SUPERUSER_BOOTSTRAP.split(",") if n.strip()]
         if names:
@@ -457,6 +459,8 @@ async def lifespan(app: FastAPI):
     async with AsyncSessionLocal() as db:
         await support.bot_user(db)
         await news.bot_user(db)
+        # Какие ИИ-провайдеры выбраны в панели (иначе — CLOUDFLARE_* из окружения).
+        await ai_providers.load(db)
     # Кто сейчас на Планетах — восстанавливаем из LiveKit после перезапуска (в фоне).
     app.state.voice_resync = asyncio.create_task(voice.resync())
     # Неотправленные картинки и файлы удалённых чатов — раз в час.

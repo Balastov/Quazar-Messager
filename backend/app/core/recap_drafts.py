@@ -18,7 +18,7 @@ from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core import recording_tracks, transcription
+from app.core import ai_providers, recording_tracks, transcription
 from app.core.config import settings
 from app.models.meeting_recap import RecapDraft
 from app.models.recording import RecordingTracks, RoomRecording
@@ -28,7 +28,6 @@ from app.models.user import User
 
 log = logging.getLogger(__name__)
 
-MODELS = {"@cf/openai/gpt-oss-120b"}
 MOSCOW = ZoneInfo("Europe/Moscow")
 # ~4 часа речи; длиннее — берём начало и конец, середину сокращаем.
 MAX_TRANSCRIPT_CHARS = 240_000
@@ -50,7 +49,7 @@ assignee_id бери только из списка участников; есл
 
 
 def configured() -> bool:
-    return transcription.configured() and settings.CLOUDFLARE_RECAP_MODEL in MODELS
+    return ai_providers.chat() is not None
 
 
 # --- Текст для модели -------------------------------------------------------------------------
@@ -83,27 +82,8 @@ def prompt(transcript: str, members: list[tuple[StarMember, User]], meeting_day:
 
 # --- Ответ модели -----------------------------------------------------------------------------
 
-def reply_text(payload: object) -> str:
-    """Текст ответа из разных форматов Workers AI: response / chat completions / responses API."""
-    result = payload.get("result") if isinstance(payload, dict) else None
-    if isinstance(result, dict):
-        response = result.get("response")
-        if isinstance(response, dict):
-            return json.dumps(response, ensure_ascii=False)
-        if isinstance(response, str) and response.strip():
-            return response
-        choices = result.get("choices")
-        if isinstance(choices, list) and choices:
-            message = choices[0].get("message") if isinstance(choices[0], dict) else None
-            if isinstance(message, dict) and isinstance(message.get("content"), str):
-                return message["content"]
-        output = result.get("output")
-        if isinstance(output, list):
-            parts = [part.get("text", "") for item in output if isinstance(item, dict) and item.get("type") == "message"
-                     for part in item.get("content", []) if isinstance(part, dict) and part.get("type") == "output_text"]
-            if any(parts):
-                return "".join(parts)
-    raise ValueError("no text")
+# Разбор ответа Workers AI живёт в адаптере Cloudflare.
+reply_text = ai_providers.cloudflare_reply_text
 
 
 def first_json_object(raw: str) -> dict:
@@ -151,26 +131,16 @@ def clean(value: dict, member_ids: set[str], meeting_day: date, default_title: s
 
 
 async def ask_model(system: str, user: str, *, transport: httpx.AsyncBaseTransport | None = None) -> str:
-    account = settings.CLOUDFLARE_ACCOUNT_ID.strip()
-    # Ни URL, ни модель не приходят от клиента.
-    if not re.fullmatch(r"[a-fA-F0-9]{32}", account) or settings.CLOUDFLARE_RECAP_MODEL not in MODELS:
-        raise HTTPException(503, "Проверьте настройки Cloudflare на сервере")
-    url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{settings.CLOUDFLARE_RECAP_MODEL}"
-    body = {"messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "max_tokens": 6000, "temperature": 0.2}
+    """Спросить выбранную языковую модель (app/core/ai_providers.py)."""
+    provider = ai_providers.chat()
+    if provider is None:
+        raise HTTPException(503, "Языковая модель для итогов не настроена на сервере")
     try:
-        async with httpx.AsyncClient(timeout=180, transport=transport) as client:
-            response = await client.post(url, json=body, headers={
-                "Authorization": f"Bearer {settings.CLOUDFLARE_API_TOKEN.strip()}"})
-        if response.status_code == 429:
-            raise HTTPException(429, "Лимит Cloudflare исчерпан. Попробуйте позже")
-        response.raise_for_status()
-        payload = response.json()
-        if not isinstance(payload, dict) or payload.get("success") is False:
-            raise ValueError("unsuccessful")
-        return reply_text(payload)
-    except (httpx.HTTPError, ValueError):
-        raise HTTPException(502, "ИИ не смог подготовить черновик. Попробуйте позже") from None
+        return await provider.complete(system, user, transport=transport)
+    except HTTPException as exc:
+        if exc.status_code == 502:
+            raise HTTPException(502, "ИИ не смог подготовить черновик. Попробуйте позже") from None
+        raise
 
 
 async def generate(transcript: str, members: list[tuple[StarMember, User]], meeting_day: date, source: str,

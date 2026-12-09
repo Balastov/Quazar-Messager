@@ -1,7 +1,6 @@
-"""Cloudflare ASR: временные файлы удаляются, ошибки провайдера не раскрывают секреты."""
-import base64
+"""Расшифровка звука выбранным провайдером (app/core/ai_providers.py): временные файлы удаляются,
+ошибки провайдера не раскрывают секреты."""
 import math
-import re
 import subprocess
 import tempfile
 from datetime import datetime, timezone
@@ -13,6 +12,7 @@ from fastapi import HTTPException
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import ai_providers
 from app.core.config import settings
 from app.models.transcription import TranscriptionUsage
 from app.models.user import User
@@ -22,7 +22,7 @@ MAX_SECONDS = 600
 
 
 def configured() -> bool:
-    return bool(settings.CLOUDFLARE_ACCOUNT_ID.strip() and settings.CLOUDFLARE_API_TOKEN.strip())
+    return ai_providers.speech() is not None
 
 
 def prepare_audio(data: bytes) -> tuple[bytes, int]:
@@ -98,33 +98,10 @@ class SpeechSegment:
 
 
 async def _recognize(data: bytes, *, timed: bool, transport: httpx.AsyncBaseTransport | None) -> dict:
-    account = settings.CLOUDFLARE_ACCOUNT_ID.strip()
-    # Нельзя подставить произвольный URL или модель через клиент.
-    if not re.fullmatch(r"[a-fA-F0-9]{32}", account) or settings.CLOUDFLARE_ASR_MODEL != "@cf/openai/whisper-large-v3-turbo":
-        raise HTTPException(503, "Проверьте настройки Cloudflare на сервере")
-    url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{settings.CLOUDFLARE_ASR_MODEL}"
-    try:
-        body = {"audio": base64.b64encode(data).decode("ascii"), "language": "ru",
-                "task": "transcribe", "vad_filter": not timed}
-        if timed:
-            body["condition_on_previous_text"] = False
-        async with httpx.AsyncClient(timeout=45, transport=transport) as client:
-            response = await client.post(
-                url, headers={"Authorization": f"Bearer {settings.CLOUDFLARE_API_TOKEN.strip()}"},
-                json=body,
-            )
-        if response.status_code == 429:
-            raise HTTPException(429, "Лимит Cloudflare исчерпан. Попробуйте позже")
-        response.raise_for_status()
-        payload = response.json()
-        if not isinstance(payload, dict) or payload.get("success") is not True:
-            raise ValueError("unsuccessful")
-        result = payload.get("result")
-        if not isinstance(result, dict) or not isinstance(result.get("text"), str):
-            raise ValueError("invalid result")
-        return result
-    except (httpx.HTTPError, ValueError):
-        raise HTTPException(502, "Cloudflare не смог расшифровать запись. Попробуйте позже") from None
+    provider = ai_providers.speech()
+    if provider is None:
+        raise HTTPException(503, "Распознавание речи не настроено на сервере")
+    return await provider.recognize(data, timed=timed, transport=transport)
 
 
 async def transcribe(data: bytes, *, transport: httpx.AsyncBaseTransport | None = None) -> str:

@@ -25,8 +25,32 @@ export interface RecordingTracksSettings {
   transcription_unavailable_reason: string | null;
 }
 
+export interface AiModelOption { provider: string; model: string; label: string }
+export interface AiChoice {
+  provider: string;
+  model: string;
+  /** Ключ есть и модель из списка — можно пользоваться. */
+  ready: boolean;
+  options: AiModelOption[];
+}
+/** ИИ для расшифровки и итогов встреч (app/core/ai_providers.py). Ключ наружу — только «…a1b2». */
+export interface AiSettings {
+  /** server — настроено в панели; env — пока из переменных окружения сервера. */
+  source: "server" | "env";
+  cloudflare: { account_id: string; token_hint: string | null; token_unreadable: boolean };
+  speech: AiChoice;
+  chat: AiChoice;
+}
+export interface AiSettingsInput {
+  /** api_token: пусто — не менять сохранённый ключ. */
+  cloudflare: { account_id: string; api_token: string | null };
+  speech: { provider: string; model: string };
+  chat: { provider: string; model: string };
+}
+
 export interface AdminServerSettings {
   recording_tracks: RecordingTracksSettings;
+  ai: AiSettings;
 }
 
 export type AdminPremiumKind = "trial" | "purchase" | "gift" | "superuser";
@@ -187,6 +211,9 @@ export const adminApi = {
   settings: () => http.get<AdminServerSettings>("/admin/settings").then(r => r.data),
   setRecordingTracks: (enabled: boolean) =>
     http.put<RecordingTracksSettings>("/admin/settings/recording-tracks", { enabled }).then(r => r.data),
+  setAi: (value: AiSettingsInput) => http.put<AiSettings>("/admin/settings/ai", value).then(r => r.data),
+  checkAi: (kind: "speech" | "chat") =>
+    http.post<{ seconds: number; reply: string | null }>("/admin/settings/ai/check", { kind }).then(r => r.data),
   sessions: (userId: string) => http.get<AdminSession[]>(`/admin/users/${userId}/sessions`).then((r) => r.data),
   roomVisits: (userId: string) => http.get<AdminRoomVisit[]>(`/admin/users/${userId}/room-visits`).then((r) => r.data),
   authEvents: (userId: string) => http.get<AuthEvent[]>(`/admin/users/${userId}/auth-events`).then((r) => r.data),

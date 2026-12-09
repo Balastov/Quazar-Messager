@@ -14,7 +14,8 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import auth_log, news, premium, presence, recording_tracks, room_visits, session_history, support, voice
+from app.core import ai_providers, auth_log, news, premium, presence, recording_tracks, room_visits, session_history, support, voice
+from app.core import secret_box
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_superuser
@@ -45,8 +46,39 @@ class RecordingTracksSettingsOut(BaseModel):
     transcription_unavailable_reason: str | None
 
 
+class AiModelOption(BaseModel):
+    provider: str
+    model: str
+    label: str
+
+
+class AiChoiceOut(BaseModel):
+    provider: str
+    model: str
+    # Ключ есть и модель из списка — можно пользоваться.
+    ready: bool
+    options: list[AiModelOption]
+
+
+class CloudflareOut(BaseModel):
+    account_id: str
+    # Последние 4 символа ключа («…a1b2»); сам ключ наружу не уходит никогда.
+    token_hint: str | None
+    # Ключ сохранён, но не расшифровывается: сменили JWT_SECRET — введите заново.
+    token_unreadable: bool
+
+
+class AiSettingsOut(BaseModel):
+    # server — настроено здесь; env — пока берётся из переменных окружения сервера.
+    source: Literal["server", "env"]
+    cloudflare: CloudflareOut
+    speech: AiChoiceOut
+    chat: AiChoiceOut
+
+
 class ServerSettingsOut(BaseModel):
     recording_tracks: RecordingTracksSettingsOut
+    ai: AiSettingsOut
 
 
 def _recording_tracks_settings(enabled: bool) -> RecordingTracksSettingsOut:
@@ -57,9 +89,104 @@ def _recording_tracks_settings(enabled: bool) -> RecordingTracksSettingsOut:
     )
 
 
+def _options(models: dict[str, dict[str, str]]) -> list[AiModelOption]:
+    return [AiModelOption(provider=provider, model=model, label=f"{ai_providers.provider_name(provider)} · {label}")
+            for provider, items in models.items() for model, label in items.items()]
+
+
+def _ai_settings() -> AiSettingsOut:
+    token = ai_providers.cloudflare_token()
+    speech, chat = ai_providers.speech_choice(), ai_providers.chat_choice()
+    return AiSettingsOut(
+        source=ai_providers.source(),
+        cloudflare=CloudflareOut(account_id=ai_providers.cloudflare_account(),
+                                 token_hint=f"…{token[-4:]}" if token else None,
+                                 token_unreadable=ai_providers.cloudflare_token_unreadable()),
+        speech=AiChoiceOut(provider=speech.provider, model=speech.model, ready=ai_providers.speech() is not None,
+                           options=_options(ai_providers.SPEECH_MODELS)),
+        chat=AiChoiceOut(provider=chat.provider, model=chat.model, ready=ai_providers.chat() is not None,
+                         options=_options(ai_providers.CHAT_MODELS)),
+    )
+
+
 @router.get("/settings", response_model=ServerSettingsOut)
 async def get_server_settings(me: Super, db: Db):
-    return ServerSettingsOut(recording_tracks=_recording_tracks_settings(await recording_tracks.capture_requested(db)))
+    return ServerSettingsOut(recording_tracks=_recording_tracks_settings(await recording_tracks.capture_requested(db)),
+                             ai=_ai_settings())
+
+
+class CloudflareIn(BaseModel):
+    account_id: str = Field(default="", max_length=32)
+    # Пусто — оставить сохранённый ключ (или взять из окружения, если здесь его ещё не сохраняли).
+    api_token: str | None = Field(default=None, max_length=200)
+
+
+class AiChoiceIn(BaseModel):
+    provider: str = Field(max_length=32)
+    model: str = Field(max_length=100)
+
+
+class AiSettingsIn(BaseModel):
+    cloudflare: CloudflareIn
+    speech: AiChoiceIn
+    chat: AiChoiceIn
+
+
+def _checked_choice(choice: AiChoiceIn, models: dict[str, dict[str, str]], what: str) -> dict:
+    if choice.model not in models.get(choice.provider, {}):
+        raise HTTPException(422, f"{what}: такой модели нет в списке")
+    return {"provider": choice.provider, "model": choice.model}
+
+
+@router.put("/settings/ai", response_model=AiSettingsOut)
+async def update_ai_settings(body: AiSettingsIn, me: Super, db: Db):
+    """Выбрать модели распознавания речи и итогов и сохранить ключи (ключ — зашифрованным)."""
+    account = body.cloudflare.account_id.strip()
+    if account and not ai_providers.CLOUDFLARE_ACCOUNT.fullmatch(account):
+        raise HTTPException(422, "Account ID Cloudflare — 32 символа: цифры и буквы a–f")
+    token = (body.cloudflare.api_token or "").strip()
+    if token:
+        if not ai_providers.CLOUDFLARE_TOKEN.fullmatch(token):
+            raise HTTPException(422, "Похоже, это не ключ API Cloudflare: латинские буквы, цифры, «-» и «_»")
+        sealed = secret_box.seal(token)
+    else:
+        # Ключ не меняли: прежний из панели, а при первом сохранении — тот, что был в окружении.
+        stored = ai_providers.stored()
+        if stored is not None:
+            sealed = (stored.get("cloudflare") or {}).get("api_token")
+        else:
+            env = settings.CLOUDFLARE_API_TOKEN.strip()
+            sealed = secret_box.seal(env) if env else None
+    value = {
+        "cloudflare": {"account_id": account, "api_token": sealed},
+        "speech": _checked_choice(body.speech, ai_providers.SPEECH_MODELS, "Распознавание речи"),
+        "chat": _checked_choice(body.chat, ai_providers.CHAT_MODELS, "Итоги встречи"),
+    }
+    await db.execute(insert(ServerSettings).values(
+        id=1, recording_tracks_enabled=settings.RECORDING_TRACKS_ENABLED, ai=value,
+    ).on_conflict_do_update(index_elements=[ServerSettings.id], set_={"ai": value}))
+    await db.commit()
+    ai_providers.set_stored(value)
+    return _ai_settings()
+
+
+class AiCheckIn(BaseModel):
+    kind: Literal["speech", "chat"]
+
+
+class AiCheckOut(BaseModel):
+    seconds: float
+    # Начало ответа модели (для языковой модели).
+    reply: str | None = None
+
+
+@router.post("/settings/ai/check", response_model=AiCheckOut)
+async def check_ai_settings(body: AiCheckIn, me: Super):
+    """Проверить сохранённое: распознать секунду тишины или задать модели короткий вопрос."""
+    if body.kind == "speech":
+        return AiCheckOut(seconds=await ai_providers.check_speech())
+    seconds, reply = await ai_providers.check_chat()
+    return AiCheckOut(seconds=seconds, reply=reply)
 
 
 @router.put("/settings/recording-tracks", response_model=RecordingTracksSettingsOut)

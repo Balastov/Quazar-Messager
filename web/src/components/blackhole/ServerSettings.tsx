@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { adminApi, type RecordingTracksSettings } from "../../api/admin";
+import { adminApi, type AiSettings as AiSettingsValue, type RecordingTracksSettings } from "../../api/admin";
+import AiSettings from "./AiSettings";
 import { apiError } from "../constellation/rules";
 import controls from "../SettingsView.module.css";
 import s from "./BlackHole.module.css";
 
 export default function ServerSettings() {
   const [tracks, setTracks] = useState<RecordingTracksSettings | null>(null);
+  const [ai, setAi] = useState<AiSettingsValue | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -14,7 +16,10 @@ export default function ServerSettings() {
     let active = true;
     setError("");
     void adminApi.settings().then(value => {
-      if (active) setTracks(value.recording_tracks);
+      if (active) {
+        setTracks(value.recording_tracks);
+        setAi(value.ai);
+      }
     }).catch(err => {
       if (active) setError(apiError(err, "Не удалось загрузить настройки сервера"));
     });
@@ -43,6 +48,7 @@ export default function ServerSettings() {
   const captureReason = tracks.capture_unavailable_reason;
   const transcriptionReason = tracks.transcription_unavailable_reason;
   return (
+    <>
     <section className={s.serverSetting} aria-labelledby="server-recording-title">
       <h3 id="server-recording-title" className={s.name}>Запись встреч</h3>
       <label className={`${controls.toggle} ${s.serverSettingSwitch}`}>
@@ -64,5 +70,7 @@ export default function ServerSettings() {
       </p>
       {error && <p className={s.error} role="alert">{error}</p>}
     </section>
+    {ai && <AiSettings initial={ai} />}
+    </>
   );
 }

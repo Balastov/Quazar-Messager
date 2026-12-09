@@ -17,7 +17,7 @@ from fastapi import HTTPException
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core import livekit, speaker_dialogue, star_files, transcription, voice
+from app.core import ai_providers, livekit, speaker_dialogue, star_files, transcription, voice
 from app.core.config import settings
 from app.models.recording import RecordingTrackChunk, RecordingTracks, RoomRecording
 from app.models.server_settings import ServerSettings
@@ -55,7 +55,7 @@ async def enabled(db: AsyncSession) -> bool:
 
 def transcription_unavailable_reason() -> str | None:
     if not transcription.configured():
-        return "Распознавание речи через Cloudflare не настроено."
+        return "Распознавание речи не настроено (Чёрная дыра → Настройки сервера → ИИ)."
     script = Path(settings.RECORDING_TRACKS_TOOLS) / "prepare.py"
     if not script.is_file() or not shutil.which("ffmpeg") or any(find_spec(module) is None for module in ("numpy", "onnxruntime")):
         return "На сервере не установлены инструменты подготовки звука."
@@ -342,7 +342,7 @@ async def _process(factory: async_sessionmaker, recording_id: str) -> None:
             )))
             try:
                 await asyncio.to_thread(speaker_dialogue.export, work / "dialogue", completed, index,
-                                        settings.CLOUDFLARE_ASR_MODEL, len(chunks))
+                                        ai_providers.speech_choice().model, len(chunks))
             except OSError:
                 error = error or "Не удалось сохранить текст. Попробуйте ещё раз."
         job.status = "failed" if error else "ready"

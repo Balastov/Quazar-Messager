@@ -1,7 +1,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { AdminUser } from "../../../api/admin";
+import type { AdminUser, AiSettings } from "../../../api/admin";
 
 // Настоящий adminApi: allUsers догружает страницы через подменённый users.
 const { adminApi } = await import("../../../api/admin");
@@ -11,6 +11,15 @@ const user = (patch: Partial<AdminUser>): AdminUser => ({
   id: "u", username: "user", first_name: null, last_name: null, phone: "+79990000000", created_at: "2026-11-01T09:30:00Z",
   last_seen_at: null, is_superuser: false, premium_kind: null, premium_until: null, blocked_at: null, blocked_reason: null,
   online: false, ...patch,
+});
+const ai = (patch: Partial<AiSettings> = {}): AiSettings => ({
+  source: "env",
+  cloudflare: { account_id: "a".repeat(32), token_hint: "…abcd", token_unreadable: false },
+  speech: { provider: "cloudflare", model: "@cf/openai/whisper-large-v3-turbo", ready: true,
+    options: [{ provider: "cloudflare", model: "@cf/openai/whisper-large-v3-turbo", label: "Cloudflare Workers AI · Whisper large v3 turbo" }] },
+  chat: { provider: "cloudflare", model: "@cf/openai/gpt-oss-120b", ready: true,
+    options: [{ provider: "cloudflare", model: "@cf/openai/gpt-oss-120b", label: "Cloudflare Workers AI · gpt-oss-120b" }] },
+  ...patch,
 });
 let host: HTMLDivElement, root: Root;
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => {}); };
@@ -64,7 +73,7 @@ it("loads the list page by page until the end", async () => {
 it("saves the server-wide recording switch from the settings tab", async () => {
   vi.mocked(adminApi.users).mockResolvedValue([]);
   const tracks = { enabled: false, capture_unavailable_reason: null, transcription_unavailable_reason: "Модель Silero недоступна." };
-  vi.spyOn(adminApi, "settings").mockResolvedValue({ recording_tracks: tracks });
+  vi.spyOn(adminApi, "settings").mockResolvedValue({ recording_tracks: tracks, ai: ai() });
   const save = vi.spyOn(adminApi, "setRecordingTracks").mockResolvedValue({ ...tracks, enabled: true });
 
   await open();
@@ -83,12 +92,51 @@ it("explains why the recording switch cannot be enabled before deployment", asyn
   vi.mocked(adminApi.users).mockResolvedValue([]);
   vi.spyOn(adminApi, "settings").mockResolvedValue({ recording_tracks: {
     enabled: false, capture_unavailable_reason: "Серверный рекордер не установлен.", transcription_unavailable_reason: null,
-  } });
+  }, ai: ai() });
 
   await open();
   await act(async () => button("Настройки сервера").click());
   expect(host.querySelector<HTMLInputElement>('[role="switch"]')?.disabled).toBe(true);
   expect(host.textContent).toContain("Серверный рекордер не установлен.");
+});
+
+it("AI keys: taken from the environment until saved, the key is never shown, checks report time", async () => {
+  vi.mocked(adminApi.users).mockResolvedValue([]);
+  const tracks = { enabled: false, capture_unavailable_reason: null, transcription_unavailable_reason: null };
+  vi.spyOn(adminApi, "settings").mockResolvedValue({ recording_tracks: tracks, ai: ai() });
+  const save = vi.spyOn(adminApi, "setAi").mockResolvedValue(ai({ source: "server", cloudflare: { account_id: "a".repeat(32), token_hint: "…wxyz", token_unreadable: false } }));
+  const check = vi.spyOn(adminApi, "checkAi").mockResolvedValue({ seconds: 2.4, reply: "Готово" });
+
+  await open();
+  await act(async () => button("Настройки сервера").click());
+  expect(host.textContent).toContain("из переменных окружения сервера");
+  const tokenInput = host.querySelector<HTMLInputElement>('input[type="password"]')!;
+  expect(tokenInput.value).toBe("");
+  expect(tokenInput.placeholder).toContain("…abcd");
+  // Пока ключи из окружения, сохранить можно и без изменений.
+  expect(button("Сохранить").disabled).toBe(false);
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setter.call(tokenInput, "panel-token-0123456789wxyz");
+    tokenInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  // С несохранёнными изменениями «Проверить» ждёт сохранения.
+  expect(button("Проверить").disabled).toBe(true);
+  await act(async () => button("Сохранить").click());
+  await flush();
+  expect(save).toHaveBeenCalledWith({
+    cloudflare: { account_id: "a".repeat(32), api_token: "panel-token-0123456789wxyz" },
+    speech: { provider: "cloudflare", model: "@cf/openai/whisper-large-v3-turbo" },
+    chat: { provider: "cloudflare", model: "@cf/openai/gpt-oss-120b" },
+  });
+  expect(tokenInput.value).toBe("");
+  expect(tokenInput.placeholder).toContain("…wxyz");
+  expect(button("Сохранить").disabled).toBe(true);
+  const [, chatCheck] = [...host.querySelectorAll<HTMLButtonElement>("button")].filter((node) => node.textContent === "Проверить");
+  await act(async () => chatCheck.click());
+  await flush();
+  expect(check).toHaveBeenCalledWith("chat");
+  expect(host.textContent).toContain("Работает: ответ за 2,4 с — «Готово»");
 });
 
 it("gifts Premium for a month, a year or forever", async () => {

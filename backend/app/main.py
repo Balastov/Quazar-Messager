@@ -445,6 +445,7 @@ async def lifespan(app: FastAPI):
         ))
         # ИИ-провайдеры для расшифровки и итогов: выбор и зашифрованные ключи (Настройки сервера).
         await conn.execute(text("ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS ai JSON"))
+        await conn.execute(text("ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS stargazer JSON"))
         # Владельцы ресурса из окружения сервера.
         names = [n.strip().lower() for n in settings.SUPERUSER_BOOTSTRAP.split(",") if n.strip()]
         if names:

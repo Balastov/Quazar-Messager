@@ -469,7 +469,7 @@ async def _detail(db: AsyncSession, star: Star, me: StarMember) -> StarDetailOut
     ).scalars().all()
     return StarDetailOut(
         **_summary(star, me.role, len(members) if not visitor else 0).model_dump(),
-        stargazer_enabled=stargazer.enabled(star, me),
+        stargazer_enabled=await stargazer.available(db, star, me),
         my_permissions=rules.effective_permissions(me.role, star.role_permissions),
         role_permissions=rules.normalize_role_permissions(star.role_permissions),
         channels=channels,

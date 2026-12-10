@@ -4,6 +4,7 @@ import { starTasksApi } from "../../api/starTasks";
 import { useStarsStore } from "../../store/stars";
 import { socket } from "../../ws/socket";
 import Dialog from "./Dialog";
+import BitrixTaskStatus from "./BitrixTaskStatus";
 import { TASK_STATUS, taskDate } from "./StarTasksView";
 import { apiError } from "./rules";
 import s from "./Constellation.module.css";
@@ -86,6 +87,7 @@ export default function MyTasksDialog({ onClose }: { onClose: () => void }) {
                 <span>{task.due_on ? taskDate(task.due_on) : "Без срока"}</span>
               </span>
             </span>
+            <BitrixTaskStatus status={task.bitrix_status} />
             <span className={t.status} data-status={task.status}>{TASK_STATUS[task.status]}</span>
           </button>
         </li>)}

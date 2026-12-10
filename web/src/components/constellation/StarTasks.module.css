@@ -119,3 +119,25 @@
 :global(:root[data-theme="pulsar"]) .date {
   color-scheme: light;
 }
+.bitrixStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+}
+
+.bitrixDot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #9333ea;
+}
+
+.bitrixStatus[data-state="sent"] .bitrixDot {
+  background: var(--qz-online);
+}
+
+.bitrixStatus[data-state="failed"] .bitrixDot {
+  background: var(--qz-danger);
+}

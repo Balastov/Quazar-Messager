@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { adminApi, type AiSettings as AiSettingsValue, type RecordingTracksSettings } from "../../api/admin";
+import { adminApi, type AiSettings as AiSettingsValue, type RecordingTracksSettings, type StargazerSettings as StargazerSettingsValue } from "../../api/admin";
 import AiSettings from "./AiSettings";
+import StargazerSettings from "./StargazerSettings";
 import { apiError } from "../constellation/rules";
 import controls from "../SettingsView.module.css";
 import s from "./BlackHole.module.css";
@@ -8,6 +9,7 @@ import s from "./BlackHole.module.css";
 export default function ServerSettings() {
   const [tracks, setTracks] = useState<RecordingTracksSettings | null>(null);
   const [ai, setAi] = useState<AiSettingsValue | null>(null);
+  const [stargazer, setStargazer] = useState<StargazerSettingsValue | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -19,6 +21,7 @@ export default function ServerSettings() {
       if (active) {
         setTracks(value.recording_tracks);
         setAi(value.ai);
+        setStargazer(value.stargazer ?? null);
       }
     }).catch(err => {
       if (active) setError(apiError(err, "Не удалось загрузить настройки сервера"));
@@ -71,6 +74,7 @@ export default function ServerSettings() {
       {error && <p className={s.error} role="alert">{error}</p>}
     </section>
     {ai && <AiSettings initial={ai} />}
+    {stargazer && <StargazerSettings initial={stargazer} />}
     </>
   );
 }

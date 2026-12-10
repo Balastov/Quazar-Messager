@@ -31,6 +31,15 @@ class Settings(BaseSettings):
     # Файл-метка в корне MEDIA_ROOT (пусто — не проверять). Без неё файлы не принимаются:
     # значит, диск с медиа не подключён.
     MEDIA_MARKER: str = ""
+    # Звездочёт включается только для конкретной Звезды и явно выбранного провайдера.
+    STARGAZER_STAR_ID: str = ""
+    STARGAZER_USER_IDS: str = ""
+    STARGAZER_PROVIDER: str = ""
+    STARGAZER_OPENAI_API_KEY: str = ""
+    STARGAZER_OPENAI_MODEL: str = ""
+    STARGAZER_BROVIBE_MODEL: str = ""
+    # Дополнительные доверенные домены коробочных порталов Б24 через запятую.
+    BITRIX24_ALLOWED_HOSTS: str = ""
     # Сколько дней хранить картинки из чатов (0 — бессрочно). Сообщение остаётся, файл удаляется.
     ATTACHMENT_TTL_DAYS: int = 30
     # Сколько места под файлы Спутников у одной Звезды (МБ). Файлы хранятся, пока живо сообщение.

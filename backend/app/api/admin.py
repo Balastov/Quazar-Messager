@@ -9,13 +9,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, Field, SecretStr, StrictBool
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import ai_providers, auth_log, news, premium, presence, recording_tracks, room_visits, session_history, support, voice
-from app.core import secret_box
+from app.core import secret_box, stargazer_providers
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_superuser
@@ -76,9 +76,27 @@ class AiSettingsOut(BaseModel):
     chat: AiChoiceOut
 
 
+StargazerProvider = Literal["brovibe", "openai", "openrouter", "deepseek"]
+
+
+class StargazerProviderOut(BaseModel):
+    id: StargazerProvider
+    label: str
+    model: str
+    key_saved: bool
+
+
+class StargazerSettingsOut(BaseModel):
+    revision: int
+    primary: StargazerProvider | None
+    backup: StargazerProvider | None
+    providers: list[StargazerProviderOut]
+
+
 class ServerSettingsOut(BaseModel):
     recording_tracks: RecordingTracksSettingsOut
     ai: AiSettingsOut
+    stargazer: StargazerSettingsOut
 
 
 def _recording_tracks_settings(enabled: bool) -> RecordingTracksSettingsOut:
@@ -112,7 +130,79 @@ def _ai_settings() -> AiSettingsOut:
 @router.get("/settings", response_model=ServerSettingsOut)
 async def get_server_settings(me: Super, db: Db):
     return ServerSettingsOut(recording_tracks=_recording_tracks_settings(await recording_tracks.capture_requested(db)),
-                             ai=_ai_settings())
+                             ai=_ai_settings(), stargazer=_stargazer_settings(await stargazer_providers.load(db)))
+
+
+def _stargazer_settings(stored: dict | None) -> StargazerSettingsOut:
+    config = stargazer_providers.legacy_settings() if stored is None else stored
+    return StargazerSettingsOut(
+        revision=config.get("revision", 0),
+        primary=config.get("primary") if config.get("primary") in stargazer_providers.PROVIDERS else None,
+        backup=config.get("backup"),
+        providers=[
+            StargazerProviderOut(id=provider_id, label=provider.name, model=model, key_saved=bool(key))
+            for provider_id, provider in stargazer_providers.PROVIDERS.items()
+            for model, key in [stargazer_providers.credentials(provider_id, stored)]
+        ],
+    )
+
+
+class StargazerProviderIn(BaseModel):
+    model: str = Field(max_length=180)
+    api_key: SecretStr | None = None
+    remove_key: StrictBool = False
+
+
+class StargazerSettingsIn(BaseModel):
+    revision: int = Field(ge=0)
+    primary: StargazerProvider | None
+    backup: StargazerProvider | None
+    providers: dict[StargazerProvider, StargazerProviderIn]
+
+
+@router.put("/settings/stargazer", response_model=StargazerSettingsOut)
+async def update_stargazer_settings(body: StargazerSettingsIn, me: Super, db: Db):
+    if body.backup and (not body.primary or body.primary == body.backup):
+        raise HTTPException(422, "Выберите разных основного и резервного провайдеров")
+    await db.execute(insert(ServerSettings).values(
+        id=1, recording_tracks_enabled=settings.RECORDING_TRACKS_ENABLED,
+    ).on_conflict_do_nothing(index_elements=[ServerSettings.id]))
+    previous = await stargazer_providers.load(db, lock=True)
+    if body.revision != (previous or {}).get("revision", 0):
+        raise HTTPException(409, "Настройки уже изменились. Обновите страницу")
+    providers = dict((previous or {}).get("providers", {}))
+    if previous is None:
+        for provider_id in stargazer_providers.PROVIDERS:
+            model, key = stargazer_providers.credentials(provider_id, None)
+            if model or key:
+                providers[provider_id] = {"model": model, "api_key": secret_box.seal(key) if key else None}
+    for provider_id, item in body.providers.items():
+        key = item.api_key.get_secret_value().strip() if item.api_key else ""
+        if len(key) > 2048 or any(ord(char) < 33 or ord(char) > 126 for char in key):
+            raise HTTPException(422, "API-ключ должен содержать только видимые латинские символы")
+        sealed = (providers.get(provider_id) or {}).get("api_key")
+        providers[provider_id] = {"model": item.model.strip(), "api_key": (
+            None if item.remove_key else secret_box.seal(key) if key else sealed
+        )}
+    value = {"primary": body.primary, "backup": body.backup, "providers": providers, "revision": body.revision + 1}
+    for provider_id in filter(None, (body.primary, body.backup)):
+        if not all(stargazer_providers.credentials(provider_id, value)):
+            name = stargazer_providers.PROVIDERS[provider_id].name
+            raise HTTPException(422, f"Укажите модель и API-ключ для {name}")
+    await db.execute(update(ServerSettings).where(ServerSettings.id == 1).values(stargazer=value))
+    await db.commit()
+    return _stargazer_settings(value)
+
+
+@router.post("/settings/stargazer/{provider_id}/check")
+async def check_stargazer_provider(provider_id: StargazerProvider, me: Super, db: Db):
+    stored = await stargazer_providers.load(db)
+    await db.rollback()
+    await stargazer_providers.complete(provider_id, stored, [
+        {"role": "system", "content": "Это проверка подключения. Ответь одним словом."},
+        {"role": "user", "content": "Напиши «готово»."},
+    ], max_tokens=256)
+    return {"ok": True}
 
 
 class CloudflareIn(BaseModel):

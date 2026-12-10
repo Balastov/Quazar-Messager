@@ -19,19 +19,11 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 Db = Annotated[AsyncSession, Depends(get_db)]
 
 
-def _read_text(rec_id: str) -> str:
-    with service.transcript_path(rec_id).open("rb") as file:
-        data = file.read(service.MAX_RESULT_BYTES + 1)
-    if len(data) > service.MAX_RESULT_BYTES:
-        raise ValueError("Transcript too large")
-    return data.decode("utf-8")
-
-
 async def output(rec_id: str, job: RecordingTracks | None, status_code: int = 200) -> JSONResponse:
     result = ""
     if job and job.status in ("ready", "failed"):
         try:
-            result = await asyncio.to_thread(_read_text, rec_id)
+            result = await asyncio.to_thread(service.read_transcript, rec_id)
         except (OSError, ValueError):
             if job.status == "ready":
                 raise HTTPException(404, "Текст расшифровки недоступен") from None

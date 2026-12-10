@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckSquare2 } from "lucide-react";
 import { starTasksApi, type StarTask, type TaskStatus } from "../../api/starTasks";
+import BitrixTaskStatus from "./BitrixTaskStatus";
 import type { StarDetail } from "../../api/stars";
 import { useAuthStore } from "../../store/auth";
 import { socket } from "../../ws/socket";
@@ -140,6 +141,7 @@ export default function StarTasksView({ detail, revision, onCreate, onSelect, on
                       {channel && <span>#{channel.name}</span>}
                     </span>
                   </span>
+                  <BitrixTaskStatus status={task.bitrix_status} />
                   <span className={t.status} data-status={task.status}>{TASK_STATUS[task.status]}</span>
                 </button>
               </li>;

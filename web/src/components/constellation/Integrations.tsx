@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { starsApi, webhookUrl, type StarDetail, type StarWebhook, type WebhookKind } from "../../api/stars";
 import { formatWhen } from "../../chat/when";
 import { apiError } from "./rules";
+import BitrixTaskSettings from "./BitrixTaskSettings";
 import s from "./Constellation.module.css";
 import g from "./Gaming.module.css";
 import w from "./Work.module.css";
@@ -133,6 +134,7 @@ export function IntegrationsTab({ detail }: { detail: StarDetail }) {
 
   return (
     <div className={g.form}>
+      <h4 className={w.sectionTitle}>Новости и оповещения</h4>
       <p className={s.hint}>
         События GitHub, GitLab, Jira, оповещения Grafana и Alertmanager или любой свой скрипт — сообщениями в
         Спутник. Адрес — как пароль: кто его знает, тот пишет в Спутник. Утёк — выпустите новый.
@@ -223,6 +225,9 @@ export function IntegrationsTab({ detail }: { detail: StarDetail }) {
       >
         Создать и получить адрес
       </button>
+      {detail.kind === "work" && ["owner", "admin"].includes(detail.my_role) && (
+        <BitrixTaskSettings key={detail.id} starId={detail.id} />
+      )}
     </div>
   );
 }

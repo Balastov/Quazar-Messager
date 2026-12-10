@@ -593,6 +593,7 @@ export interface VoicePresence {
 }
 
 export interface StarDetail extends StarSummary {
+  stargazer_enabled?: boolean;
   my_permissions: StarPerm[];
   role_permissions: RolePermissions;
   channels: StarChannel[];
@@ -886,7 +887,22 @@ export type StarEvent =
 
 const base = (starId: string) => `/stars/${starId}`;
 
+export interface StargazerResponse {
+  answer: string;
+  sources: {
+    number: number;
+    kind: "message" | "transcript" | "recap";
+    channel_id: string;
+    title: string;
+    source_id: string;
+    message_id: string | null;
+    thread_id: string | null;
+  }[];
+}
+
 export const starsApi = {
+  askStargazer: (starId: string, question: string) =>
+    http.post<StargazerResponse>(`/stars/${starId}/stargazer`, { question }).then(({ data }) => data),
   limits: () => http.get<StarLimits>("/stars/limits").then((r) => r.data),
   list: () => http.get<StarSummary[]>("/stars").then((r) => r.data),
   /** Непрочитанное во всех моих Звёздах — только каналы, где оно есть. */

@@ -252,6 +252,14 @@ def transcript_path(recording_id: str) -> Path:
     return folder(recording_id) / "dialogue" / "transcript.txt"
 
 
+def read_transcript(recording_id: str) -> str:
+    with transcript_path(recording_id).open("rb") as file:
+        data = file.read(MAX_RESULT_BYTES + 1)
+    if len(data) > MAX_RESULT_BYTES:
+        raise ValueError("Transcript too large")
+    return data.decode("utf-8")
+
+
 async def _tool(*args: str) -> None:
     proc = await asyncio.create_subprocess_exec(
         sys.executable, *args, env=_env(OMP_NUM_THREADS="2"),

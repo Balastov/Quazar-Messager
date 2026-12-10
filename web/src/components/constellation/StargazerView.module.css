@@ -1,0 +1,49 @@
+.panel {
+  box-sizing: border-box;
+  width: min(100%, 760px);
+  height: 100%;
+  margin-inline: auto;
+  padding: 18px;
+  overflow: auto;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.header h2 {
+  margin: 0;
+}
+
+.form {
+  display: grid;
+  gap: 8px;
+  margin-block: 18px;
+}
+
+.form textarea {
+  padding: 9px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  resize: vertical;
+}
+
+.form button {
+  justify-self: start;
+}
+
+.answer {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sources {
+  display: grid;
+  gap: 6px;
+  padding-inline-start: 24px;
+}

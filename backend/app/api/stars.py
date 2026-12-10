@@ -9,8 +9,8 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from pydantic import BaseModel, StringConstraints
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,7 +31,7 @@ from app.core import floors as floors_svc
 from app.core import voice
 from app.core import premium
 from app.core import pseudonyms, livekit
-from app.core import room_chat, star_unread
+from app.core import room_chat, star_unread, stargazer
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.stars import Perm
@@ -469,6 +469,7 @@ async def _detail(db: AsyncSession, star: Star, me: StarMember) -> StarDetailOut
     ).scalars().all()
     return StarDetailOut(
         **_summary(star, me.role, len(members) if not visitor else 0).model_dump(),
+        stargazer_enabled=stargazer.enabled(star, me),
         my_permissions=rules.effective_permissions(me.role, star.role_permissions),
         role_permissions=rules.normalize_role_permissions(star.role_permissions),
         channels=channels,
@@ -1429,6 +1430,20 @@ async def _chat(db: AsyncSession, star_id: str, channel_id: str, user_id: str) -
     if me.role == floors_svc.VISITOR:
         raise HTTPException(status_code=404, detail="Канал не найден")
     return star, me, await _satellite(db, star_id, channel_id)
+
+
+class StargazerQuestion(BaseModel):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1500)]
+
+
+@router.post("/{star_id}/stargazer")
+async def ask_stargazer(star_id: str, body: StargazerQuestion, current_user: CurrentUser, db: Db, response: Response):
+    star, member = await _load_membership(db, star_id, current_user.id)
+    if not stargazer.enabled(star, member):
+        raise HTTPException(404, "Звездочёт недоступен")
+    assert_can_post(star, member)
+    response.headers["Cache-Control"] = "no-store"
+    return await stargazer.ask(db, star, member, body.question)
 
 
 async def _recordings_out(db: AsyncSession, ids: list[str]) -> dict[str, "RecordingOut"]:

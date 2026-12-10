@@ -22,6 +22,7 @@ me_router = APIRouter(prefix="/users/me/tasks", tags=["star-tasks"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
 Db = Annotated[AsyncSession, Depends(get_db)]
 TaskStatus = Literal["open", "in_progress", "done"]
+BitrixStatus = Literal["queued", "sending", "sent", "failed"]
 TaskTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
 
 
@@ -64,6 +65,9 @@ class TaskOut(BaseModel):
     status: TaskStatus
     due_on: date | None
     created_at: datetime
+    bitrix_status: BitrixStatus | None = None
+    bitrix_url: str | None = None
+    bitrix_error: str | None = None
 
 
 class TaskPage(BaseModel):
@@ -78,6 +82,7 @@ class AssignedTask(BaseModel):
     title: str
     status: TaskStatus
     due_on: date | None
+    bitrix_status: BitrixStatus | None = None
 
 
 class AssignedTaskPage(BaseModel):
@@ -94,6 +99,7 @@ async def list_my_tasks(
     due_order = func.coalesce(StarTask.due_on, date.max)
     query = select(
         StarTask.id, StarTask.star_id, Star.name.label("star_name"), StarTask.title, StarTask.status, StarTask.due_on,
+        StarTask.bitrix_status,
     ).join(Star, Star.id == StarTask.star_id).join(StarMember, StarMember.star_id == Star.id).where(
         Star.kind == "work", StarMember.user_id == current_user.id, StarTask.assignee_id == current_user.id,
     )

@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
+import { socket } from "../../ws/socket";
 import { starTasksApi, type StarTask, type TaskFields, type TaskStatus } from "../../api/starTasks";
 import type { StarChannel, StarDetail, StarMessage } from "../../api/stars";
 import { plainPreview } from "../../chat/markdown";
 import { useAuthStore } from "../../store/auth";
 import { useStarsStore } from "../../store/stars";
 import Dialog from "./Dialog";
+import BitrixTaskStatus from "./BitrixTaskStatus";
 import { apiError } from "./rules";
 import { useStarDisplayName } from "./StarProfiles";
 import { TASK_STATUS, taskDate } from "./StarTasksView";
@@ -30,6 +32,14 @@ export default function StarTaskDialog(props: Props) {
   const [task, setTask] = useState<StarTask | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!taskId) return;
+    const unsubscribe = socket.on((event) => {
+      if (event.type === "star_tasks_changed" && event.star_id === detail.id) setAttempt((value) => value + 1);
+    });
+    return () => { unsubscribe(); };
+  }, [detail.id, taskId]);
 
   useEffect(() => {
     if (!taskId) return;
@@ -153,6 +163,15 @@ function TaskEditor({ detail, source, task, onClose, onSaved }: Props & { task: 
           </label>
         ) : <div className={s.label}>Статус<strong>{TASK_STATUS[status]}</strong></div>)}
 
+        {task && (
+          <div className={t.context}>
+            <BitrixTaskStatus status={task.bitrix_status} withText />
+            {task.bitrix_url && <a className={s.secondary} href={task.bitrix_url} target="_blank" rel="noopener noreferrer">
+              Открыть задачу в Б24
+            </a>}
+            {task.bitrix_error && <span className={s.hint}>{task.bitrix_error}</span>}
+          </div>
+        )}
         {!task && !source && <label className={s.label}>Спутник
           <select className={s.input} value={channelId} onChange={(event) => setChannelId(event.target.value)}>
             <option value="">Без Спутника</option>

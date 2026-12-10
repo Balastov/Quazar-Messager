@@ -12,7 +12,7 @@ from app.api.stars import (
     _broadcast, _chat, _forbid, _mentions, assert_can_post, assert_clean_text,
     message_activity, prepare_message, publish_star_message, publish_star_message_edit, stage_star_message_edit,
 )
-from app.core import inbox, recap_drafts, shares, stars as rules
+from app.core import bitrix_tasks, inbox, recap_drafts, shares, stars as rules
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.meeting_recap import MeetingRecap, RecapDraft, RoomMeetingRecap
@@ -329,6 +329,7 @@ async def create_recap_task(
                 task_body.channel_id = channel.id
                 task_body.source_message_id = source_id
     task = await new_task(db, star, member, task_body, str(uuid4()))
+    await bitrix_tasks.enqueue(db, task)
     db.add(task)
     recap.actions = [action | {"task_id": task.id} if action["id"] == item["id"] else action for action in recap.actions]
     activity = task_assignment(db, task, current_user.id)

@@ -1,6 +1,7 @@
 import { http } from "./client";
 
 export type TaskStatus = "open" | "in_progress" | "done";
+export type BitrixStatus = "queued" | "sending" | "sent" | "failed";
 
 export interface TaskFields {
   title: string;
@@ -17,6 +18,9 @@ export interface StarTask extends TaskFields {
   source_thread_id: string | null;
   created_by: string | null;
   created_at: string;
+  bitrix_status?: BitrixStatus | null;
+  bitrix_url?: string | null;
+  bitrix_error?: string | null;
 }
 
 interface TaskPage {
@@ -24,7 +28,7 @@ interface TaskPage {
   has_more: boolean;
 }
 
-export interface AssignedTask extends Pick<StarTask, "id" | "star_id" | "title" | "status" | "due_on"> {
+export interface AssignedTask extends Pick<StarTask, "id" | "star_id" | "title" | "status" | "due_on" | "bitrix_status"> {
   star_name: string;
 }
 

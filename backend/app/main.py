@@ -12,7 +12,7 @@ from sqlalchemy import text
 from app.core.avatars import avatars_dir
 from app.core.backgrounds import backgrounds_dir
 from app.core.star_assets import stars_media_dir
-from app.core import ai_providers, attachments, news, recap_drafts, recording_tracks, recording_transcription, scheduler, support, voice
+from app.core import ai_providers, attachments, bitrix_tasks, news, recap_drafts, recording_tracks, recording_transcription, scheduler, support, voice
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, Base, engine
 from app.core.legacy_usernames import migrate_legacy_usernames
@@ -57,6 +57,7 @@ from app.api.star_work import me_router as star_work_me_router
 from app.api.star_work import router as star_work_router
 from app.api.star_tasks import router as star_tasks_router
 from app.api.star_tasks import me_router as my_tasks_router
+from app.api.star_bitrix_tasks import router as star_bitrix_tasks_router
 from app.api.star_files import router as star_files_router
 from app.api.recordings import router as recordings_router
 from app.api.meeting_recaps import router as meeting_recaps_router
@@ -446,6 +447,11 @@ async def lifespan(app: FastAPI):
         # ИИ-провайдеры для расшифровки и итогов: выбор и зашифрованные ключи (Настройки сервера).
         await conn.execute(text("ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS ai JSON"))
         await conn.execute(text("ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS stargazer JSON"))
+        for column in ("bitrix_status VARCHAR(16)", "bitrix_revision INTEGER", "bitrix_started_at TIMESTAMP WITH TIME ZONE",
+                       "bitrix_url VARCHAR(512)", "bitrix_error TEXT"):
+            await conn.execute(text(f"ALTER TABLE star_tasks ADD COLUMN IF NOT EXISTS {column}"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_star_task_bitrix_queue ON star_tasks "
+                                "(bitrix_status, created_at, id) WHERE bitrix_status IN ('queued', 'sending')"))
         # Владельцы ресурса из окружения сервера.
         names = [n.strip().lower() for n in settings.SUPERUSER_BOOTSTRAP.split(",") if n.strip()]
         if names:
@@ -473,7 +479,9 @@ async def lifespan(app: FastAPI):
     app.state.recording_transcription = asyncio.create_task(recording_transcription.run_forever(AsyncSessionLocal))
     app.state.recording_tracks = asyncio.create_task(recording_tracks.run_forever(AsyncSessionLocal))
     app.state.recap_drafts = asyncio.create_task(recap_drafts.run_forever(AsyncSessionLocal))
+    app.state.bitrix_tasks = asyncio.create_task(bitrix_tasks.run_forever(AsyncSessionLocal))
     yield
+    app.state.bitrix_tasks.cancel()
     app.state.recap_drafts.cancel()
     app.state.recording_tracks.cancel()
     try:
@@ -547,6 +555,7 @@ app.include_router(star_community_router)
 app.include_router(star_play_router)
 app.include_router(star_work_router)
 app.include_router(star_tasks_router)
+app.include_router(star_bitrix_tasks_router)
 app.include_router(my_tasks_router)
 app.include_router(star_files_router)
 # /recap должен открываться раньше маршрута загрузки /recordings/{rec_id}/{kind}.

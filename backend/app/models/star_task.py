@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, String
+from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -12,6 +12,8 @@ class StarTask(Base):
     __table_args__ = (
         CheckConstraint("status IN ('open', 'in_progress', 'done')", name="ck_star_task_status"),
         Index("ix_star_task_list", "star_id", "created_at", "id"),
+        Index("ix_star_task_bitrix_queue", "bitrix_status", "created_at", "id",
+              postgresql_where=text("bitrix_status IN ('queued', 'sending')")),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
@@ -27,3 +29,8 @@ class StarTask(Base):
     due_on: Mapped[date | None] = mapped_column(Date)
     remind_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    bitrix_status: Mapped[str | None] = mapped_column(String(16))
+    bitrix_revision: Mapped[int | None] = mapped_column(Integer)
+    bitrix_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    bitrix_url: Mapped[str | None] = mapped_column(String(512))
+    bitrix_error: Mapped[str | None] = mapped_column(Text)

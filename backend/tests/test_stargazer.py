@@ -4,11 +4,13 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 import httpx
-from fastapi import Response
+from fastapi import HTTPException, Response
+from sqlalchemy import select
 
-from app.api import stars
-from app.core import stargazer
+from app.api import admin, stars
+from app.core import stargazer, stargazer_providers
 from app.core.config import settings
+from app.models.server_settings import ServerSettings
 from app.models.meeting_recap import RoomMeetingRecap
 from app.models.star import StarMessage
 from app.schemas.star import UpdateChannel
@@ -60,8 +62,8 @@ class StargazerTest(StarsTestBase):
 
         client = httpx.AsyncClient(transport=httpx.MockTransport(capture))
         with mock.patch.multiple(settings, STARGAZER_PROVIDER="brovibe", STARGAZER_BROVIBE_MODEL="pilot-model"), \
-                mock.patch.object(stargazer, "brovibe_key", return_value="test-key"), \
-                mock.patch.object(stargazer.httpx, "AsyncClient", return_value=client):
+                mock.patch.object(stargazer_providers, "brovibe_key", return_value="test-key"), \
+                mock.patch.object(stargazer_providers.httpx, "AsyncClient", return_value=client):
             self.assertEqual(await stargazer.complete("Что решили?", [{"text": "Решили начать"}]), "Готово [1]")
         self.assertEqual(len(requests), 1)
         request = requests[0]
@@ -71,3 +73,39 @@ class StargazerTest(StarsTestBase):
         self.assertEqual(body["model"], "pilot-model")
         self.assertNotIn("store", body)
         self.assertIn("Решили начать", body["messages"][1]["content"])
+
+    async def test_admin_settings_encrypt_keys_and_preserve_unedited_key(self):
+        body = admin.StargazerSettingsIn(revision=0, primary="brovibe", backup="openai", providers={
+            "brovibe": {"model": "pilot", "api_key": "test-key-one"},
+            "openai": {"model": "reserve", "api_key": "test-key-two"},
+        })
+        async with self.Session() as db:
+            result = await admin.update_stargazer_settings(body, self.users["owner"], db)
+            self.assertNotIn("test-key", result.model_dump_json())
+            self.assertEqual((result.primary, result.backup), ("brovibe", "openai"))
+            stored = await db.scalar(select(ServerSettings.stargazer))
+            self.assertNotIn("test-key", json.dumps(stored))
+            with self.assertRaises(HTTPException) as stale:
+                await admin.update_stargazer_settings(body, self.users["owner"], db)
+            self.assertEqual(stale.exception.status_code, 409)
+            await db.rollback()
+            await admin.update_stargazer_settings(admin.StargazerSettingsIn(
+                revision=result.revision, primary="brovibe", backup=None,
+                providers={"brovibe": {"model": "pilot-v2"}},
+            ), self.users["owner"], db)
+            stored = await db.scalar(select(ServerSettings.stargazer))
+            self.assertEqual(stargazer_providers.credentials("brovibe", stored), ("pilot-v2", "test-key-one"))
+
+    async def test_backup_runs_for_temporary_failures_only(self):
+        stored = {"primary": "brovibe", "backup": "openai"}
+        messages = [{"role": "user", "content": "Проверка"}]
+        temporary = stargazer_providers.TemporaryProviderError(429, "лимит")
+        for error, expected in [(temporary, ["brovibe", "openai"]), (HTTPException(502), ["brovibe"])]:
+            provider = mock.AsyncMock(side_effect=[error, "резерв"])
+            with mock.patch.object(stargazer_providers, "complete", provider):
+                if error is temporary:
+                    self.assertEqual(await stargazer_providers.routed_completion(stored, messages), "резерв")
+                else:
+                    with self.assertRaises(HTTPException):
+                        await stargazer_providers.routed_completion(stored, messages)
+            self.assertEqual([call.args[0] for call in provider.call_args_list], expected)

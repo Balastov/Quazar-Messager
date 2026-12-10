@@ -1,7 +1,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { AdminUser, AiSettings } from "../../../api/admin";
+import type { AdminUser, AiSettings, StargazerSettings } from "../../../api/admin";
 
 // Настоящий adminApi: allUsers догружает страницы через подменённый users.
 const { adminApi } = await import("../../../api/admin");
@@ -137,6 +137,42 @@ it("AI keys: taken from the environment until saved, the key is never shown, che
   await flush();
   expect(check).toHaveBeenCalledWith("chat");
   expect(host.textContent).toContain("Работает: ответ за 2,4 с — «Готово»");
+});
+
+it("saves Stargazer's own key and routing and clears the key field", async () => {
+  vi.mocked(adminApi.users).mockResolvedValue([]);
+  const initial: StargazerSettings = {
+    revision: 1, primary: null, backup: null,
+    providers: [
+      { id: "brovibe", label: "BroVibe", model: "pilot", key_saved: false },
+      { id: "openai", label: "OpenAI", model: "reserve", key_saved: true },
+    ],
+  };
+  vi.spyOn(adminApi, "settings").mockResolvedValue({
+    recording_tracks: { enabled: false, capture_unavailable_reason: null, transcription_unavailable_reason: null },
+    ai: ai(), stargazer: initial,
+  });
+  const save = vi.spyOn(adminApi, "setStargazer").mockResolvedValue({
+    ...initial, revision: 2, primary: "brovibe", backup: "openai",
+    providers: initial.providers.map((provider) => ({ ...provider, key_saved: true })),
+  });
+  await open();
+  await act(async () => button("Настройки сервера").click());
+  const panel = host.querySelector('section[aria-labelledby="server-stargazer-title"]')!;
+  const key = panel.querySelector<HTMLInputElement>('input[type="password"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(key, "pilot-key");
+    key.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const [, primary, backup] = [...panel.querySelectorAll("select")];
+  await act(async () => { primary.value = "brovibe"; primary.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect([...backup.options].map((option) => option.value)).toEqual(["", "openai"]);
+  await act(async () => { backup.value = "openai"; backup.dispatchEvent(new Event("change", { bubbles: true })); });
+  await act(async () => button("Сохранить настройки Звездочёта").click());
+  expect(save).toHaveBeenCalledWith({ revision: 1, primary: "brovibe", backup: "openai",
+    providers: { brovibe: { model: "pilot", api_key: "pilot-key", remove_key: false } } });
+  expect(key.value).toBe("");
+  expect(key.placeholder).toBe("Ключ сохранён");
 });
 
 it("gifts Premium for a month, a year or forever", async () => {

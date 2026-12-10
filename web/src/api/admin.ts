@@ -51,6 +51,21 @@ export interface AiSettingsInput {
 export interface AdminServerSettings {
   recording_tracks: RecordingTracksSettings;
   ai: AiSettings;
+  stargazer?: StargazerSettings;
+}
+
+export type StargazerProviderId = "brovibe" | "openai" | "openrouter" | "deepseek";
+export interface StargazerSettings {
+  revision: number;
+  primary: StargazerProviderId | null;
+  backup: StargazerProviderId | null;
+  providers: { id: StargazerProviderId; label: string; model: string; key_saved: boolean }[];
+}
+export interface StargazerSettingsInput {
+  revision: number;
+  primary: StargazerProviderId | null;
+  backup: StargazerProviderId | null;
+  providers: Partial<Record<StargazerProviderId, { model: string; api_key: string | null; remove_key: boolean }>>;
 }
 
 export type AdminPremiumKind = "trial" | "purchase" | "gift" | "superuser";
@@ -214,6 +229,10 @@ export const adminApi = {
   setAi: (value: AiSettingsInput) => http.put<AiSettings>("/admin/settings/ai", value).then(r => r.data),
   checkAi: (kind: "speech" | "chat") =>
     http.post<{ seconds: number; reply: string | null }>("/admin/settings/ai/check", { kind }).then(r => r.data),
+  setStargazer: (value: StargazerSettingsInput) =>
+    http.put<StargazerSettings>("/admin/settings/stargazer", value).then(r => r.data),
+  checkStargazer: (provider: StargazerProviderId) =>
+    http.post<{ ok: boolean }>(`/admin/settings/stargazer/${provider}/check`).then(r => r.data),
   sessions: (userId: string) => http.get<AdminSession[]>(`/admin/users/${userId}/sessions`).then((r) => r.data),
   roomVisits: (userId: string) => http.get<AdminRoomVisit[]>(`/admin/users/${userId}/room-visits`).then((r) => r.data),
   authEvents: (userId: string) => http.get<AuthEvent[]>(`/admin/users/${userId}/auth-events`).then((r) => r.data),

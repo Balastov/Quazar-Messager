@@ -352,6 +352,7 @@ class VoiceParticipantOut(BaseModel):
 
 
 class StarDetailOut(StarSummaryOut):
+    stargazer_enabled: bool = False
     my_permissions: list[str]
     role_permissions: dict[str, list[str]]
     channels: list[StarChannelOut]

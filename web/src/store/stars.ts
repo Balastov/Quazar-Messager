@@ -102,7 +102,7 @@ interface Unread {
 }
 
 /** Что открыто в Звезде. */
-export type StarView = "map" | "files" | "tasks" | "channel";
+export type StarView = "map" | "files" | "tasks" | "channel" | "stargazer";
 
 /** Меня упомянули (@имя, @все) или ответили мне. */
 export function mentionsMe(message: StarMessage, myId: string | null | undefined): boolean {

@@ -30,6 +30,8 @@ interface Props {
   /** Открыт раздел «Файлы». */
   filesActive?: boolean;
   onOpenFiles: () => void;
+  stargazerActive?: boolean;
+  onOpenStargazer?: () => void;
   tasksActive?: boolean;
   onOpenTasks?: () => void;
   onOpenChannel: (channel: StarChannel) => void;
@@ -55,6 +57,8 @@ export default function ChannelSidebar({
   onOpenMap,
   filesActive = false,
   onOpenFiles,
+  stargazerActive,
+  onOpenStargazer,
   tasksActive = false,
   onOpenTasks,
   onToggleMembers,
@@ -363,6 +367,13 @@ export default function ChannelSidebar({
         ) : (
           <>
             {section("satellite", "Спутники")}
+            {onOpenStargazer && (
+              <button type="button" className={stargazerActive ? s.channelActive : s.channel}
+                aria-current={stargazerActive ? "page" : undefined} onClick={onOpenStargazer}>
+                <span aria-hidden>✦</span>
+                <span className={s.channelName}>Звездочёт</span>
+              </button>
+            )}
             <button
               type="button"
               className={filesActive ? s.channelActive : s.channel}

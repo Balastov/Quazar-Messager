@@ -1,7 +1,7 @@
 import UnreadBadge from "../chat/UnreadBadge";
 import { openHelp } from "../../help/store";
 import { useState } from "react";
-import { ListTodo } from "lucide-react";
+import { ListTodo, Telescope } from "lucide-react";
 import type { ChannelKind, StarChannel, StarDetail } from "../../api/stars";
 import { useDoorsStore } from "../../store/doors";
 import { sortChannels, useStarsStore } from "../../store/stars";
@@ -32,6 +32,8 @@ interface Props {
   onOpenFiles: () => void;
   stargazerActive?: boolean;
   onOpenStargazer?: () => void;
+  telescopeActive?: boolean;
+  onOpenTelescope?: () => void;
   tasksActive?: boolean;
   onOpenTasks?: () => void;
   onOpenChannel: (channel: StarChannel) => void;
@@ -59,6 +61,8 @@ export default function ChannelSidebar({
   onOpenFiles,
   stargazerActive,
   onOpenStargazer,
+  telescopeActive,
+  onOpenTelescope,
   tasksActive = false,
   onOpenTasks,
   onToggleMembers,
@@ -372,6 +376,13 @@ export default function ChannelSidebar({
                 aria-current={stargazerActive ? "page" : undefined} onClick={onOpenStargazer}>
                 <span aria-hidden>✦</span>
                 <span className={s.channelName}>Звездочёт</span>
+              </button>
+            )}
+            {onOpenTelescope && (
+              <button type="button" className={telescopeActive ? s.channelActive : s.channel}
+                aria-current={telescopeActive ? "page" : undefined} onClick={onOpenTelescope}>
+                <Telescope size={17} aria-hidden />
+                <span className={s.channelName}>Телескоп</span>
               </button>
             )}
             <button

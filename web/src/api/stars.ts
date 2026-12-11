@@ -594,6 +594,7 @@ export interface VoicePresence {
 
 export interface StarDetail extends StarSummary {
   stargazer_enabled?: boolean;
+  telescope_enabled?: boolean;
   my_permissions: StarPerm[];
   role_permissions: RolePermissions;
   channels: StarChannel[];

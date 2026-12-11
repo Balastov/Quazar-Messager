@@ -1,0 +1,71 @@
+.panel {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  overflow: auto;
+  padding: 16px;
+  color: var(--qz-text);
+}
+
+.header, .actions, .chatRow {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.header h2, .panel h3 {
+  flex: 1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.chatRow {
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--qz-glass-border);
+}
+
+.chatRow span {
+  flex: 1 1 180px;
+  overflow-wrap: anywhere;
+}
+
+.message {
+  padding: 12px;
+  border: 1px solid var(--qz-glass-border);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.message div {
+  margin-top: 6px;
+  white-space: pre-wrap;
+}
+
+.form {
+  display: grid;
+  gap: 8px;
+  max-width: 720px;
+}
+
+.form textarea, .form input {
+  color: var(--qz-text);
+  background: var(--qz-bg-elevated);
+  border: 1px solid var(--qz-glass-border);
+  border-radius: 8px;
+  font: inherit;
+  padding: 8px 10px;
+  min-width: 0;
+}
+
+.form textarea {
+  resize: vertical;
+}
+
+.form button {
+  justify-self: start;
+}

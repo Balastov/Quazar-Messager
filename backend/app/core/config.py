@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     # значит, диск с медиа не подключён.
     MEDIA_MARKER: str = ""
     # Звездочёт включается только для конкретной Звезды и явно выбранного провайдера.
+    TELESCOPE_STAR_ID: str = ""
+    TELESCOPE_CONFIG_PATH: str = ""
     STARGAZER_STAR_ID: str = ""
     STARGAZER_USER_IDS: str = ""
     STARGAZER_PROVIDER: str = ""

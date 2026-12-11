@@ -18,6 +18,7 @@ import { useVoiceStore } from "../../store/voice";
 import PlanetView, { RoomControls } from "./PlanetView";
 import SatelliteView from "./SatelliteView";
 import StargazerView from "./StargazerView";
+import TelescopeView from "./TelescopeView";
 import StarSettings, { type SettingsTab } from "./StarSettings";
 import StarAvatar from "./StarAvatar";
 import s from "./Constellation.module.css";
@@ -126,6 +127,8 @@ export default function ConstellationView() {
   const filesOpen = !!detail && view === "files";
   const stargazerOpen = !!detail?.stargazer_enabled && view === "stargazer";
   const tasksOpen = !!detail && detail.kind === "work" && detail.my_role !== "visitor" && view === "tasks";
+  const telescopeOpen = !!detail?.telescope_enabled && view === "telescope";
+  const separateScreen = tasksOpen || stargazerOpen || telescopeOpen;
   const focusedTask = tasksOpen && taskFocus?.starId === detail?.id ? taskFocus?.taskId : undefined;
   const currentTaskDraft = taskDraft?.starId === detail?.id ? taskDraft : null;
   const openTaskDraft = (source?: StarMessage) => {
@@ -142,6 +145,9 @@ export default function ConstellationView() {
   };
 
   const renderContent = (onBack?: () => void) => {
+    if (detail && telescopeOpen) {
+      return <TelescopeView key={detail.id} starId={detail.id} onBack={onBack} />;
+    }
     if (detail && stargazerOpen) {
       return <StargazerView key={detail.id} detail={detail} onBack={onBack} />;
     }
@@ -269,7 +275,7 @@ export default function ConstellationView() {
         <>
           <ChannelSidebar
             detail={detail}
-            activeChannelId={stargazerOpen ? null : channelId}
+            activeChannelId={stargazerOpen || telescopeOpen ? null : channelId}
             mapActive={mapOpen}
             filesActive={filesOpen}
             tasksActive={tasksOpen}
@@ -277,6 +283,12 @@ export default function ConstellationView() {
             onOpenStargazer={detail.stargazer_enabled ? () => {
               closeThread();
               setView(detail.id, "stargazer");
+              setMobileChannelOpen(true);
+            } : undefined}
+            telescopeActive={telescopeOpen}
+            onOpenTelescope={detail.telescope_enabled ? () => {
+              closeThread();
+              setView(detail.id, "telescope");
               setMobileChannelOpen(true);
             } : undefined}
             onOpenTasks={detail.kind === "work" ? () => void openTasks(detail.id) : undefined}
@@ -296,7 +308,7 @@ export default function ConstellationView() {
             membersOpen={membersOpen}
             onToggleMembers={() => (mobile ? setMobileMembers(true) : setMembersOpen(!membersOpen))}
           />
-          <section className={s.content}>{(!(tasksOpen || stargazerOpen) || !mobile) && renderContent()}</section>
+          <section className={s.content}>{(!separateScreen || !mobile) && renderContent()}</section>
           {threadOpen && (
             <div className={w.threadColumn}>
               <ThreadPanel detail={detail} onCreateTask={openTaskDraft} />
@@ -308,8 +320,8 @@ export default function ConstellationView() {
             </div>
           )}
           {mobileChannelOpen && (
-            <SwipeBack className={s.mobileContent} screenId={stargazerOpen ? "stargazer" : tasksOpen ? "tasks" : channelId} onBack={() => setMobileChannelOpen(false)}>
-              {(!(tasksOpen || stargazerOpen) || mobile) && renderContent(() => setMobileChannelOpen(false))}
+            <SwipeBack className={s.mobileContent} screenId={telescopeOpen ? "telescope" : stargazerOpen ? "stargazer" : tasksOpen ? "tasks" : channelId} onBack={() => setMobileChannelOpen(false)}>
+              {(!separateScreen || mobile) && renderContent(() => setMobileChannelOpen(false))}
             </SwipeBack>
           )}
           {/* После экрана канала — чтобы оказаться поверх него. */}

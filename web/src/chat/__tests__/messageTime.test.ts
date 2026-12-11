@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { messageTime, messageTimeTitle } from "../messageTime";
+import { messageTime, messageTimeBoundary, messageTimeTitle } from "../messageTime";
 
 const now = new Date(2026, 10, 20, 12, 0);
 const at = (...args: [number, number, number, number, number]) => new Date(...args).toISOString();
@@ -20,4 +20,23 @@ it("gives the full date in the hover title", () => {
 it("does not display invalid timestamps", () => {
   expect(messageTime("invalid", true, now)).toBe("");
   expect(messageTimeTitle("invalid")).toBe("");
+});
+
+it("labels the first message and the next calendar day, even across a short gap", () => {
+  const first = at(2026, 11, 10, 23, 59);
+  expect(messageTimeBoundary(first)).toBe("10 декабря 2026 г.");
+  expect(messageTimeBoundary(at(2026, 11, 11, 0, 1), first)).toBe("11 декабря 2026 г.");
+});
+
+it("labels the next message after a break of at least 30 minutes on the same day", () => {
+  const first = at(2026, 11, 10, 10, 0);
+  expect(messageTimeBoundary(at(2026, 11, 10, 10, 29), first)).toBe("");
+  expect(messageTimeBoundary(at(2026, 11, 10, 10, 30), first)).toBe("10:30");
+  expect(messageTimeBoundary(at(2026, 11, 10, 18, 5), first)).toBe("18:05");
+});
+
+it("skips a malformed timestamp and restores the date after one", () => {
+  const valid = at(2026, 11, 10, 10, 0);
+  expect(messageTimeBoundary("invalid", valid)).toBe("");
+  expect(messageTimeBoundary(valid, "invalid")).toBe("10 декабря 2026 г.");
 });

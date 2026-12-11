@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import UnreadBadge from "../chat/UnreadBadge";
 import PremiumBadge from "../premium/PremiumBadge";
 import {
@@ -66,6 +66,7 @@ import {
   sendSatelliteTyping,
   useTyping,
 } from "../../store/typing";
+import MessageTimeDivider from "../messages/MessageTimeDivider";
 import MessageMenu, { type MenuAction } from "../messages/MessageMenu";
 import {
   ComposerContext,
@@ -676,29 +677,31 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
               : "Напишите первое сообщение — его увидят все участники Звезды."}
           </div>
         )}
-        {messages.map((msg) => (
-          <SatelliteMessage
-            key={msg.id}
-            msg={msg}
-            detail={detail}
-            emoji={emoji}
-            assets={assets}
-            myId={myId}
-            nameOf={nameOf}
-            onOpenMenu={(x, y) => setMenu({ msg, x, y })}
-            onReply={!announcement || isAdmin ? () => startReply(msg) : undefined}
-            onReact={(emoji) => onReact(msg, emoji)}
-            onQuoteClick={(id) => {
-              stickToBottom.current = false;
-              revealMessage(listRef.current, id);
-            }}
-            mention={mentionKind}
-            onOpenThread={() => showThread(msg)}
-            onAck={() => onAck(msg)}
-            onShowAcks={msg.sender?.id === myId || isAdmin ? () => setAcksOf(msg) : undefined}
-            reads={msg.sender?.id === myId && msg.kind !== "system" ? readCount(channelReads, msg) : null}
-            onShowReaders={() => setReadersOf(msg)}
-          />
+        {messages.map((msg, index) => (
+          <Fragment key={msg.id}>
+            <MessageTimeDivider timestamp={msg.created_at} previousTimestamp={messages[index - 1]?.created_at} />
+            <SatelliteMessage
+              msg={msg}
+              detail={detail}
+              emoji={emoji}
+              assets={assets}
+              myId={myId}
+              nameOf={nameOf}
+              onOpenMenu={(x, y) => setMenu({ msg, x, y })}
+              onReply={!announcement || isAdmin ? () => startReply(msg) : undefined}
+              onReact={(emoji) => onReact(msg, emoji)}
+              onQuoteClick={(id) => {
+                stickToBottom.current = false;
+                revealMessage(listRef.current, id);
+              }}
+              mention={mentionKind}
+              onOpenThread={() => showThread(msg)}
+              onAck={() => onAck(msg)}
+              onShowAcks={msg.sender?.id === myId || isAdmin ? () => setAcksOf(msg) : undefined}
+              reads={msg.sender?.id === myId && msg.kind !== "system" ? readCount(channelReads, msg) : null}
+              onShowReaders={() => setReadersOf(msg)}
+            />
+          </Fragment>
         ))}
       </div>
 

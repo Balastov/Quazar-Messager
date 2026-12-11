@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import PremiumBadge from "./premium/PremiumBadge";
 import { isUnreadable, openRevisionPayloads, SAVED_CHAT_TITLE, useChatStore } from "../store/chat";
 import { useAuthStore } from "../store/auth";
@@ -82,6 +82,7 @@ import type { Message } from "../api/types";
 import { groupReactions, myReaction, toggledReaction } from "../chat/reactions";
 import { typingLabel } from "../chat/typing";
 import { chatTypingKey, resetTypingThrottle, sendChatTyping, useTyping } from "../store/typing";
+import MessageTimeDivider from "./messages/MessageTimeDivider";
 import MessageMenu, { type MenuAction } from "./messages/MessageMenu";
 import {
   ComposerContext,
@@ -922,28 +923,30 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
 
       <div className={s.messages} ref={listRef}>
         {loadingMessages && <div className={s.hint}>Загрузка...</div>}
-        {msgs.map((msg) => (
-          <ChatMessage
-            key={msg.id}
-            msg={msg}
-            isOwn={msg.sender_id === currentUser?.id}
-            showAuthor={!isDirect && !isSupport && !isNews}
-            myId={currentUser?.id}
-            nameOf={nameOf}
-            authorPremium={!!chat?.members.find((mb) => mb.user.id === msg.sender_id)?.user.is_premium}
-            stickersLoaded={stickersLoaded}
-            stickerOf={(pack, id) => stickersByKey[`${pack}/${id}`]}
-            statusIcon={statusIcon}
-            statusClass={statusClass}
-            onOpenMenu={(x, y) => setMenu({ msg, x, y })}
-            onReply={inputDisabled ? undefined : () => startReply(msg)}
-            onReact={inputDisabled ? undefined : (emoji) => void handleReact(msg, emoji)}
-            onQuoteClick={(id) => revealMessage(listRef.current, id)}
-            mention={mentionKind}
-            onShowEdits={() => setEditsOf(msg)}
-            onShowReaders={chat?.type === "group" && msg.sender_id === currentUser?.id ? () => setReadersFor(msg.id) : undefined}
-            withDate={isDirect}
-          />
+        {msgs.map((msg, index) => (
+          <Fragment key={msg.id}>
+            <MessageTimeDivider timestamp={msg.created_at} previousTimestamp={msgs[index - 1]?.created_at} />
+            <ChatMessage
+              msg={msg}
+              isOwn={msg.sender_id === currentUser?.id}
+              showAuthor={!isDirect && !isSupport && !isNews}
+              myId={currentUser?.id}
+              nameOf={nameOf}
+              authorPremium={!!chat?.members.find((mb) => mb.user.id === msg.sender_id)?.user.is_premium}
+              stickersLoaded={stickersLoaded}
+              stickerOf={(pack, id) => stickersByKey[`${pack}/${id}`]}
+              statusIcon={statusIcon}
+              statusClass={statusClass}
+              onOpenMenu={(x, y) => setMenu({ msg, x, y })}
+              onReply={inputDisabled ? undefined : () => startReply(msg)}
+              onReact={inputDisabled ? undefined : (emoji) => void handleReact(msg, emoji)}
+              onQuoteClick={(id) => revealMessage(listRef.current, id)}
+              mention={mentionKind}
+              onShowEdits={() => setEditsOf(msg)}
+              onShowReaders={chat?.type === "group" && msg.sender_id === currentUser?.id ? () => setReadersFor(msg.id) : undefined}
+              withDate={isDirect}
+            />
+          </Fragment>
         ))}
         {albumProgress && (
           <div className={s.hint}>

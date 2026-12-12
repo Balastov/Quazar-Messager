@@ -72,6 +72,46 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         self.assertEqual(result.status_code, 200)
         self.assertEqual([row["id"] for row in result.json()["messages"]], ["question", "answer"])
 
+    async def test_folder_navigation_lists_only_the_session_owners_folders(self):
+        private_folders = [
+            {"id": "project", "user_id": "owui-owner", "name": "Проект", "parent_id": None},
+            {"id": "stage", "user_id": "owui-owner", "name": "Этап", "parent_id": "project"},
+            {"id": "foreign", "user_id": "another-owner", "name": "Чужая папка", "parent_id": None},
+        ]
+        self.db.scalars.return_value = ["chat-id"]
+
+        async def upstream(path, **request):
+            self.assertEqual(request["token"], "test-token")
+            if path == "/api/v1/folders/":
+                return private_folders
+            self.assertEqual(path, "/api/v1/chats/folder/stage/list")
+            return [{"id": "chat-id", "title": "Смета"}, {"id": "other-chat", "title": "Чат для подключения"}]
+
+        with patch.object(telescope, "call", upstream):
+            folders = await self.client.get(self.root + "/folders")
+            listing = await self.client.get(self.root + "/chats", params={"browse": True, "folder_id": "stage"})
+            forbidden = await self.client.get(self.root + "/chats", params={"browse": True, "folder_id": "foreign"})
+        self.assertEqual(folders.json(), [
+            {"id": "project", "name": "Проект", "parent_id": None},
+            {"id": "stage", "name": "Этап", "parent_id": "project"},
+        ])
+        self.assertEqual(listing.json()["chats"], [
+            {"id": "chat-id", "title": "Смета", "linked": True, "folder_id": "stage"},
+            {"id": "other-chat", "title": "Чат для подключения", "linked": False, "folder_id": "stage"},
+        ])
+        self.assertEqual(forbidden.status_code, 404)
+
+    async def test_linked_chats_keep_the_original_folder_id(self):
+        self.db.scalars.return_value = SimpleNamespace(all=lambda: ["chat-id"])
+        stored = {**conversation(), "folder_id": "stage"}
+        upstream = AsyncMock(return_value=stored)
+        with patch.object(telescope, "call", upstream):
+            response = await self.client.get(self.root + "/chats")
+        self.assertEqual(response.json()["chats"], [
+            {"id": "chat-id", "title": "Старый чат", "linked": True, "folder_id": "stage"},
+        ])
+        upstream.assert_awaited_once_with("/api/v1/chats/chat-id", token="test-token")
+
     async def test_word_output_is_listed_and_streamed_for_its_owner(self):
         stored = conversation()
         answer = stored["chat"]["history"]["messages"]["answer"]

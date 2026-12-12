@@ -137,7 +137,10 @@ async def owned_chat(chat_id: str, session: telescope.Session) -> dict:
 
 
 @router.get("/chats")
-async def list_chats(access: PilotAccess, db: Db, page: Annotated[int, Query(ge=1)] = 1, browse: bool = False):
+async def list_chats(
+    access: PilotAccess, db: Db, page: Annotated[int, Query(ge=1)] = 1, browse: bool = False,
+    folder_id: Annotated[str | None, Query(pattern=r"^[a-zA-Z0-9_-]{1,128}$")] = None,
+):
     session = session_for(access)
     query = select(TelescopeChat.chat_id).where(
         TelescopeChat.star_id == access.star_id,
@@ -156,17 +159,48 @@ async def list_chats(access: PilotAccess, db: Db, page: Annotated[int, Query(ge=
                 if exc.status_code != 404:
                     raise
                 return None
-            return {"id": chat_id, "title": data["title"], "linked": True}
+            return {"id": chat_id, "title": data["title"], "linked": True, "folder_id": data.get("folder_id")}
 
         rows = await asyncio.gather(*(summary(chat_id) for chat_id in ids[:page_size]))
         return {"chats": [row for row in rows if row], "has_more": len(ids) > page_size}
 
     linked_ids = set(await db.scalars(query))
     await db.commit()
-    data = await telescope.call("/api/v1/chats/list", token=session.token,
-                                params={"page": page, "include_pinned": True, "include_folders": True})
-    return {"chats": [{"id": item["id"], "title": item["title"], "linked": item["id"] in linked_ids}
-                      for item in data], "has_more": len(data) == 60}
+    if folder_id:
+        if not any(folder["id"] == folder_id for folder in await own_folders(session)):
+            raise HTTPException(404, "Папка недоступна.")
+        data = await telescope.call(f"/api/v1/chats/folder/{folder_id}/list", token=session.token, params={"page": page})
+        page_size = 10
+    else:
+        data = await telescope.call("/api/v1/chats/list", token=session.token,
+                                    params={"page": page, "include_pinned": True, "include_folders": True})
+        page_size = 60
+    return {"chats": [{"id": item["id"], "title": item["title"], "linked": item["id"] in linked_ids,
+                       "folder_id": folder_id} for item in data], "has_more": len(data) == page_size}
+
+
+async def own_folders(session: telescope.Session) -> list[dict]:
+    try:
+        data = await telescope.call("/api/v1/folders/", token=session.token)
+    except HTTPException as exc:
+        # У некоторых аккаунтов OWUI выключены папки. Их чаты остаются доступны.
+        if exc.status_code in (403, 404):
+            return []
+        raise
+    if not isinstance(data, list):
+        raise HTTPException(502, "Open WebUI вернул список папок в неподдерживаемом формате.")
+    return [
+        {"id": folder["id"], "name": folder["name"], "parent_id": folder.get("parent_id")}
+        for folder in data
+        if folder.get("user_id") == session.user_id
+    ]
+
+
+@router.get("/folders")
+async def list_folders(access: PilotAccess, db: Db):
+    session = session_for(access)
+    await db.commit()
+    return await own_folders(session)
 
 
 @router.put("/chats/{chat_id}/link", status_code=204)
@@ -212,7 +246,8 @@ def display_chat(data: dict) -> dict:
     waiting_for_approval = any(call.get("status") in {"pending", "requires_approval"} for call in pending)
     generating = bool(last.get("role") == "assistant" and last.get("done") is False
                       and not last.get("error") and not waiting_for_approval and not waiting_for_answer)
-    return {"id": data["id"], "title": data["title"], "messages": messages, "parent_id": last.get("id"),
+    return {"id": data["id"], "title": data["title"], "folder_id": data.get("folder_id"),
+            "messages": messages, "parent_id": last.get("id"),
             "question": question, "generating": generating, "generation_failed": bool(last.get("error")),
             "can_send": bool(data.get("write_access") and last.get("role") == "assistant"
                              and last.get("done") is not False and not pending and not waiting_for_answer)}

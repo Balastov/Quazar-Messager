@@ -1,7 +1,8 @@
 import { http } from "./client";
 
 export type TelescopeSession = { connected: boolean; model: string };
-export type TelescopeSummary = { id: string; title: string; linked: boolean };
+export type TelescopeFolder = { id: string; name: string; parent_id?: string | null };
+export type TelescopeSummary = { id: string; title: string; linked: boolean; folder_id?: string | null };
 export type TelescopePage = { chats: TelescopeSummary[]; has_more: boolean };
 export type TelescopeFileStatus = "processing" | "ready" | "failed";
 export type TelescopeQuestion = {
@@ -20,6 +21,7 @@ export type TelescopeAnswer = { type: "option"; option_index: number } | { type:
 export type TelescopeChat = {
   id: string;
   title: string;
+  folder_id?: string | null;
   parent_id: string | null;
   can_send: boolean;
   question?: TelescopePrompt | null;
@@ -43,8 +45,12 @@ export const telescopeApi = {
   signIn: (starId: string, password: string) =>
     http.post(`${root(starId)}/session`, { password }),
   signOut: (starId: string) => http.delete(`${root(starId)}/session`),
-  list: (starId: string, page: number, browse: boolean, signal?: AbortSignal) =>
-    http.get<TelescopePage>(`${root(starId)}/chats`, { params: { page, browse }, signal }).then(({ data }) => data),
+  list: (starId: string, page: number, browse: boolean, folderId: string | null, signal?: AbortSignal) =>
+    http.get<TelescopePage>(`${root(starId)}/chats`, {
+      params: { page, browse, folder_id: browse ? folderId : undefined }, signal,
+    }).then(({ data }) => data),
+  folders: (starId: string, signal?: AbortSignal) =>
+    http.get<TelescopeFolder[]>(`${root(starId)}/folders`, { signal }).then(({ data }) => data),
   open: (starId: string, chatId: string, signal?: AbortSignal) =>
     http.get<TelescopeChat>(chat(starId, chatId), { signal }).then(({ data }) => data),
   link: (starId: string, chatId: string) =>

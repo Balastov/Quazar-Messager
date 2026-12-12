@@ -374,14 +374,14 @@ export default function ChannelSidebar({
             {onOpenStargazer && (
               <button type="button" className={stargazerActive ? s.channelActive : s.channel}
                 aria-current={stargazerActive ? "page" : undefined} onClick={onOpenStargazer}>
-                <span aria-hidden>✦</span>
+                <span className={s.aiIcon} aria-hidden>✦<sup>AI</sup></span>
                 <span className={s.channelName}>Звездочёт</span>
               </button>
             )}
             {onOpenTelescope && (
               <button type="button" className={telescopeActive ? s.channelActive : s.channel}
                 aria-current={telescopeActive ? "page" : undefined} onClick={onOpenTelescope}>
-                <Telescope size={17} aria-hidden />
+                <span className={s.aiIcon} aria-hidden><Telescope size={17} /><sup>AI</sup></span>
                 <span className={s.channelName}>Телескоп</span>
               </button>
             )}

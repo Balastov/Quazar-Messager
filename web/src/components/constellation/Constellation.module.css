@@ -314,6 +314,22 @@
   color: var(--qz-text);
 }
 
+.aiIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  color: var(--qz-success-text);
+  line-height: 1;
+}
+
+.aiIcon sup {
+  position: relative;
+  top: -0.6em;
+  font-size: calc(10px * var(--qz-text-scale));
+  font-weight: 800;
+}
+
 .channelName {
   flex: 1;
   min-width: 0;

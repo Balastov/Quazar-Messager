@@ -34,7 +34,7 @@ app.whenReady().then(async()=>{
  await chat('Первый черновик');await input('Черновик первого чата');await chat('Второй черновик');assert.equal(await value(),'');await input('Черновик второго чата');
  await chat('Первый черновик');await until(async()=>await value()==='Черновик первого чата','first restored');
  await pause(250);await reload();await chat('Первый черновик');await until(async()=>await value()==='Черновик первого чата','reload restore');
- await run(`document.querySelector('[data-mid="${bootstrap.fixtures.edit_message}"] [aria-label="Действия с сообщением"]').click()`);await click('Изменить');
+ await until(()=>run(`(()=>{const el=document.querySelector('[data-mid="${bootstrap.fixtures.edit_message}"] [aria-label="Действия с сообщением"]');if(!el)return false;el.click();return true})()`),'message actions');await click('Изменить');
  await until(async()=>await value()==='Сообщение для правки','editing');await input('Исправленное сообщение');
  await run(`document.querySelector('[aria-label="Сохранить"]').click()`);await until(async()=>await value()==='Черновик первого чата','draft survives editing');
  slow=true;await run(`document.querySelector('form [aria-label="Отправить"]').click()`);await until(()=>run(`document.querySelector('form [aria-label="Отправить"]')?.disabled`),'send pending');

@@ -26,7 +26,9 @@ export type StarSoundEvent =
   /** В комнате включили запись встречи. */
   | "recordOn"
   /** Запись встречи в комнате закончилась. */
-  | "recordOff";
+  | "recordOff"
+  /** Начался или закончился показ экрана. */
+  | "screenOn" | "screenOff";
 
 type Synth = (ctx: BaseAudioContext, out: AudioNode, t: number) => void;
 
@@ -181,6 +183,15 @@ const recordEndBeeps: Synth = (ctx, out, t) => {
   softNote(ctx, fx, t + 0.18, 880, 0.17, 0.16);
 };
 
+/** Три ноты с шагом 0,36 с — вдвое медленнее интервала входящего сообщения (0,18 с). */
+const screenOn: Synth = (ctx, out, t) => {
+  [523.25, 659.25, 783.99].forEach((freq, i) => softNote(ctx, out, t + i * 0.36, freq, 0.12, 0.2));
+};
+
+const screenOff: Synth = (ctx, out, t) => {
+  [783.99, 659.25, 523.25].forEach((freq, i) => softNote(ctx, out, t + i * 0.36, freq, 0.12, 0.2));
+};
+
 const SOUNDS: Record<StarSoundEvent, Synth> = {
   enter: softEnter,
   leave: softLeave,
@@ -190,6 +201,8 @@ const SOUNDS: Record<StarSoundEvent, Synth> = {
   invite: stationChime,
   recordOn: recordBeeps,
   recordOff: recordEndBeeps,
+  screenOn,
+  screenOff,
 };
 
 /** Сыграть звук события; force — для кнопок «Прослушать» в настройках. */

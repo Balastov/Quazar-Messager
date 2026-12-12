@@ -6,6 +6,7 @@ import { containedVideo, pointerColor } from "./roomActivityMath";
 import a from "./RoomActivities.module.css";
 import s from "./Constellation.module.css";
 import { useBackButton } from "../../platform/backButton";
+import { Eye, EyeOff } from "lucide-react";
 
 interface Props {
   /** Кто показывает (по данным сервера). */
@@ -15,6 +16,8 @@ interface Props {
   /** Видео в комнате; null — показ начинается, трек ещё не дошёл. */
   screen: VoiceScreen | null;
   isMine: boolean;
+  viewing?: boolean;
+  onToggleView?: () => void;
   /** Остановить: свой показ — всегда, чужой — модератор. */
   onStop?: () => void;
   /** Та же панель разговора, что под сценой, — внутри полноэкранного просмотра. */
@@ -35,7 +38,8 @@ function readBarCollapsed(): boolean {
 /** Сцена Планеты: трансляция экрана на всю ширину, с полноэкранным режимом. Панель показа —
  * строкой над картинкой (ничего не закрывает) и сворачивается. */
 export default function ScreenStage({ sharerName, placeInside, screen, isMine, onStop, controls,
-  audioControls, pointersEnabled = false, pointers = [], onPoint, onTogglePointers }: Props) {
+  audioControls, pointersEnabled = false, pointers = [], onPoint, onTogglePointers,
+  viewing = true, onToggleView }: Props) {
   const frameRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
@@ -52,7 +56,7 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
   const mediaRef = useRef<HTMLDivElement>(null);
   const [bounds, setBounds] = useState<ReturnType<typeof containedVideo>>(null);
   const fullscreen = nativeFullscreen || expanded;
-  const track = !isMine || previewMine ? (screen?.track ?? null) : null;
+  const track = viewing && (!isMine || previewMine) ? (screen?.track ?? null) : null;
 
   useEffect(() => { if (!pointersEnabled) setPointMode(false); }, [pointersEnabled]);
   useEffect(() => {
@@ -155,6 +159,10 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
     >
       {!barCollapsed && <div className={s.screenBar}>
         <span className={s.screenLabel}>🖥 {sharerName}</span>
+        {onToggleView && <button type="button" className={`${s.secondary} ${s.small}`}
+          aria-pressed={!viewing} onClick={onToggleView}>
+          {viewing ? <><EyeOff size={15} aria-hidden /> Скрыть экран</> : <><Eye size={15} aria-hidden /> Смотреть экран</>}
+        </button>}
         {pointerToggle}
         {onPoint && track && <button type="button" className={`${s.secondary} ${s.small}`} aria-pressed={pointMode}
           onClick={() => setPointMode(!pointMode)}>{pointMode ? "Указатель включён" : "Указатель"}</button>}
@@ -188,7 +196,15 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
           onClick={() => collapseBar(false)} aria-label="Показать панель показа" title={`🖥 ${sharerName} — показать панель`}>
           ▾ Панель
         </button>}
-        {track ? (
+        {!viewing ? (
+          <div className={s.screenWaiting}>
+            <div className={a.hiddenScreen}>
+              <EyeOff size={27} aria-hidden />
+              <span>Просмотр экрана {sharerName} выключен</span>
+              <button type="button" className={s.secondary} onClick={onToggleView}>Включить просмотр</button>
+            </div>
+          </div>
+        ) : track ? (
           <video ref={videoRef} className={s.screenVideo} autoPlay playsInline muted />
         ) : (
           <div className={s.screenWaiting}>{sharerName} начинает показ экрана…</div>

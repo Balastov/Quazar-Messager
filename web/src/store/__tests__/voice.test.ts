@@ -36,7 +36,9 @@ class FakeTrack extends EventTarget {
 
 class FakePublication {
   isMuted = false;
+  subscribed = true;
   audioTrack = { replaceTrack: vi.fn(async () => {}) };
+  setSubscribed = vi.fn((enabled: boolean) => { this.subscribed = enabled; });
   constructor(
     readonly track: FakeTrack,
     readonly source: string
@@ -53,6 +55,7 @@ class FakeRoom {
   static last: FakeRoom | null = null;
   handlers = new Map<string, ((...args: unknown[]) => void)[]>();
   canPlaybackAudio = true;
+  state = "connected";
   remoteParticipants = new Map();
   published: FakePublication[] = [];
   // Сколько живых публикаций: published хранит и снятые — для проверок истории.
@@ -396,6 +399,43 @@ describe("voice store", () => {
 
 describe("screen share", () => {
   const sources = () => [...room().live].map((p) => p.source).sort();
+
+  it("plays the start and stop triads for a completed local screen share", async () => {
+    await useVoiceStore.getState().join("s1", "p1");
+    sounds.play.mockClear();
+    await useVoiceStore.getState().startScreenShare();
+    expect(sounds.play).toHaveBeenCalledWith("screenOn");
+    await useVoiceStore.getState().stopScreenShare();
+    expect(sounds.play).toHaveBeenLastCalledWith("screenOff");
+  });
+
+  it("unsubscribes only the chosen presenter's screen and sound, then restores them", async () => {
+    await useVoiceStore.getState().join("s1", "p1");
+    const video = new FakePublication(new FakeTrack("remote-video", "screen_share"), "screen_share");
+    const audio = new FakePublication(new FakeTrack("remote-audio", "screen_share_audio"), "screen_share_audio");
+    const presenter = {
+      identity: "presenter",
+      getTrackPublication: (source: string) => source === "screen_share" ? video : audio,
+      get trackPublications() { return new Map([["video", video], ["audio", audio]]); },
+      name: "Presenter",
+      isSpeaking: false,
+    };
+    room().remoteParticipants.set("presenter", presenter);
+    // Новые публикации тоже остаются отписанными, пока зритель их скрывает.
+    useVoiceStore.getState().setScreenVisible("presenter", false);
+    expect(video.setSubscribed).toHaveBeenCalledWith(false);
+    expect(audio.setSubscribed).toHaveBeenCalledWith(false);
+    expect(useVoiceStore.getState().hiddenScreens).toContain("presenter");
+    room().emit("TrackPublished", video, presenter);
+    expect(video.subscribed).toBe(false);
+    useVoiceStore.getState().setScreenVisible("presenter", true);
+    expect(video.subscribed).toBe(true);
+    expect(audio.subscribed).toBe(true);
+    expect(useVoiceStore.getState().hiddenScreens).toEqual([]);
+    room().emit("TrackUnpublished", video, presenter);
+    expect(sounds.play).toHaveBeenCalledWith("screenOn");
+    expect(sounds.play).toHaveBeenCalledWith("screenOff");
+  });
 
   it("publishes the screen only after the server grants the slot", async () => {
     await useVoiceStore.getState().join("s1", "p1");

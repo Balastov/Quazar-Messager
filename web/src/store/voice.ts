@@ -106,6 +106,8 @@ interface VoiceState {
   listenOnly: boolean;
   /** Треки показа экрана в комнате (обычно один). */
   screens: VoiceScreen[];
+  /** Чьи показы я отключил в этой комнате, без влияния на других участников. */
+  hiddenScreens: string[];
   /** Я показываю экран. */
   sharingScreen: boolean;
   /** Выбираем экран / занимаем слот. */
@@ -153,6 +155,7 @@ interface VoiceState {
   toggleDeafen: () => Promise<void>;
   setVoiceKeys: (prefs: VoiceKeyPrefs) => Promise<void>;
   stopScreenShare: () => Promise<void>;
+  setScreenVisible: (userId: string, visible: boolean) => void;
   /** Включить или выключить свою камеру. */
   toggleCamera: () => Promise<void>;
   unlockAudio: () => Promise<void>;
@@ -491,6 +494,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
     if (pub.source !== "screen_share" && pub.source !== "screen_share_audio") return;
     pub.track?.stop();
     if (pub.source !== "screen_share" || !room) return;
+    if (room.state === "connected") void playStarSound("screenOff");
     const r = room;
     // Звук экрана без картинки не нужен.
     for (const track of localScreenTracks(r)) void r.localParticipant.unpublishTrack(track);
@@ -554,6 +558,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       serverMuted: false,
       listenOnly: false,
       screens: [],
+      hiddenScreens: [],
       sharingScreen: false,
       screenStarting: false,
       screenAudioAvailable: false,
@@ -727,8 +732,16 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
         onLocalUnpublished(pub);
         syncPeers();
       })
-      .on(RoomEvent.TrackPublished, syncPeers)
-      .on(RoomEvent.TrackUnpublished, syncPeers)
+      .on(RoomEvent.TrackPublished, (pub, participant) => {
+        if (pub.source === "screen_share" && room === r && r.state === "connected") void playStarSound("screenOn");
+        if (get().hiddenScreens.includes(participant.identity) &&
+            (pub.source === "screen_share" || pub.source === "screen_share_audio")) pub.setSubscribed(false);
+        syncPeers();
+      })
+      .on(RoomEvent.TrackUnpublished, (pub) => {
+        if (pub.source === "screen_share" && room === r && r.state === "connected") void playStarSound("screenOff");
+        syncPeers();
+      })
       .on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
         const screen = _pub.source === "screen_share_audio" || track.source === "screen_share_audio";
         void attachAudio(track, participant.identity, volumeOf(participant.identity, screen), screen).then((ok) => {
@@ -747,6 +760,11 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       .on(RoomEvent.Reconnecting, () => set({ status: "reconnecting" }))
       .on(RoomEvent.Reconnected, () => {
         set({ status: "connected" });
+        for (const userId of get().hiddenScreens) {
+          const participant = r.remoteParticipants.get(userId);
+          participant?.getTrackPublication(lk!.Track.Source.ScreenShare)?.setSubscribed(false);
+          participant?.getTrackPublication(lk!.Track.Source.ScreenShareAudio)?.setSubscribed(false);
+        }
         syncPeers();
       })
       .on(RoomEvent.ParticipantPermissionsChanged, (_prev, participant) => {
@@ -805,6 +823,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
     serverMuted: false,
     listenOnly: false,
     screens: [],
+    hiddenScreens: [],
     sharingScreen: false,
     screenStarting: false,
     screenAudioAvailable: false,
@@ -1047,6 +1066,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
           published.push(track);
         }
         if (shareAudio && !tracks.some((track) => track.kind === "audio")) set({ notice: NO_SCREEN_AUDIO });
+        if (published.some((track) => track.kind === "video")) void playStarSound("screenOn");
       } catch (err) {
         stoppingScreen = true;
         for (const track of published) await r.localParticipant.unpublishTrack(track).catch(() => {});
@@ -1084,6 +1104,20 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       } finally {
         stoppingScreen = false;
       }
+      syncPeers();
+    },
+
+    setScreenVisible: (userId, visible) => {
+      const r = room;
+      if (!r || r.localParticipant.identity === userId) return;
+      const participant = r.remoteParticipants.get(userId);
+      if (!participant) return;
+      const hidden = new Set(get().hiddenScreens);
+      if (visible) hidden.delete(userId);
+      else hidden.add(userId);
+      set({ hiddenScreens: [...hidden] });
+      participant.getTrackPublication(lk!.Track.Source.ScreenShare)?.setSubscribed(visible);
+      participant.getTrackPublication(lk!.Track.Source.ScreenShareAudio)?.setSubscribed(visible);
       syncPeers();
     },
 

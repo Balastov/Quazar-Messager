@@ -44,6 +44,19 @@ afterEach(async () => {
 describe("two screen shares", () => {
   const two = [screen("ann", "Анна"), screen("bob", "Борис")];
 
+  it("offers a local switch for one presenter's stream without stopping their broadcast", async () => {
+    const toggle = vi.fn();
+    const hidden = screen("ann", "Анна", { viewing: false, onToggleView: toggle });
+    await act(async () => root.render(createElement(ScreenStages, {
+      screens: [hidden, two[1]], placeInside: "в Комнате",
+    })));
+    expect(host.textContent).toContain("Просмотр экрана Анна выключен");
+    expect(host.querySelectorAll("video")).toHaveLength(1);
+    await act(async () => buttonByText("Включить просмотр").click());
+    expect(toggle).toHaveBeenCalledOnce();
+    expect(host.textContent).toContain("Борис");
+  });
+
   it("shows both side by side and lets one be opened large", async () => {
     await act(async () => root.render(createElement(ScreenStages, { screens: two, placeInside: "в Комнате" })));
     expect(buttonByText("Оба рядом").getAttribute("aria-pressed")).toBe("true");

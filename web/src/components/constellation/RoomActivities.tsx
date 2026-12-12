@@ -30,6 +30,8 @@ export default function RoomActivities({ detail, channel, sharers, controls }: {
   const myId = useAuthStore((st) => st.user?.id);
   const status = useVoiceStore((st) => st.status);
   const screens = useVoiceStore((st) => st.screens);
+  const hiddenScreens = useVoiceStore((st) => st.hiddenScreens);
+  const setScreenVisible = useVoiceStore((st) => st.setScreenVisible);
   const screenAudioAvailable = useVoiceStore((st) => st.screenAudioAvailable);
   const screenAudioSharing = useVoiceStore((st) => st.screenAudioSharing);
   const setScreenAudioSharing = useVoiceStore((st) => st.setScreenAudioSharing);
@@ -97,6 +99,8 @@ export default function RoomActivities({ detail, channel, sharers, controls }: {
           const pointersOn = withPointers.includes(sharer.userId);
           return {
             userId: sharer.userId, name: sharer.name, screen, isMine: mine, onStop: sharer.onStop,
+            viewing: mine || !hiddenScreens.includes(sharer.userId),
+            onToggleView: mine ? undefined : () => setScreenVisible(sharer.userId, hiddenScreens.includes(sharer.userId)),
             pointersEnabled: pointersOn,
             audioControls: mine ? <ShareScreenAudioToggle enabled={screenAudioSharing} available={screenAudioAvailable}
               onChange={(enabled) => void setScreenAudioSharing(enabled).catch((err) => setError(apiError(err, "Не удалось изменить передачу звука")))} />

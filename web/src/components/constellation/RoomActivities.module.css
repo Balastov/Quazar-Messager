@@ -115,3 +115,12 @@
   .smallLabel select { max-width: 180px; }
   .fullControls { max-height: 45%; }
 }
+.hiddenScreen {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 22px;
+  border: 1px solid var(--qz-glass-border);
+  border-radius: 16px;
+  background: var(--qz-glass-bg);
+}

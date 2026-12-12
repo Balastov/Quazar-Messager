@@ -10,6 +10,8 @@ export interface StageScreen {
   name: string;
   screen: VoiceScreen | null;
   isMine: boolean;
+  viewing?: boolean;
+  onToggleView?: () => void;
   onStop?: () => void;
   audioControls?: ReactNode;
   pointersEnabled: boolean;
@@ -71,6 +73,8 @@ export default function ScreenStages({ screens, placeInside, controls, pointers 
       placeInside={placeInside}
       screen={sc.screen}
       isMine={sc.isMine}
+      viewing={sc.viewing}
+      onToggleView={sc.onToggleView}
       onStop={sc.onStop}
       controls={controls}
       audioControls={sc.audioControls}

@@ -449,11 +449,20 @@ class StarFileOut(BaseModel):
         return cls(id=f.id, name=f.name, mime=f.mime, size=f.size, video=f.video or None)
 
 
+class RecordingParticipantOut(BaseModel):
+    id: str
+    user_id: str | None
+    name: str
+
+
 class RecordingOut(BaseModel):
     has_speaker_tracks: bool = False
     """Запись встречи в комнате (сообщение kind == "recording")."""
 
     id: str
+    title: str = ""
+    participants: list[RecordingParticipantOut] = Field(default_factory=list)
+    metadata_version: int = 0
     # recording — идёт; finished — готова; expired — файлы удалены (через 90 дней или вручную); empty — ничего не записалось.
     status: str
     started_by: str | None

@@ -15,12 +15,14 @@ from app.api import recordings as rec_api
 from app.api import star_files as files_api
 from app.api import stars as api
 from app.api import voice as voice_api
-from app.core import livekit, recordings, star_files, voice
+from app.core import livekit, recordings, room_visits, star_files, voice
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_access_token
-from app.models.recording import RoomRecording
-from app.models.star import StarFile
+from app.models.recording import RecordingParticipant, RoomRecording
+from app.models.star import StarFile, StarMember
+from app.schemas.star import CreateChannel
+from sqlalchemy import delete
 from tests.stars_base import StarsTestBase
 from tests.voice_fakes import FakeRoomService, configure_livekit
 
@@ -168,6 +170,133 @@ class RecordingsTest(StarsTestBase):
         self.assertEqual(expired.status_code, 403)
         self.assertEqual((await self.client.get(f"/stars/{self.star.id}/files/{message.recording.video.id}/link",
                                                 headers=self.bearer("carol"))).status_code, 404)
+
+    async def test_recording_metadata_and_room_attendees_are_editable(self):
+        await self.enter("mod")
+        await self.enter("alice")
+        guest_identity = "guest-test-anonymous"
+        guest_room = voice.room_name(self.room.id)
+        self.lk.rooms.setdefault(guest_room, set()).add(guest_identity)
+        await voice.handle_webhook({"event": "participant_joined", "room": {"name": guest_room},
+                                    "participant": {"identity": guest_identity}})
+        rec_id = (await self.start("mod")).json()["id"]
+        # Reconnect and joining while paused still deduplicate by LiveKit identity.
+        await self.pause("mod")
+        await voice.handle_webhook({"event": "participant_joined", "room": {"name": guest_room},
+                                    "participant": {"identity": guest_identity}})
+        await self.chunk(rec_id, "video", 0, b"clip")
+        await self.stop(rec_id)
+        message = next(m for m in await self.feed("alice") if m.kind == "recording")
+        out = message.recording.model_dump()
+        self.assertEqual(out["title"], "")
+        self.assertEqual(out["metadata_version"], 0)
+        self.assertEqual({p["user_id"] for p in out["participants"]}, {self.uid("mod"), self.uid("alice"), None})
+        self.assertEqual(sum(p["user_id"] is None for p in out["participants"]), 1)
+
+        url = f"/stars/{self.star.id}/recordings/{rec_id}/metadata"
+        response = await self.client.put(url, headers=self.bearer("mod"), json={
+            "version": 0, "title": "  Планирование  ",
+            "participants": [{"id": p["id"], "user_id": p["user_id"], "name": p["name"]}
+                             for p in out["participants"] if p["user_id"] != self.uid("alice")]
+                         + [{"user_id": self.uid("bob"), "name": "ignored spoof"},
+                            {"name": "  Внешний эксперт  "}],
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        updated = response.json()
+        self.assertEqual((updated["title"], updated["metadata_version"]), ("Планирование", 1))
+        self.assertNotIn(self.uid("alice"), {p["user_id"] for p in updated["participants"]})
+        self.assertEqual(next(p["name"] for p in updated["participants"] if p["user_id"] == self.uid("bob")), "bob")
+        self.assertIn("star_recording", [event["type"] for _, event in self.events])
+        self.assertEqual((await self.client.put(url, headers=self.bearer("mod"), json={
+            "version": 0, "title": "stale", "participants": [],
+        })).status_code, 409)
+        self.assertEqual((await self.client.put(url, headers=self.bearer("alice"), json={
+            "version": 1, "title": "forbidden", "participants": [],
+        })).status_code, 403)
+        bad_member = await self.client.put(url, headers=self.bearer("mod"), json={
+            "version": 1, "title": "x", "participants": [{"user_id": self.uid("carol"), "name": "Carol"}],
+        })
+        self.assertEqual(bad_member.status_code, 422)
+        async with self.Session() as db:
+            saved = await db.get(RoomRecording, rec_id)
+            self.assertEqual((saved.title, saved.metadata_version), ("Планирование", 1))
+
+    async def test_late_guests_reconcile_and_other_rooms_do_not_change_finished_participants(self):
+        other = await self.call(api.create_channel, self.star.id,
+                                CreateChannel(kind="planet", name="Другая комната"), user="owner")
+        await self.enter("bob", other)
+        await self.enter("mod")
+        rec_id = (await self.start("mod")).json()["id"]
+        await self.enter("alice")
+        await self.leave("alice")
+        await self.pause("mod")
+        identity = "guest-late-anonymous"
+        event = {"event": "participant_joined", "room": {"name": voice.room_name(self.room.id)},
+                 "participant": {"identity": identity, "name": "Анонимный гость"}}
+        await voice.handle_webhook(event)
+        await voice.handle_webhook(event)
+        # Simulate a missed metadata write before restart; existing open visits must be reconciled too.
+        async with self.Session() as db:
+            await db.execute(delete(RecordingParticipant).where(RecordingParticipant.recording_id == rec_id,
+                                                               RecordingParticipant.identity == identity))
+            await db.commit()
+            await room_visits.reconcile(db, voice.present(), "server_restart")
+        await self.chunk(rec_id, "audio", 0, b"sound")
+        await self.stop(rec_id)
+        out = next(m.recording for m in await self.feed("owner") if m.kind == "recording")
+        self.assertEqual({p.user_id for p in out.participants}, {self.uid("mod"), self.uid("alice"), None})
+        guest = next(p for p in out.participants if p.user_id is None)
+        self.assertEqual(guest.name, "Анонимный гость")
+        self.assertEqual(len(out.participants), 3)
+        url = f"/stars/{self.star.id}/recordings/{rec_id}/metadata"
+        response = await self.client.put(url, headers=self.bearer("owner"), json={
+            "version": 0, "title": "После встречи", "participants": [],
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        # A reconnect and periodic reconcile after editing cannot restore removed attendees.
+        await voice.handle_webhook(event)
+        await self.enter("admin")
+        async with self.Session() as db:
+            await room_visits.reconcile(db, voice.present(), "lost")
+            await recordings.sweep(db)
+        saved = next(m.recording for m in await self.feed("owner") if m.kind == "recording")
+        self.assertEqual((saved.title, saved.participants, saved.metadata_version), ("После встречи", [], 1))
+
+    async def test_metadata_validation_permissions_and_former_members(self):
+        await self.enter("bob")
+        await self.enter("alice")
+        rec_id = (await self.start("bob")).json()["id"]
+        url = f"/stars/{self.star.id}/recordings/{rec_id}/metadata"
+        valid = {"version": 0, "title": "Title", "participants": []}
+        self.assertEqual((await self.client.put(url, headers=self.bearer("bob"), json=valid)).status_code, 404)
+        await self.chunk(rec_id, "audio", 0, b"audio", user="bob")
+        await self.stop(rec_id, user="bob")
+        self.assertEqual((await self.client.put(url, headers=self.bearer("carol"), json=valid)).status_code, 404)
+        for payload in ({**valid, "title": "x" * 201},
+                        {**valid, "participants": [{"name": "  "}]},
+                        {**valid, "participants": [{"name": "x" * 101}]},
+                        {**valid, "participants": [{"name": "x", "id": "unknown"}]},
+                        {**valid, "participants": [{"name": "x", "user_id": self.uid("mod")}] * 2}):
+            response = await self.client.put(url, headers=self.bearer("bob"), json=payload)
+            self.assertEqual(response.status_code, 422, response.text)
+        out = next(m.recording for m in await self.feed("owner") if m.kind == "recording")
+        participants = [p.model_dump() for p in out.participants]
+        async with self.Session() as db:
+            await db.execute(delete(StarMember).where(StarMember.star_id == self.star.id,
+                                                     StarMember.user_id == self.uid("alice")))
+            await db.commit()
+        # Historical former members are retainable with the same identity/name.
+        response = await self.client.put(url, headers=self.bearer("bob"), json={**valid, "participants": participants})
+        self.assertEqual(response.status_code, 200, response.text)
+        alice = next(p for p in participants if p["user_id"] == self.uid("alice"))
+        alice["name"] = "spoofed former member"
+        response = await self.client.put(url, headers=self.bearer("mod"), json={
+            **valid, "version": 1, "participants": participants,
+        })
+        self.assertEqual(response.status_code, 422, response.text)
+        # Staff can edit someone else's recording without being present.
+        response = await self.client.put(url, headers=self.bearer("mod"), json={**valid, "version": 1})
+        self.assertEqual(response.status_code, 200, response.text)
 
     async def test_the_recording_ends_when_its_author_leaves_the_room(self):
         await self.enter("mod")

@@ -1,14 +1,15 @@
 import { useState } from "react";
-import { starsApi, type StarDetail, type StarFile, type StarMessage } from "../../api/stars";
+import { starsApi, type StarDetail, type StarFile, type StarMessage, type StarRecording } from "../../api/stars";
 import { formatSize } from "../../attachments/file";
 import { useAuthStore } from "../../store/auth";
 import { apiError } from "./rules";
-import { canDeleteRecording, filesGoneText, keptUntil, recordingWhen } from "./recordingText";
+import { canDeleteRecording, canEditRecording, filesGoneText, keptUntil, recordingWhen } from "./recordingText";
 import { useStarDisplayName } from "./StarProfiles";
 import r from "./RecordingCard.module.css";
 import RecordingTranscript from "./RecordingTranscript";
 import SpeakerTranscript from "./SpeakerTranscript";
 import MeetingRecapDialog from "./MeetingRecapDialog";
+import RecordingEditDialog from "./RecordingEditDialog";
 
 /** Скачать файл записи по ссылке на час (без загрузки сотен мегабайт в память вкладки). */
 async function download(starId: string, file: StarFile) {
@@ -23,11 +24,15 @@ async function download(starId: string, file: StarFile) {
 
 /** Запись встречи в чате комнаты: посмотреть, скачать видео или только звук. */
 export default function RecordingCard({ message, detail }: { message: StarMessage; detail: StarDetail }) {
-  const rec = message.recording!;
+  const [saved, setSaved] = useState<StarRecording | null>(null);
+  const incoming = message.recording!;
+  const rec = saved?.id === incoming.id && (saved.metadata_version ?? 0) > (incoming.metadata_version ?? 0)
+    ? { ...incoming, title: saved.title, participants: saved.participants, metadata_version: saved.metadata_version } : incoming;
   const [video, setVideo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recapOpen, setRecapOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const myId = useAuthStore((s) => s.user?.id);
   const displayName = useStarDisplayName(detail);
   const nameOf = (userId: string) =>
@@ -50,8 +55,17 @@ export default function RecordingCard({ message, detail }: { message: StarMessag
 
   return (
     <div className={r.card}>
-      <div className={r.title}>🎥 Запись встречи</div>
+      <div className={r.title}>{rec.title || "Запись встречи"}</div>
       <div className={r.meta}>{recordingWhen(rec)}</div>
+      {!!rec.participants?.length && <div className={r.attendees}>
+        <span className={r.meta}>Участники: </span>
+        {rec.participants.map((p) => (p.user_id
+          ? displayName(detail.members.find((member) => member.user.id === p.user_id)?.user) ?? p.name
+          : `${p.name} (гость)`)).join(", ")}
+      </div>}
+      {canEditRecording(rec, myId, detail.my_role) && <div className={r.actions}>
+        <button type="button" className={r.secondary} onClick={() => setEditOpen(true)}>Изменить запись</button>
+      </div>}
       {rec.status === "expired" ? (
         <div className={r.meta}>{filesGoneText(rec, nameOf)}</div>
       ) : rec.status === "empty" ? (
@@ -118,6 +132,7 @@ export default function RecordingCard({ message, detail }: { message: StarMessag
         </div>
       )}
       {hasRecap && recapOpen && <MeetingRecapDialog detail={detail} recapId={rec.id} onClose={() => setRecapOpen(false)} />}
+      {editOpen && <RecordingEditDialog detail={detail} recording={rec} onClose={() => setEditOpen(false)} onSaved={setSaved} />}
       {error && <div className={r.error}>{error}</div>}
     </div>
   );

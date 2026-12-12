@@ -26,7 +26,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import room_chat, star_files, voice
 from app.core import stars as rules
-from app.models.recording import RecordingTracks, RoomRecording
+from app.models.recording import RecordingParticipant, RecordingTracks, RoomRecording
+from app.models.room_visit import RoomVisit
 from app.models.transcription import RecordingTranscript
 from app.models.star import Star, StarBooking, StarChannel, StarFile, StarMember, StarMessage
 from app.models.user import User
@@ -67,6 +68,38 @@ async def active(db: AsyncSession, channel_id: str) -> RoomRecording | None:
             select(RoomRecording).where(RoomRecording.channel_id == channel_id, RoomRecording.status == "recording")
         )
     ).scalars().first()
+
+
+async def capture_attendee(db: AsyncSession, rec: RoomRecording, identity: str,
+                           user_id: str | None, name: str | None = None) -> None:
+    """Caller holds the recording lock; LiveKit identity survives reconnects and guest names."""
+    if await db.scalar(select(RecordingParticipant.id).where(
+        RecordingParticipant.recording_id == rec.id, RecordingParticipant.identity == identity,
+    )):
+        return
+    user = await db.get(User, user_id) if user_id else None
+    if not user and not voice.is_guest(identity):
+        return  # Internal LiveKit services are not human attendees.
+    db.add(RecordingParticipant(recording_id=rec.id, identity=identity, user_id=user.id if user else None,
+                                name=(user.display_name if user else name or "Гость")[:100]))
+    await db.flush()
+
+
+async def capture_present(db: AsyncSession, rec: RoomRecording) -> None:
+    for person in voice.participants(rec.channel_id):
+        await capture_attendee(db, rec, person.user_id,
+                               None if voice.is_guest(person.user_id) else person.user_id,
+                               person.guest_name or person.name)
+
+
+async def on_attendee_joined(db: AsyncSession, channel_id: str, identity: str,
+                             user_id: str | None, name: str | None) -> None:
+    rec = await db.scalar(select(RoomRecording).where(
+        RoomRecording.channel_id == channel_id, RoomRecording.status == "recording",
+    ).with_for_update().execution_options(populate_existing=True))
+    if rec is not None:
+        await capture_attendee(db, rec, identity, user_id, name)
+    await db.commit()
 
 
 def file_id(rec: RoomRecording, kind: str) -> str:
@@ -170,6 +203,14 @@ async def finish(db: AsyncSession, rec: RoomRecording, reason: str) -> None:
                           .with_for_update().execution_options(populate_existing=True))
     if rec is None or rec.status != "recording":
         return
+    await capture_present(db, rec)
+    # Recover joins that raced startup or happened while the presence registry was rebuilding.
+    visits = await db.scalars(select(RoomVisit).where(
+        RoomVisit.channel_id == rec.channel_id, RoomVisit.joined_at <= _now(),
+        (RoomVisit.left_at.is_(None) | (RoomVisit.left_at >= rec.started_at)),
+    ))
+    for visit in visits:
+        await capture_attendee(db, rec, visit.identity, visit.user_id, visit.guest_name)
     await recording_tracks.stop_capture(db, rec.id)
     rec.status = "finished"
     rec.ended_at = _now()

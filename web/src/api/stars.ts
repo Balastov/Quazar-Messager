@@ -528,8 +528,17 @@ export interface KnockEvent {
   expires_in: number;
 }
 
+export interface RecordingParticipant {
+  id: string;
+  user_id: string | null;
+  name: string;
+}
+
 export interface StarRecording {
   id: string;
+  title?: string;
+  participants?: RecordingParticipant[];
+  metadata_version?: number;
   has_speaker_tracks?: boolean;
   /** recording — идёт; finished — готова; expired — файлы удалены (через 90 дней или вручную); empty — ничего не записалось. */
   status: "recording" | "finished" | "expired" | "empty";
@@ -1055,6 +1064,9 @@ export const starsApi = {
   /** leaving — останавливаю, потому что выхожу из комнаты (запись по брони продолжит другой участник). */
   stopRecording: (starId: string, recordingId: string, leaving = false) =>
     http.post(`${base(starId)}/recordings/${recordingId}/stop`, null, leaving ? { params: { leaving: true } } : undefined),
+  updateRecordingMetadata: (starId: string, recordingId: string, body: {
+    version: number; title: string; participants: { id?: string; user_id: string | null; name: string }[];
+  }) => http.put<StarRecording>(`${base(starId)}/recordings/${recordingId}/metadata`, body).then((r) => r.data),
   recordingTranscript: (starId: string, recordingId: string) =>
     http.get<RecordingTranscript>(`${base(starId)}/recordings/${recordingId}/transcription`).then((r) => r.data),
   transcribeRecording: (starId: string, recordingId: string) =>

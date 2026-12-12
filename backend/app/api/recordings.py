@@ -4,9 +4,10 @@
 """
 
 from typing import Annotated, Literal
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,9 +17,10 @@ from app.core import auto_record, recording_tracks, recordings, room_chat, star_
 from app.core import stars as rules
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.models.recording import RoomRecording
-from app.models.star import StarChannel
+from app.models.recording import RecordingParticipant, RoomRecording
+from app.models.star import StarChannel, StarMember, StarMessage
 from app.models.user import User
+from app.schemas.star import RecordingOut
 
 router = APIRouter(prefix="/stars", tags=["recordings"])
 
@@ -40,6 +42,18 @@ class StartRecording(BaseModel):
 
 class StartRecordingOut(BaseModel):
     id: str
+
+
+class MetadataParticipant(BaseModel):
+    id: str | None = Field(default=None, min_length=1, max_length=36)
+    user_id: str | None = Field(default=None, min_length=1, max_length=36)
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class RecordingMetadata(BaseModel):
+    version: int = Field(ge=0)
+    title: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+    participants: list[MetadataParticipant] = Field(max_length=500)
 
 
 @router.post("/{star_id}/planets/{channel_id}/recording", response_model=StartRecordingOut, status_code=201)
@@ -84,6 +98,7 @@ async def start_recording(star_id: str, channel_id: str, body: StartRecording, c
     )
     db.add(rec)
     await db.flush()
+    await recordings.capture_present(db, rec)
     recording_id = rec.id
     for kind in recordings.KINDS:
         star_files.file_path(recordings.file_id(rec, kind)).touch()
@@ -111,6 +126,67 @@ async def _own_recording(db: AsyncSession, star_id: str, rec_id: str, user_id: s
     if not rec or rec.star_id != star_id or rec.started_by != user_id:
         raise HTTPException(status_code=404, detail="Запись не найдена")
     return rec
+
+
+@router.put("/{star_id}/recordings/{rec_id}/metadata", response_model=RecordingOut)
+async def update_metadata(star_id: str, rec_id: str, body: RecordingMetadata, current_user: CurrentUser, db: Db):
+    from app.api.stars import _broadcast, _recordings_out
+
+    rec = await db.scalar(select(RoomRecording).where(RoomRecording.id == rec_id)
+                          .with_for_update().execution_options(populate_existing=True))
+    if not rec or rec.star_id != star_id or not rec.message_id or rec.status not in ("finished", "expired"):
+        raise HTTPException(status_code=404, detail="Запись не найдена")
+    _, me, _ = await _chat(db, star_id, rec.channel_id, current_user.id)
+    if rec.started_by != current_user.id and not rules.is_staff(me.role):
+        raise _forbid("Изменить чужую запись может модератор Звезды")
+    message = await db.get(StarMessage, rec.message_id)
+    if message is None or message.kind != "recording" or message.ref_id != rec.id:
+        raise HTTPException(status_code=404, detail="Запись не найдена")
+    if body.version != rec.metadata_version:
+        raise HTTPException(status_code=409, detail="Запись уже изменена. Обновите её и повторите")
+    existing = {p.id: p for p in await db.scalars(select(RecordingParticipant).where(
+        RecordingParticipant.recording_id == rec.id))}
+    members = {u.id: u for u in await db.scalars(select(User).join(StarMember, StarMember.user_id == User.id)
+                                              .where(StarMember.star_id == star_id))}
+    kept, identities = set(), set()
+    for item in body.participants:
+        person = existing.get(item.id) if item.id else None
+        if item.id and (person is None or item.id in kept):
+            raise HTTPException(status_code=422, detail="Неизвестный или повторяющийся участник записи")
+        if person is not None and person.user_id != item.user_id:
+            raise HTTPException(status_code=422, detail="Нельзя менять аккаунт участника записи")
+        if item.user_id:
+            user = members.get(item.user_id)
+            if user is None and (person is None or person.name != item.name):
+                raise HTTPException(status_code=422, detail="Пользователь не состоит в Звезде")
+            name = user.display_name[:100] if user else person.name
+            identity = item.user_id
+        else:
+            name = item.name
+            identity = person.identity if person else f"manual-{uuid4()}"
+        if identity in identities:
+            raise HTTPException(status_code=422, detail="Участник указан несколько раз")
+        identities.add(identity)
+        if person is None:
+            # Preserve stable IDs even if a member is submitted without their existing participant ID.
+            person = next((p for p in existing.values() if p.identity == identity), None)
+        if person is None:
+            person = RecordingParticipant(id=str(uuid4()), recording_id=rec.id, identity=identity,
+                                          user_id=item.user_id, name=name)
+            db.add(person)
+        else:
+            person.name = name
+        kept.add(person.id)
+    for pid, person in existing.items():
+        if pid not in kept:
+            await db.delete(person)
+    rec.title = body.title
+    rec.metadata_version += 1
+    await db.commit()
+    out = (await _recordings_out(db, [rec.id]))[rec.id]
+    await _broadcast(db, star_id, {"type": "star_recording", "channel_id": rec.channel_id,
+                                   "message_id": rec.message_id, "recording": out.model_dump(mode="json")})
+    return out
 
 
 @router.put("/{star_id}/recordings/{rec_id}/{kind}", status_code=status.HTTP_204_NO_CONTENT)

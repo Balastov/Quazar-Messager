@@ -40,6 +40,15 @@ export function canDeleteRecording(
   return rec.started_by === myId || isStaff(role);
 }
 
+export function canEditRecording(
+  rec: Pick<StarRecording, "status" | "started_by">,
+  myId: string | null | undefined,
+  role: MyStarRole,
+): boolean {
+  return (rec.status === "finished" || rec.status === "expired") && !!myId && role !== "visitor"
+    && (rec.started_by === myId || isStaff(role));
+}
+
 /** Подпись вместо файлов: удалили вручную («… удалены · Имя, 09.12») или сами через 90 дней. */
 export function filesGoneText(
   rec: Pick<StarRecording, "files_deleted_by" | "files_deleted_at">,

@@ -1454,12 +1454,18 @@ async def ask_stargazer(star_id: str, body: StargazerQuestion, current_user: Cur
 
 async def _recordings_out(db: AsyncSession, ids: list[str]) -> dict[str, "RecordingOut"]:
     """Записи встреч для сообщений kind == "recording": время, кто записал, файлы видео и звука."""
-    from app.models.recording import RecordingTracks, RoomRecording
-    from app.schemas.star import RecordingOut
+    from app.models.recording import RecordingParticipant, RecordingTracks, RoomRecording
+    from app.schemas.star import RecordingOut, RecordingParticipantOut
 
     if not ids:
         return {}
     recs = (await db.execute(select(RoomRecording).where(RoomRecording.id.in_(ids)))).scalars().all()
+    participants = defaultdict(list)
+    for person in await db.scalars(select(RecordingParticipant).where(RecordingParticipant.recording_id.in_(ids))
+                                   .order_by(RecordingParticipant.id)):
+        participants[person.recording_id].append(
+            RecordingParticipantOut(id=person.id, user_id=person.user_id, name=person.name)
+        )
     speaker_tracks = set(await db.scalars(select(RecordingTracks.recording_id)
                                          .where(RecordingTracks.recording_id.in_(ids))))
     file_ids = [fid for r in recs for fid in (r.video_file_id, r.audio_file_id)]
@@ -1467,6 +1473,7 @@ async def _recordings_out(db: AsyncSession, ids: list[str]) -> dict[str, "Record
              for f in (await db.execute(select(StarFile).where(StarFile.id.in_(file_ids)))).scalars()}
     return {
         r.id: RecordingOut(id=r.id, status=r.status, started_by=r.started_by, started_at=r.started_at,
+                           title=r.title, participants=participants[r.id], metadata_version=r.metadata_version,
                            ended_at=r.ended_at, video=files.get(r.video_file_id), audio=files.get(r.audio_file_id),
                            has_speaker_tracks=r.id in speaker_tracks,
                            files_deleted_by=r.files_deleted_by, files_deleted_at=r.files_deleted_at)

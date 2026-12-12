@@ -10,7 +10,22 @@
 
 .title {
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
+
+.attendees { font-size: calc(13px * var(--qz-text-scale)); overflow-wrap: anywhere; }
+.editor { display: grid; gap: 16px; min-width: 0; }
+.field { display: grid; gap: 8px; font-size: calc(14px * var(--qz-text-scale)); min-width: 0; }
+.field input, .field select {
+  width: 100%; min-width: 0; box-sizing: border-box; padding: 9px 10px;
+  border: 1px solid var(--qz-border); border-radius: 8px; color: inherit;
+  background: var(--qz-bg); font: inherit;
+}
+.participantList { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; max-height: 260px; overflow-y: auto; }
+.participantRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.participantRow > span { min-width: 0; overflow-wrap: anywhere; }
+.participantRow button { flex-shrink: 0; }
+.guestInput { display: flex; gap: 8px; }
 
 .meta,
 .hint {

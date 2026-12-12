@@ -134,6 +134,8 @@ async def lifespan(app: FastAPI):
                               ("room_recordings", "booking_id VARCHAR(36)")):
             await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column}"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_room_recordings_booking_id ON room_recordings (booking_id)"))
+        await conn.execute(text("ALTER TABLE room_recordings ADD COLUMN IF NOT EXISTS title VARCHAR(200) NOT NULL DEFAULT ''"))
+        await conn.execute(text("ALTER TABLE room_recordings ADD COLUMN IF NOT EXISTS metadata_version INTEGER NOT NULL DEFAULT 0"))
         # Непрочитанное в Звёздах: старым участникам считаем с момента появления колонки (now() один на ALTER).
         await conn.execute(
             text("ALTER TABLE star_members ADD COLUMN IF NOT EXISTS unread_since TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()")

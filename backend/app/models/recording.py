@@ -7,7 +7,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, JSON, String
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, JSON, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -34,6 +34,8 @@ class RoomRecording(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="recording", index=True)
     # Подпись для имён файлов в местном времени включившего («21.11 14:00»).
     label: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    title: Mapped[str] = mapped_column(String(200), nullable=False, default="", server_default="")
+    metadata_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_chunk_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -61,6 +63,19 @@ class RoomRecording(Base):
     # как после 90 дней; сообщение «Запись встречи» и итоги остаются.
     files_deleted_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     files_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class RecordingParticipant(Base):
+    __tablename__ = "recording_participants"
+    __table_args__ = (UniqueConstraint("recording_id", "identity"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    recording_id: Mapped[str] = mapped_column(
+        ForeignKey("room_recordings.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    identity: Mapped[str] = mapped_column(String(100), nullable=False)
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
 
 
 class RecordingTracks(Base):

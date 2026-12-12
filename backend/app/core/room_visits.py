@@ -90,7 +90,10 @@ def departure(event_kind: str, raw_reason) -> tuple[str, str | None]:
 async def opened(db: AsyncSession, *, star_id: str, channel_id: str, identity: str, user_id: str | None,
                  guest_name: str | None = None, visitor: bool = False, at: datetime | None = None) -> None:
     """Вошёл в комнату. Уже есть открытый визит (переподключение) — он продолжается."""
+    from app.core import recordings
+
     try:
+        await recordings.on_attendee_joined(db, channel_id, identity, user_id, guest_name)
         existing = (await db.execute(select(RoomVisit.id).where(
             RoomVisit.channel_id == channel_id, RoomVisit.identity == identity, RoomVisit.left_at.is_(None),
         ).limit(1))).scalar_one_or_none()
@@ -137,12 +140,10 @@ async def reconcile(db: AsyncSession, present: dict, reason: str, *, older_than:
         await db.execute(update(RoomVisit).where(RoomVisit.id.in_(stale))
                          .values(left_at=now(), end_reason=reason, end_detail=None))
         await db.commit()
-    known = {(channel_id, identity) for _, channel_id, identity, _ in rows}
     for (channel_id, identity), (star_id, person) in present.items():
-        if (channel_id, identity) not in known:
-            await opened(db, star_id=star_id, channel_id=channel_id, identity=identity,
-                         user_id=None if identity.startswith("guest-") else identity, guest_name=person.guest_name,
-                         visitor=person.visitor, at=person.joined_at)
+        await opened(db, star_id=star_id, channel_id=channel_id, identity=identity,
+                     user_id=None if identity.startswith("guest-") else identity, guest_name=person.guest_name,
+                     visitor=person.visitor, at=person.joined_at)
     return len(stale)
 
 

@@ -70,6 +70,41 @@
   justify-self: start;
 }
 
+.dropActive textarea {
+  border-color: var(--qz-online);
+  outline: 1px solid var(--qz-online);
+}
+
+.attachments {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.attachment {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border: 1px solid var(--qz-glass-border);
+  border-radius: 8px;
+}
+
+.attachment small {
+  display: block;
+  color: var(--qz-text-muted);
+}
+
+.attachButton {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
 .questionCard {
   display: grid;
   gap: 12px;

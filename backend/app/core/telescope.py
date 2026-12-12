@@ -92,11 +92,11 @@ def http_client(timeout: float) -> httpx.AsyncClient:
     )
 
 
-async def call(path: str, *, method: str = "GET", token: str | None = None, payload=None, params=None):
+async def call(path: str, *, method: str = "GET", token: str | None = None, payload=None, params=None, files=None):
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     try:
         async with http_client(45 if path == "/api/chat/completions" else 15) as client:
-            response = await client.request(method, path, headers=headers, json=payload, params=params)
+            response = await client.request(method, path, headers=headers, json=payload, params=params, files=files)
     except httpx.RequestError:
         raise HTTPException(502, "Тестовый Open WebUI не ответил.") from None
     if response.status_code in (401, 403):
@@ -108,6 +108,8 @@ async def call(path: str, *, method: str = "GET", token: str | None = None, payl
         raise HTTPException(429, "Слишком много запросов в Open WebUI. Попробуйте позже.")
     if response.status_code == 409:
         raise HTTPException(409, "Состояние переписки в Open WebUI изменилось. Обновите её.")
+    if files and response.status_code in (400, 413, 415, 422):
+        raise HTTPException(422, "Open WebUI не принял файл. Проверьте его формат и размер.")
     if not response.is_success:
         raise HTTPException(502, "Open WebUI не смог выполнить запрос.")
     try:

@@ -3,6 +3,7 @@ import { http } from "./client";
 export type TelescopeSession = { connected: boolean; model: string };
 export type TelescopeSummary = { id: string; title: string; linked: boolean };
 export type TelescopePage = { chats: TelescopeSummary[]; has_more: boolean };
+export type TelescopeFileStatus = "processing" | "ready" | "failed";
 export type TelescopeQuestion = {
   id: string;
   header: string;
@@ -28,6 +29,7 @@ export type TelescopeChat = {
     id: string;
     role: "user" | "assistant";
     text: string;
+    files?: string[];
     results?: { id: string; name: string }[];
   }[];
 };
@@ -52,8 +54,16 @@ export const telescopeApi = {
       `${chat(starId, chatId)}/messages/${encodeURIComponent(messageId)}/results/${encodeURIComponent(fileId)}/download`,
       { responseType: "blob" },
     ).then(({ data }) => data),
-  send: (starId: string, chatId: string, parentId: string, text: string) =>
-    http.post<TelescopeChat>(`${chat(starId, chatId)}/messages`, { parent_id: parentId, text })
+  upload: (starId: string, chatId: string, file: File, signal: AbortSignal) =>
+    http.post<{ receipt: string; name: string }>(`${chat(starId, chatId)}/files`, file, {
+      headers: { "Content-Type": "application/octet-stream", "X-Quazar-Filename": encodeURIComponent(file.name) },
+      signal,
+    }).then(({ data }) => data),
+  fileStatus: (starId: string, chatId: string, receipt: string, signal: AbortSignal) =>
+    http.post<{ status: TelescopeFileStatus }>(`${chat(starId, chatId)}/files/status`, { receipt }, { signal })
+      .then(({ data }) => data.status),
+  send: (starId: string, chatId: string, parentId: string, text: string, attachments: string[] = []) =>
+    http.post<TelescopeChat>(`${chat(starId, chatId)}/messages`, { parent_id: parentId, text, attachments })
       .then(({ data }) => data),
   answer: (starId: string, chatId: string, prompt: TelescopePrompt, answers: Record<string, TelescopeAnswer>) =>
     http.post<TelescopeChat>(`${chat(starId, chatId)}/questions/answer`, {

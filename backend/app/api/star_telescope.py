@@ -6,13 +6,13 @@ from time import time
 from typing import Annotated
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import telescope, telescope_questions, telescope_results
+from app.core import telescope, telescope_files, telescope_questions, telescope_results
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.star import Star, StarMember
@@ -194,8 +194,11 @@ def display_chat(data: dict) -> dict:
         text = message.get("content")
         if not isinstance(text, str) and not results:
             continue
+        names = {result["name"] for result in results}
         messages.append({
             "id": message["id"], "role": message["role"], "text": text if isinstance(text, str) else "",
+            "files": [file["name"] for file in (message.get("files") or [])
+                      if isinstance(file, dict) and isinstance(file.get("name"), str) and file["name"] not in names],
             "results": results,
         })
     last = chain[-1] if chain else {}
@@ -233,9 +236,39 @@ async def download_result(chat_id: ChatId, message_id: ChatId, file_id: ChatId, 
     return await telescope_results.download(file_id, session)
 
 
+@router.post("/chats/{chat_id}/files", status_code=201)
+async def upload_file(
+    chat_id: ChatId, access: PilotAccess, db: Db, request: Request,
+    x_quazar_filename: Annotated[str, Header(min_length=1, max_length=4096)],
+):
+    session = session_for(access)
+    await require_link(chat_id, access, session, db)
+    if not (await owned_chat(chat_id, session)).get("write_access"):
+        raise HTTPException(403, "В этой переписке нельзя добавлять вложения.")
+    scope = telescope_files.FileScope(**link_key(access, session, chat_id))
+    return await telescope_files.upload(request, x_quazar_filename, scope, session.token)
+
+
+ReceiptToken = Annotated[str, Field(min_length=1, max_length=8192)]
+
+
+class FileStatusRequest(BaseModel):
+    receipt: ReceiptToken
+
+
+@router.post("/chats/{chat_id}/files/status")
+async def file_status(chat_id: ChatId, body: FileStatusRequest, access: PilotAccess, db: Db):
+    session = session_for(access)
+    await require_link(chat_id, access, session, db)
+    scope = telescope_files.FileScope(**link_key(access, session, chat_id))
+    receipt = telescope_files.read_receipt(body.receipt, scope)
+    return {"status": await telescope_files.status(receipt, session.token)}
+
+
 class SendMessage(BaseModel):
     text: str = Field(min_length=1, max_length=16000)
     parent_id: str = Field(min_length=1, max_length=128)
+    attachments: list[ReceiptToken] = Field(default_factory=list, max_length=telescope_files.MAX_ATTACHMENTS)
 
 
 @asynccontextmanager
@@ -267,12 +300,22 @@ async def send_message(chat_id: ChatId, body: SendMessage, access: PilotAccess, 
         text = body.text.strip()
         if not text:
             raise HTTPException(422, "Введите сообщение.")
+        scope = telescope_files.FileScope(**link_key(access, session, chat_id))
+        receipts = [telescope_files.read_receipt(token, scope) for token in body.attachments]
+        if len({receipt.file_id for receipt in receipts}) != len(receipts):
+            raise HTTPException(422, "Уберите повторяющиеся вложения.")
+        statuses = await asyncio.gather(*(telescope_files.status(receipt, session.token) for receipt in receipts))
+        if any(status != "ready" for status in statuses):
+            raise HTTPException(409, "Не все вложения готовы. Дождитесь обработки или уберите файл с ошибкой.")
+        files = [receipt.reference() for receipt in receipts]
         config = telescope.pilot_config()
         models = await telescope.call("/api/models", token=session.token)
         model = telescope.selected_model(models["data"], config.demo_model)
         response_id = str(uuid4())
         message = {"id": str(uuid4()), "parentId": body.parent_id, "role": "user",
                    "content": text, "timestamp": int(time())}
+        if files:
+            message["files"] = files
         async with telescope.chat_session(session) as session_id:
             result = await telescope.call("/api/chat/completions", method="POST", token=session.token, payload={
                 "stream": True,
@@ -283,6 +326,7 @@ async def send_message(chat_id: ChatId, body: SendMessage, access: PilotAccess, 
                 "parent_id": body.parent_id,
                 "id": response_id,
                 "user_message": message,
+                **({"files": files} if files else {}),
                 "messages": [{"role": item["role"], "content": item["text"]} for item in current["messages"]]
                             + [{"role": "user", "content": text}],
             })

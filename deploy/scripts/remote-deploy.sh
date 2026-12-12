@@ -70,7 +70,7 @@ python3 .github/scripts/publish-desktop-updates.py --prune \
   || echo "==> WARN: could not remove old app releases from desktop-updates" >&2
 df -h --output=avail,pcent / | tail -1 | awk '{print "==> System disk: " $1 " free (" $2 " used)"}'
 
-echo "==> Ensuring host nginx /media, /livekit/ + 12m upload limit (10 MB chat images)..."
+echo "==> Ensuring host nginx routes for media, LiveKit and Telescope uploads..."
 SITE=/etc/nginx/sites-available/quazar-msg.ru
 if [[ -f "$SITE" ]]; then
   sudo python3 - <<'PY'
@@ -83,8 +83,9 @@ path = Path("/etc/nginx/sites-available/quazar-msg.ru")
 text = path.read_text()
 orig = text
 
-if re.search(r"client_max_body_size\s+\S+;", text):
-    text = re.sub(r"client_max_body_size\s+\S+;", "client_max_body_size 52m;", text)
+server_body_limit = r"(?m)^(    client_max_body_size)[ \t]+\S+;"
+if re.search(server_body_limit, text):
+    text = re.sub(server_body_limit, r"\1 52m;", text)
 else:
     text = re.sub(
         r"(listen\s+(?:443|127\.0\.0\.1:8443)[^;]*;)",  # 8443 — после enable-turns-443.py
@@ -131,6 +132,17 @@ if "location /livekit/" not in text:
     else:
         head, sep, tail = text.rpartition("location / {")
         text = head + LIVEKIT.strip() + "\n\n    " + sep + tail
+
+upload_location = "location ~ ^/api/stars/[^/]+/telescope/chats/[^/]+/files$ {"
+if upload_location not in text:
+    # Keep the canonical upload route in the vhost template for both new and existing hosts.
+    template = Path("deploy/host-nginx/quazar-msg.ru.conf").read_text()
+    start = template.index("    " + upload_location)
+    end = template.index("\n    }", start) + len("\n    }")
+    anchor = re.search(r"(?m)^[ \t]*location /api/ \{", text)
+    if not anchor:
+        sys.exit("Can't place the Telescope upload route: nginx /api/ location was not found.")
+    text = text[:anchor.start()] + template[start:end] + "\n\n" + text[anchor.start():]
 
 if text != orig:
     path.write_text(text)

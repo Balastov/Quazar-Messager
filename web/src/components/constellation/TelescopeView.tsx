@@ -3,6 +3,7 @@ import { telescopeApi, type TelescopeAnswer, type TelescopeChat, type TelescopeP
 import { saveBytes } from "../../attachments/file";
 import FileCard from "../messages/FileCard";
 import { apiError } from "./rules";
+import TelescopeComposer from "./TelescopeComposer";
 import TelescopeQuestionCard from "./TelescopeQuestionCard";
 import s from "./Constellation.module.css";
 import t from "./TelescopeView.module.css";
@@ -13,7 +14,6 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
   const [page, setPage] = useState(1);
   const [listing, setListing] = useState<TelescopePage>();
   const [chat, setChat] = useState<TelescopeChat>();
-  const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [sessionCheck, setSessionCheck] = useState(0);
   const [error, setError] = useState("");
@@ -98,18 +98,14 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
       setChat(await telescopeApi.open(starId, item.id));
       setBrowse(false);
       setPage(1);
-      setDraft("");
     }, "Не удалось открыть переписку.");
   };
 
-  const send = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const text = draft.trim();
+  const send = async (text: string, receipts: string[]) => {
     const parentId = chat?.parent_id;
-    if (!chat || !parentId || !chat.can_send || !text) return;
-    void perform(async () => {
-      setChat(await telescopeApi.send(starId, chat.id, parentId, text));
-      setDraft("");
+    if (!chat || !parentId || !chat.can_send || !text) return false;
+    return perform(async () => {
+      setChat(await telescopeApi.send(starId, chat.id, parentId, text, receipts));
     }, "Не удалось подтвердить ответ. Обновите переписку перед повтором.");
   };
 
@@ -137,7 +133,6 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
             await telescopeApi.signOut(starId);
             setSession({ ...session, connected: false });
             setChat(undefined);
-            setDraft("");
             setListing(undefined);
             setBrowse(false);
             setPage(1);
@@ -191,7 +186,6 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
           <div className={t.actions}>
             <button type="button" className={s.secondary} disabled={busy} onClick={() => {
               setChat(undefined);
-              setDraft("");
               setError("");
             }}>К перепискам</button>
             <button type="button" className={s.secondary} disabled={busy} onClick={() => void perform(async () => {
@@ -202,6 +196,9 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
           {chat.messages.map((message) => (
             <article key={message.id} className={t.message}>
               <strong>{message.role === "user" ? "Вы" : "ИИ"}</strong>
+              {!!message.files?.length && <ul className={t.attachments}>
+                {message.files.map((name, index) => <li key={index}>{name}</li>)}
+              </ul>}
               <div>{message.text}</div>
               {message.results?.map((result) => (
                 <FileCard key={result.id} name={result.name} goneText="Документ недоступен"
@@ -214,17 +211,10 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
           {chat.generation_failed && <p className={s.error} role="alert">Open WebUI не смог завершить ответ.</p>}
           {chat.question && <TelescopeQuestionCard key={`${chat.question.message_id}:${chat.question.call_id}`}
             prompt={chat.question} busy={busy} onAnswer={answerQuestion} />}
-          <form className={t.form} onSubmit={send}>
-            <label htmlFor="telescope-message">Сообщение для {session?.model}</label>
-            <textarea id="telescope-message" value={draft} onChange={(event) => setDraft(event.target.value)}
-              disabled={busy || !chat.can_send} rows={3} maxLength={16000} />
-            <button type="submit" className={s.primary} disabled={busy || !chat.can_send || !draft.trim()}>
-              {busy ? "Подождите…" : "Отправить"}
-            </button>
-            {!chat.can_send && <p className={s.hint} role="status">{chat.question ? "Чтобы продолжить переписку, ответьте в карточке выше."
-              : chat.generating ? "Модель готовит ответ…"
-                : "Отправка недоступна. Обновите переписку после завершения ответа в OWUI."}</p>}
-          </form>
+          <TelescopeComposer key={chat.id} starId={starId} chatId={chat.id} model={session?.model}
+            disabled={!chat.can_send} busy={busy} onSend={send}
+            disabledHint={chat.question ? "Чтобы продолжить переписку, ответьте в карточке выше."
+              : chat.generating ? "Модель готовит ответ…" : undefined} />
         </>
       )}
     </section>

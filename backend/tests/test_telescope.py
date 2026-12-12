@@ -288,6 +288,74 @@ class TelescopeTest(IsolatedAsyncioTestCase):
                 "delivery": {"type": "option", "option_index": 1, "label": "Таблица", "description": "По строкам"},
             }}])
 
+    async def test_document_must_finish_processing_before_being_attached_to_the_original_chat(self):
+        data = conversation()
+        document = b"Demo budget: 592 rubles"
+        file_ref = {"type": "file", "id": "test-file", "url": "test-file", "name": "budget.txt"}
+        upstream_status = "pending"
+
+        async def fake_owui(path, **request):
+            self.assertEqual(request["token"], "test-token")
+            if path == "/api/v1/files/":
+                self.assertEqual(request["method"], "POST")
+                self.assertEqual(request["files"], {"file": ("budget.txt", document, "text/plain")})
+                self.assertTrue(request["params"]["process_in_background"])
+                return {"id": "test-file"}
+            if path == "/api/v1/files/test-file/process/status":
+                return {"status": upstream_status}
+            if path == "/api/models":
+                return {"data": [{"id": "qwen-flash", "name": "qwen-flash"}]}
+            if path == "/api/chat/completions":
+                payload = request["payload"]
+                self.assertEqual(payload["chat_id"], "chat-id")
+                self.assertEqual(payload["files"], [file_ref])
+                self.assertEqual(payload["user_message"]["files"], [file_ref])
+                history = data["chat"]["history"]
+                user_message = payload["user_message"]
+                history["messages"][user_message["id"]] = user_message
+                history["messages"][payload["id"]] = {
+                    "role": "assistant", "content": "592 рубля", "parentId": user_message["id"], "done": True,
+                }
+                history["currentId"] = payload["id"]
+                return {}
+            self.assertEqual(path, "/api/v1/chats/chat-id")
+            return data
+
+        config = SimpleNamespace(demo_model=telescope.DemoModel(requested_label="qwen-flash"))
+        with patch.object(telescope, "call", fake_owui), patch.object(telescope, "pilot_config", return_value=config):
+            url = self.root + "/chats/chat-id"
+            upload = await self.client.post(url + "/files", headers={"X-Quazar-Filename": "budget.txt"}, content=document)
+            self.assertEqual(upload.status_code, 201)
+            receipt = upload.json()["receipt"]
+            status = await self.client.post(url + "/files/status", json={"receipt": receipt})
+            self.assertEqual(status.json(), {"status": "processing"})
+            other = await self.client.post(self.root + "/chats/other-chat/files/status", json={"receipt": receipt})
+            self.assertEqual(other.status_code, 404)
+            request = {"text": "Какой бюджет?", "parent_id": "answer", "attachments": [receipt]}
+            sent = await self.client.post(url + "/messages", json=request)
+            self.assertEqual(sent.status_code, 409)
+            upstream_status = "failed"
+            status = await self.client.post(url + "/files/status", json={"receipt": receipt})
+            self.assertEqual(status.json(), {"status": "failed"})
+            upstream_status = "completed"
+            sent = await self.client.post(url + "/messages", json=request)
+            self.assertEqual(sent.status_code, 200)
+            self.assertEqual(sent.json()["messages"][-2]["files"], ["budget.txt"])
+            self.assertEqual(sent.json()["messages"][-1]["text"], "592 рубля")
+
+    async def test_unsupported_empty_and_oversized_documents_are_not_uploaded(self):
+        upstream = AsyncMock(return_value=conversation())
+        url = self.root + "/chats/chat-id/files"
+        with patch.object(telescope, "call", upstream):
+            for name, content, status_code in (
+                ("budget.exe", b"test", 415),
+                ("budget.txt", b"", 422),
+                ("budget.txt", b"x" * (10 * 1024 * 1024 + 1), 413),
+            ):
+                result = await self.client.post(url, headers={"X-Quazar-Filename": name}, content=content)
+                self.assertEqual(result.status_code, status_code)
+        self.assertTrue(all(call.args == ("/api/v1/chats/chat-id",) for call in upstream.await_args_list))
+
     async def test_login_rejects_mismatched_email_and_never_returns_owui_token(self):
         path = self.root + "/session"
         with patch.object(telescope, "call", AsyncMock(return_value={

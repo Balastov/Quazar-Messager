@@ -1,12 +1,14 @@
 """Настройки тестового «Телескопа» и контракт Open WebUI."""
 
 import logging
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
+import socketio
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
@@ -99,6 +101,8 @@ async def call(path: str, *, method: str = "GET", token: str | None = None, payl
         raise HTTPException(404, "Переписка не найдена в Open WebUI.")
     if response.status_code == 429:
         raise HTTPException(429, "Слишком много запросов в Open WebUI. Попробуйте позже.")
+    if response.status_code == 409:
+        raise HTTPException(409, "Состояние переписки в Open WebUI изменилось. Обновите её.")
     if not response.is_success:
         raise HTTPException(502, "Open WebUI не смог выполнить запрос.")
     try:
@@ -140,12 +144,38 @@ def active_history(chat: dict) -> list[dict]:
     return result[::-1]
 
 
-def has_pending_tool(message: dict) -> bool:
+def pending_tool_calls(message: dict) -> list[dict]:
     output = [item for item in (message.get("output") or []) if isinstance(item, dict)]
     resolved = {item.get("call_id") for item in output if item.get("type") == "function_call_output"}
-    return any(
-        item.get("type") == "function_call"
+    return [
+        item for item in output
+        if item.get("type") == "function_call"
         and (item.get("call_id") or item.get("id")) not in resolved
         and item.get("status") in {"pending", "queued", "requires_approval", "in_progress"}
-        for item in output
-    )
+    ]
+
+
+@asynccontextmanager
+async def chat_session(session: Session):
+    """Авторизованный Socket.IO ID включает штатные инструменты сохранённого чата OWUI."""
+    config = pilot_config()
+    if not config:
+        raise HTTPException(503, "Тестовый Open WebUI не настроен.")
+    socket = socketio.AsyncClient(reconnection=False)
+    auth = {"token": session.token}
+    try:
+        try:
+            await socket.connect(
+                config.owui_base_url, auth=auth, socketio_path="ws/socket.io",
+                transports=["websocket"], wait_timeout=5,
+            )
+            identity = await socket.call("user-join", {"auth": auth}, timeout=5)
+        except socketio.exceptions.SocketIOError:
+            raise HTTPException(502, "Не удалось открыть сессию чата Open WebUI.") from None
+        sid = socket.get_sid()
+        if not sid or not isinstance(identity, dict) or identity.get("id") != session.user_id:
+            raise HTTPException(409, "Open WebUI не подтвердил сессию чата. Войдите заново.")
+        yield sid
+    finally:
+        if socket.connected:
+            await socket.disconnect()

@@ -3,11 +3,27 @@ import { http } from "./client";
 export type TelescopeSession = { connected: boolean; model: string };
 export type TelescopeSummary = { id: string; title: string; linked: boolean };
 export type TelescopePage = { chats: TelescopeSummary[]; has_more: boolean };
+export type TelescopeQuestion = {
+  id: string;
+  header: string;
+  question: string;
+  options: { label: string; description: string }[];
+  allow_other: boolean;
+};
+export type TelescopePrompt = {
+  message_id: string;
+  call_id: string;
+  questions: TelescopeQuestion[];
+};
+export type TelescopeAnswer = { type: "option"; option_index: number } | { type: "other"; text: string };
 export type TelescopeChat = {
   id: string;
   title: string;
   parent_id: string | null;
   can_send: boolean;
+  question?: TelescopePrompt | null;
+  generating?: boolean;
+  generation_failed?: boolean;
   messages: { id: string; role: "user" | "assistant"; text: string }[];
 };
 
@@ -22,10 +38,15 @@ export const telescopeApi = {
   signOut: (starId: string) => http.delete(`${root(starId)}/session`),
   list: (starId: string, page: number, browse: boolean, signal?: AbortSignal) =>
     http.get<TelescopePage>(`${root(starId)}/chats`, { params: { page, browse }, signal }).then(({ data }) => data),
-  open: (starId: string, chatId: string) =>
-    http.get<TelescopeChat>(chat(starId, chatId)).then(({ data }) => data),
+  open: (starId: string, chatId: string, signal?: AbortSignal) =>
+    http.get<TelescopeChat>(chat(starId, chatId), { signal }).then(({ data }) => data),
   link: (starId: string, chatId: string) =>
     http.put(`${chat(starId, chatId)}/link`),
   send: (starId: string, chatId: string, parentId: string, text: string) =>
-    http.post<TelescopeChat>(`${chat(starId, chatId)}/messages`, { parent_id: parentId, text }).then(({ data }) => data),
+    http.post<TelescopeChat>(`${chat(starId, chatId)}/messages`, { parent_id: parentId, text })
+      .then(({ data }) => data),
+  answer: (starId: string, chatId: string, prompt: TelescopePrompt, answers: Record<string, TelescopeAnswer>) =>
+    http.post<TelescopeChat>(`${chat(starId, chatId)}/questions/answer`, {
+      message_id: prompt.message_id, call_id: prompt.call_id, answers,
+    }).then(({ data }) => data),
 };

@@ -69,3 +69,54 @@
 .form button {
   justify-self: start;
 }
+
+.questionCard {
+  display: grid;
+  gap: 12px;
+  max-width: 720px;
+  padding: 14px;
+  border: 1px solid var(--qz-glass-border);
+  border-radius: 12px;
+  background: var(--qz-bg-elevated);
+}
+
+.questionCard button {
+  justify-self: start;
+}
+
+.questionField {
+  display: grid;
+  margin: 0;
+  padding: 8px 0 0;
+  gap: 6px;
+  min-width: 0;
+  border: none;
+}
+
+.questionField legend {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.questionOption {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 6px 8px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.questionOption small {
+  display: block;
+  color: var(--qz-text-muted);
+}
+
+.otherAnswer {
+  color: var(--qz-text);
+  background: var(--qz-bg-elevated);
+  border: 1px solid var(--qz-glass-border);
+  border-radius: 8px;
+  padding: 8px;
+  font: inherit;
+}

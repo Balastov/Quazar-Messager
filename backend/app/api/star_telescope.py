@@ -1,5 +1,6 @@
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from time import time
 from typing import Annotated
@@ -11,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import telescope
+from app.core import telescope, telescope_questions
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.star import Star, StarMember
@@ -191,9 +192,20 @@ def display_chat(data: dict) -> dict:
         if message.get("role") in ("user", "assistant") and isinstance(message.get("content"), str)
     ]
     last = chain[-1] if chain else {}
+    pending = telescope.pending_tool_calls(last)
+    waiting_for_answer = any(
+        call.get("name") == "ask_user" and call.get("status") != "in_progress"
+        for message in chain if message.get("role") == "assistant"
+        for call in telescope.pending_tool_calls(message)
+    )
+    question = telescope_questions.pending_question(chain) if waiting_for_answer else None
+    waiting_for_approval = any(call.get("status") in {"pending", "requires_approval"} for call in pending)
+    generating = bool(last.get("role") == "assistant" and last.get("done") is False
+                      and not last.get("error") and not waiting_for_approval and not waiting_for_answer)
     return {"id": data["id"], "title": data["title"], "messages": messages, "parent_id": last.get("id"),
+            "question": question, "generating": generating, "generation_failed": bool(last.get("error")),
             "can_send": bool(data.get("write_access") and last.get("role") == "assistant"
-                             and last.get("done") is not False and not telescope.has_pending_tool(last))}
+                             and last.get("done") is not False and not pending and not waiting_for_answer)}
 
 
 @router.get("/chats/{chat_id}")
@@ -208,31 +220,46 @@ class SendMessage(BaseModel):
     parent_id: str = Field(min_length=1, max_length=128)
 
 
-@router.post("/chats/{chat_id}/messages")
-async def send_message(chat_id: ChatId, body: SendMessage, access: PilotAccess, db: Db):
-    session = session_for(access)
-    await require_link(chat_id, access, session, db)
+@asynccontextmanager
+async def chat_mutation(session: telescope.Session, chat_id: str):
     key = session.user_id, chat_id
     if key in _sending:
         raise HTTPException(409, "В этой переписке уже готовится ответ.")
     _sending.add(key)
     try:
         async with asyncio.timeout(52):
-            data = await owned_chat(chat_id, session)
-            current = display_chat(data)
-            if not current["can_send"] or current["parent_id"] != body.parent_id:
-                raise HTTPException(409, "Переписка изменилась или ответ ещё готовится. Откройте её заново.")
-            text = body.text.strip()
-            if not text:
-                raise HTTPException(422, "Введите сообщение.")
-            config = telescope.pilot_config()
-            models = await telescope.call("/api/models", token=session.token)
-            model = telescope.selected_model(models["data"], config.demo_model)
-            response_id = str(uuid4())
-            message = {"id": str(uuid4()), "parentId": body.parent_id, "role": "user",
-                       "content": text, "timestamp": int(time())}
+            yield
+    except TimeoutError:
+        raise HTTPException(504, "Open WebUI ещё не подтвердил ответ. Обновите переписку перед повтором.") from None
+    finally:
+        _sending.discard(key)
+
+
+@router.post("/chats/{chat_id}/messages")
+async def send_message(chat_id: ChatId, body: SendMessage, access: PilotAccess, db: Db):
+    session = session_for(access)
+    await require_link(chat_id, access, session, db)
+    async with chat_mutation(session, chat_id):
+        data = await owned_chat(chat_id, session)
+        current = display_chat(data)
+        if current["question"]:
+            raise HTTPException(409, "Сначала ответьте на вопрос модели в карточке.")
+        if not current["can_send"] or current["parent_id"] != body.parent_id:
+            raise HTTPException(409, "Переписка изменилась или ответ ещё готовится. Откройте её заново.")
+        text = body.text.strip()
+        if not text:
+            raise HTTPException(422, "Введите сообщение.")
+        config = telescope.pilot_config()
+        models = await telescope.call("/api/models", token=session.token)
+        model = telescope.selected_model(models["data"], config.demo_model)
+        response_id = str(uuid4())
+        message = {"id": str(uuid4()), "parentId": body.parent_id, "role": "user",
+                   "content": text, "timestamp": int(time())}
+        async with telescope.chat_session(session) as session_id:
             result = await telescope.call("/api/chat/completions", method="POST", token=session.token, payload={
-                "stream": False,
+                "stream": True,
+                "session_id": session_id,
+                "params": {"function_calling": "native"},
                 "model": model,
                 "chat_id": chat_id,
                 "parent_id": body.parent_id,
@@ -241,11 +268,33 @@ async def send_message(chat_id: ChatId, body: SendMessage, access: PilotAccess, 
                 "messages": [{"role": item["role"], "content": item["text"]} for item in current["messages"]]
                             + [{"role": "user", "content": text}],
             })
-            updated = display_chat(await owned_chat(chat_id, session))
-            if result.get("error") or not any(item["id"] == response_id and item["text"] for item in updated["messages"]):
-                raise HTTPException(502, "Ответ не подтверждён Open WebUI. Проверьте переписку перед повтором.")
-            return updated
-    except TimeoutError:
-        raise HTTPException(504, "Open WebUI ещё не подтвердил ответ. Обновите переписку перед повтором.") from None
-    finally:
-        _sending.discard(key)
+        updated = display_chat(await owned_chat(chat_id, session))
+        if (isinstance(result, dict) and result.get("error")) or updated["parent_id"] != response_id:
+            raise HTTPException(502, "Ответ не подтверждён Open WebUI. Проверьте переписку перед повтором.")
+        return updated
+
+
+class AnswerQuestion(BaseModel):
+    message_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,128}$")
+    call_id: str = Field(min_length=1, max_length=256)
+    answers: dict[str, telescope_questions.Answer] = Field(min_length=1, max_length=3)
+
+
+@router.post("/chats/{chat_id}/questions/answer")
+async def answer_question(chat_id: ChatId, body: AnswerQuestion, access: PilotAccess, db: Db):
+    session = session_for(access)
+    await require_link(chat_id, access, session, db)
+    async with chat_mutation(session, chat_id):
+        data = await owned_chat(chat_id, session)
+        if not data.get("write_access"):
+            raise HTTPException(403, "В этой переписке нельзя ответить на вопрос.")
+        prompt = telescope_questions.pending_question(telescope.active_history(data["chat"]))
+        if not prompt or (prompt.message_id, prompt.call_id) != (body.message_id, body.call_id):
+            raise HTTPException(409, "Вопрос уже закрыт или изменился. Обновите переписку.")
+        answers = telescope_questions.resolve_answers(prompt, body.answers)
+        await telescope.call(
+            f"/api/v1/chats/{chat_id}/messages/{body.message_id}/resolve",
+            method="POST", token=session.token,
+            payload={"action": "answer", "call_id": body.call_id, "answers": answers},
+        )
+        return display_chat(await owned_chat(chat_id, session))

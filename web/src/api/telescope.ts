@@ -1,6 +1,7 @@
 import { http } from "./client";
 
 export type TelescopeSession = { connected: boolean; model: string };
+export type TelescopeModel = { id: string; name: string; owned_by?: string };
 export type TelescopeFolder = { id: string; name: string; parent_id?: string | null };
 export type TelescopeSummary = { id: string; title: string; linked: boolean; folder_id?: string | null };
 export type TelescopePage = { chats: TelescopeSummary[]; has_more: boolean };
@@ -51,6 +52,8 @@ export const telescopeApi = {
     }).then(({ data }) => data),
   folders: (starId: string, signal?: AbortSignal) =>
     http.get<TelescopeFolder[]>(`${root(starId)}/folders`, { signal }).then(({ data }) => data),
+  models: (starId: string, signal?: AbortSignal) =>
+    http.get<TelescopeModel[]>(`${root(starId)}/models`, { signal }).then(({ data }) => data),
   open: (starId: string, chatId: string, signal?: AbortSignal) =>
     http.get<TelescopeChat>(chat(starId, chatId), { signal }).then(({ data }) => data),
   link: (starId: string, chatId: string) =>
@@ -68,8 +71,11 @@ export const telescopeApi = {
   fileStatus: (starId: string, chatId: string, receipt: string, signal: AbortSignal) =>
     http.post<{ status: TelescopeFileStatus }>(`${chat(starId, chatId)}/files/status`, { receipt }, { signal })
       .then(({ data }) => data.status),
-  send: (starId: string, chatId: string, parentId: string, text: string, attachments: string[] = []) =>
-    http.post<TelescopeChat>(`${chat(starId, chatId)}/messages`, { parent_id: parentId, text, attachments })
+  send: (starId: string, chatId: string, parentId: string, text: string, modelId: string | undefined,
+    attachments: string[] = []) =>
+    http.post<TelescopeChat>(`${chat(starId, chatId)}/messages`, {
+      parent_id: parentId, text, model_id: modelId, attachments,
+    })
       .then(({ data }) => data),
   answer: (starId: string, chatId: string, prompt: TelescopePrompt, answers: Record<string, TelescopeAnswer>) =>
     http.post<TelescopeChat>(`${chat(starId, chatId)}/questions/answer`, {

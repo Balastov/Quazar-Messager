@@ -120,6 +120,20 @@ async def sign_out(access: PilotAccess):
     _sessions.pop(access.key, None)
 
 
+@router.get("/models")
+async def list_models(access: PilotAccess):
+    session = session_for(access)
+    data = await telescope.call("/api/models", token=session.token)
+    models = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(models, list):
+        raise HTTPException(502, "Open WebUI вернул список моделей в неподдерживаемом формате.")
+    return [
+        {"id": model["id"], "name": model.get("name") or model["id"], "owned_by": model.get("owned_by")}
+        for model in models
+        if isinstance(model, dict) and isinstance(model.get("id"), str) and model["id"]
+    ]
+
+
 def link_key(access: Access, session: telescope.Session, chat_id: str) -> dict[str, str]:
     return dict(star_id=access.star_id, user_id=access.user_id, owui_user_id=session.user_id, chat_id=chat_id)
 
@@ -303,6 +317,7 @@ async def file_status(chat_id: ChatId, body: FileStatusRequest, access: PilotAcc
 class SendMessage(BaseModel):
     text: str = Field(min_length=1, max_length=16000)
     parent_id: str = Field(min_length=1, max_length=128)
+    model_id: str | None = Field(default=None, min_length=1, max_length=512)
     attachments: list[ReceiptToken] = Field(default_factory=list, max_length=telescope_files.MAX_ATTACHMENTS)
 
 
@@ -345,7 +360,13 @@ async def send_message(chat_id: ChatId, body: SendMessage, access: PilotAccess, 
         files = [receipt.reference() for receipt in receipts]
         config = telescope.pilot_config()
         models = await telescope.call("/api/models", token=session.token)
-        model = telescope.selected_model(models["data"], config.demo_model)
+        available_models = models.get("data") if isinstance(models, dict) else None
+        if not isinstance(available_models, list):
+            raise HTTPException(502, "Open WebUI вернул список моделей в неподдерживаемом формате.")
+        if body.model_id:
+            model = telescope.user_selected_model(available_models, body.model_id)
+        else:
+            model = telescope.selected_model(available_models, config.demo_model)
         response_id = str(uuid4())
         message = {"id": str(uuid4()), "parentId": body.parent_id, "role": "user",
                    "content": text, "timestamp": int(time())}

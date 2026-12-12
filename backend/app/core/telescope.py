@@ -137,6 +137,16 @@ def selected_model(models: list[dict], config: DemoModel) -> str:
     return next(iter(matches))
 
 
+def user_selected_model(models: list[dict], model_id: str) -> str:
+    matches = {
+        model["id"] for model in models
+        if isinstance(model, dict) and model.get("id") == model_id
+    }
+    if len(matches) != 1:
+        raise HTTPException(422, "Выбранная модель недоступна в вашем Open WebUI.")
+    return next(iter(matches))
+
+
 def active_history(chat: dict) -> list[dict]:
     history = chat.get("history") or {}
     nodes = history.get("messages") or {}

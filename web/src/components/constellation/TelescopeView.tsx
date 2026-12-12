@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { telescopeApi, type TelescopeAnswer, type TelescopeChat, type TelescopeFolder, type TelescopePage, type TelescopeSession, type TelescopeSummary } from "../../api/telescope";
+import { telescopeApi, type TelescopeAnswer, type TelescopeChat, type TelescopeFolder, type TelescopeModel, type TelescopePage, type TelescopeSession, type TelescopeSummary } from "../../api/telescope";
 import { saveBytes } from "../../attachments/file";
 import FileCard from "../messages/FileCard";
 import { apiError } from "./rules";
@@ -14,6 +14,11 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
   const [browse, setBrowse] = useState(false);
   const [folderId, setFolderId] = useState<string | null>(null);
   const [folders, setFolders] = useState<TelescopeFolder[]>([]);
+  const [models, setModels] = useState<TelescopeModel[]>([]);
+  const [selectedModelId, setSelectedModelId] = useState("");
+  const [modelsLoading, setModelsLoading] = useState(true);
+  const [modelsError, setModelsError] = useState("");
+  const [modelsCheck, setModelsCheck] = useState(0);
   const [page, setPage] = useState(1);
   const [listing, setListing] = useState<TelescopePage>();
   const [listingPending, setListingPending] = useState(false);
@@ -41,6 +46,28 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
     });
     return () => controller.abort();
   }, [starId, session?.connected]);
+
+  useEffect(() => {
+    if (!session?.connected) return;
+    const controller = new AbortController();
+    setModelsLoading(true);
+    setModelsError("");
+    setModels([]);
+    telescopeApi.models(starId, controller.signal).then((nextModels) => {
+      if (controller.signal.aborted) return;
+      setModels(nextModels);
+      const normalize = (label: string) => label.toLowerCase().replace(/\s/g, "");
+      const defaults = nextModels.filter((model) => [model.id, model.name]
+        .some((label) => normalize(label) === normalize(session.model)));
+      setSelectedModelId((current) => nextModels.some((model) => model.id === current)
+        ? current : defaults.length === 1 ? defaults[0].id : "");
+    }).catch((failure) => {
+      if (!controller.signal.aborted) setModelsError(apiError(failure, "Не удалось загрузить модели OWUI."));
+    }).finally(() => {
+      if (!controller.signal.aborted) setModelsLoading(false);
+    });
+    return () => controller.abort();
+  }, [starId, session?.connected, session?.model, modelsCheck]);
 
   useEffect(() => {
     if (!session?.connected) return;
@@ -133,9 +160,9 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
 
   const send = async (text: string, receipts: string[]) => {
     const parentId = chat?.parent_id;
-    if (!chat || !parentId || !chat.can_send || !text) return false;
+    if (!chat || !parentId || !chat.can_send || !text || !models.some((model) => model.id === selectedModelId)) return false;
     return perform(async () => {
-      setChat(await telescopeApi.send(starId, chat.id, parentId, text, receipts));
+      setChat(await telescopeApi.send(starId, chat.id, parentId, text, selectedModelId, receipts));
     }, "Не удалось подтвердить ответ. Обновите переписку перед повтором.");
   };
 
@@ -167,6 +194,8 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
             setChat(undefined);
             setListing(undefined);
             setFolders([]);
+            setModels([]);
+            setSelectedModelId("");
             setBrowse(false);
             setFolderId(null);
             setPage(1);
@@ -228,7 +257,9 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
             {chat.generation_failed && <p className={s.error} role="alert">Open WebUI не смог завершить ответ.</p>}
             {chat.question && <TelescopeQuestionCard key={`${chat.question.message_id}:${chat.question.call_id}`}
               prompt={chat.question} busy={busy} onAnswer={answerQuestion} />}
-            <TelescopeComposer key={chat.id} starId={starId} chatId={chat.id} model={session?.model}
+            <TelescopeComposer key={chat.id} starId={starId} chatId={chat.id} models={models}
+              modelId={selectedModelId} onModelChange={setSelectedModelId}
+              modelsLoading={modelsLoading} modelsError={modelsError} onReloadModels={() => setModelsCheck((value) => value + 1)}
               disabled={!chat.can_send} busy={busy} onSend={send}
               disabledHint={chat.question ? "Чтобы продолжить переписку, ответьте в карточке выше."
                 : chat.generating ? "Модель готовит ответ…" : undefined} />

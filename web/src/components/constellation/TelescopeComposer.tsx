@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
-import { Paperclip } from "lucide-react";
-import { telescopeApi, type TelescopeFileStatus } from "../../api/telescope";
+import { AudioLines, Check, ChevronDown, Paperclip } from "lucide-react";
+import { telescopeApi, type TelescopeFileStatus, type TelescopeModel } from "../../api/telescope";
 import { droppedFiles, hasFileDrag, hasLocalFileReference } from "../../attachments/fileDrop";
 import { apiError } from "./rules";
 import s from "./Constellation.module.css";
@@ -24,10 +24,16 @@ interface DraftFile {
   error?: string;
 }
 
-export default function TelescopeComposer({ starId, chatId, model, disabled, disabledHint, busy, onSend }: {
+export default function TelescopeComposer({ starId, chatId, models, modelId, onModelChange,
+  modelsLoading = false, modelsError = "", onReloadModels, disabled, disabledHint, busy, onSend }: {
   starId: string;
   chatId: string;
-  model?: string;
+  models: TelescopeModel[];
+  modelId: string;
+  onModelChange: (modelId: string) => void;
+  modelsLoading?: boolean;
+  modelsError?: string;
+  onReloadModels?: () => void;
   disabled: boolean;
   disabledHint?: string;
   busy: boolean;
@@ -40,7 +46,8 @@ export default function TelescopeComposer({ starId, chatId, model, disabled, dis
   const input = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const requests = useRef(new Map<string, AbortController>());
-  const locked = busy || disabled;
+  const selectedModel = models.find((model) => model.id === modelId);
+  const locked = busy || disabled || modelsLoading || !!modelsError || !selectedModel;
 
   useEffect(() => {
     const active = requests.current;
@@ -147,7 +154,25 @@ export default function TelescopeComposer({ starId, chatId, model, disabled, dis
         if (!dragDepth.current) setDragging(false);
       }}
       onDrop={onDrop}>
-      <label htmlFor="telescope-message">Сообщение для {model}</label>
+      <div className={t.composerTopline}>
+        <label className={t.modelPicker} htmlFor="telescope-model">
+          <span className={t.modelGlyph}><AudioLines size={16} aria-hidden /></span>
+          <span className={t.modelCaption}>Модель</span>
+          <select id="telescope-model" value={modelId} onChange={(event) => onModelChange(event.target.value)}
+            disabled={busy || disabled || modelsLoading || !!modelsError || !models.length} aria-label="Языковая модель">
+            {!selectedModel && <option value="">{modelsLoading ? "Загрузка моделей…"
+              : modelsError ? "Модели недоступны" : models.length ? "Выберите модель" : "Нет доступных моделей"}</option>}
+            {models.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
+          </select>
+          <ChevronDown className={t.modelChevron} size={15} aria-hidden />
+        </label>
+        {selectedModel && <span className={t.modelAvailability}><Check size={13} aria-hidden /> Доступна вам</span>}
+      </div>
+      {selectedModel?.owned_by && <span className={t.messageLabel}>{selectedModel.owned_by}</span>}
+      {modelsError && <div role="alert" className={s.error}>{modelsError}
+        <button type="button" className={s.secondary} disabled={busy} onClick={onReloadModels}>Повторить загрузку моделей</button>
+      </div>}
+      <label className={t.messageLabel} htmlFor="telescope-message">Ваше сообщение</label>
       <textarea id="telescope-message" value={text} onChange={(event) => setText(event.target.value)}
         disabled={locked} rows={3} maxLength={16000} />
       {files.length > 0 && (

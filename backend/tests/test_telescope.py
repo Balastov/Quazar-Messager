@@ -112,6 +112,20 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         ])
         upstream.assert_awaited_once_with("/api/v1/chats/chat-id", token="test-token")
 
+    async def test_model_list_contains_only_models_returned_for_the_signed_in_owui_user(self):
+        upstream = AsyncMock(return_value={"data": [
+            {"id": "private-model", "name": "Private Model", "owned_by": "owui-owner"},
+            {"id": "shared-model", "name": "Shared Model"},
+            {"name": "Invalid model"},
+        ]})
+        with patch.object(telescope, "call", upstream):
+            response = await self.client.get(self.root + "/models")
+        self.assertEqual(response.json(), [
+            {"id": "private-model", "name": "Private Model", "owned_by": "owui-owner"},
+            {"id": "shared-model", "name": "Shared Model", "owned_by": None},
+        ])
+        upstream.assert_awaited_once_with("/api/models", token="test-token")
+
     async def test_word_output_is_listed_and_streamed_for_its_owner(self):
         stored = conversation()
         answer = stored["chat"]["history"]["messages"]["answer"]
@@ -260,6 +274,38 @@ class TelescopeTest(IsolatedAsyncioTestCase):
                                             json={"text": "Продолжение", "parent_id": "answer"})
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.json()["messages"][-1]["text"], "Новый ответ")
+
+    async def test_send_uses_a_user_selected_model_only_if_it_is_still_available(self):
+        data = conversation()
+        chosen_models = []
+
+        async def fake_owui(path, **request):
+            if path == "/api/models":
+                return {"data": [{"id": "qwen-flash"}, {"id": "private-reasoner", "name": "Reasoner"}]}
+            if path == "/api/chat/completions":
+                payload = request["payload"]
+                chosen_models.append(payload["model"])
+                history = data["chat"]["history"]
+                user_message = payload["user_message"]
+                history["messages"][user_message["id"]] = user_message
+                history["messages"][payload["id"]] = {
+                    "role": "assistant", "content": "Ответ", "parentId": user_message["id"], "done": True,
+                }
+                history["currentId"] = payload["id"]
+                return {}
+            return data
+
+        config = SimpleNamespace(demo_model=telescope.DemoModel(requested_label="qwen-flash"))
+        with patch.object(telescope, "call", fake_owui), patch.object(telescope, "pilot_config", return_value=config):
+            selected = await self.client.post(self.root + "/chats/chat-id/messages", json={
+                "text": "Продолжение", "parent_id": "answer", "model_id": "private-reasoner",
+            })
+            rejected = await self.client.post(self.root + "/chats/chat-id/messages", json={
+                "text": "Подмена модели", "parent_id": selected.json()["parent_id"], "model_id": "not-owned",
+            })
+        self.assertEqual(selected.status_code, 200)
+        self.assertEqual(rejected.status_code, 422)
+        self.assertEqual(chosen_models, ["private-reasoner"])
 
     async def test_send_can_return_ask_user_before_the_reply_has_text(self):
         stored = conversation()

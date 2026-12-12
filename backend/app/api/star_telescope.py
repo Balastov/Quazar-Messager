@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import telescope, telescope_questions
+from app.core import telescope, telescope_questions, telescope_results
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.star import Star, StarMember
@@ -186,11 +186,18 @@ async def require_link(chat_id: str, access: Access, session: telescope.Session,
 
 def display_chat(data: dict) -> dict:
     chain = telescope.active_history(data["chat"])
-    messages = [
-        {"id": message["id"], "role": message["role"], "text": message["content"]}
-        for message in chain
-        if message.get("role") in ("user", "assistant") and isinstance(message.get("content"), str)
-    ]
+    messages = []
+    for message in chain:
+        if message.get("role") not in ("user", "assistant"):
+            continue
+        results = telescope_results.word_results(message)
+        text = message.get("content")
+        if not isinstance(text, str) and not results:
+            continue
+        messages.append({
+            "id": message["id"], "role": message["role"], "text": text if isinstance(text, str) else "",
+            "results": results,
+        })
     last = chain[-1] if chain else {}
     pending = telescope.pending_tool_calls(last)
     waiting_for_answer = any(
@@ -213,6 +220,17 @@ async def read_chat(chat_id: ChatId, access: PilotAccess, db: Db):
     session = session_for(access)
     await require_link(chat_id, access, session, db)
     return display_chat(await owned_chat(chat_id, session))
+
+
+@router.get("/chats/{chat_id}/messages/{message_id}/results/{file_id}/download")
+async def download_result(chat_id: ChatId, message_id: ChatId, file_id: ChatId, access: PilotAccess, db: Db):
+    session = session_for(access)
+    await require_link(chat_id, access, session, db)
+    data = await owned_chat(chat_id, session)
+    message = next((item for item in telescope.active_history(data["chat"]) if item["id"] == message_id), {})
+    if not any(result["id"] == file_id for result in telescope_results.word_results(message)):
+        raise HTTPException(404, "Документ недоступен.")
+    return await telescope_results.download(file_id, session)
 
 
 class SendMessage(BaseModel):

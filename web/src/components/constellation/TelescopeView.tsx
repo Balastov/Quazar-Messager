@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { telescopeApi, type TelescopeAnswer, type TelescopeChat, type TelescopePage, type TelescopeSession, type TelescopeSummary } from "../../api/telescope";
+import { saveBytes } from "../../attachments/file";
+import FileCard from "../messages/FileCard";
 import { apiError } from "./rules";
 import TelescopeQuestionCard from "./TelescopeQuestionCard";
 import s from "./Constellation.module.css";
@@ -201,6 +203,12 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
             <article key={message.id} className={t.message}>
               <strong>{message.role === "user" ? "Вы" : "ИИ"}</strong>
               <div>{message.text}</div>
+              {message.results?.map((result) => (
+                <FileCard key={result.id} name={result.name} goneText="Документ недоступен"
+                  onDownload={async () => saveBytes(
+                    await telescopeApi.download(starId, chat.id, message.id, result.id), result.name,
+                  )} />
+              ))}
             </article>
           ))}
           {chat.generation_failed && <p className={s.error} role="alert">Open WebUI не смог завершить ответ.</p>}

@@ -80,25 +80,30 @@ class Session:
     expires_at: float
 
 
-async def call(path: str, *, method: str = "GET", token: str | None = None, payload=None, params=None):
+def http_client(timeout: float) -> httpx.AsyncClient:
     config = pilot_config()
     if not config:
         raise HTTPException(503, "Тестовый Open WebUI не настроен.")
+    return httpx.AsyncClient(
+        base_url=config.owui_base_url,
+        timeout=httpx.Timeout(timeout, connect=5),
+        follow_redirects=False,
+        trust_env=False,
+    )
+
+
+async def call(path: str, *, method: str = "GET", token: str | None = None, payload=None, params=None):
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     try:
-        async with httpx.AsyncClient(
-            base_url=config.owui_base_url,
-            timeout=httpx.Timeout(45 if path == "/api/chat/completions" else 15, connect=5),
-            follow_redirects=False,
-            trust_env=False,
-        ) as client:
+        async with http_client(45 if path == "/api/chat/completions" else 15) as client:
             response = await client.request(method, path, headers=headers, json=payload, params=params)
     except httpx.RequestError:
         raise HTTPException(502, "Тестовый Open WebUI не ответил.") from None
     if response.status_code in (401, 403):
         raise HTTPException(403, "Вход в Open WebUI не подтверждён или доступ закрыт.")
     if response.status_code == 404:
-        raise HTTPException(404, "Переписка не найдена в Open WebUI.")
+        detail = "Файл не найден в Open WebUI." if path.startswith("/api/v1/files/") else "Переписка не найдена в Open WebUI."
+        raise HTTPException(404, detail)
     if response.status_code == 429:
         raise HTTPException(429, "Слишком много запросов в Open WebUI. Попробуйте позже.")
     if response.status_code == 409:

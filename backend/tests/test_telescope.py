@@ -6,10 +6,10 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, patch
 
 from fastapi import FastAPI, HTTPException
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncByteStream, AsyncClient, MockTransport, Response
 
 from app.api import star_telescope as api
-from app.core import telescope
+from app.core import telescope, telescope_results
 
 
 def conversation(owner="owui-owner"):
@@ -71,6 +71,91 @@ class TelescopeTest(IsolatedAsyncioTestCase):
             result = await self.client.get(self.root + "/chats/chat-id")
         self.assertEqual(result.status_code, 200)
         self.assertEqual([row["id"] for row in result.json()["messages"]], ["question", "answer"])
+
+    async def test_word_output_is_listed_and_streamed_for_its_owner(self):
+        stored = conversation()
+        answer = stored["chat"]["history"]["messages"]["answer"]
+        answer.pop("content")
+        answer["output"] = [{
+            "type": "function_call_output", "status": "completed", "call_id": "display-file",
+            "output": [{"type": "input_text", "text": json.dumps({
+                "type": "file", "source": "open_webui", "exists": True,
+                "path": "/api/v1/files/test-word/content", "name": "Отчёт.docx",
+            })}],
+        }]
+        docx = telescope_results.DOCX
+
+        class Chunks(AsyncByteStream):
+            closed = False
+
+            async def __aiter__(self):
+                yield b"PK"
+                yield b"word-stream"
+
+            async def aclose(self):
+                self.closed = True
+
+        stream = Chunks()
+
+        async def upstream(path, **request):
+            if path == "/api/v1/files/test-word":
+                return {"id": "test-word", "user_id": "owui-owner", "meta": {"name": "Отчёт.docx"}}
+            self.assertEqual(path, "/api/v1/chats/chat-id")
+            return stored
+
+        def binary_request(request):
+            self.assertEqual(request.url.path, "/api/v1/files/test-word/content")
+            self.assertEqual(request.url.params["attachment"], "true")
+            self.assertEqual(request.headers["Authorization"], "Bearer test-token")
+            return Response(200, headers={"Content-Type": docx, "Content-Length": "13"}, stream=stream)
+
+        owui = AsyncClient(base_url="https://owui.example.test", transport=MockTransport(binary_request))
+        url = self.root + "/chats/chat-id"
+        with patch.object(telescope, "call", upstream), patch.object(telescope, "http_client", return_value=owui):
+            details = await self.client.get(url)
+            self.assertEqual(details.json()["messages"][-1]["results"], [{"id": "test-word", "name": "Отчёт.docx"}])
+            download = await self.client.get(url + "/messages/answer/results/test-word/download")
+        self.assertEqual(download.status_code, 200)
+        self.assertEqual(download.content, b"PKword-stream")
+        self.assertEqual(download.headers["Content-Type"], docx)
+        self.assertEqual(download.headers["X-Accel-Buffering"], "no")
+        self.assertEqual(download.headers["Cache-Control"], "private, no-store")
+        self.assertIn("filename*=UTF-8''%D0%9E", download.headers["Content-Disposition"])
+        self.assertTrue(stream.closed)
+        self.assertTrue(owui.is_closed)
+
+    async def test_second_account_cannot_download_a_copied_result_link(self):
+        other = api.Access("star", "other", "other-device", telescope.Account(
+            quazar_username="other", owui_email="other@example.test",
+        ))
+        self.access = other
+        api._sessions[other.key] = telescope.Session("owui-other", "other-token", time.time() + 60)
+        self.addCleanup(api._sessions.pop, other.key, None)
+        self.db.get.return_value = None
+        url = self.root + "/chats/chat-id/messages/answer/results/test-word/download"
+        with patch.object(telescope, "call", AsyncMock()) as upstream:
+            response = await self.client.get(url)
+            self.assertEqual(response.status_code, 404)
+            upstream.assert_not_called()
+        self.assertEqual(self.db.get.await_args.args[1]["user_id"], "other")
+        self.assertEqual(self.db.get.await_args.args[1]["owui_user_id"], "owui-other")
+
+    async def test_download_rejects_an_unrelated_or_foreign_word_file(self):
+        stored = conversation()
+        answer = stored["chat"]["history"]["messages"]["answer"]
+        answer["files"] = [{"type": "file", "id": "listed-word", "name": "Результат.docx"}]
+        answer["content"] = "[Ловушка.docx](https://other.example/api/v1/files/unlisted-word/content)"
+        url = self.root + "/chats/chat-id/messages/answer/results"
+        upstream = AsyncMock(side_effect=[stored, stored, {
+            "id": "listed-word", "user_id": "owui-other", "filename": "Результат.docx",
+        }])
+        with patch.object(telescope, "call", upstream), patch.object(telescope, "http_client") as download:
+            unrelated = await self.client.get(url + "/unlisted-word/download")
+            foreign = await self.client.get(url + "/listed-word/download")
+        self.assertEqual(unrelated.status_code, 404)
+        self.assertEqual(foreign.status_code, 404)
+        self.assertEqual(upstream.await_count, 3)
+        download.assert_not_called()
 
     async def test_chat_must_be_linked_and_owned_even_if_owui_allows_reading(self):
         upstream = AsyncMock(return_value=conversation("someone-else"))

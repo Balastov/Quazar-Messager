@@ -24,7 +24,12 @@ export type TelescopeChat = {
   question?: TelescopePrompt | null;
   generating?: boolean;
   generation_failed?: boolean;
-  messages: { id: string; role: "user" | "assistant"; text: string }[];
+  messages: {
+    id: string;
+    role: "user" | "assistant";
+    text: string;
+    results?: { id: string; name: string }[];
+  }[];
 };
 
 const root = (starId: string) => `/stars/${encodeURIComponent(starId)}/telescope`;
@@ -42,6 +47,11 @@ export const telescopeApi = {
     http.get<TelescopeChat>(chat(starId, chatId), { signal }).then(({ data }) => data),
   link: (starId: string, chatId: string) =>
     http.put(`${chat(starId, chatId)}/link`),
+  download: (starId: string, chatId: string, messageId: string, fileId: string) =>
+    http.get<Blob>(
+      `${chat(starId, chatId)}/messages/${encodeURIComponent(messageId)}/results/${encodeURIComponent(fileId)}/download`,
+      { responseType: "blob" },
+    ).then(({ data }) => data),
   send: (starId: string, chatId: string, parentId: string, text: string) =>
     http.post<TelescopeChat>(`${chat(starId, chatId)}/messages`, { parent_id: parentId, text })
       .then(({ data }) => data),

@@ -5,7 +5,7 @@ import s from "./FileCard.module.css";
 
 interface Props {
   name: string;
-  size: number;
+  size?: number;
   /** Скачать и отдать браузеру «Сохранить как». */
   onDownload: () => Promise<void>;
   /** Есть — карточка открывает просмотр, а «скачать» уходит в отдельную кнопку справа. */
@@ -34,7 +34,8 @@ export default function FileCard({ name, size, onDownload, onPlay, goneText = "�
   };
 
   const cardClass = tone === "own" ? `${s.card} ${s.own}` : s.card;
-  const meta = error ?? `${formatSize(size)} · ${busy ? "скачиваем…" : onPlay ? "смотреть" : "скачать"}`;
+  const action = busy ? "скачиваем…" : onPlay ? "смотреть" : "скачать";
+  const meta = error ?? (size === undefined ? action : `${formatSize(size)} · ${action}`);
   const main = (
     <span className={s.main}>
       <span className={s.name}>{name}</span>

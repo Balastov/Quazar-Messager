@@ -44,8 +44,8 @@ const chat = (starId: string, chatId: string) => `${root(starId)}/chats/${encode
 export const telescopeApi = {
   session: (starId: string, signal?: AbortSignal) =>
     http.get<TelescopeSession>(`${root(starId)}/session`, { signal }).then(({ data }) => data),
-  signIn: (starId: string, password: string) =>
-    http.post(`${root(starId)}/session`, { password }),
+  signIn: (starId: string, password: string, remember: boolean = false) =>
+    http.post(`${root(starId)}/session`, { password, remember }),
   signOut: (starId: string) => http.delete(`${root(starId)}/session`),
   list: (starId: string, page: number, browse: boolean, folderId: string | null, signal?: AbortSignal) =>
     http.get<TelescopePage>(`${root(starId)}/chats`, {

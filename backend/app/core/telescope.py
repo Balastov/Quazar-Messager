@@ -78,6 +78,7 @@ class Session:
     user_id: str
     token: str = field(repr=False)
     expires_at: float
+    remembered: bool = False
 
 
 def http_client(timeout: float) -> httpx.AsyncClient:

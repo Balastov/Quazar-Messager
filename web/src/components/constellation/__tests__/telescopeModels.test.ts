@@ -15,6 +15,29 @@ const models = [
 
 afterEach(() => vi.restoreAllMocks());
 
+it("submits remember me explicitly and clears the password from the form", async () => {
+  vi.spyOn(telescopeApi, "session").mockResolvedValue({ connected: false, model: "qwen-flash" });
+  const signIn = vi.spyOn(telescopeApi, "signIn").mockResolvedValue({} as never);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(TelescopeView, { starId: "star" })));
+    const checkbox = host.querySelector<HTMLInputElement>('input[name="remember"]')!;
+    expect(checkbox.checked).toBe(false);
+    await act(async () => checkbox.click());
+    expect(checkbox.checked).toBe(true);
+    const password = host.querySelector<HTMLInputElement>('input[name="password"]')!;
+    password.value = "test-password";
+    await act(async () => Simulate.submit(host.querySelector("form")!));
+    expect(signIn).toHaveBeenCalledWith("star", "test-password", true);
+    expect(password.value).toBe("");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 it("shows available models and sends the selected model with the message", async () => {
   const onModelChange = vi.fn();
   const onSend = vi.fn(async (text: string, receipts: string[]) => {

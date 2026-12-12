@@ -1,6 +1,7 @@
 import json
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, patch
@@ -9,7 +10,8 @@ from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncByteStream, AsyncClient, MockTransport, Response
 
 from app.api import star_telescope as api
-from app.core import telescope, telescope_results
+from app.core import secret_box, telescope, telescope_results
+from app.models.device import DeviceSession
 
 
 def conversation(owner="owui-owner"):
@@ -47,6 +49,12 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         ))
         self.db = AsyncMock()
         self.db.get.return_value = object()
+        self.device = SimpleNamespace(user_id="user", revoked_at=None,
+                                      expires_at=datetime.fromtimestamp(time.time() + 86400, timezone.utc),
+                                      telescope_session=None)
+        async def get_row(model, key):
+            return self.device if model is DeviceSession else self.db.get.return_value
+        self.db.get.side_effect = get_row
         app = FastAPI()
         app.include_router(api.router)
         app.dependency_overrides[api.check_access] = lambda: self.access
@@ -65,6 +73,11 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         sockets = patch.object(telescope, "chat_session", socket)
         sockets.start()
         self.addCleanup(sockets.stop)
+        config = patch.object(telescope, "pilot_config", return_value=SimpleNamespace(
+            owui_base_url="https://owui.example.test", demo_model=telescope.DemoModel(requested_label="qwen-flash"),
+        ))
+        config.start()
+        self.addCleanup(config.stop)
 
     async def test_history_keeps_only_the_selected_branch(self):
         with patch.object(telescope, "call", AsyncMock(return_value=conversation())):
@@ -474,3 +487,48 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as error:
             telescope.selected_model(candidates, config)
         self.assertEqual(error.exception.status_code, 409)
+
+    async def test_remember_restores_encrypted_session_and_logout_removes_it(self):
+        deadline = time.time() + 10 * 86400
+        with patch.object(telescope, "call", AsyncMock(return_value={
+            "email": "person@example.test", "id": "owui-owner", "token": "private-token", "expires_at": deadline,
+        })):
+            response = await self.client.post(self.root + "/session", json={"password": "secret", "remember": True})
+        self.assertEqual(response.status_code, 200)
+        sealed = self.device.telescope_session
+        self.assertNotIn("private-token", sealed)
+        self.assertNotIn("secret", secret_box.open_sealed(sealed))
+        api._sessions.pop(self.access.key)
+        api.restore_session(self.access, sealed)
+        self.assertEqual(api.session_for(self.access).token, "private-token")
+        self.assertEqual(api.session_for(self.access).expires_at, deadline)
+        expired = api.Access("star", "user", "device", self.access.account, time.time() - 1)
+        with self.assertRaises(HTTPException):
+            api.session_for(expired)
+        api.restore_session(self.access, sealed)
+        response = await self.client.delete(self.root + "/session")
+        self.assertEqual(response.status_code, 204)
+        self.assertIsNone(self.device.telescope_session)
+        self.assertNotIn(self.access.key, api._sessions)
+
+    async def test_temporary_login_clears_remembered_token_and_has_no_four_hour_limit(self):
+        self.device.telescope_session = "old-sealed-token"
+        deadline = time.time() + 86400
+        with patch.object(telescope, "call", AsyncMock(return_value={
+            "email": "person@example.test", "id": "owui-owner", "token": "private-token", "expires_at": deadline,
+        })):
+            response = await self.client.post(self.root + "/session", json={"password": "secret", "remember": False})
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(self.device.telescope_session)
+        self.assertEqual(api.session_for(self.access).expires_at, deadline)
+
+    async def test_remembered_session_does_not_cross_device_or_upstream_expiry(self):
+        payload = {"scope": ["star", "user", "device", "person@example.test", "https://owui.example.test"],
+                   "user_id": "owui-owner", "token": "private-token", "expires_at": time.time() + 86400}
+        api._sessions.pop(self.access.key)
+        other = api.Access("star", "user", "another-device", self.access.account)
+        api.restore_session(other, secret_box.seal(json.dumps(payload)))
+        self.assertNotIn(other.key, api._sessions)
+        payload["expires_at"] = time.time() - 1
+        api.restore_session(self.access, secret_box.seal(json.dumps(payload)))
+        self.assertNotIn(self.access.key, api._sessions)

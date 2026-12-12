@@ -244,6 +244,41 @@
   padding: 4px 0;
 }
 
+.rememberMe {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+}
+
+.rememberMe input[type="checkbox"] {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.rememberMe input:checked {
+  border-color: var(--qz-success-text);
+}
+
+.rememberMe input:checked::after {
+  content: "";
+  width: 11px;
+  height: 9px;
+  background: var(--qz-success-text);
+  clip-path: polygon(0 45%, 18% 28%, 40% 58%, 82% 0, 100% 15%, 42% 100%);
+}
+
+.rememberMe input:focus-visible {
+  outline: 2px solid var(--qz-success-text);
+  outline-offset: 3px;
+}
+
 .form textarea {
   resize: vertical;
 }

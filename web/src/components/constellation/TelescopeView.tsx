@@ -143,9 +143,10 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
     event.preventDefault();
     const form = event.currentTarget;
     const password = String(new FormData(form).get("password") ?? "");
+    const remember = new FormData(form).get("remember") === "on";
     form.reset();
     void perform(async () => {
-      await telescopeApi.signIn(starId, password);
+      await telescopeApi.signIn(starId, password, remember);
       setSession(await telescopeApi.session(starId));
     }, "Не удалось войти в Open WebUI.");
   };
@@ -219,7 +220,12 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
         <form className={t.form} onSubmit={signIn}>
           <label htmlFor="telescope-password">Пароль привязанного аккаунта Open WebUI</label>
           <input id="telescope-password" name="password" type="password" autoComplete="current-password"
-            required maxLength={1024} disabled={busy} />
+             required maxLength={1024} disabled={busy} />
+          <label className={t.rememberMe}>
+            <input type="checkbox" name="remember" disabled={busy} />
+            Запомнить меня
+          </label>
+          <p className={s.hint}>Сохранить вход на этом устройстве на время сессии Квазара, пока действует вход в OWUI.</p>
           <button className={s.primary} type="submit" disabled={busy}>Войти в OWUI</button>
         </form>
       )}

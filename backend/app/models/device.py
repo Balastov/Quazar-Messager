@@ -24,6 +24,7 @@ class DeviceSession(Base):
     # Срок, записанный в самом токене: по нему токен восстанавливается (token_for), сессию он не ограничивает.
     token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    telescope_session: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Какой ключ переписки устройство сообщило в последний раз (публичный, не секрет);
     # null при e2e_reported_at — сообщило, что ключа аккаунта у него нет.
     e2e_public_key: Mapped[str | None] = mapped_column(String(128), nullable=True)

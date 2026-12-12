@@ -112,6 +112,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.execute(text("ALTER TABLE device_sessions ADD COLUMN IF NOT EXISTS telescope_session TEXT"))
         await conn.execute(
             text(
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS "

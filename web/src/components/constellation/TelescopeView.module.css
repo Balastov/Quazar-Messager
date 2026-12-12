@@ -50,6 +50,8 @@
   flex-direction: column;
   gap: 12px;
   padding: 0 4px 12px 16px;
+  overflow-anchor: none;
+  scroll-behavior: smooth;
 }
 
 .tree, .folderChildren {

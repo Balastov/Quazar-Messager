@@ -72,6 +72,16 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         self.assertEqual(result.status_code, 200)
         self.assertEqual([row["id"] for row in result.json()["messages"]], ["question", "answer"])
 
+    async def test_assistant_message_includes_its_saved_model_only(self):
+        data = conversation()
+        data["chat"]["history"]["messages"]["answer"]["model"] = "private-reasoner"
+        with patch.object(telescope, "call", AsyncMock(return_value=data)):
+            response = await self.client.get(self.root + "/chats/chat-id")
+        assistant = next(message for message in response.json()["messages"] if message["role"] == "assistant")
+        user = next(message for message in response.json()["messages"] if message["role"] == "user")
+        self.assertEqual(assistant["model"], "private-reasoner")
+        self.assertIsNone(user["model"])
+
     async def test_folder_navigation_lists_only_the_session_owners_folders(self):
         private_folders = [
             {"id": "project", "user_id": "owui-owner", "name": "Проект", "parent_id": None},

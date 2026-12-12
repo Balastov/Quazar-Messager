@@ -4,6 +4,7 @@ import { Simulate } from "react-dom/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { telescopeApi } from "../../../api/telescope";
 import TelescopeComposer from "../TelescopeComposer";
+import TelescopeView from "../TelescopeView";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -63,6 +64,38 @@ it("does not allow submitting with no available models", async () => {
     })));
     expect(host.textContent).toContain("Нет доступных моделей");
     expect(host.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("scrolls an opened chat to its newest message and focuses the composer", async () => {
+  vi.spyOn(telescopeApi, "session").mockResolvedValue({ connected: true, model: models[0].name });
+  vi.spyOn(telescopeApi, "folders").mockResolvedValue([]);
+  vi.spyOn(telescopeApi, "models").mockResolvedValue(models);
+  vi.spyOn(telescopeApi, "list").mockResolvedValue({ chats: [{ id: "chat", title: "Чат", linked: true }], has_more: false });
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(1200);
+  vi.spyOn(telescopeApi, "open").mockResolvedValue({
+    id: "chat", title: "Чат", parent_id: "last", can_send: true,
+    messages: Array.from({ length: 4 }, (_, index) => ({
+      id: `message-${index}`, role: index % 2 ? "assistant" as const : "user" as const,
+      text: `Сообщение ${index}`, model: index % 2 ? models[0].id : null,
+    })),
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(TelescopeView, { starId: "star" })));
+    const chatButton = [...host.querySelectorAll("button")].find((button) => button.title.includes("Чат"));
+    expect(chatButton).toBeDefined();
+    await act(async () => chatButton!.click());
+    const conversation = host.querySelector<HTMLElement>('[aria-label="Переписка"]')!;
+    await act(async () => { await Promise.resolve(); });
+    expect(conversation.scrollTop).toBe(1200);
+    expect(document.activeElement).toBe(host.querySelector("#telescope-message"));
+    expect(host.textContent).toContain(`ИИ (${models[0].id})`);
   } finally {
     await act(async () => root.unmount());
     host.remove();

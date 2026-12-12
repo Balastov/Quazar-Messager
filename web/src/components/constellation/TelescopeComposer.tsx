@@ -44,10 +44,18 @@ export default function TelescopeComposer({ starId, chatId, models, modelId, onM
   const [dragging, setDragging] = useState(false);
   const [hint, setHint] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const initiallyFocused = useRef(false);
   const dragDepth = useRef(0);
   const requests = useRef(new Map<string, AbortController>());
   const selectedModel = models.find((model) => model.id === modelId);
   const locked = busy || disabled || modelsLoading || !!modelsError || !selectedModel;
+
+  useEffect(() => {
+    if (locked || initiallyFocused.current) return;
+    textarea.current?.focus({ preventScroll: true });
+    initiallyFocused.current = true;
+  }, [locked]);
 
   useEffect(() => {
     const active = requests.current;
@@ -173,7 +181,7 @@ export default function TelescopeComposer({ starId, chatId, models, modelId, onM
         <button type="button" className={s.secondary} disabled={busy} onClick={onReloadModels}>Повторить загрузку моделей</button>
       </div>}
       <label className={t.messageLabel} htmlFor="telescope-message">Ваше сообщение</label>
-      <textarea id="telescope-message" value={text} onChange={(event) => setText(event.target.value)}
+      <textarea ref={textarea} id="telescope-message" value={text} onChange={(event) => setText(event.target.value)}
         disabled={locked} rows={3} maxLength={16000} />
       {files.length > 0 && (
         <ul className={t.attachments}>

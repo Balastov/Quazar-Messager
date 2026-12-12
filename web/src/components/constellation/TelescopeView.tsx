@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { telescopeApi, type TelescopeAnswer, type TelescopeChat, type TelescopeFolder, type TelescopeModel, type TelescopePage, type TelescopeSession, type TelescopeSummary } from "../../api/telescope";
 import { saveBytes } from "../../attachments/file";
 import FileCard from "../messages/FileCard";
@@ -28,7 +28,13 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
   const [sessionCheck, setSessionCheck] = useState(0);
   const [error, setError] = useState("");
   const action = useRef(false);
+  const conversation = useRef<HTMLElement>(null);
   const generatingChatId = chat?.generating ? chat.id : undefined;
+
+  useLayoutEffect(() => {
+    const element = conversation.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, [chat?.id]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -228,7 +234,7 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
               setFolderId(id);
               setPage(1);
             }} />
-          {chat ? <section className={t.conversation} aria-label="Переписка">
+          {chat ? <section ref={conversation} className={t.conversation} aria-label="Переписка">
             <div className={t.actions}>
               <button type="button" className={s.secondary} disabled={busy} onClick={() => {
                 setChat(undefined);
@@ -241,7 +247,7 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
             <h3>{chat.title}</h3>
             {chat.messages.map((message) => (
               <article key={message.id} className={t.message}>
-                <strong>{message.role === "user" ? "Вы" : "ИИ"}</strong>
+                <strong>{message.role === "user" ? "Вы" : `ИИ (${message.model || "модель не указана"})`}</strong>
                 {!!message.files?.length && <ul className={t.attachments}>
                   {message.files.map((name, index) => <li key={index}>{name}</li>)}
                 </ul>}

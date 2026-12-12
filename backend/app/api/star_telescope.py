@@ -245,6 +245,8 @@ def display_chat(data: dict) -> dict:
         names = {result["name"] for result in results}
         messages.append({
             "id": message["id"], "role": message["role"], "text": text if isinstance(text, str) else "",
+            "model": message.get("model") if message["role"] == "assistant"
+                     and isinstance(message.get("model"), str) else None,
             "files": [file["name"] for file in (message.get("files") or [])
                       if isinstance(file, dict) and isinstance(file.get("name"), str) and file["name"] not in names],
             "results": results,

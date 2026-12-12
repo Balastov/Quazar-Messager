@@ -31,6 +31,7 @@ export type TelescopeChat = {
   messages: {
     id: string;
     role: "user" | "assistant";
+    model?: string | null;
     text: string;
     files?: string[];
     results?: { id: string; name: string }[];

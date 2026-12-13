@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
-import { AudioLines, Check, ChevronDown, Paperclip } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
+import { ArrowUp, ChevronDown, Loader2, Paperclip, X } from "lucide-react";
 import { telescopeApi, type TelescopeFileStatus, type TelescopeModel } from "../../api/telescope";
 import { droppedFiles, hasFileDrag, hasLocalFileReference } from "../../attachments/fileDrop";
 import { apiError } from "./rules";
@@ -144,8 +144,28 @@ export default function TelescopeComposer({ starId, chatId, models, modelId, onM
     }
   };
 
+  // Enter — отправить, Shift+Enter — новая строка; во время набора через IME Enter подтверждает слово.
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== "Enter" || event.shiftKey || event.altKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    event.currentTarget.form?.requestSubmit();
+  };
+
+  // Поле растёт с текстом до ~8 строк, дальше листается само.
+  useLayoutEffect(() => {
+    const element = textarea.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${Math.min(element.scrollHeight, 220)}px`;
+  }, [text]);
+
+  const canSend = !locked && !notReady && !!text.trim();
+  const statusHint = (hint || dragging) ? hint || "Отпустите файл, чтобы прикрепить его к сообщению."
+    // Подсказку disabledHint уже видно в пустом поле — второй раз не повторяем.
+    : disabled && (!disabledHint || text) ? disabledHint ?? "Отправка недоступна. Обновите переписку после завершения ответа в OWUI." : "";
+
   return (
-    <form className={`${t.form} ${dragging ? t.dropActive : ""}`} onSubmit={submit}
+    <form className={`${t.composer} ${dragging ? t.dropActive : ""}`} onSubmit={submit}
       onDragEnter={(event) => {
         if (!hasFileDrag(event.dataTransfer)) return;
         event.preventDefault();
@@ -162,53 +182,53 @@ export default function TelescopeComposer({ starId, chatId, models, modelId, onM
         if (!dragDepth.current) setDragging(false);
       }}
       onDrop={onDrop}>
-      <div className={t.composerTopline}>
-        <label className={t.modelPicker} htmlFor="telescope-model">
-          <span className={t.modelGlyph}><AudioLines size={16} aria-hidden /></span>
-          <span className={t.modelCaption}>Модель</span>
+      {modelsError && <div role="alert" className={`${s.error} ${t.composerError}`}>{modelsError}
+        <button type="button" className={s.secondary} disabled={busy} onClick={onReloadModels}>Повторить загрузку моделей</button>
+      </div>}
+      {files.length > 0 && (
+        <ul className={t.draftFiles}>
+          {files.map((file) => (
+            <li className={`${t.draftFile} ${t[`file_${file.error ? "failed" : file.status}`] ?? ""}`} key={file.id}>
+              <span className={t.fileDot} aria-hidden />
+              <span className={t.draftFileName} title={file.name}>{file.name}</span>
+              <small role="status">{file.error ?? STATUS[file.status]}</small>
+              <button type="button" className={t.removeFile} disabled={busy}
+                aria-label={`Убрать ${file.name}`} title="Убрать" onClick={() => remove(file.id)}><X size={14} aria-hidden /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <label className={t.srOnly} htmlFor="telescope-message">Ваше сообщение</label>
+      <textarea ref={textarea} id="telescope-message" className={t.composerInput} value={text}
+        onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown}
+        placeholder={disabled && disabledHint ? disabledHint : "Спросите что-нибудь…"}
+        disabled={locked} rows={1} maxLength={16000} />
+      <div className={t.composerRow}>
+        <input ref={input} type="file" multiple hidden accept={ACCEPT.join(",")}
+          onChange={(event) => {
+            if (event.currentTarget.files) addFiles(event.currentTarget.files);
+            event.currentTarget.value = "";
+          }} />
+        <button type="button" className={t.toolButton} disabled={locked || files.length >= MAX_FILES}
+          onClick={() => input.current?.click()} aria-label="Прикрепить файлы"
+          title="Прикрепить файлы: PDF, DOCX, XLSX, TXT, MD, CSV до 10 МБ"><Paperclip size={16} aria-hidden /></button>
+        <label className={selectedModel ? `${t.modelChip} ${t.modelChipReady}` : t.modelChip} htmlFor="telescope-model"
+          title={selectedModel ? `${selectedModel.name}${selectedModel.owned_by ? ` · ${selectedModel.owned_by}` : ""} — доступна вам` : undefined}>
+          <span className={t.modelDot} aria-hidden />
           <select id="telescope-model" value={modelId} onChange={(event) => onModelChange(event.target.value)}
             disabled={busy || disabled || modelsLoading || !!modelsError || !models.length} aria-label="Языковая модель">
             {!selectedModel && <option value="">{modelsLoading ? "Загрузка моделей…"
               : modelsError ? "Модели недоступны" : models.length ? "Выберите модель" : "Нет доступных моделей"}</option>}
             {models.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
           </select>
-          <ChevronDown className={t.modelChevron} size={15} aria-hidden />
+          <ChevronDown className={t.modelChevron} size={14} aria-hidden />
         </label>
-        {selectedModel && <span className={t.modelAvailability}><Check size={13} aria-hidden /> Доступна вам</span>}
-      </div>
-      {selectedModel?.owned_by && <span className={t.messageLabel}>{selectedModel.owned_by}</span>}
-      {modelsError && <div role="alert" className={s.error}>{modelsError}
-        <button type="button" className={s.secondary} disabled={busy} onClick={onReloadModels}>Повторить загрузку моделей</button>
-      </div>}
-      <label className={t.messageLabel} htmlFor="telescope-message">Ваше сообщение</label>
-      <textarea ref={textarea} id="telescope-message" value={text} onChange={(event) => setText(event.target.value)}
-        disabled={locked} rows={3} maxLength={16000} />
-      {files.length > 0 && (
-        <ul className={t.attachments}>
-          {files.map((file) => (
-            <li className={t.attachment} key={file.id}>
-              <span>{file.name} <small role="status">{file.error ?? STATUS[file.status]}</small></span>
-              <button type="button" className={s.secondary} disabled={busy}
-                aria-label={`Убрать ${file.name}`} onClick={() => remove(file.id)}>Убрать</button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className={t.actions}>
-        <input ref={input} type="file" multiple hidden accept={ACCEPT.join(",")}
-          onChange={(event) => {
-            if (event.currentTarget.files) addFiles(event.currentTarget.files);
-            event.currentTarget.value = "";
-          }} />
-        <button type="button" className={`${s.secondary} ${t.attachButton}`} disabled={locked || files.length >= MAX_FILES}
-          onClick={() => input.current?.click()}><Paperclip size={16} aria-hidden />Прикрепить файлы</button>
-        <button type="submit" className={s.primary} disabled={locked || notReady || !text.trim()}>
-          {busy ? "Подождите…" : "Отправить"}
+        <button type="submit" className={t.sendButton} disabled={!canSend}
+          aria-label={busy ? "Отправляется…" : "Отправить"} title="Отправить (Enter)">
+          {busy ? <Loader2 size={18} className={t.spin} aria-hidden /> : <ArrowUp size={18} aria-hidden />}
         </button>
       </div>
-      {(hint || dragging) && <p className={s.hint} role="status">{hint || "Отпустите файл, чтобы прикрепить его к сообщению."}</p>}
-      {disabled && <p className={s.hint} role="status">{disabledHint
-        ?? "Отправка недоступна. Обновите переписку после завершения ответа в OWUI."}</p>}
+      {statusHint && <p className={t.composerHint} role="status">{statusHint}</p>}
     </form>
   );
 }

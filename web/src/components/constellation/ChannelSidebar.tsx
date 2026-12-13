@@ -5,7 +5,7 @@ import { ListTodo, Telescope } from "lucide-react";
 import type { ChannelKind, StarChannel, StarDetail } from "../../api/stars";
 import { useDoorsStore } from "../../store/doors";
 import { sortChannels, useStarsStore } from "../../store/stars";
-import { IconContacts, IconGear, IconPlanet, IconSatellite } from "../icons";
+import { IconContacts, IconGear, IconPlanet, IconSatellite, IconSovietStar } from "../icons";
 import { usePresenceStore } from "../../store/presence";
 import { useVoiceStore } from "../../store/voice";
 import { ActiveTime, activeSince } from "./ActiveTime";
@@ -374,7 +374,7 @@ export default function ChannelSidebar({
             {onOpenStargazer && (
               <button type="button" className={stargazerActive ? s.channelActive : s.channel}
                 aria-current={stargazerActive ? "page" : undefined} onClick={onOpenStargazer}>
-                <span className={s.aiIcon} aria-hidden>✦<sup>AI</sup></span>
+                <span className={s.aiIcon} aria-hidden><IconSovietStar size={17} /><sup>AI</sup></span>
                 <span className={s.channelName}>Звездочёт</span>
               </button>
             )}

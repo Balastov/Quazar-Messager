@@ -12,6 +12,7 @@ from httpx import ASGITransport, AsyncByteStream, AsyncClient, MockTransport, Re
 from app.api import star_telescope as api
 from app.core import secret_box, telescope, telescope_results
 from app.models.device import DeviceSession
+from app.models.telescope import TelescopeAccount
 
 
 def conversation(owner="owui-owner"):
@@ -52,7 +53,11 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         self.device = SimpleNamespace(id="device", user_id="user", revoked_at=None,
                                       expires_at=datetime.fromtimestamp(time.time() + 86400, timezone.utc),
                                       telescope_session=None)
+        self.account_row = SimpleNamespace(user_id="user", remembered_session=None)
+
         async def get_row(model, key):
+            if model is TelescopeAccount:
+                return self.account_row if key == ("star", "person@example.test") else None
             return self.device if model is DeviceSession else self.db.get.return_value
         self.db.get.side_effect = get_row
         app = FastAPI()
@@ -611,7 +616,8 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         })):
             response = await self.client.post(self.root + "/session", json={"password": "secret", "remember": True})
         self.assertEqual(response.status_code, 200)
-        sealed = self.device.telescope_session
+        self.assertIsNone(self.device.telescope_session)
+        sealed = self.account_row.remembered_session
         self.assertNotIn("private-token", sealed)
         self.assertNotIn("secret", secret_box.open_sealed(sealed))
         api._sessions.pop(self.access.key)
@@ -624,11 +630,12 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         api.restore_session(self.access, sealed)
         response = await self.client.delete(self.root + "/session")
         self.assertEqual(response.status_code, 204)
-        self.assertIsNone(self.device.telescope_session)
+        self.assertIsNone(self.account_row.remembered_session)
         self.assertNotIn(self.access.key, api._sessions)
 
     async def test_temporary_login_clears_remembered_token_and_has_no_four_hour_limit(self):
         self.device.telescope_session = "old-sealed-token"
+        self.account_row.remembered_session = "old-account-token"
         deadline = time.time() + 86400
         with patch.object(telescope, "call", AsyncMock(return_value={
             "email": "person@example.test", "id": "owui-owner", "token": "private-token", "expires_at": deadline,
@@ -636,18 +643,62 @@ class TelescopeTest(IsolatedAsyncioTestCase):
             response = await self.client.post(self.root + "/session", json={"password": "secret", "remember": False})
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(self.device.telescope_session)
+        self.assertIsNone(self.account_row.remembered_session)
         self.assertEqual(api.session_for(self.access).expires_at, deadline)
 
-    async def test_remembered_session_does_not_cross_device_or_upstream_expiry(self):
-        payload = {"scope": ["star", "user", "device", "person@example.test", "https://owui.example.test"],
-                   "user_id": "owui-owner", "token": "private-token", "expires_at": time.time() + 86400}
+    async def test_remembered_session_follows_the_account_but_not_other_people_or_upstream_expiry(self):
+        payload = {"scope": ["star", "user", "account", "person@example.test", "https://owui.example.test"],
+                   "user_id": "owui-owner", "token": "private-token", "expires_at": time.time() + 86400,
+                   "signed_in_at": time.time()}
         api._sessions.pop(self.access.key)
-        other = api.Access("star", "user", "another-device", self.access.account)
-        api.restore_session(other, secret_box.seal(json.dumps(payload)))
-        self.assertNotIn(other.key, api._sessions)
+        phone = api.Access("star", "user", "phone", self.access.account)
+        self.addCleanup(api._sessions.pop, phone.key, None)
+        self.assertIsNotNone(api.restore_session(phone, secret_box.seal(json.dumps(payload))))
+        self.assertEqual(api.session_for(phone).token, "private-token")
+        stranger = api.Access("star", "someone-else", "phone", self.access.account)
+        self.assertIsNone(api.restore_session(stranger, secret_box.seal(json.dumps(payload))))
+        self.assertNotIn(stranger.key, api._sessions)
         payload["expires_at"] = time.time() - 1
-        api.restore_session(self.access, secret_box.seal(json.dumps(payload)))
+        self.assertIsNone(api.restore_session(self.access, secret_box.seal(json.dumps(payload))))
         self.assertNotIn(self.access.key, api._sessions)
+
+    async def test_ending_other_quazar_sessions_ends_the_remembered_owui_login(self):
+        api._sessions.pop(self.access.key)
+        self.assertIsNone(api.restore_session(self.access, self.sealed(signed_in_at=time.time() - 60), time.time()))
+        self.assertIsNone(api.restore_session(self.access, self.sealed(), time.time()))
+        self.assertIsNotNone(api.restore_session(self.access, self.sealed(signed_in_at=time.time()), time.time() - 60))
+
+    async def test_device_bound_login_moves_to_the_account_once(self):
+        api._sessions.pop(self.access.key)
+        legacy = self.sealed(scope=["star", "user", "device", "person@example.test", "https://owui.example.test"],
+                             last_used=time.time() - 60)
+        self.device.telescope_session = legacy
+        # Старый вход другого устройства на этом устройстве не поднимается.
+        self.assertIsNone(api.restore_session(self.access, legacy))
+        self.assertIsNone(api.restore_session(api.Access("star", "user", "phone", self.access.account), legacy, legacy=True))
+        await api.restore_remembered(self.access, self.device, datetime.now(timezone.utc), self.db)
+        self.assertIsNone(self.device.telescope_session)
+        self.assertEqual(api.session_for(self.access).token, "private-token")
+        moved = json.loads(secret_box.open_sealed(self.account_row.remembered_session))
+        self.assertEqual(moved["scope"][2], "account")
+        phone = api.Access("star", "user", "phone", self.access.account)
+        self.addCleanup(api._sessions.pop, phone.key, None)
+        phone_device = SimpleNamespace(telescope_session=None)
+        await api.restore_remembered(phone, phone_device, None, self.db)
+        self.assertEqual(api.session_for(phone).token, "private-token")
+
+    async def test_sign_out_on_one_device_ends_the_login_on_all_devices(self):
+        phone = api.Access("star", "user", "phone", self.access.account)
+        api._sessions[phone.key] = telescope.Session("owui-owner", "test-token", time.time() + 60, True)
+        self.addCleanup(api._sessions.pop, phone.key, None)
+        self.account_row.remembered_session = self.sealed()
+        response = await self.client.delete(self.root + "/session")
+        self.assertEqual(response.status_code, 204)
+        self.assertNotIn(phone.key, api._sessions)
+        self.assertIsNone(self.account_row.remembered_session)
+        await api.restore_remembered(phone, SimpleNamespace(telescope_session=None), None, self.db)
+        with self.assertRaises(HTTPException):
+            api.session_for(phone)
 
     async def test_login_is_rate_limited_before_the_password_reaches_owui(self):
         self.rate_limit.side_effect = HTTPException(429, "Слишком много попыток. Повторите через минуту")
@@ -702,7 +753,7 @@ class TelescopeTest(IsolatedAsyncioTestCase):
 
     def sealed(self, **extra):
         return secret_box.seal(json.dumps({
-            "scope": ["star", "user", "device", "person@example.test", "https://owui.example.test"],
+            "scope": ["star", "user", "account", "person@example.test", "https://owui.example.test"],
             "user_id": "owui-owner", "token": "private-token", "expires_at": time.time() + 365 * 86400, **extra,
         }))
 
@@ -713,27 +764,27 @@ class TelescopeTest(IsolatedAsyncioTestCase):
 
         stale = time.time() - 2 * telescope.TOUCH_INTERVAL
         data = api.restore_session(self.access, self.sealed(last_used=stale))
-        await api.touch_remembered(self.access, self.device, data, self.db)
-        resealed = json.loads(secret_box.open_sealed(self.device.telescope_session))
+        await api.touch_remembered(self.access, self.account_row, data, self.db)
+        resealed = json.loads(secret_box.open_sealed(self.account_row.remembered_session))
         self.assertGreater(resealed["last_used"], stale + telescope.TOUCH_INTERVAL)
         self.assertEqual(resealed["token"], "private-token")
 
         # Свежий вход не переписываем на каждый запрос.
-        self.device.telescope_session = "unchanged"
+        self.account_row.remembered_session = "unchanged"
         data = api.restore_session(self.access, self.sealed(last_used=time.time() - 60))
-        await api.touch_remembered(self.access, self.device, data, self.db)
-        self.assertEqual(self.device.telescope_session, "unchanged")
+        await api.touch_remembered(self.access, self.account_row, data, self.db)
+        self.assertEqual(self.account_row.remembered_session, "unchanged")
 
     async def test_remembered_login_from_before_the_idle_limit_starts_counting_now(self):
         api._sessions.pop(self.access.key)
         data = api.restore_session(self.access, self.sealed())
         self.assertIsNotNone(data)
-        await api.touch_remembered(self.access, self.device, data, self.db)
-        resealed = json.loads(secret_box.open_sealed(self.device.telescope_session))
+        await api.touch_remembered(self.access, self.account_row, data, self.db)
+        resealed = json.loads(secret_box.open_sealed(self.account_row.remembered_session))
         self.assertAlmostEqual(resealed["last_used"], time.time(), delta=5)
 
     async def test_token_rejected_by_owui_forgets_the_login(self):
-        self.device.telescope_session = self.sealed(last_used=time.time())
+        self.account_row.remembered_session = self.sealed(last_used=time.time())
         self.db.execute.return_value = SimpleNamespace(scalar_one_or_none=lambda: "work")
         request = SimpleNamespace(state=SimpleNamespace(device_session_id="device"))
         user = SimpleNamespace(id="user")
@@ -743,7 +794,7 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         self.assertEqual(api.session_for(access).token, "private-token")
         with self.assertRaises(telescope.SessionRejected):
             await dependency.athrow(telescope.SessionRejected())
-        self.assertIsNone(self.device.telescope_session)
+        self.assertIsNone(self.account_row.remembered_session)
         self.assertNotIn(access.key, api._sessions)
 
     async def test_owui_401_with_a_token_asks_to_sign_in_again(self):

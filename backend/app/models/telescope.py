@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -36,6 +36,8 @@ class TelescopeAccount(Base):
     # Почта OWUI в нижнем регистре (casefold), как в настройках пилота.
     owui_email: Mapped[str] = mapped_column(String(254), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    # «Запомнить меня»: зашифрованный вход OWUI, общий для всех устройств этого аккаунта Квазара.
+    remembered_session: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class TelescopeSignInLock(Base):

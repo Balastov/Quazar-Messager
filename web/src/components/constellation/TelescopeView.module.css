@@ -871,3 +871,18 @@
     max-width: 44vw;
   }
 }
+
+/*
+ * Служебные иконки (назад, обновить, выйти, скрепка, копировать, папки и чаты) — приглушённым
+ * зелёным, чтобы не терялись; при наведении — полный зелёный. Знаки ИИ (телескоп, звёздочка)
+ * остаются ярче и с подложкой, кнопка отправки — фиолетовой.
+ */
+.iconButton, .ghostButton svg, .toolButton, .answerAction, .removeFile, .sentFiles svg, .modelChevron,
+.sidebar svg {
+  color: rgba(var(--qz-success-text-rgb), 0.72);
+}
+
+.iconButton:hover:not(:disabled), .ghostButton:hover:not(:disabled) svg, .toolButton:hover:not(:disabled),
+.answerAction:hover, .removeFile:hover:not(:disabled), .sidebar button:hover svg {
+  color: var(--qz-success-text);
+}

@@ -85,7 +85,10 @@ export default function RecordingTranscript({ starId, recordingId }: { starId: s
       {expanded && <div className={r.transcriptText}>{value.text}</div>}
     </>}
     {value.status === "ready" && !value.text && <div className={r.meta}>Речь не обнаружена</div>}
-    {value.error && <div className={r.error} role="alert">{value.error}</div>}
+    {value.error && (processing
+      // Во время работы это не ошибка, а автоповтор части после сбоя Cloudflare.
+      ? <div className={r.meta} role="status">{value.error}</div>
+      : <div className={r.error} role="alert">{value.error}</div>)}
     {value.status === "failed" && value.processed_seconds > 0 && <div className={r.hint}>
       Полученный текст сохранён. Продолжение начнётся с {duration(value.processed_seconds)}.
     </div>}

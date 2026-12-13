@@ -218,3 +218,55 @@ it("renders the answer markdown: tables, code and links", async () => {
     host.remove();
   }
 });
+
+it("starts a new chat in a folder and creates folders in OWUI", async () => {
+  vi.spyOn(telescopeApi, "session").mockResolvedValue({ connected: true, model: models[0].name });
+  vi.spyOn(telescopeApi, "folders").mockResolvedValue([{ id: "project", name: "Проект", linked: true }]);
+  vi.spyOn(telescopeApi, "models").mockResolvedValue(models);
+  vi.spyOn(telescopeApi, "list").mockResolvedValue({ chats: [], has_more: false });
+  const createFolder = vi.spyOn(telescopeApi, "createFolder").mockResolvedValue({ id: "reports", name: "Отчёты", linked: true });
+  const create = vi.spyOn(telescopeApi, "create").mockResolvedValue({
+    id: "fresh", title: "New Chat", folder_id: "project", parent_id: "a", can_send: false, generating: true,
+    messages: [{ id: "q", role: "user", text: "Составь план" }, { id: "a", role: "assistant", model: models[0].id, text: "" }],
+  });
+  vi.spyOn(telescopeApi, "open").mockResolvedValue({
+    id: "fresh", title: "План релиза", folder_id: "project", parent_id: "a", can_send: true,
+    messages: [{ id: "q", role: "user", text: "Составь план" }, { id: "a", role: "assistant", model: models[0].id, text: "Готово" }],
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(TelescopeView, { starId: "star" })));
+    // Пустая папка, созданная в Телескопе, видна сразу.
+    expect(host.textContent).toContain("Проект");
+
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Новая папка"]')!.click());
+    const name = host.querySelector<HTMLInputElement>('[aria-label="Название новой папки"]')!;
+    const inputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      inputSetter.call(name, " Отчёты ");
+      Simulate.change(name);
+    });
+    await act(async () => Simulate.submit(name.form!));
+    expect(createFolder).toHaveBeenCalledWith("star", "Отчёты");
+    expect(host.textContent).toContain("Отчёты");
+
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Новый чат в папке «Проект»"]')!.click());
+    expect(host.querySelector<HTMLSelectElement>('[aria-label="Папка нового чата"]')!.value).toBe("project");
+    expect(host.querySelector('[aria-label="Прикрепить файлы"]')).toBeNull();
+    const textarea = host.querySelector<HTMLTextAreaElement>("#telescope-message")!;
+    const textSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    await act(async () => {
+      textSetter.call(textarea, "Составь план");
+      Simulate.change(textarea);
+    });
+    await act(async () => Simulate.keyDown(textarea, { key: "Enter" }));
+    expect(create).toHaveBeenCalledWith("star", "Составь план", models[0].id, "project");
+    expect(host.querySelector('[aria-label="Переписка"]')).not.toBeNull();
+    expect(host.textContent).toContain("отвечает");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

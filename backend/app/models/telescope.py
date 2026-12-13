@@ -15,6 +15,17 @@ class TelescopeChat(Base):
     chat_id: Mapped[str] = mapped_column(String(128), primary_key=True)
 
 
+class TelescopeFolder(Base):
+    """Папка OWUI, созданная из Телескопа: видна в списке, даже пока в ней нет подключённых чатов."""
+
+    __tablename__ = "telescope_folders"
+
+    star_id: Mapped[str] = mapped_column(ForeignKey("stars.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    owui_user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    folder_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+
+
 class TelescopeAccount(Base):
     """Учётка OWUI закреплена за id пользователя Квазара: смена имени её не переносит."""
 

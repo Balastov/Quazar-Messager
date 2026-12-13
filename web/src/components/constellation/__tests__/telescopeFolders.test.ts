@@ -19,6 +19,14 @@ describe("папки Телескопа", () => {
       .toEqual([["project", 0], ["stage", 1], ["empty", 0]]);
   });
 
+  it("показывает пустую папку, созданную в Телескопе", () => {
+    const { roots } = buildTelescopeFolders([
+      { id: "mine", name: "Своя", linked: true },
+      { id: "owui", name: "Из OWUI" },
+    ], []);
+    expect(onlyLinkedFolders(roots).map((node) => node.folder.id)).toEqual(["mine"]);
+  });
+
   it("выводит папки с повреждённой связью на верхний уровень", () => {
     const { roots } = buildTelescopeFolders([
       { id: "one", name: "Один", parent_id: "two" },

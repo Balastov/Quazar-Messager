@@ -364,6 +364,52 @@ function touchChat(chats: Chat[], chatId: string, at: string): Chat[] {
   );
 }
 
+function withLastMessage(chats: Chat[], msg: Message): Chat[] {
+  return chats.map((c) => {
+    if (c.id !== msg.chat_id) return c;
+    const prev = c.last_message;
+    if (prev && Date.parse(prev.created_at) > Date.parse(msg.created_at)) return c;
+    return { ...c, last_message: msg };
+  });
+}
+
+/** Отметка «прочитано до» с другого моего устройства: входящие до неё — прочитаны. */
+export function applyReadUpTo(
+  messages: Record<string, Message[]>,
+  chatId: string,
+  myId: string,
+  upTo: number
+): Record<string, Message[]> {
+  const list = messages[chatId];
+  if (!list) return messages;
+  let changed = false;
+  const next = list.map((m) => {
+    if (!m.sender_id || m.sender_id === myId || Date.parse(m.created_at) > upTo) return m;
+    if (m.status === "read" && m.read_by_me !== false) return m;
+    changed = true;
+    return { ...m, status: "read" as const, read_by_me: true };
+  });
+  return changed ? { ...messages, [chatId]: next } : messages;
+}
+
+/**
+ * Свежая страница истории поверх загруженной ленты. В её промежутке верим серверу
+ * (удалённые за это время пропадут), старше — оставляем как было. Не сошлись — разрыв:
+ * берём свежую страницу, а более старое догрузится прокруткой.
+ */
+export function mergeLatestPage(
+  cached: Message[],
+  fresh: Message[],
+  wholeHistory: boolean
+): { messages: Message[]; gap: boolean } {
+  if (wholeHistory || !fresh.length) return { messages: wholeHistory ? fresh : cached, gap: false };
+  const freshIds = new Set(fresh.map((m) => m.id));
+  if (!cached.some((m) => freshIds.has(m.id))) return { messages: fresh, gap: true };
+  const from = Date.parse(fresh[0].created_at);
+  const older = cached.filter((m) => Date.parse(m.created_at) < from && !freshIds.has(m.id));
+  return { messages: [...older, ...fresh], gap: false };
+}
+
 function getOtherUserId(chat: Chat, myId: string): string | null {
   if (chat.type !== "direct") return null;
   return chat.members.find((m) => m.user.id !== myId)?.user.id ?? null;
@@ -578,7 +624,8 @@ export const useChatStore = create<ChatState>((set, get) => {
           if (!cached) {
             // История чата ещё не загружена: сообщение придёт вместе с ней.
             pending?.push(msg);
-            return { chats: touchChat(s.chats, event.chat_id, event.timestamp) };
+            // А в списке чатов превью — уже это сообщение (в том числе моё, отправленное с телефона).
+            return { chats: withLastMessage(touchChat(s.chats, event.chat_id, event.timestamp), msg) };
           }
           return {
             messages: { ...s.messages, [event.chat_id]: [...cached, msg] },
@@ -745,6 +792,18 @@ export const useChatStore = create<ChatState>((set, get) => {
         });
       }
 
+      if (event.type === "chat_read") {
+        // Прочитал на другом своём устройстве: здесь сообщения до этой отметки тоже прочитаны.
+        const myId = useAuthStore.getState().user?.id;
+        const upTo = Date.parse(event.read_up_to);
+        if (myId && Number.isFinite(upTo)) {
+          set((s) => ({ messages: applyReadUpTo(s.messages, event.chat_id, myId, upTo) }));
+        }
+        // Счётчик — с сервера: после отметки могли прийти ещё сообщения.
+        const unread = useUnreadStore.getState();
+        if ((unread.counts[event.chat_id] ?? 0) > 0 || (unread.mentions[event.chat_id] ?? 0) > 0) refreshSummaries();
+      }
+
       if (event.type === "message_read_ack") {
         set(state => ({ messages: applyReadAck(state.messages, event.message_ids) }));
         refreshSummaries();
@@ -815,7 +874,53 @@ export const useChatStore = create<ChatState>((set, get) => {
     document.addEventListener("visibilitychange", ackIfOnScreen);
     window.addEventListener("focus", ackIfOnScreen);
   }
-  socket.onStatus(open => { if (open) ackIfOnScreen(); });
+  /**
+   * Пока сокета не было (сон ноутбука, телефон в фоне, перезапуск сервера), события пропали:
+   * новые сообщения, свои отправки с других устройств, отметки «прочитано». Догоняем с сервера.
+   */
+  let connectedBefore = false;
+  const resyncAfterReconnect = async () => {
+    const userId = useAuthStore.getState().user?.id;
+    if (!userId) return;
+    refreshSummaries();
+    const activeChatId = get().activeChatId;
+    // Неоткрытые сейчас чаты просто перечитаем при открытии.
+    set((s) => {
+      const messages: Record<string, Message[]> = {};
+      const historyDone: Record<string, boolean> = {};
+      if (activeChatId && s.messages[activeChatId]) {
+        messages[activeChatId] = s.messages[activeChatId];
+        if (activeChatId in s.historyDone) historyDone[activeChatId] = s.historyDone[activeChatId];
+      }
+      return { messages, historyDone };
+    });
+    if (!activeChatId || pendingLoads.has(activeChatId) || !get().messages[activeChatId]) return;
+    try {
+      const raw = await messagesApi.list(activeChatId);
+      const fresh = await openMessages(raw);
+      if (useAuthStore.getState().user?.id !== userId) return;
+      set((s) => {
+        const cached = s.messages[activeChatId];
+        if (!cached) return {};
+        const merged = mergeLatestPage(cached, fresh, raw.length < HISTORY_PAGE);
+        return {
+          messages: { ...s.messages, [activeChatId]: merged.messages },
+          historyDone: merged.gap ? { ...s.historyDone, [activeChatId]: false } : s.historyDone,
+        };
+      });
+      for (const m of fresh) rememberIncoming(m.id);
+      ackChatMessages(get, set, activeChatId, "delivered");
+      ackIfOnScreen();
+    } catch {
+      /* Следующее переподключение или открытие чата догонит. */
+    }
+  };
+  socket.onStatus(open => {
+    if (!open) return;
+    if (connectedBefore) void resyncAfterReconnect();
+    connectedBefore = true;
+    ackIfOnScreen();
+  });
   useUiStore.subscribe((st, prev) => {
     if (st.tab !== prev.tab || st.mobileChatOpen !== prev.mobileChatOpen) ackIfOnScreen();
   });

@@ -1,7 +1,8 @@
 /*
  * Телескоп — чат с ИИ из Open WebUI в фирменном стиле Квазара.
- * Фиолетовый — действие (отправка, выбранный чат), зелёный (--qz-online) — «живое» и «готово»:
- * вход в OWUI, доступная модель, ответ печатается, файл обработан, «Скопировано», срок штрафа.
+ * Фиолетовый — действие (отправка, выбранный чат), зелёный (--qz-online) — знаки Телескопа
+ * (телескоп, звёздочка ИИ) и «живое»/«готово»: вход в OWUI, доступная модель, ответ печатается,
+ * файл обработан, «Скопировано», срок штрафа.
  */
 
 .panel {
@@ -36,8 +37,9 @@
   height: 30px;
   place-items: center;
   border-radius: 9px;
-  background: var(--qz-accent-soft);
-  color: var(--qz-accent-text);
+  /* Знаки ИИ — зелёным, как значки Звездочёта и Телескопа в списке Звезды (.aiIcon). */
+  background: rgba(var(--qz-success-text-rgb), 0.14);
+  color: var(--qz-success-text);
 }
 
 /* «Open WebUI» с зелёной точкой — как «в сети» у собеседника. */
@@ -171,8 +173,8 @@
   place-items: center;
   border-radius: 18px;
   color: #fff;
-  background: radial-gradient(circle at 30% 30%, var(--qz-accent-text), var(--qz-accent) 55%, #5a189a);
-  box-shadow: 0 0 36px rgba(var(--qz-accent-rgb), 0.4);
+  background: radial-gradient(circle at 30% 30%, #6ee7b7, var(--qz-online) 55%, #047857);
+  box-shadow: 0 0 36px rgba(52, 211, 153, 0.4);
 }
 
 /* ——— Переписка ——— */
@@ -281,8 +283,9 @@
   margin-top: 1px;
   place-items: center;
   border-radius: 10px;
-  background: var(--qz-accent-soft);
-  color: var(--qz-accent-text);
+  /* Знаки ИИ — зелёным, как значки Звездочёта и Телескопа в списке Звезды (.aiIcon). */
+  background: rgba(var(--qz-success-text-rgb), 0.14);
+  color: var(--qz-success-text);
 }
 
 .answerBody {

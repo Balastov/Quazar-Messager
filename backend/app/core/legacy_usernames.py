@@ -1,7 +1,7 @@
 """Старые ники не латиницей → латинский ник (Бабан → Baban), прежний ник — в «Имя».
 
-Запускается при старте (main.py) до уникального индекса по lower(username):
-после транслитерации «Ваня» и «ваня» иначе столкнулись бы.
+Запускается базовой миграцией (migrations/versions/0001_baseline.py) до уникального индекса
+по lower(username): после транслитерации «Ваня» и «ваня» иначе столкнулись бы.
 """
 
 import logging
@@ -9,6 +9,7 @@ import re
 import unicodedata
 
 from sqlalchemy import text
+from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.profile import (
@@ -84,8 +85,12 @@ def needs_migration(username: str) -> bool:
 
 
 async def migrate_legacy_usernames(conn: AsyncConnection) -> int:
+    return await conn.run_sync(migrate_legacy_usernames_sync)
+
+
+def migrate_legacy_usernames_sync(conn: Connection) -> int:
     rows = (
-        await conn.execute(text("SELECT id, username, first_name FROM users WHERE username !~ '^[\\x00-\\x7F]*$'"))
+        conn.execute(text("SELECT id, username, first_name FROM users WHERE username !~ '^[\\x00-\\x7F]*$'"))
     ).all()
     renamed = 0
     for user_id, old, first_name in rows:
@@ -94,7 +99,7 @@ async def migrate_legacy_usernames(conn: AsyncConnection) -> int:
         base = latin_nick(old)
         nick, n = base, 1
         while (
-            await conn.execute(
+            conn.execute(
                 text("SELECT 1 FROM users WHERE lower(username) = lower(:n) AND id != :id LIMIT 1"),
                 {"n": nick, "id": user_id},
             )
@@ -107,7 +112,7 @@ async def migrate_legacy_usernames(conn: AsyncConnection) -> int:
         if new_first:
             sql += ", first_name = :first"
             params["first"] = new_first
-        await conn.execute(text(sql + " WHERE id = :id"), params)
+        conn.execute(text(sql + " WHERE id = :id"), params)
         log.warning("legacy username %r → %r (user %s)", old, nick, user_id)
         renamed += 1
     return renamed

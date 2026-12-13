@@ -7,7 +7,7 @@ from unittest import mock
 import httpx
 from sqlalchemy import select, update
 
-from app.core import device_sessions as sessions, login_codes
+from app.core import device_pairing, device_sessions as sessions, login_codes
 from app.core.database import get_db
 from app.core.security import create_access_token, token_claims
 from app.main import app
@@ -115,6 +115,12 @@ class LoginCodeTest(StarsTestBase):
         self.assertEqual((await self.complete(new, await self.last_code())).status_code, 200)
 
     async def test_ip_limit_comes_first_then_the_hourly_account_limit(self):
+        # Лимит по IP считает попытки в минутном окне по часам: если тест пересечёт границу
+        # минуты, счётчик обнулится и сработает часовой лимит. Окно для теста замораживаем.
+        frozen = device_pairing.now()
+        patcher = mock.patch.object(device_pairing, "now", lambda: frozen)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         for _ in range(5):
             self.assertEqual((await self.start()).status_code, 200)
             await self.age_codes(61)

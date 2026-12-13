@@ -4,6 +4,7 @@ import math
 import re
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
+from datetime import datetime
 from time import time
 from typing import Annotated
 from uuid import uuid4
@@ -20,7 +21,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.device_pairing import rate_limit
 from app.models.star import Star, StarMember
-from app.models.telescope import TelescopeChat, TelescopeFolder
+from app.models.telescope import TelescopeAccount, TelescopeChat, TelescopeFolder
 from app.models.user import User
 from app.models.device import DeviceSession
 
@@ -63,9 +64,7 @@ async def check_access(star_id: str, user: CurrentUser, request: Request, respon
     if not device or device.user_id != user.id or device.revoked_at or device.expires_at.timestamp() <= time():
         raise HTTPException(401, "Сессия Квазара завершена.")
     access = Access(star_id, user.id, device.id, account, device.expires_at.timestamp())
-    sealed = restore_session(access, device.telescope_session)
-    if sealed is not None:
-        await touch_remembered(access, device, sealed, db)
+    await restore_remembered(access, device, getattr(user, "sessions_revoked_at", None), db)
     try:
         yield access
     except telescope.SessionRejected:
@@ -76,7 +75,31 @@ async def check_access(star_id: str, user: CurrentUser, request: Request, respon
         raise
 
 
-def restore_session(access: Access, sealed: str | None) -> dict | None:
+async def account_row(access: Access, db: AsyncSession) -> TelescopeAccount | None:
+    row = await db.get(TelescopeAccount, (access.star_id, access.account.owui_email.casefold()))
+    return row if row is not None and row.user_id == access.user_id else None
+
+
+async def restore_remembered(access: Access, device: DeviceSession, revoked_at: datetime | None,
+                             db: AsyncSession) -> None:
+    """«Запомнить меня» общий для аккаунта: вход с одного устройства работает на всех устройствах Квазара."""
+    row = await account_row(access, db)
+    revoked = revoked_at.timestamp() if revoked_at else None
+    data = restore_session(access, row.remembered_session if row else None, revoked)
+    if data is None and device.telescope_session:
+        # Вход, запомненный до привязки к аккаунту, лежит на устройстве: переносим его на аккаунт.
+        data = restore_session(access, device.telescope_session, revoked, legacy=True)
+        device.telescope_session = None
+        if data is not None and row is not None:
+            data["last_used"] = None
+        else:
+            await db.commit()
+    if data is not None and row is not None:
+        await touch_remembered(access, row, data, db)
+
+
+def restore_session(access: Access, sealed: str | None, revoked_after: float | None = None,
+                    legacy: bool = False) -> dict | None:
     """Поднять запомненный вход из базы. Возвращает расшифрованные данные, если вход действителен."""
     cached = _sessions.get(access.key)
     if cached and cached.remembered:
@@ -85,10 +108,7 @@ def restore_session(access: Access, sealed: str | None) -> dict | None:
         return None
     try:
         data = json.loads(secret_box.open_sealed(sealed) or "null")
-        config = telescope.pilot_config()
-        if not isinstance(data, dict) or data.get("scope") != [
-            access.star_id, access.user_id, access.device_id, access.account.owui_email, config.owui_base_url,
-        ]:
+        if not isinstance(data, dict) or data.get("scope") != session_scope(access, legacy):
             return None
         expiry = data["expires_at"]
         if not isinstance(expiry, (int, float)) or not math.isfinite(expiry) or expiry <= time():
@@ -97,12 +117,20 @@ def restore_session(access: Access, sealed: str | None) -> dict | None:
             return None
         if access.account.owui_user_id and data["user_id"] != access.account.owui_user_id:
             return None
+        # «Завершить другие сеансы» в Квазаре закрывает и запомненный вход в OWUI. Старый вход с устройства
+        # пережил такое завершение вместе со своим сеансом Квазара, поэтому для него проверка не нужна.
+        signed_in_at = data.get("signed_in_at")
+        if revoked_after is not None and not legacy and (
+            not isinstance(signed_in_at, (int, float)) or signed_in_at < revoked_after
+        ):
+            return None
         # Входы, запомненные до появления срока неактивности, считаем использованными сейчас.
         last_used = data.get("last_used")
         if not isinstance(last_used, (int, float)) or not math.isfinite(last_used):
             last_used = time()
             data["last_used"] = None
-        session = telescope.Session(data["user_id"], data["token"], expiry, True, min(last_used, time()))
+        session = telescope.Session(data["user_id"], data["token"], expiry, True, min(last_used, time()),
+                                    signed_in_at if isinstance(signed_in_at, (int, float)) else time())
         if session.deadline() <= time():
             return None
         _sessions[access.key] = session
@@ -111,16 +139,21 @@ def restore_session(access: Access, sealed: str | None) -> dict | None:
         return None
 
 
-def seal_session(access: Access, session: telescope.Session) -> str:
+def session_scope(access: Access, legacy: bool = False) -> list[str]:
     config = telescope.pilot_config()
+    holder = access.device_id if legacy else "account"
+    return [access.star_id, access.user_id, holder, access.account.owui_email, config.owui_base_url]
+
+
+def seal_session(access: Access, session: telescope.Session) -> str:
     return secret_box.seal(json.dumps({
-        "scope": [access.star_id, access.user_id, access.device_id, access.account.owui_email, config.owui_base_url],
+        "scope": session_scope(access),
         "user_id": session.user_id, "token": session.token, "expires_at": session.expires_at,
-        "last_used": session.last_used,
+        "last_used": session.last_used, "signed_in_at": session.signed_in_at,
     }))
 
 
-async def touch_remembered(access: Access, device: DeviceSession, data: dict, db: AsyncSession) -> None:
+async def touch_remembered(access: Access, row: TelescopeAccount, data: dict, db: AsyncSession) -> None:
     """Каждое обращение к Телескопу продлевает запомненный вход; в базу пишем не чаще раза в час."""
     now = time()
     last_used = data.get("last_used")
@@ -128,15 +161,24 @@ async def touch_remembered(access: Access, device: DeviceSession, data: dict, db
         return
     session = replace(_sessions[access.key], last_used=now)
     _sessions[access.key] = session
-    device.telescope_session = seal_session(access, session)
+    row.remembered_session = seal_session(access, session)
     await db.commit()
 
 
 async def forget_session(access: Access, db: AsyncSession) -> None:
-    _sessions.pop(access.key, None)
+    """Выход из OWUI в Телескопе завершает вход на всех устройствах аккаунта."""
+    for key in [key for key in _sessions if key[:2] == access.key[:2]]:
+        _sessions.pop(key, None)
+    changed = False
+    row = await account_row(access, db)
+    if row is not None and row.remembered_session:
+        row.remembered_session = None
+        changed = True
     device = await db.get(DeviceSession, access.device_id)
     if device and device.user_id == access.user_id and device.telescope_session:
         device.telescope_session = None
+        changed = True
+    if changed:
         await db.commit()
 
 
@@ -207,8 +249,13 @@ async def sign_in(access: PilotAccess, request: Request, db: Db):
         device = await db.get(DeviceSession, access.device_id)
         if not device or device.user_id != access.user_id or device.revoked_at or device.expires_at.timestamp() <= now:
             raise HTTPException(401, "Сессия Квазара завершена.")
-        session = telescope.Session(user_id, token, expiry, remember, now)
-        device.telescope_session = seal_session(access, session) if remember else None
+        row = await account_row(access, db)
+        if remember and row is None:
+            raise HTTPException(409, "Привязка аккаунта Open WebUI не найдена. Обновите страницу.")
+        session = telescope.Session(user_id, token, expiry, remember, now, now)
+        device.telescope_session = None
+        if row is not None:
+            row.remembered_session = seal_session(access, session) if remember else None
         await telescope.signin_succeeded(db, access.user_id)
         await db.commit()
         _sessions[access.key] = session

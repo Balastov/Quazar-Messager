@@ -1022,6 +1022,15 @@ export function SatelliteMessage({
           </div>
         )}
       </>
+    ) : msg.kind === "file" ? (
+      <>
+        <span className={s.messageTime}>📎 Файл удалён</span>
+        {msg.text && (
+          <div className={s.messageText}>
+            <StarText text={msg.text} emoji={emoji} linkClassName={s.messageLink} mention={mention} />
+          </div>
+        )}
+      </>
     ) : msg.kind === "poll" && msg.poll ? (
       <PollCard message={msg} detail={detail} />
     ) : msg.kind === "recording" && msg.recording ? (

@@ -178,13 +178,19 @@ export interface StarFileItem extends StarFile {
   message_id: string | null;
   uploader: StarUser | null;
   created_at: string;
+  /** Можно удалить: свой файл или есть право удалять чужие сообщения. */
+  can_delete?: boolean;
 }
 
 export interface StarFilesPage {
   files: StarFileItem[];
   used_bytes: number;
   quota_bytes: number;
+  /** Сколько всего файлов подходит под фильтр — для страниц. */
+  total?: number;
 }
+
+export type StarFilesSort = "date" | "size" | "type";
 
 /** Входящий вебхук (интеграция) Спутника. */
 export interface StarWebhook {
@@ -829,6 +835,8 @@ export type StarEvent =
       /** Правка сообщения бота: новые кнопки ([] — убрать). Нет — кнопки прежние. */
       buttons?: BotButton[];
     }
+  /** Файл сообщения удалили в разделе «Файлы» — сообщение остаётся без него. */
+  | { type: "star_file_deleted"; star_id: string; channel_id: string; message_id: string; file_id: string }
   /** У записи встречи удалили видео, звук и расшифровки — карточка в чате комнаты меняется. */
   | { type: "star_recording"; star_id: string; channel_id: string; message_id: string; recording: StarRecording }
   /** Закреплённые в Спутнике изменились (свежие первыми). */
@@ -1048,8 +1056,22 @@ export const starsApi = {
       .then((r) => r.data),
   files: (
     starId: string,
-    params: { q?: string; channel_id?: string; kind?: "all" | "images" | "docs"; before?: string } = {}
+    params: {
+      q?: string;
+      channel_id?: string;
+      kind?: "all" | "images" | "docs";
+      before?: string;
+      sort?: StarFilesSort;
+      order?: "asc" | "desc";
+      offset?: number;
+      limit?: number;
+    } = {}
   ) => http.get<StarFilesPage>(`${base(starId)}/files`, { params }).then((r) => r.data),
+  /** Удалить файлы из раздела «Файлы»: сообщения остаются с пометкой «Файл удалён». */
+  deleteFiles: (starId: string, ids: string[]) =>
+    http
+      .post<{ deleted: string[]; used_bytes: number }>(`${base(starId)}/files/delete`, { ids })
+      .then((r) => r.data),
   /** Ссылка на час — для <video>/<audio> с перемоткой и скачивания прямо на диск (без загрузки в память). */
   fileLink: (starId: string, fileId: string) =>
     http.get<{ url: string; expires_at: number }>(`${base(starId)}/files/${fileId}/link`)

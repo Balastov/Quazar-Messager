@@ -13,6 +13,7 @@ ACTIONS = (
     "pseudonym",
     "timeout",
     "message_delete",
+    "file_delete",
     "channel_create",
     "channel_update",
     "channel_delete",

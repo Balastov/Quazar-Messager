@@ -123,14 +123,122 @@ class TelescopeTest(IsolatedAsyncioTestCase):
             listing = await self.client.get(self.root + "/chats", params={"browse": True, "folder_id": "stage"})
             forbidden = await self.client.get(self.root + "/chats", params={"browse": True, "folder_id": "foreign"})
         self.assertEqual(folders.json(), [
-            {"id": "project", "name": "Проект", "parent_id": None},
-            {"id": "stage", "name": "Этап", "parent_id": "project"},
+            {"id": "project", "name": "Проект", "parent_id": None, "linked": False},
+            {"id": "stage", "name": "Этап", "parent_id": "project", "linked": False},
         ])
         self.assertEqual(listing.json()["chats"], [
             {"id": "chat-id", "title": "Смета", "linked": True, "folder_id": "stage"},
             {"id": "other-chat", "title": "Чат для подключения", "linked": False, "folder_id": "stage"},
         ])
         self.assertEqual(forbidden.status_code, 404)
+
+    async def test_folder_created_in_telescope_is_owned_linked_and_unique(self):
+        folders = [{"id": "project", "user_id": "owui-owner", "name": "Проект", "parent_id": None},
+                   {"id": "foreign", "user_id": "another-owner", "name": "Чужая", "parent_id": None}]
+        created = []
+
+        async def upstream(path, **request):
+            self.assertEqual(request["token"], "test-token")
+            if path == "/api/v1/folders/" and request.get("method") == "POST":
+                created.append(request["payload"])
+                return {"id": "new-folder", "user_id": "owui-owner", **request["payload"]}
+            self.assertEqual(path, "/api/v1/folders/")
+            return folders
+
+        with patch.object(telescope, "call", upstream):
+            ok = await self.client.post(self.root + "/folders", json={"name": "  Отчёты   2026 ", "parent_id": "project"})
+            duplicate = await self.client.post(self.root + "/folders", json={"name": "проект"})
+            foreign = await self.client.post(self.root + "/folders", json={"name": "Внутри", "parent_id": "foreign"})
+            empty = await self.client.post(self.root + "/folders", json={"name": "   "})
+        self.assertEqual(ok.status_code, 201)
+        self.assertEqual(ok.json(), {"id": "new-folder", "name": "Отчёты 2026", "parent_id": "project", "linked": True})
+        self.assertEqual(created, [{"name": "Отчёты 2026", "parent_id": "project"}])
+        statement = self.db.execute.await_args_list[-1].args[0]
+        self.assertEqual(statement.table.name, "telescope_folders")
+        self.assertEqual(statement.compile().params["folder_id"], "new-folder")
+        self.assertEqual(duplicate.status_code, 409)
+        self.assertEqual(foreign.status_code, 404)
+        self.assertEqual(empty.status_code, 422)
+
+    async def test_folder_list_marks_folders_created_in_telescope(self):
+        self.db.scalars.return_value = ["project"]
+        folders = [{"id": "project", "user_id": "owui-owner", "name": "Проект", "parent_id": None},
+                   {"id": "other", "user_id": "owui-owner", "name": "Другая", "parent_id": None}]
+        with patch.object(telescope, "call", AsyncMock(return_value=folders)):
+            response = await self.client.get(self.root + "/folders")
+        self.assertEqual([(row["id"], row["linked"]) for row in response.json()], [("project", True), ("other", False)])
+
+    async def test_owui_forbidding_folders_is_explained(self):
+        async def upstream(path, **request):
+            if request.get("method") == "POST":
+                raise HTTPException(403, "Вход в Open WebUI не подтверждён или доступ закрыт.")
+            return []
+
+        with patch.object(telescope, "call", upstream):
+            response = await self.client.post(self.root + "/folders", json={"name": "Отчёты"})
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("нельзя создавать папки", response.json()["detail"])
+
+    async def test_new_chat_is_created_by_owui_from_the_first_message_and_linked(self):
+        stored = {}
+
+        async def fake_owui(path, **request):
+            self.assertEqual(request["token"], "test-token")
+            if path == "/api/models":
+                return {"data": [{"id": "qwen-flash", "name": "Qwen Flash"}]}
+            if path == "/api/v1/folders/":
+                return [{"id": "project", "user_id": "owui-owner", "name": "Проект", "parent_id": None}]
+            if path == "/api/chat/completions":
+                payload = request["payload"]
+                self.assertIsNone(payload["parent_id"])
+                self.assertNotIn("chat_id", payload)
+                self.assertEqual(payload["session_id"], "verified-socket-id")
+                self.assertEqual(payload["folder_id"], "project")
+                self.assertEqual(payload["model"], "qwen-flash")
+                self.assertEqual(payload["background_tasks"], {"title_generation": True})
+                self.assertEqual(payload["messages"], [{"role": "user", "content": "Составь план"}])
+                user_message = payload["user_message"]
+                self.assertIsNone(user_message["parentId"])
+                stored["chat"] = {
+                    "id": "fresh-chat", "title": "New Chat", "user_id": "owui-owner", "write_access": True,
+                    "folder_id": "project",
+                    "chat": {"history": {"currentId": payload["id"], "messages": {
+                        user_message["id"]: {**user_message},
+                        payload["id"]: {"role": "assistant", "content": "", "done": False,
+                                        "parentId": user_message["id"], "model": "qwen-flash"},
+                    }}},
+                }
+                return {"status": True, "run_ids": ["run"], "chat_id": "fresh-chat"}
+            self.assertEqual(path, "/api/v1/chats/fresh-chat")
+            return stored["chat"]
+
+        with patch.object(telescope, "call", fake_owui):
+            response = await self.client.post(self.root + "/chats", json={
+                "text": "  Составь план ", "model_id": "qwen-flash", "folder_id": "project",
+            })
+        self.assertEqual(response.status_code, 201, response.text)
+        body = response.json()
+        self.assertEqual((body["id"], body["folder_id"], body["generating"]), ("fresh-chat", "project", True))
+        self.assertEqual(body["messages"][0]["text"], "Составь план")
+        statement = self.db.execute.await_args_list[-1].args[0]
+        self.assertEqual(statement.table.name, "telescope_chats")
+        self.assertEqual(statement.compile().params["chat_id"], "fresh-chat")
+
+    async def test_new_chat_needs_an_own_folder_and_a_confirmed_chat_id(self):
+        async def fake_owui(path, **request):
+            if path == "/api/models":
+                return {"data": [{"id": "qwen-flash"}]}
+            if path == "/api/v1/folders/":
+                return [{"id": "foreign", "user_id": "another-owner", "name": "Чужая", "parent_id": None}]
+            self.assertEqual(path, "/api/chat/completions")
+            return {"status": True}
+
+        with patch.object(telescope, "call", fake_owui):
+            foreign = await self.client.post(self.root + "/chats", json={"text": "Привет", "folder_id": "foreign"})
+            unconfirmed = await self.client.post(self.root + "/chats", json={"text": "Привет", "model_id": "qwen-flash"})
+        self.assertEqual(foreign.status_code, 404)
+        self.assertEqual(unconfirmed.status_code, 502)
+        self.db.execute.assert_not_awaited()
 
     async def test_linked_chats_keep_the_original_folder_id(self):
         self.db.scalars.return_value = SimpleNamespace(all=lambda: ["chat-id"])

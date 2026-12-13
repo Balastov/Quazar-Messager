@@ -32,10 +32,11 @@ export function buildTelescopeFolders(folders: TelescopeFolder[], chats: Telesco
   return { roots, rootChats };
 }
 
+/** Папки с подключёнными чатами и папки, созданные в Телескопе (даже пустые). */
 export function onlyLinkedFolders(nodes: TelescopeFolderNode[]): TelescopeFolderNode[] {
   return nodes.flatMap((node) => {
     const children = onlyLinkedFolders(node.children);
-    return node.chats.length || children.length ? [{ ...node, children }] : [];
+    return node.folder.linked || node.chats.length || children.length ? [{ ...node, children }] : [];
   });
 }
 

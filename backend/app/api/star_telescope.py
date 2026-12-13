@@ -1,6 +1,7 @@
 import asyncio
 import json
 import math
+import re
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from time import time
@@ -19,10 +20,11 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.device_pairing import rate_limit
 from app.models.star import Star, StarMember
-from app.models.telescope import TelescopeChat
+from app.models.telescope import TelescopeChat, TelescopeFolder
 from app.models.user import User
 from app.models.device import DeviceSession
 
+FOLDER_ID = re.compile(r"[a-zA-Z0-9_-]{1,128}")
 router = APIRouter(prefix="/stars/{star_id}/telescope", tags=["telescope"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
 Db = Annotated[AsyncSession, Depends(get_db)]
@@ -318,11 +320,58 @@ async def own_folders(session: telescope.Session) -> list[dict]:
     ]
 
 
+def folder_link_key(access: Access, session: telescope.Session, folder_id: str) -> dict[str, str]:
+    return dict(star_id=access.star_id, user_id=access.user_id, owui_user_id=session.user_id, folder_id=folder_id)
+
+
 @router.get("/folders")
 async def list_folders(access: PilotAccess, db: Db):
     session = session_for(access)
+    linked = set(await db.scalars(select(TelescopeFolder.folder_id).where(
+        TelescopeFolder.star_id == access.star_id,
+        TelescopeFolder.user_id == access.user_id,
+        TelescopeFolder.owui_user_id == session.user_id,
+    )))
     await db.commit()
-    return await own_folders(session)
+    # linked — папку создали в Телескопе: её видно, даже пока в ней нет подключённых чатов.
+    return [{**folder, "linked": folder["id"] in linked} for folder in await own_folders(session)]
+
+
+FolderId = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,128}$")]
+
+
+class CreateFolder(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    parent_id: FolderId | None = None
+
+
+@router.post("/folders", status_code=201)
+async def create_folder(body: CreateFolder, access: PilotAccess, db: Db):
+    session = session_for(access)
+    await db.commit()
+    name = " ".join(body.name.split())
+    if not name:
+        raise HTTPException(422, "Введите название папки.")
+    folders = await own_folders(session)
+    if body.parent_id and not any(folder["id"] == body.parent_id for folder in folders):
+        raise HTTPException(404, "Папка недоступна.")
+    if any(folder["name"].casefold() == name.casefold() and folder.get("parent_id") == body.parent_id
+           for folder in folders):
+        raise HTTPException(409, "Папка с таким названием уже есть.")
+    try:
+        data = await telescope.call("/api/v1/folders/", method="POST", token=session.token,
+                                    payload={"name": name, "parent_id": body.parent_id})
+    except HTTPException as exc:
+        if exc.status_code == 403:
+            raise HTTPException(403, "В вашем Open WebUI нельзя создавать папки.") from None
+        raise
+    folder_id = data.get("id") if isinstance(data, dict) else None
+    if not isinstance(folder_id, str) or not FOLDER_ID.fullmatch(folder_id) or data.get("user_id") != session.user_id:
+        raise HTTPException(502, "Open WebUI не подтвердил создание папки.")
+    await db.execute(insert(TelescopeFolder).values(**folder_link_key(access, session, folder_id))
+                     .on_conflict_do_nothing())
+    await db.commit()
+    return {"id": folder_id, "name": data.get("name") or name, "parent_id": data.get("parent_id"), "linked": True}
 
 
 @router.put("/chats/{chat_id}/link", status_code=204)
@@ -431,6 +480,16 @@ class SendMessage(BaseModel):
     attachments: list[ReceiptToken] = Field(default_factory=list, max_length=telescope_files.MAX_ATTACHMENTS)
 
 
+async def resolve_model(session: telescope.Session, model_id: str | None) -> str:
+    models = await telescope.call("/api/models", token=session.token)
+    available_models = models.get("data") if isinstance(models, dict) else None
+    if not isinstance(available_models, list):
+        raise HTTPException(502, "Open WebUI вернул список моделей в неподдерживаемом формате.")
+    if model_id:
+        return telescope.user_selected_model(available_models, model_id)
+    return telescope.selected_model(available_models, telescope.pilot_config().demo_model)
+
+
 @asynccontextmanager
 async def chat_mutation(session: telescope.Session, chat_id: str):
     key = session.user_id, chat_id
@@ -468,15 +527,7 @@ async def send_message(chat_id: ChatId, body: SendMessage, access: PilotAccess, 
         if any(status != "ready" for status in statuses):
             raise HTTPException(409, "Не все вложения готовы. Дождитесь обработки или уберите файл с ошибкой.")
         files = [receipt.reference() for receipt in receipts]
-        config = telescope.pilot_config()
-        models = await telescope.call("/api/models", token=session.token)
-        available_models = models.get("data") if isinstance(models, dict) else None
-        if not isinstance(available_models, list):
-            raise HTTPException(502, "Open WebUI вернул список моделей в неподдерживаемом формате.")
-        if body.model_id:
-            model = telescope.user_selected_model(available_models, body.model_id)
-        else:
-            model = telescope.selected_model(available_models, config.demo_model)
+        model = await resolve_model(session, body.model_id)
         response_id = str(uuid4())
         message = {"id": str(uuid4()), "parentId": body.parent_id, "role": "user",
                    "content": text, "timestamp": int(time())}
@@ -526,3 +577,47 @@ async def answer_question(chat_id: ChatId, body: AnswerQuestion, access: PilotAc
             payload={"action": "answer", "call_id": body.call_id, "answers": answers},
         )
         return display_chat(await owned_chat(chat_id, session))
+
+
+class CreateChat(BaseModel):
+    text: str = Field(min_length=1, max_length=16000)
+    model_id: str | None = Field(default=None, min_length=1, max_length=512)
+    folder_id: FolderId | None = None
+
+
+@router.post("/chats", status_code=201)
+async def create_chat(body: CreateChat, access: PilotAccess, db: Db):
+    """Новый чат: OWUI сам создаёт переписку по первому сообщению (parent_id: null) и придумывает название."""
+    session = session_for(access)
+    await db.commit()
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(422, "Введите сообщение.")
+    async with chat_mutation(session, "new"):
+        if body.folder_id and not any(folder["id"] == body.folder_id for folder in await own_folders(session)):
+            raise HTTPException(404, "Папка недоступна.")
+        model = await resolve_model(session, body.model_id)
+        response_id = str(uuid4())
+        message = {"id": str(uuid4()), "parentId": None, "role": "user", "content": text, "timestamp": int(time())}
+        async with telescope.chat_session(session) as session_id:
+            result = await telescope.call("/api/chat/completions", method="POST", token=session.token, payload={
+                "stream": True,
+                "session_id": session_id,
+                "params": {"function_calling": "native"},
+                "model": model,
+                "parent_id": None,
+                "id": response_id,
+                "user_message": message,
+                "folder_id": body.folder_id,
+                "background_tasks": {"title_generation": True},
+                "messages": [{"role": "user", "content": text}],
+            })
+        chat_id = result.get("chat_id") if isinstance(result, dict) else None
+        if not isinstance(chat_id, str) or not FOLDER_ID.fullmatch(chat_id) or result.get("error"):
+            raise HTTPException(502, "Open WebUI не создал переписку. Проверьте список чатов в OWUI перед повтором.")
+        created = display_chat(await owned_chat(chat_id, session))
+        if created["parent_id"] != response_id:
+            raise HTTPException(502, "Ответ не подтверждён Open WebUI. Проверьте переписку перед повтором.")
+        await db.execute(insert(TelescopeChat).values(**link_key(access, session, chat_id)).on_conflict_do_nothing())
+        await db.commit()
+        return created

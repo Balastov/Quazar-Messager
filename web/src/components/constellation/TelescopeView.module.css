@@ -177,6 +177,219 @@
   box-shadow: 0 0 36px rgba(52, 211, 153, 0.4);
 }
 
+.sidebarActions {
+  display: flex;
+  gap: 6px;
+}
+
+.newChat {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 38px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--qz-gradient-accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 650;
+  box-shadow: 0 6px 18px rgba(var(--qz-accent-rgb), 0.28);
+  cursor: pointer;
+}
+
+.newChat:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+/* Открыт экран нового чата — кнопка «нажата». */
+.newChatActive {
+  box-shadow: 0 0 0 2px rgba(var(--qz-success-text-rgb), 0.55), 0 6px 18px rgba(var(--qz-accent-rgb), 0.28);
+}
+
+.newChat:disabled, .newFolderButton:disabled, .linkButton:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.newFolderButton {
+  display: grid;
+  flex: 0 0 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid var(--qz-glass-border);
+  border-radius: 11px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.newFolderButton[aria-expanded="true"] {
+  border-color: rgba(var(--qz-success-text-rgb), 0.55);
+}
+
+.linkButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--qz-text-muted);
+  font: inherit;
+  font-size: calc(13px * var(--qz-text-scale));
+  cursor: pointer;
+}
+
+.linkButton:hover:not(:disabled) {
+  background: rgba(var(--qz-ink), 0.05);
+  color: var(--qz-text-strong);
+}
+
+.folderForm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid rgba(var(--qz-success-text-rgb), 0.45);
+  border-radius: 10px;
+  background: var(--qz-bg-elevated);
+}
+
+.folderForm input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--qz-text);
+  font: inherit;
+}
+
+.folderForm button {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(var(--qz-success-text-rgb), 0.16);
+  color: var(--qz-success-text);
+  font: inherit;
+  font-size: calc(12px * var(--qz-text-scale));
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.folderForm button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* «+» у папки — новый чат прямо в ней; виден при наведении. */
+.folderAction {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 120ms ease;
+}
+
+li:hover > div > .folderAction, .folderAction:focus-visible {
+  opacity: 1;
+}
+
+.folderAction:hover:not(:disabled) {
+  background: rgba(var(--qz-ink), 0.07);
+}
+
+@media (hover: none) {
+  .folderAction {
+    opacity: 1;
+  }
+}
+
+/* ——— Новый чат ——— */
+
+.newChatHero {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px 20px 40px;
+  text-align: center;
+}
+
+.newChatHero h4 {
+  margin: 4px 0 0;
+  font-size: calc(24px * var(--qz-text-scale));
+}
+
+.newChatHero p {
+  margin: 0;
+  color: var(--qz-text-muted);
+}
+
+.heroComposer {
+  width: 100%;
+  max-width: 760px;
+  margin-top: 6px;
+  text-align: left;
+}
+
+.folderChip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 28px 0 11px;
+  border: 1px solid var(--qz-glass-border);
+  border-radius: 999px;
+  background: rgba(var(--qz-ink), 0.03);
+  cursor: pointer;
+}
+
+.folderChip svg {
+  color: rgba(var(--qz-success-text-rgb), 0.72);
+}
+
+.folderChip svg:last-child {
+  position: absolute;
+  right: 10px;
+  pointer-events: none;
+}
+
+.folderChip select {
+  max-width: 260px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  appearance: none;
+  background: transparent;
+  color: var(--qz-text);
+  font: inherit;
+  font-size: calc(13px * var(--qz-text-scale));
+  cursor: pointer;
+}
+
+.folderChip select option {
+  background: var(--qz-bg-elevated);
+}
+
+.mobileOnly {
+  display: none;
+}
+
 /* ——— Переписка ——— */
 
 .chatPane {
@@ -839,8 +1052,12 @@
     border: 0;
   }
 
-  .emptyChat, .workspaceChat .sidebar {
+  .emptyChat, .workspaceChat .sidebar, .workspace:not(.workspaceChat) .chatPane {
     display: none;
+  }
+
+  .mobileOnly {
+    display: inline-grid;
   }
 
   .connected {
@@ -878,11 +1095,16 @@
  * остаются ярче и с подложкой, кнопка отправки — фиолетовой.
  */
 .iconButton, .ghostButton svg, .toolButton, .answerAction, .removeFile, .sentFiles svg, .modelChevron,
-.sidebar svg {
+.sidebar svg, .newFolderButton, .folderAction, .linkButton svg {
   color: rgba(var(--qz-success-text-rgb), 0.72);
 }
 
 .iconButton:hover:not(:disabled), .ghostButton:hover:not(:disabled) svg, .toolButton:hover:not(:disabled),
-.answerAction:hover, .removeFile:hover:not(:disabled), .sidebar button:hover svg {
+.answerAction:hover, .removeFile:hover:not(:disabled), .sidebar button:hover svg,
+.newFolderButton:hover:not(:disabled), .folderAction:hover:not(:disabled) {
   color: var(--qz-success-text);
+}
+
+.sidebar .newChat svg {
+  color: #fff;
 }

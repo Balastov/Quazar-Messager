@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Folder, MessageSquare, Plus } from "lucide-react";
+import { useMemo, useState, type FormEvent } from "react";
+import { Folder, FolderPlus, Link2, MessageSquare, Plus, SquarePen } from "lucide-react";
 import type { TelescopeFolder, TelescopePage, TelescopeSummary } from "../../api/telescope";
 import { buildTelescopeFolders, folderOptions, onlyLinkedFolders, type TelescopeFolderNode } from "./telescopeFolders";
 import s from "./Constellation.module.css";
@@ -18,6 +18,12 @@ interface Props {
   onFolder: (id: string | null) => void;
   onChoose: (chat: TelescopeSummary) => void;
   onMore: () => void;
+  /** Начать новый чат, сразу в папке или без неё. */
+  onNewChat: (folderId: string | null) => void;
+  /** Создать папку в OWUI; false — не вышло, ошибку показали выше. */
+  onNewFolder: (name: string) => Promise<boolean>;
+  /** Открыт экран нового чата. */
+  drafting: boolean;
 }
 
 function containsChat(node: TelescopeFolderNode, chatId: string): boolean {
@@ -26,9 +32,21 @@ function containsChat(node: TelescopeFolderNode, chatId: string): boolean {
 
 export default function TelescopeSidebar({
   folders, listing, active, browse, folderId, busy, loading, error,
-  onBrowse, onFolder, onChoose, onMore,
+  onBrowse, onFolder, onChoose, onMore, onNewChat, onNewFolder, drafting,
 }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [naming, setNaming] = useState(false);
+  const [folderName, setFolderName] = useState("");
+
+  const createFolder = async (event: FormEvent) => {
+    event.preventDefault();
+    const name = folderName.trim();
+    if (!name || busy) return;
+    if (await onNewFolder(name)) {
+      setFolderName("");
+      setNaming(false);
+    }
+  };
 
   const { roots, rootChats } = useMemo(() => {
     const chats = listing?.chats ?? [];
@@ -68,6 +86,12 @@ export default function TelescopeSidebar({
             <Folder size={15} aria-hidden />
             <span className={s.floorName}>{folder.name}</span>
           </button>
+          {!browse && (
+            <button type="button" className={t.folderAction} disabled={busy} onClick={() => onNewChat(folder.id)}
+              aria-label={`Новый чат в папке «${folder.name}»`} title="Новый чат в этой папке">
+              <Plus size={14} aria-hidden />
+            </button>
+          )}
         </div>
         {open ? <ul className={t.folderChildren}>{children.map(renderFolder)}{chats.map(renderChat)}</ul>
           : currentChat && <ul className={t.folderChildren}>{renderChat(currentChat)}</ul>}
@@ -77,8 +101,34 @@ export default function TelescopeSidebar({
 
   return (
     <nav className={t.sidebar} aria-label="Папки и чаты Телескопа">
-      <button type="button" className={s.secondary} onClick={onBrowse} disabled={busy}>
-        {browse ? "К подключённым чатам" : "Подключить чаты из OWUI"}
+      {!browse && (
+        <div className={t.sidebarActions}>
+          <button type="button" className={drafting ? `${t.newChat} ${t.newChatActive}` : t.newChat}
+            disabled={busy} onClick={() => onNewChat(null)} aria-current={drafting ? "page" : undefined}>
+            <SquarePen size={16} aria-hidden />Новый чат
+          </button>
+          <button type="button" className={t.newFolderButton} disabled={busy} aria-expanded={naming}
+            onClick={() => setNaming((value) => !value)} aria-label="Новая папка" title="Новая папка в OWUI">
+            <FolderPlus size={17} aria-hidden />
+          </button>
+        </div>
+      )}
+      {naming && !browse && (
+        <form className={t.folderForm} onSubmit={createFolder}>
+          <Folder size={15} aria-hidden />
+          <input value={folderName} onChange={(event) => setFolderName(event.target.value)} maxLength={120}
+            placeholder="Название папки" aria-label="Название новой папки" autoFocus disabled={busy}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setNaming(false);
+                setFolderName("");
+              }
+            }} />
+          <button type="submit" disabled={busy || !folderName.trim()}>Создать</button>
+        </form>
+      )}
+      <button type="button" className={t.linkButton} onClick={onBrowse} disabled={busy}>
+        <Link2 size={15} aria-hidden />{browse ? "К подключённым чатам" : "Подключить чаты из OWUI"}
       </button>
       {browse && folders.length > 0 && (
         <label className={t.folderSelect}>
@@ -105,7 +155,7 @@ export default function TelescopeSidebar({
       {error && <p className={s.error} role="alert">{error}</p>}
       {loading && <p className={s.hint} role="status">Загрузка переписок…</p>}
       {!loading && !error && !listing?.chats.length && !active && (
-        <p className={s.hint}>{browse ? "Здесь пока нет переписок." : "Подключите переписку из OWUI."}</p>
+        <p className={s.hint}>{browse ? "Здесь пока нет переписок." : "Начните новый чат или подключите переписку из OWUI."}</p>
       )}
       {listing?.has_more && (
         <button type="button" className={s.secondary} onClick={onMore} disabled={busy || loading}>Показать ещё</button>

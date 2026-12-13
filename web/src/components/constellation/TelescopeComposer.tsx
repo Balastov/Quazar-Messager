@@ -25,9 +25,13 @@ interface DraftFile {
 }
 
 export default function TelescopeComposer({ starId, chatId, models, modelId, onModelChange,
-  modelsLoading = false, modelsError = "", onReloadModels, disabled, disabledHint, busy, onSend }: {
+  modelsLoading = false, modelsError = "", onReloadModels, disabled, disabledHint, busy, onSend,
+  allowFiles = true, placeholder = "Спросите что-нибудь…" }: {
   starId: string;
   chatId: string;
+  /** Без переписки (новый чат) файлы прикрепить некуда: OWUI создаст её по первому сообщению. */
+  allowFiles?: boolean;
+  placeholder?: string;
   models: TelescopeModel[];
   modelId: string;
   onModelChange: (modelId: string) => void;
@@ -95,7 +99,7 @@ export default function TelescopeComposer({ starId, chatId, models, modelId, onM
   };
 
   const addFiles = (selected: FileList | File[]) => {
-    if (locked) return;
+    if (locked || !allowFiles) return;
     const free = MAX_FILES - files.length;
     const valid = Array.from(selected).filter((file) =>
       ACCEPT.some((extension) => file.name.toLowerCase().endsWith(extension))
@@ -124,6 +128,10 @@ export default function TelescopeComposer({ starId, chatId, models, modelId, onM
     dragDepth.current = 0;
     setDragging(false);
     if (locked) return;
+    if (!allowFiles) {
+      setHint("Файлы можно прикрепить, когда модель ответит на первое сообщение.");
+      return;
+    }
     const selected = droppedFiles(data);
     if (selected.length) {
       addFiles(selected);
@@ -170,7 +178,7 @@ export default function TelescopeComposer({ starId, chatId, models, modelId, onM
         if (!hasFileDrag(event.dataTransfer)) return;
         event.preventDefault();
         dragDepth.current++;
-        if (!locked) setDragging(true);
+        if (!locked && allowFiles) setDragging(true);
       }}
       onDragOver={(event) => {
         if (!hasFileDrag(event.dataTransfer)) return;
@@ -201,7 +209,7 @@ export default function TelescopeComposer({ starId, chatId, models, modelId, onM
       <label className={t.srOnly} htmlFor="telescope-message">Ваше сообщение</label>
       <textarea ref={textarea} id="telescope-message" className={t.composerInput} value={text}
         onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown}
-        placeholder={disabled && disabledHint ? disabledHint : "Спросите что-нибудь…"}
+        placeholder={disabled && disabledHint ? disabledHint : placeholder}
         disabled={locked} rows={1} maxLength={16000} />
       <div className={t.composerRow}>
         <input ref={input} type="file" multiple hidden accept={ACCEPT.join(",")}
@@ -209,9 +217,9 @@ export default function TelescopeComposer({ starId, chatId, models, modelId, onM
             if (event.currentTarget.files) addFiles(event.currentTarget.files);
             event.currentTarget.value = "";
           }} />
-        <button type="button" className={t.toolButton} disabled={locked || files.length >= MAX_FILES}
+        {allowFiles && <button type="button" className={t.toolButton} disabled={locked || files.length >= MAX_FILES}
           onClick={() => input.current?.click()} aria-label="Прикрепить файлы"
-          title="Прикрепить файлы: PDF, DOCX, XLSX, TXT, MD, CSV до 10 МБ"><Paperclip size={16} aria-hidden /></button>
+          title="Прикрепить файлы: PDF, DOCX, XLSX, TXT, MD, CSV до 10 МБ"><Paperclip size={16} aria-hidden /></button>}
         <label className={selectedModel ? `${t.modelChip} ${t.modelChipReady}` : t.modelChip} htmlFor="telescope-model"
           title={selectedModel ? `${selectedModel.name}${selectedModel.owned_by ? ` · ${selectedModel.owned_by}` : ""} — доступна вам` : undefined}>
           <span className={t.modelDot} aria-hidden />

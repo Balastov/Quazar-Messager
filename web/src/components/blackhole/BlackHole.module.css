@@ -602,3 +602,16 @@
 .aiKeys {
   max-width: 560px;
 }
+
+/* Фраза ожидания Телескопа — тем же фирменным зелёным, что и в самом Телескопе. */
+.phrase {
+  color: var(--qz-online);
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
+.phraseList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

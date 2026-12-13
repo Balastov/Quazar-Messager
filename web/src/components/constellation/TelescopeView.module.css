@@ -1108,3 +1108,27 @@ li:hover > div > .folderAction, .folderAction:focus-visible {
 .sidebar .newChat svg {
   color: #fff;
 }
+
+/* Фраза ожидания: пока ИИ готовит ответ, раз в 10 секунд сменяется следующая (фирменный зелёный). */
+.waitPhrase,
+.newChatHero .waitPhrase {
+  margin: 6px 0 0;
+  color: var(--qz-online);
+  font-size: calc(13px * var(--qz-text-scale));
+  font-style: italic;
+  line-height: 1.45;
+  animation: waitPhraseIn 0.6s ease-out;
+}
+
+@keyframes waitPhraseIn {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waitPhrase {
+    animation: none;
+  }
+}

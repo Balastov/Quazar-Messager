@@ -7,6 +7,7 @@ import TelescopeComposer from "./TelescopeComposer";
 import TelescopeMessage from "./TelescopeMessage";
 import TelescopeQuestionCard from "./TelescopeQuestionCard";
 import TelescopeSidebar from "./TelescopeSidebar";
+import TelescopeWaitPhrase from "./TelescopeWaitPhrase";
 import { buildTelescopeFolders, folderOptions } from "./telescopeFolders";
 import s from "./Constellation.module.css";
 import t from "./TelescopeView.module.css";
@@ -30,6 +31,10 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
   /** Экран нового чата: папка, в которой OWUI создаст переписку (null — без папки). */
   const [draft, setDraft] = useState<{ folderId: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Сообщение ушло, а Open WebUI ещё не подтвердил его: показываем его и ждём ответ. */
+  const [sending, setSending] = useState<string | null>(null);
+  /** Справочник фраз ожидания ответа («Чёрная дыра»). */
+  const [phrases, setPhrases] = useState<string[]>([]);
   const [sessionCheck, setSessionCheck] = useState(0);
   const [error, setError] = useState("");
   const action = useRef(false);
@@ -46,7 +51,7 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
     const element = conversation.current;
     // Новый ответ докручиваем, только если человек и так внизу — не отнимаем прокрутку при чтении.
     if (element && pinned.current) element.scrollTop = element.scrollHeight;
-  }, [chat?.id, messageCount, lastText]);
+  }, [chat?.id, messageCount, lastText, sending]);
   useEffect(() => {
     const element = conversation.current;
     if (!element) return;
@@ -56,6 +61,13 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
     element.addEventListener("scroll", track, { passive: true });
     return () => element.removeEventListener("scroll", track);
   }, [chat?.id]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    // Без фраз ожидание выглядит как раньше (точки), поэтому ошибку загрузки не показываем.
+    telescopeApi.phrases(starId, controller.signal).then(setPhrases).catch(() => {});
+    return () => controller.abort();
+  }, [starId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -213,7 +225,12 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
     const parentId = chat?.parent_id;
     if (!chat || !parentId || !chat.can_send || !text || !models.some((model) => model.id === selectedModelId)) return false;
     return perform(async () => {
-      setChat(await telescopeApi.send(starId, chat.id, parentId, text, selectedModelId, receipts));
+      setSending(text);
+      try {
+        setChat(await telescopeApi.send(starId, chat.id, parentId, text, selectedModelId, receipts));
+      } finally {
+        setSending(null);
+      }
     }, "Не удалось подтвердить ответ. Обновите переписку перед повтором.");
   };
 
@@ -227,7 +244,13 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
     if (!models.some((model) => model.id === selectedModelId)) return false;
     const folderId = draft?.folderId ?? null;
     return perform(async () => {
-      const created = await telescopeApi.create(starId, text, selectedModelId, folderId);
+      setSending(text);
+      let created: TelescopeChat;
+      try {
+        created = await telescopeApi.create(starId, text, selectedModelId, folderId);
+      } finally {
+        setSending(null);
+      }
       setChat(created);
       setDraft(null);
       // Новый чат сразу в списке; название OWUI пришлёт позже — подтянем при обновлении.
@@ -339,12 +362,18 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
             <section ref={conversation} className={t.conversation} aria-label="Переписка">
               <div className={t.column}>
                 {chat.messages.map((message, index) => (
-                  <TelescopeMessage key={message.id} message={message} modelName={modelName}
+                  <TelescopeMessage key={message.id} message={message} modelName={modelName} phrases={phrases}
                     generating={!!chat.generating && index === chat.messages.length - 1}
                     onDownload={async (resultId, name) => saveBytes(
                       await telescopeApi.download(starId, chat.id, message.id, resultId), name,
                     )} />
                 ))}
+                {sending !== null && <>
+                  <TelescopeMessage message={{ id: "sending", role: "user", text: sending }} modelName={modelName}
+                    phrases={phrases} generating={false} onDownload={async () => {}} />
+                  <TelescopeMessage message={{ id: "answer", role: "assistant", text: "", model: selectedModelId }}
+                    modelName={modelName} phrases={phrases} generating onDownload={async () => {}} />
+                </>}
                 {chat.generation_failed && <p className={s.error} role="alert">Open WebUI не смог завершить ответ.</p>}
                 {chat.question && <TelescopeQuestionCard key={`${chat.question.message_id}:${chat.question.call_id}`}
                   prompt={chat.question} busy={busy} onAnswer={answerQuestion} />}
@@ -388,6 +417,7 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
                   disabled={false} busy={busy} onSend={create} allowFiles={false}
                   placeholder="Спросите что-нибудь — так начнётся новый чат" />
               </div>
+              {sending !== null && <TelescopeWaitPhrase phrases={phrases} />}
             </div>
           </section>}
         </div>

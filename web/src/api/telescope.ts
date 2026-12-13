@@ -65,6 +65,9 @@ export const telescopeApi = {
     http.get<TelescopePage>(`${root(starId)}/chats`, {
       params: { page, browse, folder_id: browse ? folderId : undefined }, signal,
     }).then(({ data }) => data),
+  /** Фразы, которые сменяют друг друга, пока ИИ готовит ответ (справочник «Чёрной дыры»). */
+  phrases: (starId: string, signal?: AbortSignal) =>
+    http.get<string[]>(`${root(starId)}/phrases`, { signal }).then(({ data }) => data),
   folders: (starId: string, signal?: AbortSignal) =>
     http.get<TelescopeFolder[]>(`${root(starId)}/folders`, { signal }).then(({ data }) => data),
   models: (starId: string, signal?: AbortSignal) =>

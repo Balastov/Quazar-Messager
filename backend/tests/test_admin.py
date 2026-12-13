@@ -99,6 +99,39 @@ class AdminTest(StarsTestBase):
                 self.assertFalse((await client.put(path, headers=second_owner, json={"enabled": False})).json()["enabled"])
                 self.assertFalse((await client.get("/admin/settings", headers=owner)).json()["recording_tracks"]["enabled"])
 
+    async def test_telescope_wait_phrases_dictionary(self):
+        """Справочник фраз ожидания Телескопа ведут только владельцы ресурса."""
+        app = FastAPI()
+        app.include_router(admin.router)
+
+        async def database():
+            async with self.Session() as db:
+                yield db
+
+        app.dependency_overrides[get_db] = database
+        alice = {"Authorization": f"Bearer {create_access_token(self.uid('alice'))}"}
+        owner = {"Authorization": f"Bearer {create_access_token(self.uid('carol'))}"}
+        path = "/admin/telescope-phrases"
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            self.assertEqual((await client.get(path, headers=alice)).status_code, 404)
+            self.assertEqual((await client.post(path, headers=alice, json={"text": "Привет"})).status_code, 404)
+            before = len((await client.get(path, headers=owner)).json())
+            self.assertEqual((await client.post(path, headers=owner, json={"text": "   "})).status_code, 422)
+            self.assertEqual((await client.post(path, headers=owner, json={"text": "x" * 301})).status_code, 422)
+            created = await client.post(path, headers=owner, json={"text": "  I'll   be back  "})
+            self.assertEqual(created.status_code, 201)
+            phrase = created.json()
+            self.assertEqual(phrase["text"], "I'll be back")
+            edited = await client.put(f"{path}/{phrase['id']}", headers=owner, json={"text": "Hasta la vista, baby"})
+            self.assertEqual(edited.json(), {"id": phrase["id"], "text": "Hasta la vista, baby"})
+            listed = (await client.get(path, headers=owner)).json()
+            self.assertEqual((len(listed), listed[-1]), (before + 1, edited.json()))
+            self.assertEqual((await client.put(f"{path}/{phrase['id']}", headers=alice, json={"text": "x"})).status_code, 404)
+            self.assertEqual((await client.delete(f"{path}/{phrase['id']}", headers=alice)).status_code, 404)
+            self.assertEqual((await client.delete(f"{path}/{phrase['id']}", headers=owner)).status_code, 204)
+            self.assertEqual((await client.delete(f"{path}/{phrase['id']}", headers=owner)).status_code, 404)
+            self.assertEqual(len((await client.get(path, headers=owner)).json()), before)
+
     async def test_grant_revoke_and_last_owner(self):
         out = await self.sup(admin.grant_superuser, self.uid("alice"))
         self.assertTrue(out.is_superuser)

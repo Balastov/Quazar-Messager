@@ -173,6 +173,13 @@ class TelescopeTest(IsolatedAsyncioTestCase):
             response = await self.client.get(self.root + "/folders")
         self.assertEqual([(row["id"], row["linked"]) for row in response.json()], [("project", True), ("other", False)])
 
+    async def test_wait_phrases_come_from_the_dictionary_without_owui(self):
+        self.db.scalars.return_value = ["I'll be back", "Тортик — это ложь"]
+        api._sessions.pop(self.access.key, None)  # фразы видны и до входа в OWUI
+        with patch.object(telescope, "call", AsyncMock(side_effect=AssertionError("OWUI не нужен"))):
+            response = await self.client.get(self.root + "/phrases")
+        self.assertEqual(response.json(), ["I'll be back", "Тортик — это ложь"])
+
     async def test_owui_forbidding_folders_is_explained(self):
         async def upstream(path, **request):
             if request.get("method") == "POST":

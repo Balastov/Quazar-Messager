@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -12,7 +13,7 @@ from sqlalchemy import text
 from app.core.avatars import avatars_dir
 from app.core.backgrounds import backgrounds_dir
 from app.core.star_assets import stars_media_dir
-from app.core import ai_providers, attachments, bitrix_tasks, migrations, news, recap_drafts, recording_tracks, recording_transcription, scheduler, support, voice
+from app.core import ai_providers, attachments, bitrix_tasks, migrations, news, recap_drafts, recording_tracks, recording_transcription, scheduler, support, telescope, voice
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, engine
 from app.models import Attachment, Call, PushSubscription, Star  # noqa: F401
@@ -123,6 +124,12 @@ async def lifespan(app: FastAPI):
         await news.bot_user(db)
         # Какие ИИ-провайдеры выбраны в панели (иначе — CLOUDFLARE_* из окружения).
         await ai_providers.load(db)
+        # Телескоп: учётки OWUI из настроек закрепляются за id пользователей (не за именами).
+        try:
+            await telescope.bind_accounts(db)
+        except Exception:  # noqa: BLE001 — пилот не должен мешать старту мессенджера
+            await db.rollback()
+            logging.getLogger(__name__).exception("Телескоп: не удалось закрепить учётки OWUI")
     # Кто сейчас на Планетах — восстанавливаем из LiveKit после перезапуска (в фоне).
     app.state.voice_resync = asyncio.create_task(voice.resync())
     # Неотправленные картинки и файлы удалённых чатов — раз в час.

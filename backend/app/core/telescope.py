@@ -1,6 +1,7 @@
 """Настройки тестового «Телескопа» и контракт Open WebUI."""
 
 import logging
+import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -10,17 +11,38 @@ from urllib.parse import urlsplit
 import httpx
 import socketio
 from fastapi import HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.models.star import Star
+from app.models.telescope import TelescopeAccount
+from app.models.user import User
 
 log = logging.getLogger(__name__)
 
 
+# Вход OWUI живёт, пока Телескопом пользуются: 20 дней с последнего обращения.
+IDLE_TTL = 20 * 24 * 3600
+# Запомненный вход переписываем в базе не чаще раза в час, а не на каждый запрос.
+TOUCH_INTERVAL = 3600
+
+
 class Account(BaseModel):
-    quazar_username: str = Field(min_length=1)
+    # Предпочтительно id пользователя Квазара. Имя — для прежних записей: по нему учётка
+    # один раз закрепляется за id (bind_accounts), дальше смена имени ни на что не влияет.
+    quazar_user_id: str | None = Field(default=None, min_length=1)
+    quazar_username: str | None = Field(default=None, min_length=1)
     owui_email: str = Field(min_length=1)
     owui_user_id: str | None = None
+
+    @model_validator(mode="after")
+    def _has_quazar_user(self):
+        if not self.quazar_user_id and not self.quazar_username:
+            raise ValueError("Нужен quazar_user_id или quazar_username")
+        return self
 
 
 class DemoModel(BaseModel):
@@ -52,7 +74,8 @@ def pilot_config() -> Config | None:
         ):
             raise ValueError
         for keys in (
-            [account.quazar_username.casefold() for account in config.accounts],
+            [account.quazar_user_id for account in config.accounts if account.quazar_user_id],
+            [account.quazar_username.casefold() for account in config.accounts if account.quazar_username],
             [account.owui_email.casefold() for account in config.accounts],
             [account.owui_user_id for account in config.accounts if account.owui_user_id],
         ):
@@ -64,13 +87,66 @@ def pilot_config() -> Config | None:
         return None
 
 
-def account_for(star_id: str, kind: str, username: str) -> Account | None:
+async def bind_accounts(db: AsyncSession) -> None:
+    """Закрепить учётки из настроек за id пользователей Квазара.
+
+    quazar_user_id в настройках главнее: привязка переписывается. Запись только с именем
+    закрепляется один раз — за тем, у кого это имя сейчас; дальше имя не используется.
+    """
+    config = pilot_config()
+    star_id = settings.TELESCOPE_STAR_ID
+    if not config or not await db.get(Star, star_id):
+        return
+    bound = dict((await db.execute(
+        select(TelescopeAccount.owui_email, TelescopeAccount.user_id).where(TelescopeAccount.star_id == star_id)
+    )).all())
+    changed = False
+    for account in config.accounts:
+        email = account.owui_email.casefold()
+        if account.quazar_user_id:
+            if bound.get(email) == account.quazar_user_id or not await db.get(User, account.quazar_user_id):
+                continue
+            user_id = account.quazar_user_id
+        elif email in bound:
+            continue
+        else:
+            user_id = await db.scalar(
+                select(User.id).where(func.lower(User.username) == account.quazar_username.casefold())
+            )
+            if not user_id or user_id in bound.values():
+                continue
+        await db.execute(delete(TelescopeAccount).where(
+            TelescopeAccount.star_id == star_id,
+            (TelescopeAccount.owui_email == email) | (TelescopeAccount.user_id == user_id),
+        ))
+        await db.execute(insert(TelescopeAccount)
+                         .values(star_id=star_id, owui_email=email, user_id=user_id)
+                         .on_conflict_do_nothing())
+        bound = {key: value for key, value in bound.items() if value != user_id}
+        bound[email] = user_id
+        changed = True
+        log.info("Телескоп: учётка OWUI закреплена за пользователем %s", user_id)
+    if changed:
+        await db.commit()
+
+
+async def account_for(db: AsyncSession, star_id: str, kind: str, user_id: str) -> Account | None:
     if star_id != settings.TELESCOPE_STAR_ID or kind != "work":
         return None
     config = pilot_config()
-    if config:
-        return next((entry for entry in config.accounts if entry.quazar_username.casefold() == username.casefold()), None)
-    return None
+    if not config:
+        return None
+    query = select(TelescopeAccount.owui_email).where(
+        TelescopeAccount.star_id == star_id, TelescopeAccount.user_id == user_id,
+    )
+    email = await db.scalar(query)
+    if email is None:
+        # Пользователь мог зарегистрироваться после старта или его вписали в настройки позже.
+        await bind_accounts(db)
+        email = await db.scalar(query)
+    if email is None:
+        return None
+    return next((entry for entry in config.accounts if entry.owui_email.casefold() == email), None)
 
 
 @dataclass(frozen=True)
@@ -79,6 +155,17 @@ class Session:
     token: str = field(repr=False)
     expires_at: float
     remembered: bool = False
+    last_used: float = field(default_factory=time.time)
+
+    def deadline(self) -> float:
+        return min(self.expires_at, self.last_used + IDLE_TTL)
+
+
+class SessionRejected(HTTPException):
+    """OWUI больше не принимает токен (истёк или отозван): вход нужно пройти заново."""
+
+    def __init__(self):
+        super().__init__(409, "Вход в Open WebUI истёк. Войдите заново.")
 
 
 def http_client(timeout: float) -> httpx.AsyncClient:
@@ -100,6 +187,8 @@ async def call(path: str, *, method: str = "GET", token: str | None = None, payl
             response = await client.request(method, path, headers=headers, json=payload, params=params, files=files)
     except httpx.RequestError:
         raise HTTPException(502, "Тестовый Open WebUI не ответил.") from None
+    if response.status_code == 401 and token:
+        raise SessionRejected()
     if response.status_code in (401, 403):
         raise HTTPException(403, "Вход в Open WebUI не подтверждён или доступ закрыт.")
     if response.status_code == 404:

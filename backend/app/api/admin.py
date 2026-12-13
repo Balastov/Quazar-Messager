@@ -27,6 +27,7 @@ from app.models.news import NewsDelivery, NewsRelease
 from app.models.room_visit import RoomVisit
 from app.models.server_settings import ServerSettings
 from app.models.star import Star, StarMember, StarMessage
+from app.models.telescope import TelescopeWaitPhrase
 from app.models.user import User
 from app.ws.hub import manager
 
@@ -804,4 +805,55 @@ async def test_news(version: str, body: NewsEditBody, me: Super, db: Db):
         raise HTTPException(status_code=404, detail="Новость не найдена")
     await news.notify(db, me.id, f"news-test:{version}:{me.id}:{uuid.uuid4()}",
                       "Проба — видите только вы.\n\n" + news.compose(version, title, changes))
+    await db.commit()
+
+
+# Справочник фраз ожидания Телескопа: пока ИИ готовит ответ, они сменяют друг друга в случайном порядке.
+
+class WaitPhraseIn(BaseModel):
+    text: str = Field(max_length=300)
+
+
+class WaitPhraseOut(BaseModel):
+    id: int
+    text: str
+
+
+def _phrase_text(body: WaitPhraseIn) -> str:
+    text = " ".join(body.text.split())
+    if not text:
+        raise HTTPException(422, "Введите фразу")
+    return text
+
+
+@router.get("/telescope-phrases", response_model=list[WaitPhraseOut])
+async def list_wait_phrases(me: Super, db: Db):
+    rows = await db.scalars(select(TelescopeWaitPhrase).order_by(TelescopeWaitPhrase.id))
+    return [WaitPhraseOut(id=row.id, text=row.text) for row in rows]
+
+
+@router.post("/telescope-phrases", response_model=WaitPhraseOut, status_code=status.HTTP_201_CREATED)
+async def add_wait_phrase(body: WaitPhraseIn, me: Super, db: Db):
+    row = TelescopeWaitPhrase(text=_phrase_text(body))
+    db.add(row)
+    await db.commit()
+    return WaitPhraseOut(id=row.id, text=row.text)
+
+
+@router.put("/telescope-phrases/{phrase_id}", response_model=WaitPhraseOut)
+async def edit_wait_phrase(phrase_id: int, body: WaitPhraseIn, me: Super, db: Db):
+    row = await db.get(TelescopeWaitPhrase, phrase_id)
+    if row is None:
+        raise HTTPException(404, "Фраза не найдена")
+    row.text = _phrase_text(body)
+    await db.commit()
+    return WaitPhraseOut(id=row.id, text=row.text)
+
+
+@router.delete("/telescope-phrases/{phrase_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_wait_phrase(phrase_id: int, me: Super, db: Db):
+    row = await db.get(TelescopeWaitPhrase, phrase_id)
+    if row is None:
+        raise HTTPException(404, "Фраза не найдена")
+    await db.delete(row)
     await db.commit()

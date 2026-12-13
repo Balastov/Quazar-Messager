@@ -21,7 +21,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.device_pairing import rate_limit
 from app.models.star import Star, StarMember
-from app.models.telescope import TelescopeAccount, TelescopeChat, TelescopeFolder
+from app.models.telescope import TelescopeAccount, TelescopeChat, TelescopeFolder, TelescopeWaitPhrase
 from app.models.user import User
 from app.models.device import DeviceSession
 
@@ -289,6 +289,12 @@ async def list_models(access: PilotAccess):
         for model in models
         if isinstance(model, dict) and isinstance(model.get("id"), str) and model["id"]
     ]
+
+
+@router.get("/phrases")
+async def wait_phrases(access: PilotAccess, db: Db) -> list[str]:
+    """Фразы, которые сменяют друг друга, пока ИИ готовит ответ (справочник «Чёрной дыры»)."""
+    return list(await db.scalars(select(TelescopeWaitPhrase.text).order_by(TelescopeWaitPhrase.id)))
 
 
 def link_key(access: Access, session: telescope.Session, chat_id: str) -> dict[str, str]:

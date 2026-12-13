@@ -49,3 +49,12 @@ class TelescopeSignInLock(Base):
     failures: Mapped[int] = mapped_column(Integer, nullable=False)
     last_failed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TelescopeWaitPhrase(Base):
+    """Справочник фраз, которые Телескоп показывает, пока ИИ готовит ответ («Чёрная дыра»)."""
+
+    __tablename__ = "telescope_wait_phrases"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    text: Mapped[str] = mapped_column(String(300), nullable=False)

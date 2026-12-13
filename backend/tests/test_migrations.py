@@ -22,7 +22,7 @@ DATABASE_URL = os.environ.get(
 )
 SCHEMA = "quazar_test"
 # Таблицы, которых не было в базе прежнего старта (их создают ревизии после 0001).
-AFTER_BASELINE = ["telescope_accounts", "telescope_signin_locks"]
+AFTER_BASELINE = ["telescope_accounts", "telescope_signin_locks", "telescope_wait_phrases"]
 
 
 def _diff(sync_conn):
@@ -67,6 +67,14 @@ class MigrationsTest(unittest.IsolatedAsyncioTestCase):
         # Повторный старт ничего не меняет.
         await migrations.upgrade(self.engine)
         self.assertEqual(await self.version(), head)
+        # Справочник фраз ожидания Телескопа сразу наполнен, без повторов.
+        async with self.engine.connect() as conn:
+            phrases = (await conn.execute(text("SELECT text FROM telescope_wait_phrases ORDER BY id"))).scalars().all()
+        self.assertEqual(len(phrases), 45)
+        self.assertEqual(len(set(phrases)), 45)
+        self.assertEqual(phrases[0], "I'll be back")
+        self.assertIn("Я не понимаю, как ты это делаешь. Я бы не выдержала", phrases)
+        self.assertFalse(any("Бэймакс" in phrase or "«" in phrase for phrase in phrases))
 
     async def test_database_from_the_previous_startup_is_upgraded_in_place(self):
         """Прод до Alembic: таблицы есть, alembic_version нет, часть поздних колонок не добавлена."""

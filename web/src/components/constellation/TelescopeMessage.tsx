@@ -4,6 +4,7 @@ import type { TelescopeChat } from "../../api/telescope";
 import FormattedText, { type RenderLeaf } from "../messages/FormattedText";
 import LinkifiedText from "../LinkifiedText";
 import FileCard from "../messages/FileCard";
+import TelescopeWaitPhrase from "./TelescopeWaitPhrase";
 import t from "./TelescopeView.module.css";
 
 type Message = TelescopeChat["messages"][number];
@@ -49,8 +50,10 @@ function CopyAnswer({ text }: { text: string }) {
   );
 }
 
-export default function TelescopeMessage({ message, modelName, generating, onDownload }: {
+export default function TelescopeMessage({ message, modelName, phrases = [], generating, onDownload }: {
   message: Message;
+  /** Фразы ожидания из справочника «Чёрной дыры»: сменяют друг друга, пока ответ готовится. */
+  phrases?: readonly string[];
   /** Название модели по её id из списка OWUI; если модели там нет — сам id. */
   modelName: (id: string) => string;
   /** Это последний ответ, и OWUI его ещё пишет. */
@@ -88,6 +91,7 @@ export default function TelescopeMessage({ message, modelName, generating, onDow
             <FormattedText text={message.text} leaf={telescopeLeaf} headings tables />
           </div>
         )}
+        {generating && <TelescopeWaitPhrase phrases={phrases} />}
         {!!message.results?.length && (
           <div className={t.results}>
             {message.results.map((result) => (

@@ -32,7 +32,7 @@ _captures: dict[str, asyncio.subprocess.Process] = {}
 _monitors: dict[str, asyncio.Task] = {}
 _limited: set[str] = set()
 _starting: set[str] = set()
-_last_cleanup = 0.0
+_last_cleanup = float("-inf")
 
 
 async def capture_requested(db: AsyncSession) -> bool:

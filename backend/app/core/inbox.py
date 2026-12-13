@@ -23,7 +23,7 @@ from app.ws.hub import manager
 KEEP_DAYS = 10
 MOSCOW = ZoneInfo("Europe/Moscow")
 CLEANUP_EVERY_SEC = 3600
-_last_cleanup = 0.0
+_last_cleanup = float("-inf")
 
 
 def out(n: InboxNotification) -> dict:

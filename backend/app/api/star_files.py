@@ -11,10 +11,10 @@ from urllib.parse import unquote
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select, or_
+from sqlalchemy import func, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.stars import _broadcast, _chat, _load_membership, _load_viewer, _user_out, assert_can_post
+from app.api.stars import _chat, _load_membership, _load_viewer, _user_out, assert_can_post, remove_message
 from app.core import room_chat, star_audit
 from app.core import stars as rules
 from app.core import star_files, pseudonyms
@@ -266,7 +266,8 @@ class DeleteFilesOut(BaseModel):
 
 @router.post("/{star_id}/files/delete", response_model=DeleteFilesOut)
 async def delete_files(star_id: str, body: DeleteFilesIn, current_user: CurrentUser, db: Db):
-    """«Удалить» в разделе «Файлы»: сам файл уходит с диска, сообщение остаётся с пометкой «Файл удалён».
+    """«Удалить» в разделе «Файлы»: файл уходит вместе с сообщением, в котором его отправили
+    (и с ответами в его ветке) — как «Удалить» на самом сообщении.
 
     Удаляются только те из списка, на которые есть права; если прав нет ни на один — 403.
     """
@@ -276,37 +277,33 @@ async def delete_files(star_id: str, body: DeleteFilesIn, current_user: CurrentU
     shared = await shares.shared_channel_ids(db, star_id)
     rows = (
         await db.execute(
-            select(StarFile, StarMessage.kind)
+            select(StarFile, StarMessage)
             .join(StarMessage, StarMessage.id == StarFile.message_id)
             .where(StarFile.id.in_(ids))
         )
     ).all()
     visible = [
-        (f, k) for f, k in rows
+        (f, m) for f, m in rows
         if (f.star_id == star_id or f.channel_id in shared) and f.channel_id not in hidden
     ]
     if not visible:
         raise HTTPException(status_code=404, detail="Файл не найден")
     roles = await _uploader_roles(db, [f for f, _ in visible])
-    allowed = [f for f, k in visible if _can_delete(f, k, star, me, current_user.id, roles)]
+    allowed = [(f, m) for f, m in visible if _can_delete(f, m.kind, star, me, current_user.id, roles)]
     if not allowed:
         raise HTTPException(status_code=403, detail="Недостаточно прав")
 
-    gone = [(f.id, f.channel_id, f.message_id) for f in allowed]
-    # Чужие файлы — в журнал, как удаление чужого сообщения.
-    others = [(f.uploader_id, f.name[:200]) for f in allowed if f.uploader_id != current_user.id]
-    await db.execute(delete(StarFile).where(StarFile.id.in_([g[0] for g in gone])))
-    await db.commit()
-    for uploader_id, name in others:
-        await star_audit.record(db, star_id, current_user.id, "file_delete", uploader_id, text=name)
-    for file_id, _, _ in gone:
-        star_files.delete_file(file_id)
-    for file_id, channel_id, message_id in gone:
-        await _broadcast(
-            db, star_id,
-            {"type": "star_file_deleted", "channel_id": channel_id, "message_id": message_id, "file_id": file_id},
-        )
-    return DeleteFilesOut(deleted=[g[0] for g in gone], used_bytes=await _used(db, star_id))
+    deleted: list[str] = []
+    for f, m in allowed:
+        deleted.append(f.id)
+        # Файл в ответе ветки, корень которой уже удалили этим же запросом, ушёл каскадом.
+        if (await db.execute(select(StarMessage.id).where(StarMessage.id == m.id))).scalar_one_or_none() is None:
+            continue
+        if m.sender_id != current_user.id:
+            await star_audit.record(db, star_id, current_user.id, "message_delete", m.sender_id,
+                                    text=(m.text or f"📎 {f.name}")[:200])
+        await remove_message(db, star_id, m)
+    return DeleteFilesOut(deleted=deleted, used_bytes=await _used(db, star_id))
 
 
 async def _room_ids(db: AsyncSession, star_id: str) -> set[str]:

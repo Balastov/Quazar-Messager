@@ -49,8 +49,6 @@ function auditLine(e: AuditEntry, nameOf: typeof displayName): string {
         : `${who} снял(а) тайм-аут с ${whom}`;
     case "message_delete":
       return `${who} удалил(а) сообщение ${whom}${d.text ? `: «${String(d.text).slice(0, 80)}»` : ""}`;
-    case "file_delete":
-      return `${who} удалил(а) файл ${whom}${d.text ? `: «${String(d.text).slice(0, 80)}»` : ""}`;
     case "channel_create":
       return `${who} создал(а) канал ${channel}`;
     case "channel_update":

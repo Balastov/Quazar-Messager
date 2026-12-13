@@ -154,8 +154,8 @@ export default function StarFilesView({
     if (targets.length === 0 || deleting) return;
     const question =
       targets.length === 1
-        ? `Удалить файл «${targets[0].name}»? Он пропадёт у всех, в сообщении останется пометка «Файл удалён».`
-        : `Удалить выбранные файлы (${targets.length})? Они пропадут у всех, в сообщениях останется пометка «Файл удалён».`;
+        ? `Удалить файл «${targets[0].name}» вместе с сообщением, в котором его отправили? Это нельзя отменить.`
+        : `Удалить выбранные файлы (${targets.length}) вместе с сообщениями, в которых их отправили? Это нельзя отменить.`;
     if (!window.confirm(question)) return;
     setDeleting(true);
     setError(null);

@@ -835,8 +835,6 @@ export type StarEvent =
       /** Правка сообщения бота: новые кнопки ([] — убрать). Нет — кнопки прежние. */
       buttons?: BotButton[];
     }
-  /** Файл сообщения удалили в разделе «Файлы» — сообщение остаётся без него. */
-  | { type: "star_file_deleted"; star_id: string; channel_id: string; message_id: string; file_id: string }
   /** У записи встречи удалили видео, звук и расшифровки — карточка в чате комнаты меняется. */
   | { type: "star_recording"; star_id: string; channel_id: string; message_id: string; recording: StarRecording }
   /** Закреплённые в Спутнике изменились (свежие первыми). */
@@ -1067,7 +1065,7 @@ export const starsApi = {
       limit?: number;
     } = {}
   ) => http.get<StarFilesPage>(`${base(starId)}/files`, { params }).then((r) => r.data),
-  /** Удалить файлы из раздела «Файлы»: сообщения остаются с пометкой «Файл удалён». */
+  /** Удалить файлы из раздела «Файлы» вместе с сообщениями, в которых их отправили. */
   deleteFiles: (starId: string, ids: string[]) =>
     http
       .post<{ deleted: string[]; used_bytes: number }>(`${base(starId)}/files/delete`, { ids })

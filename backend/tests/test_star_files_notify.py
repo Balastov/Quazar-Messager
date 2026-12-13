@@ -145,25 +145,36 @@ class StarFilesNotifyTest(StarsTestBase):
         await self.expect_error(403, files_api.delete_files, self.star.id, files_api.DeleteFilesIn(ids=[alices.id]), user="bob")
         await self.expect_error(404, files_api.delete_files, self.star.id, files_api.DeleteFilesIn(ids=["nope"]), user="bob")
 
-        # Пачка: удаляются только те, на которые есть права.
+        # Пачка: удаляются только те, на которые есть права, — вместе с сообщением.
         out = await self.call(
             files_api.delete_files, self.star.id, files_api.DeleteFilesIn(ids=[mine.id, alices.id]), user="bob"
         )
         self.assertEqual(out.deleted, [mine.id])
         self.assertFalse(star_files.file_path(mine.id).is_file())
         self.assertTrue(star_files.file_path(alices.id).is_file())
-        # Сообщение осталось — с текстом, без файла.
         history = await self.call(api.list_messages, self.star.id, self.sat.id, user="alice", limit=50, before_id=None)
-        kept = next(m for m in history if m.id == mine_msg.id)
-        self.assertEqual((kept.kind, kept.text, kept.file), ("file", "подпись", None))
+        self.assertNotIn(mine_msg.id, [m.id for m in history])
 
-        # Модератор удаляет чужое — это попадает в журнал.
+        # Модератор удаляет чужое — это попадает в журнал как удаление сообщения.
         out = await self.call(files_api.delete_files, self.star.id, files_api.DeleteFilesIn(ids=[alices.id]), user="mod")
         self.assertEqual((out.deleted, out.used_bytes), ([alices.id], 0))
         self.assertEqual((await self.files()).files, [])
         async with self.Session() as db:
-            audit = (await db.execute(select(StarAudit).where(StarAudit.action == "file_delete"))).scalars().all()
-        self.assertEqual([(a.actor_id, a.target_id) for a in audit], [(self.uid("mod"), self.uid("alice"))])
+            audit = (await db.execute(select(StarAudit).where(StarAudit.action == "message_delete"))).scalars().all()
+        self.assertEqual([(a.actor_id, a.target_id, a.details["text"]) for a in audit],
+                         [(self.uid("mod"), self.uid("alice"), "📎 чужой.pdf")])
+
+    async def test_delete_root_and_reply_files_together(self):
+        root_file = await self.upload(b"%PDF root", name="корень.pdf")
+        root = await self.say(file_id=root_file.id)
+        reply_file = await self.upload(b"%PDF reply", name="ответ.pdf")
+        await self.say(file_id=reply_file.id, thread_id=root.id)
+        out = await self.call(
+            files_api.delete_files, self.star.id, files_api.DeleteFilesIn(ids=[root_file.id, reply_file.id]), user="alice"
+        )
+        self.assertEqual(sorted(out.deleted), sorted([root_file.id, reply_file.id]))
+        self.assertFalse(star_files.file_path(reply_file.id).is_file())
+        self.assertEqual((await self.files()).files, [])
 
     async def test_video_meta_and_thumb(self):
         jpeg = b"\xff\xd8\xff\xe0" + b"frame" * 10

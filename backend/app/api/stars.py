@@ -2064,7 +2064,12 @@ async def delete_message(
             db, star_id, current_user.id, "message_delete", message.sender_id, text=message.text[:200]
         )
 
-    root_id = message.thread_id
+    await remove_message(db, star_id, message)
+
+
+async def remove_message(db: AsyncSession, star_id: str, message: StarMessage) -> None:
+    """Удалить сообщение (права уже проверены): с ответами в ветке и их файлами, всем — событие."""
+    channel_id, message_id, root_id = message.channel_id, message.id, message.thread_id
     # Файлы сообщения и его ветки: строки уйдут каскадом, с диска убираем сразу.
     file_ids = (
         await db.execute(

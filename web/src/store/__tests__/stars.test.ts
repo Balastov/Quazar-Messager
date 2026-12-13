@@ -281,18 +281,6 @@ describe("stars store", () => {
     expect(st.messages["a-general"]).toHaveLength(1);
   });
 
-  it("drops the file from its message when it is deleted in Star files", async () => {
-    await useStarsStore.getState().load();
-    const file = { id: "f1", name: "Отчёт.pdf", mime: "application/pdf", size: 10 };
-    emit({ type: "star_message", star_id: "a", message: { ...message("a", "a-general", "m1"), kind: "file", text: "подпись", file } });
-    emit({ type: "star_file_deleted", star_id: "a", channel_id: "a-general", message_id: "m1", file_id: "other" });
-    expect(useStarsStore.getState().messages["a-general"][1].file?.id).toBe("f1");
-    emit({ type: "star_file_deleted", star_id: "a", channel_id: "a-general", message_id: "m1", file_id: "f1" });
-    const m1 = useStarsStore.getState().messages["a-general"][1];
-    expect(m1.file).toBeNull();
-    expect(m1.text).toBe("подпись");
-  });
-
   it("counts unread only for channels not on screen", async () => {
     await useStarsStore.getState().load();
     emit({ type: "star_message", star_id: "a", message: message("a", "a-general", "m1") });

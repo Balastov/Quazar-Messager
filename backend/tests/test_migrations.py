@@ -21,6 +21,8 @@ DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+asyncpg://quazar:quazar@localhost:5432/quazar"
 )
 SCHEMA = "quazar_test"
+# Таблицы, которых не было в базе прежнего старта (их создают ревизии после 0001).
+AFTER_BASELINE = ["telescope_accounts", "telescope_signin_locks"]
 
 
 def _diff(sync_conn):
@@ -74,6 +76,8 @@ class MigrationsTest(unittest.IsolatedAsyncioTestCase):
             db.add(User(username="Ваня", phone="+79990000000", password_hash="x"))
             await db.commit()
         async with self.engine.begin() as conn:
+            for table in AFTER_BASELINE:
+                await conn.execute(text(f"DROP TABLE {table}"))
             await conn.execute(text("ALTER TABLE users DROP COLUMN theme"))
             await conn.execute(text("ALTER TABLE star_bookings DROP COLUMN agenda"))
             await conn.execute(text("ALTER TABLE news_releases DROP COLUMN merged_into"))
@@ -84,7 +88,7 @@ class MigrationsTest(unittest.IsolatedAsyncioTestCase):
             tables = await conn.run_sync(lambda c: inspect(c).get_table_names())
         self.assertEqual(tuple(user), ("Vanya", "Ваня", "quazar"))
         self.assertIn("alembic_version", tables)
-        self.assertEqual(await self.version(), "0001")
+        self.assertEqual(await self.version(), ScriptDirectory.from_config(migrations.alembic_config()).get_current_head())
 
 
 if __name__ == "__main__":

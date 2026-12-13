@@ -49,7 +49,7 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         ))
         self.db = AsyncMock()
         self.db.get.return_value = object()
-        self.device = SimpleNamespace(user_id="user", revoked_at=None,
+        self.device = SimpleNamespace(id="device", user_id="user", revoked_at=None,
                                       expires_at=datetime.fromtimestamp(time.time() + 86400, timezone.utc),
                                       telescope_session=None)
         async def get_row(model, key):
@@ -78,6 +78,14 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         ))
         config.start()
         self.addCleanup(config.stop)
+        self.rate_limit = AsyncMock()
+        limits = patch.object(api, "rate_limit", self.rate_limit)
+        limits.start()
+        self.addCleanup(limits.stop)
+        for name in ("check_signin_lock", "signin_succeeded"):
+            patcher = patch.object(telescope, name, AsyncMock())
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     async def test_history_keeps_only_the_selected_branch(self):
         with patch.object(telescope, "call", AsyncMock(return_value=conversation())):
@@ -532,3 +540,113 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         payload["expires_at"] = time.time() - 1
         api.restore_session(self.access, secret_box.seal(json.dumps(payload)))
         self.assertNotIn(self.access.key, api._sessions)
+
+    async def test_login_is_rate_limited_before_the_password_reaches_owui(self):
+        self.rate_limit.side_effect = HTTPException(429, "Слишком много попыток. Повторите через минуту")
+        upstream = AsyncMock()
+        with patch.object(telescope, "call", upstream):
+            result = await self.client.post(self.root + "/session", json={"password": "guess"})
+        self.assertEqual(result.status_code, 429)
+        upstream.assert_not_awaited()
+        self.assertEqual(self.rate_limit.await_args_list[0].args[1], "telescope-signin-ip")
+
+    async def test_wrong_password_is_counted_and_a_good_one_clears_the_counter(self):
+        failure = HTTPException(403, {"message": "Неверный пароль Open WebUI. Повторить вход можно через 10 минут.",
+                                      "penalty": "10 минут"})
+        with patch.object(telescope, "call", AsyncMock(side_effect=telescope.WrongPassword())), \
+                patch.object(telescope, "signin_failed", AsyncMock(return_value=failure)) as failed:
+            result = await self.client.post(self.root + "/session", json={"password": "guess"})
+        self.assertEqual(result.status_code, 403)
+        self.assertEqual(result.json()["detail"]["penalty"], "10 минут")
+        failed.assert_awaited_once_with(self.db, "user")
+        telescope.signin_succeeded.assert_not_awaited()
+        with patch.object(telescope, "call", AsyncMock(return_value={
+            "email": "person@example.test", "id": "owui-owner", "token": "private-token",
+        })):
+            result = await self.client.post(self.root + "/session", json={"password": "right"})
+        self.assertEqual(result.status_code, 200)
+        telescope.signin_succeeded.assert_awaited_once_with(self.db, "user")
+
+    async def test_owui_rejecting_the_password_is_reported_as_a_wrong_password(self):
+        for status in (400, 401, 403):
+            client = AsyncClient(base_url="https://owui.example.test",
+                                 transport=MockTransport(lambda request, status=status: Response(status, json={})))
+            with patch.object(telescope, "http_client", return_value=client):
+                with self.assertRaises(telescope.WrongPassword):
+                    await telescope.call("/api/v1/auths/signin", method="POST", payload={})
+
+    async def test_login_without_owui_expiry_ends_after_twenty_idle_days(self):
+        with patch.object(telescope, "call", AsyncMock(return_value={
+            "email": "person@example.test", "id": "owui-owner", "token": "private-token",
+        })):
+            await self.client.post(self.root + "/session", json={"password": "secret"})
+        session = api._sessions[self.access.key]
+        self.assertLessEqual(session.deadline(), time.time() + telescope.IDLE_TTL + 1)
+        # Пользуется Телескопом — срок сдвигается от последнего обращения.
+        api._sessions[self.access.key] = api.replace(session, last_used=time.time() - telescope.IDLE_TTL + 60)
+        api.session_for(self.access)
+        self.assertGreater(api._sessions[self.access.key].deadline(), time.time() + telescope.IDLE_TTL - 60)
+        # Не пользовался 20 дней — вход заново.
+        api._sessions[self.access.key] = api.replace(session, last_used=time.time() - telescope.IDLE_TTL - 1)
+        with self.assertRaises(HTTPException) as error:
+            api.session_for(self.access)
+        self.assertEqual(error.exception.status_code, 409)
+
+    def sealed(self, **extra):
+        return secret_box.seal(json.dumps({
+            "scope": ["star", "user", "device", "person@example.test", "https://owui.example.test"],
+            "user_id": "owui-owner", "token": "private-token", "expires_at": time.time() + 365 * 86400, **extra,
+        }))
+
+    async def test_remembered_login_expires_after_twenty_idle_days_and_is_extended_by_use(self):
+        api._sessions.pop(self.access.key)
+        self.assertIsNone(api.restore_session(self.access, self.sealed(last_used=time.time() - telescope.IDLE_TTL - 1)))
+        self.assertNotIn(self.access.key, api._sessions)
+
+        stale = time.time() - 2 * telescope.TOUCH_INTERVAL
+        data = api.restore_session(self.access, self.sealed(last_used=stale))
+        await api.touch_remembered(self.access, self.device, data, self.db)
+        resealed = json.loads(secret_box.open_sealed(self.device.telescope_session))
+        self.assertGreater(resealed["last_used"], stale + telescope.TOUCH_INTERVAL)
+        self.assertEqual(resealed["token"], "private-token")
+
+        # Свежий вход не переписываем на каждый запрос.
+        self.device.telescope_session = "unchanged"
+        data = api.restore_session(self.access, self.sealed(last_used=time.time() - 60))
+        await api.touch_remembered(self.access, self.device, data, self.db)
+        self.assertEqual(self.device.telescope_session, "unchanged")
+
+    async def test_remembered_login_from_before_the_idle_limit_starts_counting_now(self):
+        api._sessions.pop(self.access.key)
+        data = api.restore_session(self.access, self.sealed())
+        self.assertIsNotNone(data)
+        await api.touch_remembered(self.access, self.device, data, self.db)
+        resealed = json.loads(secret_box.open_sealed(self.device.telescope_session))
+        self.assertAlmostEqual(resealed["last_used"], time.time(), delta=5)
+
+    async def test_token_rejected_by_owui_forgets_the_login(self):
+        self.device.telescope_session = self.sealed(last_used=time.time())
+        self.db.execute.return_value = SimpleNamespace(scalar_one_or_none=lambda: "work")
+        request = SimpleNamespace(state=SimpleNamespace(device_session_id="device"))
+        user = SimpleNamespace(id="user")
+        with patch.object(telescope, "account_for", AsyncMock(return_value=self.access.account)):
+            dependency = api.check_access("star", user, request, SimpleNamespace(headers={}), self.db)
+            access = await dependency.__anext__()
+        self.assertEqual(api.session_for(access).token, "private-token")
+        with self.assertRaises(telescope.SessionRejected):
+            await dependency.athrow(telescope.SessionRejected())
+        self.assertIsNone(self.device.telescope_session)
+        self.assertNotIn(access.key, api._sessions)
+
+    async def test_owui_401_with_a_token_asks_to_sign_in_again(self):
+        transport = MockTransport(lambda request: Response(401, json={"detail": "expired"}))
+        client = AsyncClient(base_url="https://owui.example.test", transport=transport)
+        with patch.object(telescope, "http_client", return_value=client):
+            with self.assertRaises(telescope.SessionRejected):
+                await telescope.call("/api/models", token="old-token")
+        client = AsyncClient(base_url="https://owui.example.test", transport=transport)
+        with patch.object(telescope, "http_client", return_value=client):
+            with self.assertRaises(HTTPException) as error:
+                await telescope.call("/api/v1/auths/signin", method="POST", payload={})
+        self.assertNotIsInstance(error.exception, telescope.SessionRejected)
+        self.assertEqual(error.exception.status_code, 403)

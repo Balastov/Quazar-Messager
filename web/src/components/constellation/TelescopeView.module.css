@@ -386,3 +386,10 @@
   padding: 8px;
   font: inherit;
 }
+
+/* Срок штрафа за неверные пароли — фирменным зелёным, как дата Premium. */
+.penalty {
+  color: var(--qz-online);
+  font-weight: 700;
+  text-shadow: 0 0 10px rgba(52, 211, 153, 0.35);
+}

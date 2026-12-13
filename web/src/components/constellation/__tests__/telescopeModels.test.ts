@@ -1,6 +1,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { Simulate } from "react-dom/test-utils";
+import { AxiosError, AxiosHeaders } from "axios";
 import { afterEach, expect, it, vi } from "vitest";
 import { telescopeApi } from "../../../api/telescope";
 import TelescopeComposer from "../TelescopeComposer";
@@ -32,6 +33,34 @@ it("submits remember me explicitly and clears the password from the form", async
     await act(async () => Simulate.submit(host.querySelector("form")!));
     expect(signIn).toHaveBeenCalledWith("star", "test-password", true);
     expect(password.value).toBe("");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("shows the sign-in penalty with its interval highlighted", async () => {
+  vi.spyOn(telescopeApi, "session").mockResolvedValue({ connected: false, model: "qwen-flash" });
+  const retryAt = new Date(Date.now() + 10 * 60_000);
+  const config = { headers: new AxiosHeaders() };
+  vi.spyOn(telescopeApi, "signIn").mockRejectedValue(new AxiosError("Forbidden", "ERR_BAD_REQUEST", config, null, {
+    status: 403, statusText: "Forbidden", headers: {}, config,
+    data: { detail: {
+      message: "Неверный пароль Open WebUI. Повторить вход можно через 10 минут.",
+      text: "Неверный пароль Open WebUI.", penalty: "10 минут", retry_at: retryAt.toISOString(),
+    } },
+  }));
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(TelescopeView, { starId: "star" })));
+    host.querySelector<HTMLInputElement>('input[name="password"]')!.value = "guess";
+    await act(async () => Simulate.submit(host.querySelector("form")!));
+    const alerts = [...host.querySelectorAll('[role="alert"]')];
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].textContent).toContain("Неверный пароль Open WebUI. Повторить вход можно через 10 минут");
+    expect(alerts[0].querySelector("span")?.textContent).toBe("10 минут");
   } finally {
     await act(async () => root.unmount());
     host.remove();

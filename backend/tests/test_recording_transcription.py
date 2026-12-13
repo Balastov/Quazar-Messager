@@ -88,7 +88,8 @@ class RecordingTranscriptionTest(StarsTestBase):
             return transcription.SpeechText("Текст " + data.decode(), None)
         self.provider = mock.AsyncMock(side_effect=provider)
         for obj, name, value in ((service, "normalize", self.normalize), (service, "audio_chunk", self.chunk),
-                                 (transcription, "transcribe_timed", self.provider)):
+                                 (transcription, "transcribe_timed", self.provider),
+                                 (service, "RETRY_DELAYS", (0, 0, 0))):
             patcher = mock.patch.object(obj, name, value); patcher.start(); self.addCleanup(patcher.stop)
         self.app = FastAPI(); self.app.include_router(api.router)
         async def database():
@@ -193,14 +194,51 @@ class RecordingTranscriptionTest(StarsTestBase):
         self.assertEqual(saved["text"], "[00:00:00]\nВсем привет. Начнём с релиза.\n\n"
                                         "[00:00:14]\nВопросы есть? Нет.\n\n[00:05:00]\nВторая часть.")
 
-    async def test_provider_failure_requires_manual_retry_and_preserves_progress(self):
+    async def test_provider_failure_retried_three_times_then_manual_retry_preserves_progress(self):
         await self.start()
-        self.provider.side_effect = [transcription.SpeechText("Первая часть", None), HTTPException(502, "Cloudflare недоступен")]
+        down = HTTPException(502, "Cloudflare недоступен")
+        self.provider.side_effect = [transcription.SpeechText("Первая часть", None), down, down, down, down]
         await service.run_next(self.Session)
         saved = (await self.client.get(self.url)).json()
         self.assertEqual((saved["status"], saved["processed_seconds"]), ("failed", 300))
+        self.assertEqual(saved["error"], "Cloudflare недоступен")
         self.assertIn("Первая часть", saved["text"])
+        # Первая часть + исходная попытка второй + 3 автоповтора.
+        self.assertEqual(self.provider.await_count, 5)
         self.assertFalse(await service.run_next(self.Session))
+
+    async def test_transient_failures_are_retried_automatically_without_double_charge(self):
+        await self.start()
+        seen = []
+        async def flaky(data):
+            seen.append(data)
+            if data == b"300:300" and seen.count(data) < 3:
+                if seen.count(data) == 2:
+                    async with self.Session() as db:
+                        job = await db.get(RecordingTranscript, self.rec.id)
+                        seen.append((job.status, job.error))
+                    raise httpx.ReadTimeout("timeout")
+                raise HTTPException(502, "Cloudflare недоступен")
+            return transcription.SpeechText("Текст " + data.decode(), None)
+        self.provider.side_effect = flaky
+        await service.run_next(self.Session)
+        saved = (await self.client.get(self.url)).json()
+        self.assertEqual((saved["status"], saved["processed_seconds"], saved["error"]), ("ready", 601, None))
+        self.assertIn("Текст 300:300", saved["text"])
+        # Пока ждём повтора, задание остаётся «running» и показывает номер попытки.
+        self.assertIn(("running", "Сбой распознавания, повтор 1 из 3…"), seen)
+        async with self.Session() as db:
+            rows = (await db.execute(select(TranscriptionUsage))).scalars().all()
+            # Повторы не списывают минуты заново.
+            self.assertEqual(sorted(row.seconds for row in rows), [601, 601])
+
+    async def test_permanent_failures_are_not_retried(self):
+        await self.start()
+        self.provider.side_effect = HTTPException(409, "Распознавание речи не настроено: нужен ключ и модель")
+        await service.run_next(self.Session)
+        saved = (await self.client.get(self.url)).json()
+        self.assertEqual(saved["status"], "failed")
+        self.provider.assert_awaited_once()
 
     async def test_superuser_meeting_bypasses_early_and_per_chunk_budget_checks(self):
         async with self.Session() as db:

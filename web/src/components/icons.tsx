@@ -404,3 +404,22 @@ export const IconNewChat = (p: IconProps) => (
     <path d="M19 1v6M16 4h6" />
   </Svg>
 );
+
+/**
+ * Звездочёт: пятиконечная звезда «как в СССР» — гранёная, как кремлёвская:
+ * каждый луч разделён по оси на светлую и затенённую половины. Цвет — currentColor,
+ * тень — полупрозрачный чёрный, поэтому знак работает в любом цвете и теме.
+ */
+export const IconSovietStar = ({ size = 22, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} aria-hidden>
+    <path
+      fill="currentColor"
+      d="M12 1.5L14.56 9.38H22.84L16.14 14.25L18.7 22.12L12 17.25L5.3 22.12L7.86 14.25L1.16 9.38H9.44Z"
+    />
+    <path
+      fill="#000"
+      fillOpacity="0.3"
+      d="M12 12.9L12 1.5L14.56 9.38ZM12 12.9L22.84 9.38L16.14 14.25ZM12 12.9L18.7 22.12L12 17.25ZM12 12.9L5.3 22.12L7.86 14.25ZM12 12.9L1.16 9.38L9.44 9.38Z"
+    />
+  </svg>
+);

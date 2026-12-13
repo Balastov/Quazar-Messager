@@ -148,3 +148,19 @@ class GroupReadersTest(StarsTestBase):
             self.assertEqual(saved.status, "read")
             self.assertEqual(list((await db.execute(select(MessageReadReceipt))).scalars()), [])
         await self.expect_error(400, api.message_readers, self.direct.id, message.id, user="alice", response=Response())
+
+    async def test_reader_other_devices_learn_the_chat_was_read(self):
+        # Прочитал на телефоне — десктоп того же человека получает chat_read и снимает «непрочитано».
+        for chat in (self.group, self.direct):
+            message = await self.message(chat=chat); self.events.clear()
+            await self.read(message)
+            own = [event for uid, event in self.events if uid == self.users["bob"].id and event["type"] == "chat_read"]
+            self.assertEqual(len(own), 1)
+            self.assertEqual(own[0]["chat_id"], chat.id)
+            self.assertEqual(datetime.fromisoformat(own[0]["read_up_to"]), message.created_at)
+            self.assertFalse(any(event["type"] == "chat_read" for uid, event in self.events if uid != self.users["bob"].id))
+
+    async def test_delivered_status_does_not_announce_chat_read(self):
+        message = await self.message(chat=self.direct); self.events.clear()
+        await self.read(message, status="delivered")
+        self.assertFalse(any(event["type"] == "chat_read" for _, event in self.events))

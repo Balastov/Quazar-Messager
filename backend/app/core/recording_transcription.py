@@ -21,6 +21,11 @@ from app.models.user import User
 
 log = logging.getLogger(__name__)
 CHUNK_SECONDS = 300
+# Сбой распознавания части (Cloudflare недоступен, таймаут, обрыв) — до 3 автоматических
+# повторов той же части с паузой; только потом задание падает и ждёт ручного продолжения.
+RETRY_DELAYS = (15, 60, 180)
+# 429 здесь — поминутный лимит Cloudflare (дневной бюджет проверяется до запроса).
+RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 MAX_SECONDS = int(recordings.MAX_DURATION.total_seconds())
 
 
@@ -166,7 +171,10 @@ async def process(factory: async_sessionmaker, recording_id: str) -> None:
                 audio = await _prepare(audio_chunk, normalized, chunk, start, seconds)
                 async with factory() as db:
                     await transcription.reserve_usage(db, user_id, seconds)
-                block = chunk_text(await transcription.transcribe_timed(audio), start, seconds)
+                recognized = await _transcribe_with_retries(factory, recording_id, audio)
+                if recognized is None:
+                    return
+                block = chunk_text(recognized, start, seconds)
                 async with factory() as db:
                     job = await db.get(RecordingTranscript, recording_id)
                     if not job:
@@ -176,6 +184,7 @@ async def process(factory: async_sessionmaker, recording_id: str) -> None:
                     if block:
                         job.text += ("\n\n" if job.text else "") + block
                     job.processed_seconds = start + seconds
+                    job.error = None
                     await db.commit()
     except HTTPException as exc:
         async with factory() as db:
@@ -191,6 +200,35 @@ async def process(factory: async_sessionmaker, recording_id: str) -> None:
             if job:
                 job.status, job.error = "failed", "Обработка прервана. Можно продолжить с сохранённого места"
                 await db.commit()
+
+
+def _retryable(exc: Exception) -> bool:
+    if isinstance(exc, HTTPException):
+        return exc.status_code in RETRYABLE_STATUS
+    return True
+
+
+async def _transcribe_with_retries(factory: async_sessionmaker, recording_id: str,
+                                   audio: bytes) -> transcription.SpeechText | None:
+    """Минуты части уже зарезервированы один раз — повтор их не списывает снова.
+    None — задание удалили, пока ждали повтора."""
+    for attempt in range(len(RETRY_DELAYS) + 1):
+        try:
+            return await transcription.transcribe_timed(audio)
+        except Exception as exc:
+            if attempt >= len(RETRY_DELAYS) or not _retryable(exc):
+                raise
+            delay = RETRY_DELAYS[attempt]
+            log.warning("Meeting transcription retry %s/%s in %ss: %s",
+                        attempt + 1, len(RETRY_DELAYS), delay, recording_id)
+        async with factory() as db:
+            job = await db.get(RecordingTranscript, recording_id)
+            if not job:
+                return None
+            job.error = f"Сбой распознавания, повтор {attempt + 1} из {len(RETRY_DELAYS)}…"
+            await db.commit()
+        await asyncio.sleep(delay)
+    raise AssertionError("unreachable")
 
 
 async def _prepare(fn, *args):

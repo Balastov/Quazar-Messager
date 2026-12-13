@@ -12,6 +12,7 @@ from httpx import ASGITransport, AsyncByteStream, AsyncClient, MockTransport, Re
 from app.api import star_telescope as api
 from app.core import secret_box, telescope, telescope_results
 from app.models.device import DeviceSession
+from app.models.telescope import TelescopeAccount
 
 
 def conversation(owner="owui-owner"):
@@ -52,7 +53,11 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         self.device = SimpleNamespace(id="device", user_id="user", revoked_at=None,
                                       expires_at=datetime.fromtimestamp(time.time() + 86400, timezone.utc),
                                       telescope_session=None)
+        self.account_row = SimpleNamespace(user_id="user", remembered_session=None)
+
         async def get_row(model, key):
+            if model is TelescopeAccount:
+                return self.account_row if key == ("star", "person@example.test") else None
             return self.device if model is DeviceSession else self.db.get.return_value
         self.db.get.side_effect = get_row
         app = FastAPI()
@@ -123,14 +128,129 @@ class TelescopeTest(IsolatedAsyncioTestCase):
             listing = await self.client.get(self.root + "/chats", params={"browse": True, "folder_id": "stage"})
             forbidden = await self.client.get(self.root + "/chats", params={"browse": True, "folder_id": "foreign"})
         self.assertEqual(folders.json(), [
-            {"id": "project", "name": "Проект", "parent_id": None},
-            {"id": "stage", "name": "Этап", "parent_id": "project"},
+            {"id": "project", "name": "Проект", "parent_id": None, "linked": False},
+            {"id": "stage", "name": "Этап", "parent_id": "project", "linked": False},
         ])
         self.assertEqual(listing.json()["chats"], [
             {"id": "chat-id", "title": "Смета", "linked": True, "folder_id": "stage"},
             {"id": "other-chat", "title": "Чат для подключения", "linked": False, "folder_id": "stage"},
         ])
         self.assertEqual(forbidden.status_code, 404)
+
+    async def test_folder_created_in_telescope_is_owned_linked_and_unique(self):
+        folders = [{"id": "project", "user_id": "owui-owner", "name": "Проект", "parent_id": None},
+                   {"id": "foreign", "user_id": "another-owner", "name": "Чужая", "parent_id": None}]
+        created = []
+
+        async def upstream(path, **request):
+            self.assertEqual(request["token"], "test-token")
+            if path == "/api/v1/folders/" and request.get("method") == "POST":
+                created.append(request["payload"])
+                return {"id": "new-folder", "user_id": "owui-owner", **request["payload"]}
+            self.assertEqual(path, "/api/v1/folders/")
+            return folders
+
+        with patch.object(telescope, "call", upstream):
+            ok = await self.client.post(self.root + "/folders", json={"name": "  Отчёты   2026 ", "parent_id": "project"})
+            duplicate = await self.client.post(self.root + "/folders", json={"name": "проект"})
+            foreign = await self.client.post(self.root + "/folders", json={"name": "Внутри", "parent_id": "foreign"})
+            empty = await self.client.post(self.root + "/folders", json={"name": "   "})
+        self.assertEqual(ok.status_code, 201)
+        self.assertEqual(ok.json(), {"id": "new-folder", "name": "Отчёты 2026", "parent_id": "project", "linked": True})
+        self.assertEqual(created, [{"name": "Отчёты 2026", "parent_id": "project"}])
+        statement = self.db.execute.await_args_list[-1].args[0]
+        self.assertEqual(statement.table.name, "telescope_folders")
+        self.assertEqual(statement.compile().params["folder_id"], "new-folder")
+        self.assertEqual(duplicate.status_code, 409)
+        self.assertEqual(foreign.status_code, 404)
+        self.assertEqual(empty.status_code, 422)
+
+    async def test_folder_list_marks_folders_created_in_telescope(self):
+        self.db.scalars.return_value = ["project"]
+        folders = [{"id": "project", "user_id": "owui-owner", "name": "Проект", "parent_id": None},
+                   {"id": "other", "user_id": "owui-owner", "name": "Другая", "parent_id": None}]
+        with patch.object(telescope, "call", AsyncMock(return_value=folders)):
+            response = await self.client.get(self.root + "/folders")
+        self.assertEqual([(row["id"], row["linked"]) for row in response.json()], [("project", True), ("other", False)])
+
+    async def test_wait_phrases_come_from_the_dictionary_without_owui(self):
+        self.db.scalars.return_value = ["I'll be back", "Тортик — это ложь"]
+        api._sessions.pop(self.access.key, None)  # фразы видны и до входа в OWUI
+        with patch.object(telescope, "call", AsyncMock(side_effect=AssertionError("OWUI не нужен"))):
+            response = await self.client.get(self.root + "/phrases")
+        self.assertEqual(response.json(), ["I'll be back", "Тортик — это ложь"])
+
+    async def test_owui_forbidding_folders_is_explained(self):
+        async def upstream(path, **request):
+            if request.get("method") == "POST":
+                raise HTTPException(403, "Вход в Open WebUI не подтверждён или доступ закрыт.")
+            return []
+
+        with patch.object(telescope, "call", upstream):
+            response = await self.client.post(self.root + "/folders", json={"name": "Отчёты"})
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("нельзя создавать папки", response.json()["detail"])
+
+    async def test_new_chat_is_created_by_owui_from_the_first_message_and_linked(self):
+        stored = {}
+
+        async def fake_owui(path, **request):
+            self.assertEqual(request["token"], "test-token")
+            if path == "/api/models":
+                return {"data": [{"id": "qwen-flash", "name": "Qwen Flash"}]}
+            if path == "/api/v1/folders/":
+                return [{"id": "project", "user_id": "owui-owner", "name": "Проект", "parent_id": None}]
+            if path == "/api/chat/completions":
+                payload = request["payload"]
+                self.assertIsNone(payload["parent_id"])
+                self.assertNotIn("chat_id", payload)
+                self.assertEqual(payload["session_id"], "verified-socket-id")
+                self.assertEqual(payload["folder_id"], "project")
+                self.assertEqual(payload["model"], "qwen-flash")
+                self.assertEqual(payload["background_tasks"], {"title_generation": True})
+                self.assertEqual(payload["messages"], [{"role": "user", "content": "Составь план"}])
+                user_message = payload["user_message"]
+                self.assertIsNone(user_message["parentId"])
+                stored["chat"] = {
+                    "id": "fresh-chat", "title": "New Chat", "user_id": "owui-owner", "write_access": True,
+                    "folder_id": "project",
+                    "chat": {"history": {"currentId": payload["id"], "messages": {
+                        user_message["id"]: {**user_message},
+                        payload["id"]: {"role": "assistant", "content": "", "done": False,
+                                        "parentId": user_message["id"], "model": "qwen-flash"},
+                    }}},
+                }
+                return {"status": True, "run_ids": ["run"], "chat_id": "fresh-chat"}
+            self.assertEqual(path, "/api/v1/chats/fresh-chat")
+            return stored["chat"]
+
+        with patch.object(telescope, "call", fake_owui):
+            response = await self.client.post(self.root + "/chats", json={
+                "text": "  Составь план ", "model_id": "qwen-flash", "folder_id": "project",
+            })
+        self.assertEqual(response.status_code, 201, response.text)
+        body = response.json()
+        self.assertEqual((body["id"], body["folder_id"], body["generating"]), ("fresh-chat", "project", True))
+        self.assertEqual(body["messages"][0]["text"], "Составь план")
+        statement = self.db.execute.await_args_list[-1].args[0]
+        self.assertEqual(statement.table.name, "telescope_chats")
+        self.assertEqual(statement.compile().params["chat_id"], "fresh-chat")
+
+    async def test_new_chat_needs_an_own_folder_and_a_confirmed_chat_id(self):
+        async def fake_owui(path, **request):
+            if path == "/api/models":
+                return {"data": [{"id": "qwen-flash"}]}
+            if path == "/api/v1/folders/":
+                return [{"id": "foreign", "user_id": "another-owner", "name": "Чужая", "parent_id": None}]
+            self.assertEqual(path, "/api/chat/completions")
+            return {"status": True}
+
+        with patch.object(telescope, "call", fake_owui):
+            foreign = await self.client.post(self.root + "/chats", json={"text": "Привет", "folder_id": "foreign"})
+            unconfirmed = await self.client.post(self.root + "/chats", json={"text": "Привет", "model_id": "qwen-flash"})
+        self.assertEqual(foreign.status_code, 404)
+        self.assertEqual(unconfirmed.status_code, 502)
+        self.db.execute.assert_not_awaited()
 
     async def test_linked_chats_keep_the_original_folder_id(self):
         self.db.scalars.return_value = SimpleNamespace(all=lambda: ["chat-id"])
@@ -503,7 +623,8 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         })):
             response = await self.client.post(self.root + "/session", json={"password": "secret", "remember": True})
         self.assertEqual(response.status_code, 200)
-        sealed = self.device.telescope_session
+        self.assertIsNone(self.device.telescope_session)
+        sealed = self.account_row.remembered_session
         self.assertNotIn("private-token", sealed)
         self.assertNotIn("secret", secret_box.open_sealed(sealed))
         api._sessions.pop(self.access.key)
@@ -516,11 +637,12 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         api.restore_session(self.access, sealed)
         response = await self.client.delete(self.root + "/session")
         self.assertEqual(response.status_code, 204)
-        self.assertIsNone(self.device.telescope_session)
+        self.assertIsNone(self.account_row.remembered_session)
         self.assertNotIn(self.access.key, api._sessions)
 
     async def test_temporary_login_clears_remembered_token_and_has_no_four_hour_limit(self):
         self.device.telescope_session = "old-sealed-token"
+        self.account_row.remembered_session = "old-account-token"
         deadline = time.time() + 86400
         with patch.object(telescope, "call", AsyncMock(return_value={
             "email": "person@example.test", "id": "owui-owner", "token": "private-token", "expires_at": deadline,
@@ -528,18 +650,62 @@ class TelescopeTest(IsolatedAsyncioTestCase):
             response = await self.client.post(self.root + "/session", json={"password": "secret", "remember": False})
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(self.device.telescope_session)
+        self.assertIsNone(self.account_row.remembered_session)
         self.assertEqual(api.session_for(self.access).expires_at, deadline)
 
-    async def test_remembered_session_does_not_cross_device_or_upstream_expiry(self):
-        payload = {"scope": ["star", "user", "device", "person@example.test", "https://owui.example.test"],
-                   "user_id": "owui-owner", "token": "private-token", "expires_at": time.time() + 86400}
+    async def test_remembered_session_follows_the_account_but_not_other_people_or_upstream_expiry(self):
+        payload = {"scope": ["star", "user", "account", "person@example.test", "https://owui.example.test"],
+                   "user_id": "owui-owner", "token": "private-token", "expires_at": time.time() + 86400,
+                   "signed_in_at": time.time()}
         api._sessions.pop(self.access.key)
-        other = api.Access("star", "user", "another-device", self.access.account)
-        api.restore_session(other, secret_box.seal(json.dumps(payload)))
-        self.assertNotIn(other.key, api._sessions)
+        phone = api.Access("star", "user", "phone", self.access.account)
+        self.addCleanup(api._sessions.pop, phone.key, None)
+        self.assertIsNotNone(api.restore_session(phone, secret_box.seal(json.dumps(payload))))
+        self.assertEqual(api.session_for(phone).token, "private-token")
+        stranger = api.Access("star", "someone-else", "phone", self.access.account)
+        self.assertIsNone(api.restore_session(stranger, secret_box.seal(json.dumps(payload))))
+        self.assertNotIn(stranger.key, api._sessions)
         payload["expires_at"] = time.time() - 1
-        api.restore_session(self.access, secret_box.seal(json.dumps(payload)))
+        self.assertIsNone(api.restore_session(self.access, secret_box.seal(json.dumps(payload))))
         self.assertNotIn(self.access.key, api._sessions)
+
+    async def test_ending_other_quazar_sessions_ends_the_remembered_owui_login(self):
+        api._sessions.pop(self.access.key)
+        self.assertIsNone(api.restore_session(self.access, self.sealed(signed_in_at=time.time() - 60), time.time()))
+        self.assertIsNone(api.restore_session(self.access, self.sealed(), time.time()))
+        self.assertIsNotNone(api.restore_session(self.access, self.sealed(signed_in_at=time.time()), time.time() - 60))
+
+    async def test_device_bound_login_moves_to_the_account_once(self):
+        api._sessions.pop(self.access.key)
+        legacy = self.sealed(scope=["star", "user", "device", "person@example.test", "https://owui.example.test"],
+                             last_used=time.time() - 60)
+        self.device.telescope_session = legacy
+        # Старый вход другого устройства на этом устройстве не поднимается.
+        self.assertIsNone(api.restore_session(self.access, legacy))
+        self.assertIsNone(api.restore_session(api.Access("star", "user", "phone", self.access.account), legacy, legacy=True))
+        await api.restore_remembered(self.access, self.device, datetime.now(timezone.utc), self.db)
+        self.assertIsNone(self.device.telescope_session)
+        self.assertEqual(api.session_for(self.access).token, "private-token")
+        moved = json.loads(secret_box.open_sealed(self.account_row.remembered_session))
+        self.assertEqual(moved["scope"][2], "account")
+        phone = api.Access("star", "user", "phone", self.access.account)
+        self.addCleanup(api._sessions.pop, phone.key, None)
+        phone_device = SimpleNamespace(telescope_session=None)
+        await api.restore_remembered(phone, phone_device, None, self.db)
+        self.assertEqual(api.session_for(phone).token, "private-token")
+
+    async def test_sign_out_on_one_device_ends_the_login_on_all_devices(self):
+        phone = api.Access("star", "user", "phone", self.access.account)
+        api._sessions[phone.key] = telescope.Session("owui-owner", "test-token", time.time() + 60, True)
+        self.addCleanup(api._sessions.pop, phone.key, None)
+        self.account_row.remembered_session = self.sealed()
+        response = await self.client.delete(self.root + "/session")
+        self.assertEqual(response.status_code, 204)
+        self.assertNotIn(phone.key, api._sessions)
+        self.assertIsNone(self.account_row.remembered_session)
+        await api.restore_remembered(phone, SimpleNamespace(telescope_session=None), None, self.db)
+        with self.assertRaises(HTTPException):
+            api.session_for(phone)
 
     async def test_login_is_rate_limited_before_the_password_reaches_owui(self):
         self.rate_limit.side_effect = HTTPException(429, "Слишком много попыток. Повторите через минуту")
@@ -594,7 +760,7 @@ class TelescopeTest(IsolatedAsyncioTestCase):
 
     def sealed(self, **extra):
         return secret_box.seal(json.dumps({
-            "scope": ["star", "user", "device", "person@example.test", "https://owui.example.test"],
+            "scope": ["star", "user", "account", "person@example.test", "https://owui.example.test"],
             "user_id": "owui-owner", "token": "private-token", "expires_at": time.time() + 365 * 86400, **extra,
         }))
 
@@ -605,27 +771,27 @@ class TelescopeTest(IsolatedAsyncioTestCase):
 
         stale = time.time() - 2 * telescope.TOUCH_INTERVAL
         data = api.restore_session(self.access, self.sealed(last_used=stale))
-        await api.touch_remembered(self.access, self.device, data, self.db)
-        resealed = json.loads(secret_box.open_sealed(self.device.telescope_session))
+        await api.touch_remembered(self.access, self.account_row, data, self.db)
+        resealed = json.loads(secret_box.open_sealed(self.account_row.remembered_session))
         self.assertGreater(resealed["last_used"], stale + telescope.TOUCH_INTERVAL)
         self.assertEqual(resealed["token"], "private-token")
 
         # Свежий вход не переписываем на каждый запрос.
-        self.device.telescope_session = "unchanged"
+        self.account_row.remembered_session = "unchanged"
         data = api.restore_session(self.access, self.sealed(last_used=time.time() - 60))
-        await api.touch_remembered(self.access, self.device, data, self.db)
-        self.assertEqual(self.device.telescope_session, "unchanged")
+        await api.touch_remembered(self.access, self.account_row, data, self.db)
+        self.assertEqual(self.account_row.remembered_session, "unchanged")
 
     async def test_remembered_login_from_before_the_idle_limit_starts_counting_now(self):
         api._sessions.pop(self.access.key)
         data = api.restore_session(self.access, self.sealed())
         self.assertIsNotNone(data)
-        await api.touch_remembered(self.access, self.device, data, self.db)
-        resealed = json.loads(secret_box.open_sealed(self.device.telescope_session))
+        await api.touch_remembered(self.access, self.account_row, data, self.db)
+        resealed = json.loads(secret_box.open_sealed(self.account_row.remembered_session))
         self.assertAlmostEqual(resealed["last_used"], time.time(), delta=5)
 
     async def test_token_rejected_by_owui_forgets_the_login(self):
-        self.device.telescope_session = self.sealed(last_used=time.time())
+        self.account_row.remembered_session = self.sealed(last_used=time.time())
         self.db.execute.return_value = SimpleNamespace(scalar_one_or_none=lambda: "work")
         request = SimpleNamespace(state=SimpleNamespace(device_session_id="device"))
         user = SimpleNamespace(id="user")
@@ -635,7 +801,7 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         self.assertEqual(api.session_for(access).token, "private-token")
         with self.assertRaises(telescope.SessionRejected):
             await dependency.athrow(telescope.SessionRejected())
-        self.assertIsNone(self.device.telescope_session)
+        self.assertIsNone(self.account_row.remembered_session)
         self.assertNotIn(access.key, api._sessions)
 
     async def test_owui_401_with_a_token_asks_to_sign_in_again(self):

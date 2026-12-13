@@ -222,7 +222,16 @@ export interface AdminSession {
   notes: { at: string | null; text: string }[];
 }
 
+/** Фраза ожидания Телескопа: показывается, пока ИИ готовит ответ. */
+export type TelescopeWaitPhrase = { id: number; text: string };
+
 export const adminApi = {
+  telescopePhrases: () => http.get<TelescopeWaitPhrase[]>("/admin/telescope-phrases").then(r => r.data),
+  addTelescopePhrase: (text: string) =>
+    http.post<TelescopeWaitPhrase>("/admin/telescope-phrases", { text }).then(r => r.data),
+  editTelescopePhrase: (id: number, text: string) =>
+    http.put<TelescopeWaitPhrase>(`/admin/telescope-phrases/${id}`, { text }).then(r => r.data),
+  deleteTelescopePhrase: (id: number) => http.delete(`/admin/telescope-phrases/${id}`),
   settings: () => http.get<AdminServerSettings>("/admin/settings").then(r => r.data),
   setRecordingTracks: (enabled: boolean) =>
     http.put<RecordingTracksSettings>("/admin/settings/recording-tracks", { enabled }).then(r => r.data),

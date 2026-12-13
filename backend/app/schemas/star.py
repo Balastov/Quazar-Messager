@@ -482,6 +482,8 @@ class StarFileListItem(StarFileOut):
     message_id: str | None
     uploader: StarUserOut | None
     created_at: datetime
+    # Может ли смотрящий удалить файл (свой или с правом удалять чужие сообщения).
+    can_delete: bool = False
 
 
 class BotButton(BaseModel):

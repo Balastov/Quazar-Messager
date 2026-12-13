@@ -1,11 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { signInPenalty, telescopeApi, type TelescopeAnswer, type TelescopeChat, type TelescopeFolder, type TelescopeModel, type TelescopePage, type TelescopePenalty, type TelescopeSession, type TelescopeSummary } from "../../api/telescope";
 import { saveBytes } from "../../attachments/file";
-import FileCard from "../messages/FileCard";
+import { ArrowLeft, ChevronDown, Folder, LogOut, RefreshCw, Telescope as TelescopeIcon } from "lucide-react";
 import { apiError } from "./rules";
 import TelescopeComposer from "./TelescopeComposer";
+import TelescopeMessage from "./TelescopeMessage";
 import TelescopeQuestionCard from "./TelescopeQuestionCard";
 import TelescopeSidebar from "./TelescopeSidebar";
+import TelescopeWaitPhrase from "./TelescopeWaitPhrase";
+import { buildTelescopeFolders, folderOptions } from "./telescopeFolders";
 import s from "./Constellation.module.css";
 import t from "./TelescopeView.module.css";
 
@@ -25,17 +28,46 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
   const [listingPending, setListingPending] = useState(false);
   const [listingError, setListingError] = useState("");
   const [chat, setChat] = useState<TelescopeChat>();
+  /** Экран нового чата: папка, в которой OWUI создаст переписку (null — без папки). */
+  const [draft, setDraft] = useState<{ folderId: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Сообщение ушло, а Open WebUI ещё не подтвердил его: показываем его и ждём ответ. */
+  const [sending, setSending] = useState<string | null>(null);
+  /** Справочник фраз ожидания ответа («Чёрная дыра»). */
+  const [phrases, setPhrases] = useState<string[]>([]);
   const [sessionCheck, setSessionCheck] = useState(0);
   const [error, setError] = useState("");
   const action = useRef(false);
   const conversation = useRef<HTMLElement>(null);
   const generatingChatId = chat?.generating ? chat.id : undefined;
 
+  const messageCount = chat?.messages.length ?? 0;
+  const lastText = chat?.messages[messageCount - 1]?.text.length ?? 0;
+  const pinned = useRef(true);
+  useLayoutEffect(() => {
+    pinned.current = true;
+  }, [chat?.id]);
   useLayoutEffect(() => {
     const element = conversation.current;
-    if (element) element.scrollTop = element.scrollHeight;
+    // Новый ответ докручиваем, только если человек и так внизу — не отнимаем прокрутку при чтении.
+    if (element && pinned.current) element.scrollTop = element.scrollHeight;
+  }, [chat?.id, messageCount, lastText, sending]);
+  useEffect(() => {
+    const element = conversation.current;
+    if (!element) return;
+    const track = () => {
+      pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+    };
+    element.addEventListener("scroll", track, { passive: true });
+    return () => element.removeEventListener("scroll", track);
   }, [chat?.id]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    // Без фраз ожидание выглядит как раньше (точки), поэтому ошибку загрузки не показываем.
+    telescopeApi.phrases(starId, controller.signal).then(setPhrases).catch(() => {});
+    return () => controller.abort();
+  }, [starId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -123,6 +155,20 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
     };
   }, [starId, generatingChatId, busy]);
 
+  // OWUI придумывает название нового чата после ответа: обновляем его и в списке.
+  const chatTitle = chat?.title;
+  const chatKey = chat?.id;
+  useEffect(() => {
+    if (!chatKey || !chatTitle) return;
+    setListing((previous) => previous && previous.chats.some((item) => item.id === chatKey && item.title !== chatTitle)
+      ? { ...previous, chats: previous.chats.map((item) => item.id === chatKey ? { ...item, title: chatTitle } : item) }
+      : previous);
+  }, [chatKey, chatTitle]);
+
+  const folderChoices = useMemo(() => folderOptions(buildTelescopeFolders(folders, []).roots), [folders]);
+
+  const modelName = (id: string) => models.find((model) => model.id === id)?.name ?? id;
+
   const perform = async (operation: () => Promise<void>, fallback: string) => {
     if (action.current) return false;
     action.current = true;
@@ -165,6 +211,7 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
     void perform(async () => {
       if (!item.linked) await telescopeApi.link(starId, item.id);
       setChat(await telescopeApi.open(starId, item.id));
+      setDraft(null);
       if (browse) {
         setListing(undefined);
         setBrowse(false);
@@ -178,9 +225,47 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
     const parentId = chat?.parent_id;
     if (!chat || !parentId || !chat.can_send || !text || !models.some((model) => model.id === selectedModelId)) return false;
     return perform(async () => {
-      setChat(await telescopeApi.send(starId, chat.id, parentId, text, selectedModelId, receipts));
+      setSending(text);
+      try {
+        setChat(await telescopeApi.send(starId, chat.id, parentId, text, selectedModelId, receipts));
+      } finally {
+        setSending(null);
+      }
     }, "Не удалось подтвердить ответ. Обновите переписку перед повтором.");
   };
+
+  const startChat = (folderId: string | null) => {
+    setError("");
+    setChat(undefined);
+    setDraft({ folderId });
+  };
+
+  const create = async (text: string) => {
+    if (!models.some((model) => model.id === selectedModelId)) return false;
+    const folderId = draft?.folderId ?? null;
+    return perform(async () => {
+      setSending(text);
+      let created: TelescopeChat;
+      try {
+        created = await telescopeApi.create(starId, text, selectedModelId, folderId);
+      } finally {
+        setSending(null);
+      }
+      setChat(created);
+      setDraft(null);
+      // Новый чат сразу в списке; название OWUI пришлёт позже — подтянем при обновлении.
+      setListing((previous) => {
+        const item = { id: created.id, title: created.title, linked: true, folder_id: created.folder_id };
+        if (!previous) return { chats: [item], has_more: false };
+        return { ...previous, chats: [item, ...previous.chats.filter((chat) => chat.id !== created.id)] };
+      });
+    }, "Не удалось создать чат. Проверьте список чатов в OWUI перед повтором.");
+  };
+
+  const createFolder = (name: string) => perform(async () => {
+    const folder = await telescopeApi.createFolder(starId, name);
+    setFolders((previous) => [...previous.filter((item) => item.id !== folder.id), folder]);
+  }, "Не удалось создать папку в OWUI.");
 
   const answerQuestion = (answers: Record<string, TelescopeAnswer>) => {
     const prompt = chat?.question;
@@ -201,13 +286,17 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
   return (
     <section className={t.panel} aria-label="Телескоп">
       <header className={t.header}>
-        {onBack && <button className={s.secondary} type="button" onClick={onBack} aria-label="Назад">←</button>}
+        {onBack && <button className={t.iconButton} type="button" onClick={onBack} aria-label="Назад">
+          <ArrowLeft size={17} aria-hidden /></button>}
+        <span className={t.brandMark} aria-hidden><TelescopeIcon size={16} /></span>
         <h2>Телескоп</h2>
+        {session?.connected && <span className={t.connected} title="Вход в Open WebUI выполнен"><i aria-hidden />Open WebUI</span>}
         {session?.connected && (
-          <button type="button" className={s.secondary} disabled={busy} onClick={() => void perform(async () => {
+          <button type="button" className={t.ghostButton} disabled={busy} onClick={() => void perform(async () => {
             await telescopeApi.signOut(starId);
             setSession({ ...session, connected: false });
             setChat(undefined);
+            setDraft(null);
             setListing(undefined);
             setFolders([]);
             setModels([]);
@@ -215,7 +304,8 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
             setBrowse(false);
             setFolderId(null);
             setPage(1);
-          }, "Не удалось завершить сеанс Open WebUI.")}>Выйти из OWUI</button>
+          }, "Не удалось завершить сеанс Open WebUI.")} title="Выйти из Open WebUI"><LogOut size={15} aria-hidden />
+            <span>Выйти</span></button>
         )}
       </header>
       {error && <p className={s.error} role="alert">{error}</p>}
@@ -239,59 +329,97 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
              required maxLength={1024} disabled={busy} />
           <label className={t.rememberMe}>
             <input type="checkbox" name="remember" disabled={busy} />
-            Запомнить меня
+            Запомнить на всех моих устройствах
           </label>
-          <p className={s.hint}>Сохранить вход на этом устройстве. Он действует 20 дней с последнего использования Телескопа.</p>
+          <p className={s.hint}>Вход сохранится для вашего аккаунта Квазара, а не только для этого устройства: на телефоне пароль OWUI вводить не придётся. Действует 20 дней с последнего использования Телескопа. Кнопка «Выйти» завершает вход на всех устройствах.</p>
           <button className={s.primary} type="submit" disabled={busy}>Войти в OWUI</button>
         </form>
       )}
       {session?.connected && (
-        <div className={chat ? `${t.workspace} ${t.workspaceChat}` : t.workspace}>
+        <div className={chat || draft ? `${t.workspace} ${t.workspaceChat}` : t.workspace}>
           <TelescopeSidebar folders={folders} listing={listing}
             active={chat && { id: chat.id, title: chat.title, folder_id: chat.folder_id, linked: true }}
             browse={browse} folderId={folderId} busy={busy} loading={listingPending} error={listingError}
             onBrowse={changeBrowse} onChoose={choose} onMore={() => setPage((value) => value + 1)}
+            onNewChat={startChat} onNewFolder={createFolder} drafting={!chat && !browse}
             onFolder={(id) => {
               setListing(undefined);
               setFolderId(id);
               setPage(1);
             }} />
-          {chat ? <section ref={conversation} className={t.conversation} aria-label="Переписка">
-            <div className={t.actions}>
-              <button type="button" className={s.secondary} disabled={busy} onClick={() => {
+          {chat ? <section className={t.chatPane}>
+            <div className={t.chatBar}>
+              <button type="button" className={t.iconButton} disabled={busy} onClick={() => {
                 setChat(undefined);
                 setError("");
-              }}>К перепискам</button>
-              <button type="button" className={s.secondary} disabled={busy} onClick={() => void perform(async () => {
+              }} aria-label="К перепискам" title="К перепискам"><ArrowLeft size={17} aria-hidden /></button>
+              <h3 title={chat.title}>{chat.title}</h3>
+              <button type="button" className={t.iconButton} disabled={busy} onClick={() => void perform(async () => {
                 setChat(await telescopeApi.open(starId, chat.id));
-              }, "Не удалось обновить переписку.")}>Обновить</button>
+              }, "Не удалось обновить переписку.")} aria-label="Обновить" title="Обновить переписку">
+                <RefreshCw size={16} aria-hidden /></button>
             </div>
-            <h3>{chat.title}</h3>
-            {chat.messages.map((message) => (
-              <article key={message.id} className={t.message}>
-                <strong>{message.role === "user" ? "Вы" : `ИИ (${message.model || "модель не указана"})`}</strong>
-                {!!message.files?.length && <ul className={t.attachments}>
-                  {message.files.map((name, index) => <li key={index}>{name}</li>)}
-                </ul>}
-                <div>{message.text}</div>
-                {message.results?.map((result) => (
-                  <FileCard key={result.id} name={result.name} goneText="Документ недоступен"
-                    onDownload={async () => saveBytes(
-                      await telescopeApi.download(starId, chat.id, message.id, result.id), result.name,
+            <section ref={conversation} className={t.conversation} aria-label="Переписка">
+              <div className={t.column}>
+                {chat.messages.map((message, index) => (
+                  <TelescopeMessage key={message.id} message={message} modelName={modelName} phrases={phrases}
+                    generating={!!chat.generating && index === chat.messages.length - 1}
+                    onDownload={async (resultId, name) => saveBytes(
+                      await telescopeApi.download(starId, chat.id, message.id, resultId), name,
                     )} />
                 ))}
-              </article>
-            ))}
-            {chat.generation_failed && <p className={s.error} role="alert">Open WebUI не смог завершить ответ.</p>}
-            {chat.question && <TelescopeQuestionCard key={`${chat.question.message_id}:${chat.question.call_id}`}
-              prompt={chat.question} busy={busy} onAnswer={answerQuestion} />}
-            <TelescopeComposer key={chat.id} starId={starId} chatId={chat.id} models={models}
-              modelId={selectedModelId} onModelChange={setSelectedModelId}
-              modelsLoading={modelsLoading} modelsError={modelsError} onReloadModels={() => setModelsCheck((value) => value + 1)}
-              disabled={!chat.can_send} busy={busy} onSend={send}
-              disabledHint={chat.question ? "Чтобы продолжить переписку, ответьте в карточке выше."
-                : chat.generating ? "Модель готовит ответ…" : undefined} />
-          </section> : <div className={t.emptyChat}>Выберите чат в списке слева.</div>}
+                {sending !== null && <>
+                  <TelescopeMessage message={{ id: "sending", role: "user", text: sending }} modelName={modelName}
+                    phrases={phrases} generating={false} onDownload={async () => {}} />
+                  <TelescopeMessage message={{ id: "answer", role: "assistant", text: "", model: selectedModelId }}
+                    modelName={modelName} phrases={phrases} generating onDownload={async () => {}} />
+                </>}
+                {chat.generation_failed && <p className={s.error} role="alert">Open WebUI не смог завершить ответ.</p>}
+                {chat.question && <TelescopeQuestionCard key={`${chat.question.message_id}:${chat.question.call_id}`}
+                  prompt={chat.question} busy={busy} onAnswer={answerQuestion} />}
+              </div>
+            </section>
+            <div className={t.dock}>
+              <TelescopeComposer key={chat.id} starId={starId} chatId={chat.id} models={models}
+                modelId={selectedModelId} onModelChange={setSelectedModelId}
+                modelsLoading={modelsLoading} modelsError={modelsError} onReloadModels={() => setModelsCheck((value) => value + 1)}
+                disabled={!chat.can_send} busy={busy} onSend={send}
+                disabledHint={chat.question ? "Чтобы продолжить переписку, ответьте в карточке выше."
+                  : chat.generating ? "Модель готовит ответ…" : undefined} />
+            </div>
+          </section> : <section className={t.chatPane} aria-label="Новый чат">
+            <div className={t.chatBar}>
+              <button type="button" className={`${t.iconButton} ${t.mobileOnly}`} onClick={() => setDraft(null)}
+                aria-label="К перепискам" title="К перепискам"><ArrowLeft size={17} aria-hidden /></button>
+              <h3>Новый чат</h3>
+            </div>
+            <div className={t.newChatHero}>
+              <span className={t.emptyOrb} aria-hidden><TelescopeIcon size={26} /></span>
+              <h4>Чем помочь?</h4>
+              <p>Переписка сохранится в вашем Open WebUI, название он придумает сам.</p>
+              {folders.length > 0 && (
+                <label className={t.folderChip}>
+                  <Folder size={14} aria-hidden />
+                  <select value={draft?.folderId ?? ""} disabled={busy} aria-label="Папка нового чата"
+                    onChange={(event) => setDraft({ folderId: event.target.value || null })}>
+                    <option value="">Без папки</option>
+                    {folderChoices.map(({ folder, level }) => (
+                      <option key={folder.id} value={folder.id}>{"  ".repeat(level)}{folder.name}</option>
+                    ))}
+                  </select>
+                  <ChevronDown size={13} aria-hidden />
+                </label>
+              )}
+              <div className={t.heroComposer}>
+                <TelescopeComposer key="new" starId={starId} chatId="" models={models}
+                  modelId={selectedModelId} onModelChange={setSelectedModelId}
+                  modelsLoading={modelsLoading} modelsError={modelsError} onReloadModels={() => setModelsCheck((value) => value + 1)}
+                  disabled={false} busy={busy} onSend={create} allowFiles={false}
+                  placeholder="Спросите что-нибудь — так начнётся новый чат" />
+              </div>
+              {sending !== null && <TelescopeWaitPhrase phrases={phrases} />}
+            </div>
+          </section>}
         </div>
       )}
     </section>

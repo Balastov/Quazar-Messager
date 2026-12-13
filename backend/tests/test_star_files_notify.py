@@ -9,13 +9,14 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from pydantic import ValidationError
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from app.api import notify as notify_api
 from app.api import star_files as files_api
 from app.api import stars as api
 from app.core import notify, star_files
 from app.core.config import settings
+from app.models.star import StarAudit
 from app.models.user import User
 from app.schemas.star import EditStarMessage, SendStarMessage
 from tests.stars_base import StarsTestBase
@@ -67,9 +68,10 @@ class StarFilesNotifyTest(StarsTestBase):
             api.send_message, self.star.id, self.sat.id, SendStarMessage(text=text, **kwargs), user=user
         )
 
-    async def files(self, user="bob", q="", kind="all"):
+    async def files(self, user="bob", q="", kind="all", **kw):
         return await self.call(
-            files_api.list_files, self.star.id, user=user, q=q, channel_id=None, kind=kind, before=None, limit=50
+            files_api.list_files, self.star.id, user=user, q=q, channel_id=None, kind=kind, before=None,
+            **{"limit": 50, **kw},
         )
 
     def pushed_to(self) -> set[str]:
@@ -106,6 +108,73 @@ class StarFilesNotifyTest(StarsTestBase):
         self.assertTrue(path.is_file())
         await self.call(api.delete_message, self.star.id, self.sat.id, msg.id, user="alice")
         self.assertFalse(path.is_file())
+
+    async def test_files_sort_and_pages(self):
+        sent = []
+        for name, body, mime in (
+            ("b.pdf", b"%PDF" * 3, "application/pdf"),
+            ("a.png", b"\x89PNG" * 5, "image/png"),
+            ("c.txt", b"t", "text/plain"),
+        ):
+            up = await self.upload(body, name=name, content_type=mime)
+            await self.say(file_id=up.id)
+            sent.append(name)
+        names = lambda page: [f.name for f in page.files]  # noqa: E731
+        self.assertEqual(names(await self.files()), ["c.txt", "a.png", "b.pdf"])
+        self.assertEqual(names(await self.files(order="asc")), ["b.pdf", "a.png", "c.txt"])
+        self.assertEqual(names(await self.files(sort="size")), ["a.png", "b.pdf", "c.txt"])
+        self.assertEqual(names(await self.files(sort="size", order="asc")), ["c.txt", "b.pdf", "a.png"])
+        self.assertEqual(names(await self.files(sort="type", order="asc")), ["b.pdf", "a.png", "c.txt"])
+        self.assertEqual(names(await self.files(sort="type", order="desc")), ["c.txt", "a.png", "b.pdf"])
+        # Страницы: total — сколько всего под фильтром.
+        first = await self.files(limit=2)
+        second = await self.files(limit=2, offset=2)
+        self.assertEqual((names(first), names(second), first.total, second.total), (["c.txt", "a.png"], ["b.pdf"], 3, 3))
+        self.assertEqual((await self.files(kind="images")).total, 1)
+
+    async def test_delete_files_from_list(self):
+        mine = await self.upload(b"%PDF mine", name="мой.pdf", user="bob")
+        mine_msg = await self.say("подпись", file_id=mine.id, user="bob")
+        alices = await self.upload(b"%PDF alice", name="чужой.pdf")
+        await self.say(file_id=alices.id)
+
+        # Свой файл можно удалить, чужой — нет; это видно в списке.
+        listed = {f.name: f.can_delete for f in (await self.files(user="bob")).files}
+        self.assertEqual(listed, {"мой.pdf": True, "чужой.pdf": False})
+        self.assertTrue(all(f.can_delete for f in (await self.files(user="mod")).files))
+        await self.expect_error(403, files_api.delete_files, self.star.id, files_api.DeleteFilesIn(ids=[alices.id]), user="bob")
+        await self.expect_error(404, files_api.delete_files, self.star.id, files_api.DeleteFilesIn(ids=["nope"]), user="bob")
+
+        # Пачка: удаляются только те, на которые есть права, — вместе с сообщением.
+        out = await self.call(
+            files_api.delete_files, self.star.id, files_api.DeleteFilesIn(ids=[mine.id, alices.id]), user="bob"
+        )
+        self.assertEqual(out.deleted, [mine.id])
+        self.assertFalse(star_files.file_path(mine.id).is_file())
+        self.assertTrue(star_files.file_path(alices.id).is_file())
+        history = await self.call(api.list_messages, self.star.id, self.sat.id, user="alice", limit=50, before_id=None)
+        self.assertNotIn(mine_msg.id, [m.id for m in history])
+
+        # Модератор удаляет чужое — это попадает в журнал как удаление сообщения.
+        out = await self.call(files_api.delete_files, self.star.id, files_api.DeleteFilesIn(ids=[alices.id]), user="mod")
+        self.assertEqual((out.deleted, out.used_bytes), ([alices.id], 0))
+        self.assertEqual((await self.files()).files, [])
+        async with self.Session() as db:
+            audit = (await db.execute(select(StarAudit).where(StarAudit.action == "message_delete"))).scalars().all()
+        self.assertEqual([(a.actor_id, a.target_id, a.details["text"]) for a in audit],
+                         [(self.uid("mod"), self.uid("alice"), "📎 чужой.pdf")])
+
+    async def test_delete_root_and_reply_files_together(self):
+        root_file = await self.upload(b"%PDF root", name="корень.pdf")
+        root = await self.say(file_id=root_file.id)
+        reply_file = await self.upload(b"%PDF reply", name="ответ.pdf")
+        await self.say(file_id=reply_file.id, thread_id=root.id)
+        out = await self.call(
+            files_api.delete_files, self.star.id, files_api.DeleteFilesIn(ids=[root_file.id, reply_file.id]), user="alice"
+        )
+        self.assertEqual(sorted(out.deleted), sorted([root_file.id, reply_file.id]))
+        self.assertFalse(star_files.file_path(reply_file.id).is_file())
+        self.assertEqual((await self.files()).files, [])
 
     async def test_video_meta_and_thumb(self):
         jpeg = b"\xff\xd8\xff\xe0" + b"frame" * 10

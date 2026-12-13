@@ -67,6 +67,8 @@ export type WsEvent =
   | { type: "message_read"; chat_id: string; message_id: string }
   /** Только этому получателю (включая его другие устройства). */
   | { type: "message_read_ack"; message_ids: string[] }
+  /** Я прочитал чат до этого момента (на любом своём устройстве). */
+  | { type: "chat_read"; chat_id: string; read_up_to: string }
   | { type: "key_changed"; user_id: string; public_key: string; updated_at: string }
   | { type: "key_archive" }
   /** Моё другое устройство уже вошло, но просит ключ переписки. */

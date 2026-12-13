@@ -3,7 +3,8 @@ import { http } from "./client";
 
 export type TelescopeSession = { connected: boolean; model: string };
 export type TelescopeModel = { id: string; name: string; owned_by?: string };
-export type TelescopeFolder = { id: string; name: string; parent_id?: string | null };
+/** linked — папку создали в Телескопе: её видно, даже пока в ней нет подключённых чатов. */
+export type TelescopeFolder = { id: string; name: string; parent_id?: string | null; linked?: boolean };
 export type TelescopeSummary = { id: string; title: string; linked: boolean; folder_id?: string | null };
 export type TelescopePage = { chats: TelescopeSummary[]; has_more: boolean };
 export type TelescopeFileStatus = "processing" | "ready" | "failed";
@@ -64,6 +65,9 @@ export const telescopeApi = {
     http.get<TelescopePage>(`${root(starId)}/chats`, {
       params: { page, browse, folder_id: browse ? folderId : undefined }, signal,
     }).then(({ data }) => data),
+  /** Фразы, которые сменяют друг друга, пока ИИ готовит ответ (справочник «Чёрной дыры»). */
+  phrases: (starId: string, signal?: AbortSignal) =>
+    http.get<string[]>(`${root(starId)}/phrases`, { signal }).then(({ data }) => data),
   folders: (starId: string, signal?: AbortSignal) =>
     http.get<TelescopeFolder[]>(`${root(starId)}/folders`, { signal }).then(({ data }) => data),
   models: (starId: string, signal?: AbortSignal) =>
@@ -90,6 +94,13 @@ export const telescopeApi = {
     http.post<TelescopeChat>(`${chat(starId, chatId)}/messages`, {
       parent_id: parentId, text, model_id: modelId, attachments,
     })
+      .then(({ data }) => data),
+  /** Новый чат: OWUI создаёт переписку по первому сообщению и сам придумывает название. */
+  create: (starId: string, text: string, modelId: string | undefined, folderId: string | null) =>
+    http.post<TelescopeChat>(`${root(starId)}/chats`, { text, model_id: modelId, folder_id: folderId ?? undefined })
+      .then(({ data }) => data),
+  createFolder: (starId: string, name: string, parentId: string | null = null) =>
+    http.post<TelescopeFolder>(`${root(starId)}/folders`, { name, parent_id: parentId ?? undefined })
       .then(({ data }) => data),
   answer: (starId: string, chatId: string, prompt: TelescopePrompt, answers: Record<string, TelescopeAnswer>) =>
     http.post<TelescopeChat>(`${chat(starId, chatId)}/questions/answer`, {

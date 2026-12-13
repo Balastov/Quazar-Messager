@@ -147,7 +147,124 @@ it("scrolls an opened chat to its newest message and focuses the composer", asyn
     await act(async () => { await Promise.resolve(); });
     expect(conversation.scrollTop).toBe(1200);
     expect(document.activeElement).toBe(host.querySelector("#telescope-message"));
-    expect(host.textContent).toContain(`ИИ (${models[0].id})`);
+    // Ответ подписан названием модели из OWUI, а не её id.
+    expect(host.querySelector(`[aria-label="Ответ ИИ (${models[0].name})"]`)).not.toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("sends on Enter and keeps Shift+Enter for a new line", async () => {
+  const onSend = vi.fn(async () => true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(TelescopeComposer, {
+      starId: "star", chatId: "chat", models, modelId: models[0].id, onModelChange: vi.fn(),
+      disabled: false, busy: false, onSend,
+    })));
+    const textarea = host.querySelector<HTMLTextAreaElement>("#telescope-message")!;
+    const textSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    await act(async () => {
+      textSetter.call(textarea, "Первая строка");
+      Simulate.change(textarea);
+    });
+    await act(async () => Simulate.keyDown(textarea, { key: "Enter", shiftKey: true }));
+    expect(onSend).not.toHaveBeenCalled();
+    await act(async () => Simulate.keyDown(textarea, { key: "Enter" }));
+    expect(onSend).toHaveBeenCalledWith("Первая строка", []);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("renders the answer markdown: tables, code and links", async () => {
+  vi.spyOn(telescopeApi, "session").mockResolvedValue({ connected: true, model: models[0].name });
+  vi.spyOn(telescopeApi, "folders").mockResolvedValue([]);
+  vi.spyOn(telescopeApi, "models").mockResolvedValue(models);
+  vi.spyOn(telescopeApi, "list").mockResolvedValue({ chats: [{ id: "chat", title: "Чат", linked: true }], has_more: false });
+  vi.spyOn(telescopeApi, "open").mockResolvedValue({
+    id: "chat", title: "Чат", parent_id: "a", can_send: true,
+    messages: [
+      { id: "q", role: "user", text: "Как?" },
+      { id: "a", role: "assistant", model: models[0].id, text: [
+        "### План", "", "| Шаг | Время |", "|---|---:|", "| Дамп | 2 мин |", "",
+        "```bash", "docker compose up -d", "```", "", "См. [документацию](https://example.com/docs).",
+      ].join("\n") },
+    ],
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(TelescopeView, { starId: "star" })));
+    const chatButton = [...host.querySelectorAll("button")].find((button) => button.title.includes("Чат"));
+    await act(async () => chatButton!.click());
+    const answer = host.querySelector('[aria-label^="Ответ ИИ"]')!;
+    expect(answer.querySelector("h3, h4, h5")?.textContent).toBe("План");
+    expect([...answer.querySelectorAll("th")].map((cell) => cell.textContent)).toEqual(["Шаг", "Время"]);
+    expect(answer.querySelector("td + td")?.getAttribute("style")).toContain("right");
+    expect(answer.querySelector("pre")?.textContent).toBe("docker compose up -d");
+    const link = answer.querySelector<HTMLAnchorElement>("a[href='https://example.com/docs']");
+    expect(link?.textContent).toBe("документацию");
+    expect(link?.rel).toContain("noopener");
+    expect(answer.textContent).not.toContain("|---|");
+    expect(host.querySelector('[aria-label="Копировать ответ"]')).not.toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("starts a new chat in a folder and creates folders in OWUI", async () => {
+  vi.spyOn(telescopeApi, "session").mockResolvedValue({ connected: true, model: models[0].name });
+  vi.spyOn(telescopeApi, "folders").mockResolvedValue([{ id: "project", name: "Проект", linked: true }]);
+  vi.spyOn(telescopeApi, "models").mockResolvedValue(models);
+  vi.spyOn(telescopeApi, "list").mockResolvedValue({ chats: [], has_more: false });
+  const createFolder = vi.spyOn(telescopeApi, "createFolder").mockResolvedValue({ id: "reports", name: "Отчёты", linked: true });
+  const create = vi.spyOn(telescopeApi, "create").mockResolvedValue({
+    id: "fresh", title: "New Chat", folder_id: "project", parent_id: "a", can_send: false, generating: true,
+    messages: [{ id: "q", role: "user", text: "Составь план" }, { id: "a", role: "assistant", model: models[0].id, text: "" }],
+  });
+  vi.spyOn(telescopeApi, "open").mockResolvedValue({
+    id: "fresh", title: "План релиза", folder_id: "project", parent_id: "a", can_send: true,
+    messages: [{ id: "q", role: "user", text: "Составь план" }, { id: "a", role: "assistant", model: models[0].id, text: "Готово" }],
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(TelescopeView, { starId: "star" })));
+    // Пустая папка, созданная в Телескопе, видна сразу.
+    expect(host.textContent).toContain("Проект");
+
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Новая папка"]')!.click());
+    const name = host.querySelector<HTMLInputElement>('[aria-label="Название новой папки"]')!;
+    const inputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      inputSetter.call(name, " Отчёты ");
+      Simulate.change(name);
+    });
+    await act(async () => Simulate.submit(name.form!));
+    expect(createFolder).toHaveBeenCalledWith("star", "Отчёты");
+    expect(host.textContent).toContain("Отчёты");
+
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Новый чат в папке «Проект»"]')!.click());
+    expect(host.querySelector<HTMLSelectElement>('[aria-label="Папка нового чата"]')!.value).toBe("project");
+    expect(host.querySelector('[aria-label="Прикрепить файлы"]')).toBeNull();
+    const textarea = host.querySelector<HTMLTextAreaElement>("#telescope-message")!;
+    const textSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    await act(async () => {
+      textSetter.call(textarea, "Составь план");
+      Simulate.change(textarea);
+    });
+    await act(async () => Simulate.keyDown(textarea, { key: "Enter" }));
+    expect(create).toHaveBeenCalledWith("star", "Составь план", models[0].id, "project");
+    expect(host.querySelector('[aria-label="Переписка"]')).not.toBeNull();
+    expect(host.textContent).toContain("отвечает");
   } finally {
     await act(async () => root.unmount());
     host.remove();

@@ -47,7 +47,7 @@ function CodeBlock({ lang, text }: { lang: string; text: string }) {
         {lang && <span className={f.lang}>{lang}</span>}
         <button
           type="button"
-          className={f.copy}
+          className={copied ? `${f.copy} ${f.copied}` : f.copy}
           onClick={copy}
           // Клик по кнопке не открывает меню сообщения.
           onContextMenu={(e) => e.stopPropagation()}
@@ -128,6 +128,33 @@ function Blocks({ blocks, leaf, k, onToggle }: { blocks: Block[]; leaf: RenderLe
           );
         }
         if (b.t === "rule") return <hr key={key} className={f.rule} />;
+        if (b.t === "table")
+          return (
+            <div key={key} className={f.tableWrap}>
+              <table className={f.table}>
+                <thead>
+                  <tr>
+                    {b.head.map((cell, c) => (
+                      <th key={c} style={b.align[c] ? { textAlign: b.align[c]! } : undefined}>
+                        <InlineParts parts={cell} leaf={leaf} k={`${key}.h${c}`} />
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {b.rows.map((row, r) => (
+                    <tr key={r}>
+                      {row.map((cell, c) => (
+                        <td key={c} style={b.align[c] ? { textAlign: b.align[c]! } : undefined}>
+                          <InlineParts parts={cell} leaf={leaf} k={`${key}.${r}.${c}`} />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
         return <List key={key} ordered={b.ordered} items={b.items} leaf={leaf} k={key} onToggle={onToggle} />;
       })}
     </>
@@ -143,6 +170,7 @@ export default function FormattedText({
   leaf = plainLeaf,
   headings = false,
   tasks = false,
+  tables = false,
   onToggleTask,
 }: {
   text: string;
@@ -151,11 +179,13 @@ export default function FormattedText({
   headings?: boolean;
   /** Чек-листы «- [ ]» / «- [x]» — для повестки встречи. */
   tasks?: boolean;
+  /** Таблицы и заголовки до «######» — для ответов ИИ в Телескопе (вместе с headings). */
+  tables?: boolean;
   onToggleTask?: ToggleTask;
 }) {
   const blocks = useMemo(
-    () => (headings || tasks || hasMarkup(text) ? parseBlocks(text, { headings, tasks }) : null),
-    [text, headings, tasks]
+    () => (headings || tasks || tables || hasMarkup(text) ? parseBlocks(text, { headings, tasks, tables }) : null),
+    [text, headings, tasks, tables]
   );
   if (!blocks) return <div className={f.p}>{leaf(text, "t")}</div>;
   return (

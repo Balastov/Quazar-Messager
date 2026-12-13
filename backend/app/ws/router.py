@@ -260,5 +260,8 @@ async def _handle_status(data: dict, user_id: str):
         )
     for sender_id, event in receipt_events:
         await manager.send_to_user(sender_id, event)
+    # Прочитал на одном устройстве — остальные мои устройства снимают «непрочитано».
+    for chat_id, ts in read_up_to.items():
+        await manager.send_to_user(user_id, {"type": "chat_read", "chat_id": chat_id, "read_up_to": ts.isoformat()})
     if acknowledged:
         await manager.send_to_user(user_id, {"type": "message_read_ack", "message_ids": acknowledged})

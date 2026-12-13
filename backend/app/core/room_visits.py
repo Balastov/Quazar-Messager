@@ -55,8 +55,8 @@ DUPLICATE = "DUPLICATE_IDENTITY"
 # Открытый визит, которого нет в реестре дольше этого, — выход потерялся.
 LOST_AFTER_SEC = 120
 SWEEP_EVERY_SEC = 60
-_last_sweep = 0.0
-_last_cleanup = 0.0
+_last_sweep = float("-inf")
+_last_cleanup = float("-inf")
 
 
 def now() -> datetime:
@@ -167,5 +167,5 @@ async def sweep(db: AsyncSession) -> int:
 
 def reset_for_tests() -> None:
     global _last_sweep, _last_cleanup
-    _last_sweep = 0.0
-    _last_cleanup = 0.0
+    _last_sweep = float("-inf")
+    _last_cleanup = float("-inf")

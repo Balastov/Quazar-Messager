@@ -89,7 +89,7 @@ LABELS = {"login": LOGIN_METHODS, "rejected": REJECT_REASONS, "logout": LOGOUT_R
 # Повторы одного и того же отказа (параллельные запросы при запуске, переподключения) — не чаще раза в 10 минут.
 DEDUPE_SEC = 600
 _recent: dict[tuple, float] = {}
-_last_cleanup = 0.0
+_last_cleanup = float("-inf")  # -inf: первая чистка сразу, даже если машина загружена меньше часа назад
 
 # Начало пометки у входа, когда прежний вход на похожем устройстве ещё действовал (по ней считает сводка).
 LOST_ON_DEVICE = "На похожем устройстве"
@@ -221,4 +221,4 @@ async def cleanup(db: AsyncSession) -> int:
 def reset_for_tests() -> None:
     global _last_cleanup
     _recent.clear()
-    _last_cleanup = 0.0
+    _last_cleanup = float("-inf")

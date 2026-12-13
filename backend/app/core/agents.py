@@ -55,7 +55,7 @@ acting_agent: ContextVar[str | None] = ContextVar("acting_agent", default=None)
 EXCHANGE_TRIES = 10
 EXCHANGE_WINDOW = 600
 _failures: dict[str, list[float]] = {}
-_last_cleanup = 0.0
+_last_cleanup = float("-inf")
 
 
 def now() -> datetime:
@@ -243,4 +243,4 @@ async def cleanup(db: AsyncSession) -> int:
 def reset_for_tests() -> None:
     global _last_cleanup
     _failures.clear()
-    _last_cleanup = 0.0
+    _last_cleanup = float("-inf")

@@ -9,9 +9,17 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
+  # Прод выкатывается только после зелёных тестов бэкенда и сайта (tests.yml).
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   deploy:
     name: Deploy to quazar-msg.ru
+    needs: [tests]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

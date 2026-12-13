@@ -105,6 +105,20 @@ class TelescopeAccountsTest(unittest.IsolatedAsyncioTestCase):
         self.accounts.pop(0)
         self.assertIsNone(await self.account(self.alice))
 
+    async def test_star_detail_shows_telescope_only_to_the_bound_user(self):
+        from app.api import stars as stars_api
+        from app.models.star import StarMember
+
+        async with self.Session() as db:
+            db.add_all([StarMember(star_id=self.star.id, user_id=self.alice.id, role="owner"),
+                        StarMember(star_id=self.star.id, user_id=self.bob.id, role="member")])
+            await db.commit()
+        async with self.Session() as db:
+            star = await db.get(Star, self.star.id)
+            for user, expected in ((self.alice, True), (self.bob, False)):
+                me = await db.get(StarMember, (self.star.id, user.id))
+                self.assertIs((await stars_api._detail(db, star, me)).telescope_enabled, expected)
+
     async def test_other_stars_and_gaming_stars_have_no_telescope(self):
         async with self.Session() as db:
             self.assertIsNone(await telescope.account_for(db, "another-star", "work", self.alice.id))

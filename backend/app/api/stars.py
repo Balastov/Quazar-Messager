@@ -470,12 +470,7 @@ async def _detail(db: AsyncSession, star: Star, me: StarMember) -> StarDetailOut
     return StarDetailOut(
         **_summary(star, me.role, len(members) if not visitor else 0).model_dump(),
         stargazer_enabled=await stargazer.available(db, star, me),
-        telescope_enabled=bool(
-            telescope.account_for(
-                star.id, star.kind,
-                next((member.user.username for member in members if member.user.id == me.user_id), ""),
-            )
-        ),
+        telescope_enabled=not visitor and bool(await telescope.account_for(db, star.id, star.kind, me.user_id)),
         my_permissions=rules.effective_permissions(me.role, star.role_permissions),
         role_permissions=rules.normalize_role_permissions(star.role_permissions),
         channels=channels,

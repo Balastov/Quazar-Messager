@@ -164,6 +164,7 @@ class Session:
     expires_at: float
     remembered: bool = False
     last_used: float = field(default_factory=time.time)
+    signed_in_at: float = field(default_factory=time.time)
 
     def deadline(self) -> float:
         return min(self.expires_at, self.last_used + IDLE_TTL)

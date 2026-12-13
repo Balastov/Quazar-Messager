@@ -306,9 +306,9 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
              required maxLength={1024} disabled={busy} />
           <label className={t.rememberMe}>
             <input type="checkbox" name="remember" disabled={busy} />
-            Запомнить меня
+            Запомнить на всех моих устройствах
           </label>
-          <p className={s.hint}>Сохранить вход на этом устройстве. Он действует 20 дней с последнего использования Телескопа.</p>
+          <p className={s.hint}>Вход сохранится для вашего аккаунта Квазара, а не только для этого устройства: на телефоне пароль OWUI вводить не придётся. Действует 20 дней с последнего использования Телескопа. Кнопка «Выйти» завершает вход на всех устройствах.</p>
           <button className={s.primary} type="submit" disabled={busy}>Войти в OWUI</button>
         </form>
       )}

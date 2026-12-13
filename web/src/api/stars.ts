@@ -178,13 +178,19 @@ export interface StarFileItem extends StarFile {
   message_id: string | null;
   uploader: StarUser | null;
   created_at: string;
+  /** Можно удалить: свой файл или есть право удалять чужие сообщения. */
+  can_delete?: boolean;
 }
 
 export interface StarFilesPage {
   files: StarFileItem[];
   used_bytes: number;
   quota_bytes: number;
+  /** Сколько всего файлов подходит под фильтр — для страниц. */
+  total?: number;
 }
+
+export type StarFilesSort = "date" | "size" | "type";
 
 /** Входящий вебхук (интеграция) Спутника. */
 export interface StarWebhook {
@@ -1048,8 +1054,22 @@ export const starsApi = {
       .then((r) => r.data),
   files: (
     starId: string,
-    params: { q?: string; channel_id?: string; kind?: "all" | "images" | "docs"; before?: string } = {}
+    params: {
+      q?: string;
+      channel_id?: string;
+      kind?: "all" | "images" | "docs";
+      before?: string;
+      sort?: StarFilesSort;
+      order?: "asc" | "desc";
+      offset?: number;
+      limit?: number;
+    } = {}
   ) => http.get<StarFilesPage>(`${base(starId)}/files`, { params }).then((r) => r.data),
+  /** Удалить файлы из раздела «Файлы» вместе с сообщениями, в которых их отправили. */
+  deleteFiles: (starId: string, ids: string[]) =>
+    http
+      .post<{ deleted: string[]; used_bytes: number }>(`${base(starId)}/files/delete`, { ids })
+      .then((r) => r.data),
   /** Ссылка на час — для <video>/<audio> с перемоткой и скачивания прямо на диск (без загрузки в память). */
   fileLink: (starId: string, fileId: string) =>
     http.get<{ url: string; expires_at: number }>(`${base(starId)}/files/${fileId}/link`)

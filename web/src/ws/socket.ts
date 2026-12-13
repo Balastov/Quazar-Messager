@@ -3,6 +3,11 @@ import { publicOrigin } from "../platform/desktop";
 import { clientName } from "../platform/clientName";
 
 type Handler = (event: WsEvent) => void;
+
+/** Как часто проверяем, жив ли сокет. Свёрнутая вкладка может тикать реже — это не страшно. */
+const KEEPALIVE_MS = 25_000;
+/** Столько ждём ответа на ping; молчит — соединение «зависло» (сон ноутбука, смена сети). */
+const PONG_WAIT_MS = 10_000;
 type StatusHandler = (open: boolean) => void;
 
 export type Activity = "active" | "idle";
@@ -23,22 +28,69 @@ class SocketManager {
   private fastReconnect = false;
   /** Работают ли с этим устройством (для «в сети» / «отошёл»). */
   private activity: Activity = "active";
+  private keepaliveTimer: ReturnType<typeof setInterval> | null = null;
+  /** Сколько кадров пришло от сервера; ping ждёт, что их станет больше. */
+  private frames = 0;
+  /** Ещё не отвеченный ping: когда ушёл и сколько кадров было к тому моменту. */
+  private pingSentAt: number | null = null;
+  private framesAtPing = 0;
 
   constructor() {
     if (typeof window !== "undefined") {
       window.addEventListener("online", () => this.reconnectNow());
     }
+    if (typeof document !== "undefined") {
+      // Вернулись к окну (после сна, из фона) — сразу проверяем, что сокет живой.
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") this.probe();
+      });
+    }
+  }
+
+  /**
+   * Сокет без трафика может «зависнуть»: браузер считает его открытым, а сервер уже забыл.
+   * Тогда новые сообщения и отметки о прочтении молча теряются, пока окно не перезагрузят.
+   */
+  private keepalive() {
+    if (!this.isOpen()) return;
+    const now = Date.now();
+    if (this.pingSentAt !== null && this.frames === this.framesAtPing) {
+      if (now - this.pingSentAt >= PONG_WAIT_MS) this.reconnectNow();
+      return;
+    }
+    this.ping(now);
+  }
+
+  /** Проверить связь прямо сейчас: ответ не пришёл за PONG_WAIT_MS — переподключиться. */
+  probe() {
+    if (!this.ws || !this.isOpen()) return;
+    const ws = this.ws;
+    const before = this.frames;
+    this.ping(Date.now());
+    setTimeout(() => {
+      if (this.ws === ws && this.isOpen() && this.frames === before) this.reconnectNow();
+    }, PONG_WAIT_MS);
+  }
+
+  private ping(now: number) {
+    this.pingSentAt = now;
+    this.framesAtPing = this.frames;
+    this.send({ type: "ping" });
   }
 
   connect(token: string) {
     this.disconnect();
     this.token = token;
     this._open();
+    this.keepaliveTimer = setInterval(() => this.keepalive(), KEEPALIVE_MS);
   }
 
   disconnect() {
     this.token = null;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    if (this.keepaliveTimer) clearInterval(this.keepaliveTimer);
+    this.keepaliveTimer = null;
+    this.pingSentAt = null;
     this.ws?.close();
     this.ws = null;
   }
@@ -115,13 +167,16 @@ class SocketManager {
     if (!this.token) return;
     const ws = new WebSocket(wsUrl(this.token, this.activity));
     this.ws = ws;
+    this.pingSentAt = null;
 
     ws.onopen = () => {
-      if (this.ws === ws) this.statusHandlers.forEach((h) => h(true));
+      if (this.ws !== ws) return;
+      this.statusHandlers.forEach((h) => h(true));
     };
 
     ws.onmessage = (e) => {
       if (this.ws !== ws) return;
+      this.frames++;
       try {
         const data = JSON.parse(e.data) as WsEvent;
         this.handlers.forEach((h) => h(data));

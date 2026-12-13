@@ -23,13 +23,19 @@ export type Block =
   | { t: "list"; ordered: boolean; items: ListItem[] }
   // Только в заметках Спутника (parseBlocks(text, { headings: true })): «# Заголовок» и «---».
   | { t: "heading"; level: 1 | 2 | 3; children: Inline[] }
-  | { t: "rule" };
+  | { t: "rule" }
+  // Только в ответах ИИ (Телескоп, parseBlocks(text, { tables: true })): таблицы GFM.
+  | { t: "table"; align: TableAlign[]; head: Inline[][]; rows: Inline[][][] };
+
+export type TableAlign = "left" | "center" | "right" | null;
 
 export interface BlockOptions {
   /** «# », «## », «### » — заголовки, «---» — черта. В сообщениях выключено: «# 1» в чате — не заголовок. */
   headings?: boolean;
   /** «- [ ] пункт» / «- [x] пункт» — чек-лист (повестка встречи). В сообщениях выключено. */
   tasks?: boolean;
+  /** «| a | b |» + «|---|---|» — таблица; «####»…«######» — заголовок третьего уровня. Для ответов ИИ. */
+  tables?: boolean;
   /** Номер первой строки text в исходном тексте (для цитат внутри: отметка пункта ищет строку). */
   offset?: number;
 }
@@ -38,6 +44,9 @@ const TASK_RE = /^\[([ xX])\](?: +(.*))?$/;
 
 // Закрывающие «#» — только через пробел: «# Язык C#» остаётся как есть.
 const HEADING_RE = /^(#{1,3}) +(.+?)(?: +#+)? *$/;
+// Ответы ИИ пишут и «####»: там глубже третьего уровня не различаем.
+const DEEP_HEADING_RE = /^(#{1,6}) +(.+?)(?: +#+)? *$/;
+const TABLE_SEP_RE = /^ *\|? *:?-{1,}:? *(?:\| *:?-{1,}:? *)*\|? *$/;
 const RULE_RE = /^ *(?:-{3,}|\*{3,}|_{3,}) *$/;
 
 export interface ListItem {
@@ -217,6 +226,49 @@ function listLine(line: string): { ordered: boolean; n: number; depth: number; t
   return null;
 }
 
+/** Ячейки строки таблицы «| a | b |»; «\\|» внутри ячейки — сама черта. null — не строка таблицы. */
+function tableCells(line: string): string[] | null {
+  const trimmed = line.trim();
+  if (!trimmed.includes("|")) return null;
+  let body = trimmed.startsWith("|") ? trimmed.slice(1) : trimmed;
+  if (body.endsWith("|") && !body.endsWith("\\|")) body = body.slice(0, -1);
+  const cells: string[] = [];
+  let cell = "";
+  for (let k = 0; k < body.length; k++) {
+    if (body[k] === "\\" && body[k + 1] === "|") {
+      cell += "|";
+      k++;
+    } else if (body[k] === "|") {
+      cells.push(cell.trim());
+      cell = "";
+    } else {
+      cell += body[k];
+    }
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+/** Таблица GFM с заголовком в строке at и разделителем «|---|» под ним. */
+function tableAt(lines: string[], at: number): { block: Block; end: number } | null {
+  if (!TABLE_SEP_RE.test(lines[at + 1]) || !lines[at + 1].includes("-")) return null;
+  const head = tableCells(lines[at]);
+  const sep = tableCells(lines[at + 1]);
+  if (!head || !sep || head.length !== sep.length || (head.length < 2 && !lines[at].trim().startsWith("|"))) return null;
+  const align: TableAlign[] = sep.map((c) =>
+    c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : c.startsWith(":") ? "left" : null
+  );
+  const rows: Inline[][][] = [];
+  let end = at + 2;
+  for (; end < lines.length; end++) {
+    const cells = lines[end].trim() ? tableCells(lines[end]) : null;
+    if (!cells) break;
+    // Лишние ячейки отбрасываем, недостающие — пустые, как в GFM.
+    rows.push(head.map((_, c) => parseInline(cells[c] ?? "")));
+  }
+  return { block: { t: "table", align, head: head.map((c) => parseInline(c)), rows }, end };
+}
+
 /** Абзац: строки через «\n», пустые строки по краям убраны (отступ дают сами блоки). */
 function paragraph(lines: string[]): Block | null {
   let a = 0;
@@ -289,11 +341,21 @@ export function parseBlocks(text: string, options: BlockOptions = {}): Block[] {
       continue;
     }
 
+    if (options.tables && i + 1 < lines.length) {
+      const table = tableAt(lines, i);
+      if (table) {
+        endPara();
+        blocks.push(table.block);
+        i = table.end;
+        continue;
+      }
+    }
+
     if (options.headings) {
-      const h = HEADING_RE.exec(line);
+      const h = (options.tables ? DEEP_HEADING_RE : HEADING_RE).exec(line);
       if (h) {
         endPara();
-        blocks.push({ t: "heading", level: h[1].length as 1 | 2 | 3, children: parseInline(h[2]) });
+        blocks.push({ t: "heading", level: Math.min(h[1].length, 3) as 1 | 2 | 3, children: parseInline(h[2]) });
         i++;
         continue;
       }
@@ -347,6 +409,7 @@ function blocksPlain(blocks: Block[]): string[] {
     else if (b.t === "quote") out.push(...blocksPlain(b.children));
     else if (b.t === "heading") out.push(inlinePlain(b.children));
     else if (b.t === "list") for (const item of b.items) out.push(inlinePlain(item.children));
+    else if (b.t === "table") for (const row of [b.head, ...b.rows]) out.push(row.map(inlinePlain).join(" | "));
   }
   return out;
 }

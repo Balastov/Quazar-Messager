@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { signInPenalty, telescopeApi, type TelescopeAnswer, type TelescopeChat, type TelescopeFolder, type TelescopeModel, type TelescopePage, type TelescopePenalty, type TelescopeSession, type TelescopeSummary } from "../../api/telescope";
 import { saveBytes } from "../../attachments/file";
-import FileCard from "../messages/FileCard";
+import { ArrowLeft, LogOut, RefreshCw, Telescope as TelescopeIcon } from "lucide-react";
 import { apiError } from "./rules";
 import TelescopeComposer from "./TelescopeComposer";
+import TelescopeMessage from "./TelescopeMessage";
 import TelescopeQuestionCard from "./TelescopeQuestionCard";
 import TelescopeSidebar from "./TelescopeSidebar";
 import s from "./Constellation.module.css";
@@ -32,9 +33,25 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
   const conversation = useRef<HTMLElement>(null);
   const generatingChatId = chat?.generating ? chat.id : undefined;
 
+  const messageCount = chat?.messages.length ?? 0;
+  const lastText = chat?.messages[messageCount - 1]?.text.length ?? 0;
+  const pinned = useRef(true);
+  useLayoutEffect(() => {
+    pinned.current = true;
+  }, [chat?.id]);
   useLayoutEffect(() => {
     const element = conversation.current;
-    if (element) element.scrollTop = element.scrollHeight;
+    // Новый ответ докручиваем, только если человек и так внизу — не отнимаем прокрутку при чтении.
+    if (element && pinned.current) element.scrollTop = element.scrollHeight;
+  }, [chat?.id, messageCount, lastText]);
+  useEffect(() => {
+    const element = conversation.current;
+    if (!element) return;
+    const track = () => {
+      pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+    };
+    element.addEventListener("scroll", track, { passive: true });
+    return () => element.removeEventListener("scroll", track);
   }, [chat?.id]);
 
   useEffect(() => {
@@ -123,6 +140,8 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
     };
   }, [starId, generatingChatId, busy]);
 
+  const modelName = (id: string) => models.find((model) => model.id === id)?.name ?? id;
+
   const perform = async (operation: () => Promise<void>, fallback: string) => {
     if (action.current) return false;
     action.current = true;
@@ -201,10 +220,13 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
   return (
     <section className={t.panel} aria-label="Телескоп">
       <header className={t.header}>
-        {onBack && <button className={s.secondary} type="button" onClick={onBack} aria-label="Назад">←</button>}
+        {onBack && <button className={t.iconButton} type="button" onClick={onBack} aria-label="Назад">
+          <ArrowLeft size={17} aria-hidden /></button>}
+        <span className={t.brandMark} aria-hidden><TelescopeIcon size={16} /></span>
         <h2>Телескоп</h2>
+        {session?.connected && <span className={t.connected} title="Вход в Open WebUI выполнен"><i aria-hidden />Open WebUI</span>}
         {session?.connected && (
-          <button type="button" className={s.secondary} disabled={busy} onClick={() => void perform(async () => {
+          <button type="button" className={t.ghostButton} disabled={busy} onClick={() => void perform(async () => {
             await telescopeApi.signOut(starId);
             setSession({ ...session, connected: false });
             setChat(undefined);
@@ -215,7 +237,8 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
             setBrowse(false);
             setFolderId(null);
             setPage(1);
-          }, "Не удалось завершить сеанс Open WebUI.")}>Выйти из OWUI</button>
+          }, "Не удалось завершить сеанс Open WebUI.")} title="Выйти из Open WebUI"><LogOut size={15} aria-hidden />
+            <span>Выйти</span></button>
         )}
       </header>
       {error && <p className={s.error} role="alert">{error}</p>}
@@ -256,42 +279,44 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
               setFolderId(id);
               setPage(1);
             }} />
-          {chat ? <section ref={conversation} className={t.conversation} aria-label="Переписка">
-            <div className={t.actions}>
-              <button type="button" className={s.secondary} disabled={busy} onClick={() => {
+          {chat ? <section className={t.chatPane}>
+            <div className={t.chatBar}>
+              <button type="button" className={t.iconButton} disabled={busy} onClick={() => {
                 setChat(undefined);
                 setError("");
-              }}>К перепискам</button>
-              <button type="button" className={s.secondary} disabled={busy} onClick={() => void perform(async () => {
+              }} aria-label="К перепискам" title="К перепискам"><ArrowLeft size={17} aria-hidden /></button>
+              <h3 title={chat.title}>{chat.title}</h3>
+              <button type="button" className={t.iconButton} disabled={busy} onClick={() => void perform(async () => {
                 setChat(await telescopeApi.open(starId, chat.id));
-              }, "Не удалось обновить переписку.")}>Обновить</button>
+              }, "Не удалось обновить переписку.")} aria-label="Обновить" title="Обновить переписку">
+                <RefreshCw size={16} aria-hidden /></button>
             </div>
-            <h3>{chat.title}</h3>
-            {chat.messages.map((message) => (
-              <article key={message.id} className={t.message}>
-                <strong>{message.role === "user" ? "Вы" : `ИИ (${message.model || "модель не указана"})`}</strong>
-                {!!message.files?.length && <ul className={t.attachments}>
-                  {message.files.map((name, index) => <li key={index}>{name}</li>)}
-                </ul>}
-                <div>{message.text}</div>
-                {message.results?.map((result) => (
-                  <FileCard key={result.id} name={result.name} goneText="Документ недоступен"
-                    onDownload={async () => saveBytes(
-                      await telescopeApi.download(starId, chat.id, message.id, result.id), result.name,
+            <section ref={conversation} className={t.conversation} aria-label="Переписка">
+              <div className={t.column}>
+                {chat.messages.map((message, index) => (
+                  <TelescopeMessage key={message.id} message={message} modelName={modelName}
+                    generating={!!chat.generating && index === chat.messages.length - 1}
+                    onDownload={async (resultId, name) => saveBytes(
+                      await telescopeApi.download(starId, chat.id, message.id, resultId), name,
                     )} />
                 ))}
-              </article>
-            ))}
-            {chat.generation_failed && <p className={s.error} role="alert">Open WebUI не смог завершить ответ.</p>}
-            {chat.question && <TelescopeQuestionCard key={`${chat.question.message_id}:${chat.question.call_id}`}
-              prompt={chat.question} busy={busy} onAnswer={answerQuestion} />}
-            <TelescopeComposer key={chat.id} starId={starId} chatId={chat.id} models={models}
-              modelId={selectedModelId} onModelChange={setSelectedModelId}
-              modelsLoading={modelsLoading} modelsError={modelsError} onReloadModels={() => setModelsCheck((value) => value + 1)}
-              disabled={!chat.can_send} busy={busy} onSend={send}
-              disabledHint={chat.question ? "Чтобы продолжить переписку, ответьте в карточке выше."
-                : chat.generating ? "Модель готовит ответ…" : undefined} />
-          </section> : <div className={t.emptyChat}>Выберите чат в списке слева.</div>}
+                {chat.generation_failed && <p className={s.error} role="alert">Open WebUI не смог завершить ответ.</p>}
+                {chat.question && <TelescopeQuestionCard key={`${chat.question.message_id}:${chat.question.call_id}`}
+                  prompt={chat.question} busy={busy} onAnswer={answerQuestion} />}
+              </div>
+            </section>
+            <div className={t.dock}>
+              <TelescopeComposer key={chat.id} starId={starId} chatId={chat.id} models={models}
+                modelId={selectedModelId} onModelChange={setSelectedModelId}
+                modelsLoading={modelsLoading} modelsError={modelsError} onReloadModels={() => setModelsCheck((value) => value + 1)}
+                disabled={!chat.can_send} busy={busy} onSend={send}
+                disabledHint={chat.question ? "Чтобы продолжить переписку, ответьте в карточке выше."
+                  : chat.generating ? "Модель готовит ответ…" : undefined} />
+            </div>
+          </section> : <div className={t.emptyChat}>
+            <span className={t.emptyOrb} aria-hidden><TelescopeIcon size={26} /></span>
+            <p>Выберите переписку слева или подключите чат из Open WebUI.</p>
+          </div>}
         </div>
       )}
     </section>

@@ -201,3 +201,41 @@ describe("поле ввода", () => {
     expect(formatForKey({ code: "KeyB", metaKey: false, ctrlKey: false, shiftKey: false, altKey: false })).toBeNull();
   });
 });
+
+describe("таблицы и заголовки ответов ИИ (tables)", () => {
+  it("таблица GFM с выравниванием и разметкой в ячейках", () => {
+    const blocks = parseBlocks("Итог:\n| Шаг | **Время** |\n|:--|--:|\n| Дамп | `2 мин` |\n| Рестор |\nхвост", { tables: true });
+    expect(blocks.map((b) => b.t)).toEqual(["para", "table", "para"]);
+    const table = blocks[1];
+    if (table.t !== "table") throw new Error("нет таблицы");
+    expect(table.align).toEqual(["left", "right"]);
+    expect(table.head.map(show)).toEqual(["Шаг", "b(Время)"]);
+    expect(table.rows.map((row) => row.map(show))).toEqual([["Дамп", "c(2 мин)"], ["Рестор", ""]]);
+  });
+
+  it("экранированная черта остаётся в ячейке", () => {
+    const [table] = parseBlocks("| a | b |\n|---|---|\n| x \\| y | z |", { tables: true });
+    if (table.t !== "table") throw new Error("нет таблицы");
+    expect(table.rows[0].map(show)).toEqual(["x | y", "z"]);
+  });
+
+  it("без tables таблица — обычный текст, а «---» под строкой не таблица", () => {
+    expect(parseBlocks("| a | b |\n|---|---|").map((b) => b.t)).toEqual(["para"]);
+    expect(parseBlocks("текст\n---", { tables: true, headings: true }).map((b) => b.t)).toEqual(["para", "rule"]);
+  });
+
+  it("«####» в ответах ИИ — заголовок третьего уровня, в заметках — текст", () => {
+    const [deep] = parseBlocks("#### Шаг 4", { headings: true, tables: true });
+    expect(deep).toMatchObject({ t: "heading", level: 3 });
+    expect(parseBlocks("#### Шаг 4", { headings: true })[0].t).toBe("para");
+  });
+
+  it("stripMarkup оставляет текст ячеек", () => {
+    expect(blocksText("| a | b |\n|---|---|\n| 1 | 2 |")).toBe("a | b\n1 | 2");
+  });
+});
+
+function blocksText(text: string): string {
+  const blocks = parseBlocks(text, { tables: true });
+  return blocks.flatMap((b) => b.t === "table" ? [b.head, ...b.rows].map((row) => row.map(show).join(" | ")) : []).join("\n");
+}

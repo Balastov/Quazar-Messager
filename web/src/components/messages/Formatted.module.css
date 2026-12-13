@@ -296,3 +296,52 @@ ul.list li.nested {
   border: none;
   border-top: 1px solid var(--qz-border-strong);
 }
+
+/* «Скопировано» — фирменным зелёным, как «в сети»: короткое подтверждение, не акцент. */
+.copy.copied {
+  opacity: 1;
+  color: var(--qz-online);
+}
+
+/* Таблицы — только в ответах ИИ (Телескоп). Широкая таблица листается сама, не страница. */
+.tableWrap {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid rgba(var(--qz-ink), 0.1);
+  border-radius: 10px;
+}
+
+.table {
+  border-collapse: collapse;
+  min-width: 100%;
+  font-size: 0.94em;
+  line-height: 1.45;
+}
+
+.table th,
+.table td {
+  padding: 7px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid rgba(var(--qz-ink), 0.08);
+  overflow-wrap: normal;
+}
+
+.table th + th,
+.table td + td {
+  border-left: 1px solid rgba(var(--qz-ink), 0.06);
+}
+
+.table th {
+  font-weight: 650;
+  color: var(--qz-text-strong);
+  background: rgba(var(--qz-ink), 0.04);
+}
+
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.table tbody tr:hover td {
+  background: rgba(var(--qz-ink), 0.025);
+}

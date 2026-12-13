@@ -1,3 +1,10 @@
+/*
+ * Телескоп — чат с ИИ из Open WebUI в фирменном стиле Квазара.
+ * Фиолетовый — действие (отправка, выбранный чат), зелёный (--qz-online) — знаки Телескопа
+ * (телескоп, звёздочка ИИ) и «живое»/«готово»: вход в OWUI, доступная модель, ответ печатается,
+ * файл обработан, «Скопировано», срок штрафа.
+ */
+
 .panel {
   display: flex;
   flex: 1;
@@ -5,53 +12,110 @@
   flex-direction: column;
   align-items: stretch;
   gap: 12px;
-  overflow: auto;
-  padding: 16px;
+  overflow: hidden;
+  padding: 14px 16px 0;
   color: var(--qz-text);
 }
 
-.header, .actions {
+.header {
   display: flex;
   gap: 10px;
   align-items: center;
-  flex-wrap: wrap;
 }
 
-.header h2, .panel h3 {
+.header h2 {
   flex: 1;
   margin: 0;
+  font-size: calc(18px * var(--qz-text-scale));
   overflow-wrap: anywhere;
+}
+
+.brandMark {
+  display: grid;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 9px;
+  /* Знаки ИИ — зелёным, как значки Звездочёта и Телескопа в списке Звезды (.aiIcon). */
+  background: rgba(var(--qz-success-text-rgb), 0.14);
+  color: var(--qz-success-text);
+}
+
+/* «Open WebUI» с зелёной точкой — как «в сети» у собеседника. */
+.connected {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--qz-text-muted);
+  font-size: calc(12px * var(--qz-text-scale));
+  white-space: nowrap;
+}
+
+.connected i, .modelDot, .live i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--qz-online);
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.55);
+}
+
+.iconButton, .ghostButton {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--qz-text-muted);
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.ghostButton {
+  display: inline-flex;
+  gap: 6px;
+  padding: 0 10px;
+  border-color: var(--qz-glass-border);
+  font: inherit;
+  font-size: calc(13px * var(--qz-text-scale));
+}
+
+.iconButton:hover:not(:disabled), .ghostButton:hover:not(:disabled) {
+  background: rgba(var(--qz-ink), 0.07);
+  color: var(--qz-text-strong);
+}
+
+.iconButton:disabled, .ghostButton:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .workspace {
   display: grid;
-  grid-template-columns: clamp(210px, 29%, 300px) minmax(0, 1fr);
+  grid-template-columns: clamp(210px, 26%, 290px) minmax(0, 1fr);
   flex: 1;
   min-height: 0;
+  margin: 0 -16px;
+  border-top: 1px solid var(--qz-glass-border);
 }
 
-.sidebar, .conversation {
-  min-height: 0;
-  min-width: 0;
-  overflow: auto;
-}
+/* ——— Список чатов ——— */
 
 .sidebar {
   display: flex;
   flex-direction: column;
   gap: 8px;
   align-items: stretch;
-  padding: 0 12px 12px 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: 12px 10px 12px 16px;
   border-right: 1px solid var(--qz-glass-border);
-}
-
-.conversation {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 0 4px 12px 16px;
-  overflow-anchor: none;
-  scroll-behavior: smooth;
 }
 
 .tree, .folderChildren {
@@ -92,62 +156,354 @@
 }
 
 .emptyChat {
-  align-self: center;
-  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
   text-align: center;
   color: var(--qz-text-muted);
 }
 
-.composerTopline {
+.emptyOrb {
+  display: grid;
+  width: 56px;
+  height: 56px;
+  place-items: center;
+  border-radius: 18px;
+  color: #fff;
+  background: radial-gradient(circle at 30% 30%, #6ee7b7, var(--qz-online) 55%, #047857);
+  box-shadow: 0 0 36px rgba(52, 211, 153, 0.4);
+}
+
+/* ——— Переписка ——— */
+
+.chatPane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.chatBar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--qz-glass-border);
 }
 
-.modelPicker {
-  position: relative;
+.chatBar h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: calc(15px * var(--qz-text-scale));
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.conversation {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 22px 20px 12px;
+  overflow-anchor: none;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+/* Вопрос — пузырь с тем же градиентом, что и свои сообщения в мессенджере. */
+.userMessage {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  align-self: flex-end;
+  max-width: min(78%, 620px);
+}
+
+.userBubble {
+  padding: 9px 14px;
+  border-radius: 18px 18px 6px 18px;
+  background: var(--qz-outgoing);
+  color: #fff;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sentFiles {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sentFiles li {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
-  padding: 5px 32px 5px 6px;
-  border: 1px solid rgba(var(--qz-accent-rgb), 0.32);
-  border-radius: 9px;
-  background: var(--qz-bg-elevated);
-  box-shadow: 0 2px 10px rgba(var(--qz-accent-rgb), 0.08);
-  cursor: pointer;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
-}
-
-.modelPicker:hover, .modelPicker:focus-within {
-  border-color: var(--qz-accent-text);
-  box-shadow: 0 0 0 2px rgba(var(--qz-accent-rgb), 0.12);
-}
-
-.modelGlyph {
-  display: grid;
-  flex: 0 0 28px;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  border-radius: 7px;
-  background: var(--qz-accent-soft);
-  color: var(--qz-accent-text);
-}
-
-.modelCaption {
-  flex: 0 0 auto;
+  gap: 6px;
+  max-width: 260px;
+  padding: 5px 10px;
+  overflow: hidden;
+  border: 1px solid var(--qz-glass-border);
+  border-radius: 10px;
+  background: rgba(var(--qz-ink), 0.04);
   color: var(--qz-text-muted);
+  font-size: calc(12px * var(--qz-text-scale));
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Ответ — без рамки, во всю колонку, как в современных ИИ-чатах. */
+.answer {
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+}
+
+.answerAvatar {
+  display: grid;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  margin-top: 1px;
+  place-items: center;
+  border-radius: 10px;
+  /* Знаки ИИ — зелёным, как значки Звездочёта и Телескопа в списке Звезды (.aiIcon). */
+  background: rgba(var(--qz-success-text-rgb), 0.14);
+  color: var(--qz-success-text);
+}
+
+.answerBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.answerMeta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 20px;
+  color: var(--qz-text-dim);
   font-size: calc(12px * var(--qz-text-scale));
 }
 
-.modelPicker select {
-  width: auto;
-  min-width: 0;
-  max-width: min(36vw, 280px);
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--qz-success-text);
+}
+
+.live i {
+  animation: livePulse 1.4s ease-in-out infinite;
+}
+
+.answerText {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.typing {
+  display: inline-flex;
+  gap: 5px;
+  padding: 8px 0;
+}
+
+.typing i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--qz-accent-text);
+  animation: typingDot 1.2s ease-in-out infinite;
+}
+
+.typing i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.typing i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.results {
+  display: grid;
+  gap: 8px;
+  max-width: 360px;
+  margin-top: 4px;
+}
+
+.answerActions {
+  display: flex;
+  gap: 2px;
+  margin-left: -6px;
+}
+
+.answerAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--qz-text-dim);
+  font: inherit;
+  font-size: calc(12px * var(--qz-text-scale));
+  cursor: pointer;
+}
+
+.answerAction:hover {
+  background: rgba(var(--qz-ink), 0.07);
+  color: var(--qz-text-strong);
+}
+
+.answerActionDone, .answerActionDone:hover {
+  color: var(--qz-online);
+}
+
+.link {
+  color: var(--qz-accent-text);
+  text-decoration: underline;
+  text-decoration-color: rgba(var(--qz-accent-rgb), 0.45);
+  text-underline-offset: 2px;
+}
+
+.link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* ——— Поле ввода: закреплено внизу, лента уходит под мягкий градиент ——— */
+
+.dock {
+  padding: 0 20px 14px;
+  background: linear-gradient(transparent, var(--qz-bg-glass) 24px);
+}
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 10px 10px 10px 14px;
+  border: 1px solid rgba(var(--qz-accent-rgb), 0.3);
+  border-radius: 20px;
+  background: var(--qz-bg-elevated);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.32);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.composer:focus-within {
+  border-color: rgba(var(--qz-accent-rgb), 0.6);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.32), 0 0 0 3px rgba(var(--qz-accent-rgb), 0.1);
+}
+
+/* Файл над полем — зелёная рамка: «отпускайте». */
+.composer.dropActive {
+  border-color: var(--qz-online);
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.14);
+}
+
+.composerInput {
+  width: 100%;
+  min-height: 26px;
+  max-height: 220px;
   padding: 4px 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--qz-text);
+  font: inherit;
+  line-height: 1.5;
+}
+
+.composerInput::placeholder {
+  color: var(--qz-text-dim);
+}
+
+.composerRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.toolButton {
+  display: grid;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid var(--qz-glass-border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--qz-text-muted);
+  cursor: pointer;
+}
+
+.toolButton:hover:not(:disabled) {
+  color: var(--qz-text-strong);
+  background: rgba(var(--qz-ink), 0.06);
+}
+
+.toolButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.modelChip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 28px 0 11px;
+  border: 1px solid var(--qz-glass-border);
+  border-radius: 999px;
+  background: rgba(var(--qz-ink), 0.03);
+  cursor: pointer;
+}
+
+.modelChip:hover, .modelChip:focus-within {
+  border-color: rgba(var(--qz-accent-rgb), 0.5);
+}
+
+.modelChipReady {
+  border-color: rgba(var(--qz-accent-rgb), 0.35);
+  background: rgba(var(--qz-accent-rgb), 0.08);
+}
+
+/* Точка гаснет, пока модель не выбрана или недоступна. */
+.modelChip:not(.modelChipReady) .modelDot {
+  background: var(--qz-text-dim);
+  box-shadow: none;
+}
+
+.modelChip select {
+  min-width: 0;
+  max-width: min(40vw, 260px);
+  padding: 0;
   overflow: hidden;
   border: 0;
   outline: 0;
@@ -161,11 +517,11 @@
   cursor: pointer;
 }
 
-.modelPicker select:disabled {
+.modelChip select:disabled {
   cursor: not-allowed;
 }
 
-.modelPicker select option {
+.modelChip select option {
   color: var(--qz-text);
   background: var(--qz-bg-elevated);
 }
@@ -177,71 +533,172 @@
   color: var(--qz-text-muted);
 }
 
-.modelAvailability {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 5px;
-  color: var(--qz-success-text);
-  font-size: calc(11px * var(--qz-text-scale));
+.sendButton {
+  display: grid;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin-left: auto;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--qz-gradient-accent);
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(var(--qz-accent-rgb), 0.35);
+  cursor: pointer;
+  transition: opacity 140ms ease, transform 140ms ease;
 }
 
-.messageLabel {
-  color: var(--qz-text-muted);
+.sendButton:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.sendButton:disabled {
+  opacity: 0.35;
+  box-shadow: none;
+  cursor: default;
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+.composerHint {
+  margin: 0;
+  color: var(--qz-text-dim);
   font-size: calc(12px * var(--qz-text-scale));
 }
 
-@media (max-width: 767px) {
-  .workspace {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .sidebar, .conversation {
-    padding: 0;
-    border: 0;
-  }
-
-  .emptyChat, .workspaceChat .sidebar {
-    display: none;
-  }
+.composerError {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
-.message {
-  padding: 12px;
+.draftFiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.draftFile {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 4px 4px 4px 10px;
   border: 1px solid var(--qz-glass-border);
-  border-radius: 12px;
-  overflow-wrap: anywhere;
+  border-radius: 10px;
+  background: rgba(var(--qz-ink), 0.04);
+  font-size: calc(13px * var(--qz-text-scale));
 }
 
-.message div {
-  margin-top: 6px;
-  white-space: pre-wrap;
+.draftFileName {
+  min-width: 0;
+  max-width: 220px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
+
+.draftFile small {
+  color: var(--qz-text-dim);
+  font-size: calc(11px * var(--qz-text-scale));
+  white-space: nowrap;
+}
+
+.fileDot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--qz-accent-text);
+}
+
+.file_uploading .fileDot, .file_processing .fileDot {
+  animation: livePulse 1.2s ease-in-out infinite;
+}
+
+/* Файл обработан — зелёный, как «готово». */
+.file_ready .fileDot {
+  background: var(--qz-online);
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.55);
+}
+
+.file_ready small {
+  color: var(--qz-success-text);
+}
+
+.file_failed {
+  border-color: rgba(224, 123, 123, 0.45);
+}
+
+.file_failed .fileDot {
+  background: var(--qz-danger);
+}
+
+.file_failed small {
+  color: var(--qz-danger-text-2, var(--qz-danger));
+  white-space: normal;
+}
+
+.removeFile {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--qz-text-dim);
+  cursor: pointer;
+}
+
+.removeFile:hover:not(:disabled) {
+  background: rgba(var(--qz-ink), 0.08);
+  color: var(--qz-text-strong);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ——— Вход в OWUI ——— */
 
 .form {
   display: grid;
   gap: 8px;
-  max-width: 720px;
+  max-width: 460px;
   width: 100%;
-  padding: 12px;
+  margin: 24px auto 0;
+  padding: 18px;
   border: 1px solid var(--qz-glass-border);
-  border-radius: 12px;
+  border-radius: 16px;
   background: var(--qz-bg-soft);
 }
 
-.form textarea, .form input {
+.form input {
   color: var(--qz-text);
   background: var(--qz-bg-elevated);
   border: 1px solid var(--qz-glass-border);
-  border-radius: 8px;
+  border-radius: 10px;
   font: inherit;
-  padding: 8px 10px;
+  padding: 9px 12px;
   min-width: 0;
 }
 
-.form .modelPicker select {
-  border: 0;
-  padding: 4px 0;
+.form button {
+  justify-self: start;
 }
 
 .rememberMe {
@@ -279,70 +736,14 @@
   outline-offset: 3px;
 }
 
-.form textarea {
-  resize: vertical;
-}
-
-.form button {
-  justify-self: start;
-}
-
-@media (max-width: 767px) {
-  .composerTopline {
-    align-items: flex-start;
-  }
-
-  .modelAvailability {
-    padding-top: 11px;
-  }
-
-  .modelPicker select {
-    max-width: min(44vw, 220px);
-  }
-}
-
-.dropActive textarea {
-  border-color: var(--qz-online);
-  outline: 1px solid var(--qz-online);
-}
-
-.attachments {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  overflow-wrap: anywhere;
-}
-
-.attachment {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  justify-content: space-between;
-  padding: 6px 8px;
-  border: 1px solid var(--qz-glass-border);
-  border-radius: 8px;
-}
-
-.attachment small {
-  display: block;
-  color: var(--qz-text-muted);
-}
-
-.attachButton {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-}
+/* ——— Вопрос модели ——— */
 
 .questionCard {
   display: grid;
   gap: 12px;
-  max-width: 720px;
   padding: 14px;
-  border: 1px solid var(--qz-glass-border);
-  border-radius: 12px;
+  border: 1px solid rgba(var(--qz-accent-rgb), 0.3);
+  border-radius: 14px;
   background: var(--qz-bg-elevated);
 }
 
@@ -392,4 +793,96 @@
   color: var(--qz-online);
   font-weight: 700;
   text-shadow: 0 0 10px rgba(52, 211, 153, 0.35);
+}
+
+@keyframes livePulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes typingDot {
+  0%, 60%, 100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live i, .typing i, .fileDot, .spin {
+    animation: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .panel {
+    padding: 10px 10px 0;
+  }
+
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0 -10px;
+  }
+
+  .sidebar {
+    padding: 10px;
+    border: 0;
+  }
+
+  .emptyChat, .workspaceChat .sidebar {
+    display: none;
+  }
+
+  .connected {
+    display: none;
+  }
+
+  .conversation {
+    padding: 16px 12px 10px;
+  }
+
+  .userMessage {
+    max-width: 88%;
+  }
+
+  .answer {
+    gap: 0;
+  }
+
+  .answerAvatar {
+    display: none;
+  }
+
+  .dock {
+    padding: 0 8px 10px;
+  }
+
+  .modelChip select {
+    max-width: 44vw;
+  }
+}
+
+/*
+ * Служебные иконки (назад, обновить, выйти, скрепка, копировать, папки и чаты) — приглушённым
+ * зелёным, чтобы не терялись; при наведении — полный зелёный. Знаки ИИ (телескоп, звёздочка)
+ * остаются ярче и с подложкой, кнопка отправки — фиолетовой.
+ */
+.iconButton, .ghostButton svg, .toolButton, .answerAction, .removeFile, .sentFiles svg, .modelChevron,
+.sidebar svg {
+  color: rgba(var(--qz-success-text-rgb), 0.72);
+}
+
+.iconButton:hover:not(:disabled), .ghostButton:hover:not(:disabled) svg, .toolButton:hover:not(:disabled),
+.answerAction:hover, .removeFile:hover:not(:disabled), .sidebar button:hover svg {
+  color: var(--qz-success-text);
 }

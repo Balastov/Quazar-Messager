@@ -82,6 +82,10 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         limits = patch.object(api, "rate_limit", self.rate_limit)
         limits.start()
         self.addCleanup(limits.stop)
+        for name in ("check_signin_lock", "signin_succeeded"):
+            patcher = patch.object(telescope, name, AsyncMock())
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     async def test_history_keeps_only_the_selected_branch(self):
         with patch.object(telescope, "call", AsyncMock(return_value=conversation())):
@@ -544,7 +548,32 @@ class TelescopeTest(IsolatedAsyncioTestCase):
             result = await self.client.post(self.root + "/session", json={"password": "guess"})
         self.assertEqual(result.status_code, 429)
         upstream.assert_not_awaited()
-        self.assertEqual(self.rate_limit.await_args_list[0].args[1:], ("telescope-signin", "user"))
+        self.assertEqual(self.rate_limit.await_args_list[0].args[1], "telescope-signin-ip")
+
+    async def test_wrong_password_is_counted_and_a_good_one_clears_the_counter(self):
+        failure = HTTPException(403, {"message": "Неверный пароль Open WebUI. Повторить вход можно через 10 минут.",
+                                      "penalty": "10 минут"})
+        with patch.object(telescope, "call", AsyncMock(side_effect=telescope.WrongPassword())), \
+                patch.object(telescope, "signin_failed", AsyncMock(return_value=failure)) as failed:
+            result = await self.client.post(self.root + "/session", json={"password": "guess"})
+        self.assertEqual(result.status_code, 403)
+        self.assertEqual(result.json()["detail"]["penalty"], "10 минут")
+        failed.assert_awaited_once_with(self.db, "user")
+        telescope.signin_succeeded.assert_not_awaited()
+        with patch.object(telescope, "call", AsyncMock(return_value={
+            "email": "person@example.test", "id": "owui-owner", "token": "private-token",
+        })):
+            result = await self.client.post(self.root + "/session", json={"password": "right"})
+        self.assertEqual(result.status_code, 200)
+        telescope.signin_succeeded.assert_awaited_once_with(self.db, "user")
+
+    async def test_owui_rejecting_the_password_is_reported_as_a_wrong_password(self):
+        for status in (400, 401, 403):
+            client = AsyncClient(base_url="https://owui.example.test",
+                                 transport=MockTransport(lambda request, status=status: Response(status, json={})))
+            with patch.object(telescope, "http_client", return_value=client):
+                with self.assertRaises(telescope.WrongPassword):
+                    await telescope.call("/api/v1/auths/signin", method="POST", payload={})
 
     async def test_login_without_owui_expiry_ends_after_twenty_idle_days(self):
         with patch.object(telescope, "call", AsyncMock(return_value={

@@ -22,7 +22,7 @@ DATABASE_URL = os.environ.get(
 )
 SCHEMA = "quazar_test"
 # Таблицы, которых не было в базе прежнего старта (их создают ревизии после 0001).
-AFTER_BASELINE = ["telescope_accounts"]
+AFTER_BASELINE = ["telescope_accounts", "telescope_signin_locks"]
 
 
 def _diff(sync_conn):

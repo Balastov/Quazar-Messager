@@ -119,6 +119,56 @@ class TelescopeAccountsTest(unittest.IsolatedAsyncioTestCase):
                 me = await db.get(StarMember, (self.star.id, user.id))
                 self.assertIs((await stars_api._detail(db, star, me)).telescope_enabled, expected)
 
+    async def test_three_free_password_attempts_then_ten_thirty_minutes_and_three_hours(self):
+        from datetime import datetime, timedelta, timezone
+
+        from fastapi import HTTPException
+        from app.models.telescope import TelescopeSignInLock
+
+        async def fail():
+            async with self.Session() as db:
+                await telescope.check_signin_lock(db, self.alice.id)
+                return await telescope.signin_failed(db, self.alice.id)
+
+        async def unlock():
+            async with self.Session() as db:
+                lock = await db.get(TelescopeSignInLock, self.alice.id)
+                lock.locked_until = datetime.now(timezone.utc) - timedelta(seconds=1)
+                await db.commit()
+
+        self.assertIn("Осталось попыток без ожидания: 2", (await fail()).detail)
+        self.assertIn("Осталось попыток без ожидания: 1", (await fail()).detail)
+        penalties = []
+        for _ in range(4):
+            error = await fail()
+            penalties.append(error.detail["penalty"])
+            retry_at = datetime.fromisoformat(error.detail["retry_at"])
+            async with self.Session() as db:
+                with self.assertRaises(HTTPException) as locked:
+                    await telescope.check_signin_lock(db, self.alice.id)
+            self.assertEqual(locked.exception.status_code, 429)
+            self.assertEqual(locked.exception.detail["penalty"], penalties[-1])
+            self.assertEqual(datetime.fromisoformat(locked.exception.detail["retry_at"]), retry_at)
+            await unlock()
+        self.assertEqual(penalties, ["10 минут", "30 минут", "3 часа", "3 часа"])
+
+        async with self.Session() as db:
+            await telescope.signin_succeeded(db, self.alice.id)
+            await db.commit()
+        self.assertIn("Осталось попыток без ожидания: 2", (await fail()).detail)
+
+    async def test_password_counter_restarts_after_a_quiet_day(self):
+        from datetime import datetime, timedelta, timezone
+        from app.models.telescope import TelescopeSignInLock
+
+        async with self.Session() as db:
+            db.add(TelescopeSignInLock(user_id=self.alice.id, failures=5,
+                                       last_failed_at=datetime.now(timezone.utc) - timedelta(days=2)))
+            await db.commit()
+        async with self.Session() as db:
+            await telescope.check_signin_lock(db, self.alice.id)
+            self.assertIn("Осталось попыток без ожидания: 2", (await telescope.signin_failed(db, self.alice.id)).detail)
+
     async def test_other_stars_and_gaming_stars_have_no_telescope(self):
         async with self.Session() as db:
             self.assertIsNone(await telescope.account_for(db, "another-star", "work", self.alice.id))

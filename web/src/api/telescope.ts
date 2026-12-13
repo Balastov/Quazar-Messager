@@ -1,3 +1,4 @@
+import axios from "axios";
 import { http } from "./client";
 
 export type TelescopeSession = { connected: boolean; model: string };
@@ -37,6 +38,18 @@ export type TelescopeChat = {
     results?: { id: string; name: string }[];
   }[];
 };
+
+/** Штраф за неверные пароли OWUI: срок показываем отдельно, фирменным зелёным. */
+export type TelescopePenalty = { text: string; penalty: string; retryAt: Date };
+
+export function signInPenalty(error: unknown): TelescopePenalty | null {
+  if (!axios.isAxiosError(error)) return null;
+  const detail = error.response?.data?.detail;
+  if (!detail || typeof detail !== "object" || typeof detail.penalty !== "string"
+    || typeof detail.text !== "string" || typeof detail.retry_at !== "string") return null;
+  const retryAt = new Date(detail.retry_at);
+  return Number.isNaN(retryAt.getTime()) ? null : { text: detail.text, penalty: detail.penalty, retryAt };
+}
 
 const root = (starId: string) => `/stars/${encodeURIComponent(starId)}/telescope`;
 const chat = (starId: string, chatId: string) => `${root(starId)}/chats/${encodeURIComponent(chatId)}`;

@@ -173,14 +173,17 @@ async def sign_in(access: PilotAccess, request: Request, db: Db):
     if access.key in _signing_in:
         raise HTTPException(409, "Вход уже выполняется.")
     # Пароль OWUI проходит через Квазар: не даём перебирать его через Телескоп.
-    await rate_limit(db, "telescope-signin", access.user_id, limit=5)
     await rate_limit(db, "telescope-signin-ip", client_ip(request), limit=20)
+    await telescope.check_signin_lock(db, access.user_id)
 
     _signing_in.add(access.key)
     try:
         await db.commit()
-        data = await telescope.call("/api/v1/auths/signin", method="POST",
-                                    payload={"email": access.account.owui_email, "password": password})
+        try:
+            data = await telescope.call("/api/v1/auths/signin", method="POST",
+                                        payload={"email": access.account.owui_email, "password": password})
+        except telescope.WrongPassword:
+            raise await telescope.signin_failed(db, access.user_id) from None
         token = data.get("token")
         user_id = data.get("id")
         email = data.get("email")
@@ -204,6 +207,7 @@ async def sign_in(access: PilotAccess, request: Request, db: Db):
             raise HTTPException(401, "Сессия Квазара завершена.")
         session = telescope.Session(user_id, token, expiry, remember, now)
         device.telescope_session = seal_session(access, session) if remember else None
+        await telescope.signin_succeeded(db, access.user_id)
         await db.commit()
         _sessions[access.key] = session
     finally:

@@ -2,6 +2,7 @@
 
 import logging
 import time
+from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -18,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.models.star import Star
-from app.models.telescope import TelescopeAccount
+from app.models.telescope import TelescopeAccount, TelescopeSignInLock
 from app.models.user import User
 
 log = logging.getLogger(__name__)
@@ -28,6 +29,13 @@ log = logging.getLogger(__name__)
 IDLE_TTL = 20 * 24 * 3600
 # Запомненный вход переписываем в базе не чаще раза в час, а не на каждый запрос.
 TOUCH_INTERVAL = 3600
+
+
+# Неверный пароль OWUI: три попытки без ожидания, дальше 10 минут, 30 минут и 3 часа на каждую.
+FREE_SIGNIN_ATTEMPTS = 3
+SIGNIN_PENALTIES = ((600, "10 минут"), (1800, "30 минут"), (3 * 3600, "3 часа"))
+# Сутки без неверных попыток — счётчик начинается заново.
+SIGNIN_FAILURES_RESET = timedelta(days=1)
 
 
 class Account(BaseModel):
@@ -168,6 +176,57 @@ class SessionRejected(HTTPException):
         super().__init__(409, "Вход в Open WebUI истёк. Войдите заново.")
 
 
+def _penalty_detail(message: str, label: str, until: datetime) -> dict:
+    # Срок штрафа фронт выделяет фирменным зелёным: отдаём его отдельно от текста.
+    return {"message": f"{message} Повторить вход можно через {label}.", "text": message,
+            "penalty": label, "retry_at": until.isoformat()}
+
+
+def _penalty(failures: int) -> tuple[int, str]:
+    return SIGNIN_PENALTIES[min(failures - FREE_SIGNIN_ATTEMPTS, len(SIGNIN_PENALTIES) - 1)]
+
+
+async def check_signin_lock(db: AsyncSession, user_id: str) -> None:
+    lock = await db.get(TelescopeSignInLock, user_id)
+    now = datetime.now(timezone.utc)
+    if lock and lock.locked_until and lock.locked_until > now:
+        _, label = _penalty(lock.failures)
+        await db.commit()
+        raise HTTPException(429, _penalty_detail("Вход в Open WebUI временно закрыт после неверных паролей.",
+                                                 label, lock.locked_until))
+    await db.commit()
+
+
+async def signin_failed(db: AsyncSession, user_id: str) -> HTTPException:
+    now = datetime.now(timezone.utc)
+    lock = await db.get(TelescopeSignInLock, user_id, with_for_update=True)
+    if lock is None:
+        lock = TelescopeSignInLock(user_id=user_id, failures=0, last_failed_at=now)
+        db.add(lock)
+    elif now - lock.last_failed_at > SIGNIN_FAILURES_RESET:
+        lock.failures = 0
+    lock.failures += 1
+    lock.last_failed_at = now
+    left = FREE_SIGNIN_ATTEMPTS - lock.failures
+    if left > 0:
+        lock.locked_until = None
+        await db.commit()
+        return HTTPException(403, f"Неверный пароль Open WebUI. Осталось попыток без ожидания: {left}.")
+    seconds, label = _penalty(lock.failures)
+    lock.locked_until = now + timedelta(seconds=seconds)
+    await db.commit()
+    return HTTPException(403, _penalty_detail("Неверный пароль Open WebUI.", label, lock.locked_until))
+
+
+async def signin_succeeded(db: AsyncSession, user_id: str) -> None:
+    await db.execute(delete(TelescopeSignInLock).where(TelescopeSignInLock.user_id == user_id))
+
+
+class WrongPassword(HTTPException):
+    def __init__(self):
+        super().__init__(403, "Неверный пароль Open WebUI.")
+
+
 def http_client(timeout: float) -> httpx.AsyncClient:
     config = pilot_config()
     if not config:
@@ -189,6 +248,8 @@ async def call(path: str, *, method: str = "GET", token: str | None = None, payl
         raise HTTPException(502, "Тестовый Open WebUI не ответил.") from None
     if response.status_code == 401 and token:
         raise SessionRejected()
+    if path == "/api/v1/auths/signin" and response.status_code in (400, 401, 403):
+        raise WrongPassword()
     if response.status_code in (401, 403):
         raise HTTPException(403, "Вход в Open WebUI не подтверждён или доступ закрыт.")
     if response.status_code == 404:

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { telescopeApi, type TelescopeAnswer, type TelescopeChat, type TelescopeFolder, type TelescopeModel, type TelescopePage, type TelescopeSession, type TelescopeSummary } from "../../api/telescope";
+import { signInPenalty, telescopeApi, type TelescopeAnswer, type TelescopeChat, type TelescopeFolder, type TelescopeModel, type TelescopePage, type TelescopePenalty, type TelescopeSession, type TelescopeSummary } from "../../api/telescope";
 import { saveBytes } from "../../attachments/file";
 import FileCard from "../messages/FileCard";
 import { apiError } from "./rules";
@@ -11,6 +11,7 @@ import t from "./TelescopeView.module.css";
 
 export default function TelescopeView({ starId, onBack }: { starId: string; onBack?: () => void }) {
   const [session, setSession] = useState<TelescopeSession>();
+  const [penalty, setPenalty] = useState<TelescopePenalty | null>(null);
   const [browse, setBrowse] = useState(false);
   const [folderId, setFolderId] = useState<string | null>(null);
   const [folders, setFolders] = useState<TelescopeFolder[]>([]);
@@ -145,8 +146,16 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
     const password = String(new FormData(form).get("password") ?? "");
     const remember = new FormData(form).get("remember") === "on";
     form.reset();
+    setPenalty(null);
     void perform(async () => {
-      await telescopeApi.signIn(starId, password, remember);
+      try {
+        await telescopeApi.signIn(starId, password, remember);
+      } catch (failure) {
+        const locked = signInPenalty(failure);
+        if (!locked) throw failure;
+        setPenalty(locked);
+        return;
+      }
       setSession(await telescopeApi.session(starId));
     }, "Не удалось войти в Open WebUI.");
   };
@@ -218,6 +227,13 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
       ))}
       {session && !session.connected && (
         <form className={t.form} onSubmit={signIn}>
+          {penalty && (
+            <p className={s.error} role="alert">
+              {penalty.text} Повторить вход можно через{" "}
+              <span className={t.penalty}>{penalty.penalty}</span>
+              {" "}(в {penalty.retryAt.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}).
+            </p>
+          )}
           <label htmlFor="telescope-password">Пароль привязанного аккаунта Open WebUI</label>
           <input id="telescope-password" name="password" type="password" autoComplete="current-password"
              required maxLength={1024} disabled={busy} />
@@ -225,7 +241,7 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
             <input type="checkbox" name="remember" disabled={busy} />
             Запомнить меня
           </label>
-          <p className={s.hint}>Сохранить вход на этом устройстве на время сессии Квазара, пока действует вход в OWUI.</p>
+          <p className={s.hint}>Сохранить вход на этом устройстве. Он действует 20 дней с последнего использования Телескопа.</p>
           <button className={s.primary} type="submit" disabled={busy}>Войти в OWUI</button>
         </form>
       )}

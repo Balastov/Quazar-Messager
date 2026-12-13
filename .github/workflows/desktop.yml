@@ -163,6 +163,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          # Кэш Gradle: Maven Central нужен только при смене зависимостей (иначе ловим 429).
+          # Плагины Capacitor приходят из node_modules, поэтому в ключе и package-lock.
+          cache: gradle
+          cache-dependency-path: |
+            android/native/**/*.gradle*
+            android/native/gradle/wrapper/gradle-wrapper.properties
+            android/package-lock.json
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

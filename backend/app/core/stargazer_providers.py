@@ -104,15 +104,15 @@ async def complete(provider_id: str, stored: dict | None, messages: list[dict], 
     raise TemporaryProviderError(502, "Провайдер Звездочёта вернул пустой или непонятный ответ")
 
 
-async def routed_completion(stored: dict | None, messages: list[dict]) -> str:
+async def routed_completion(stored: dict | None, messages: list[dict], max_tokens: int = 1800) -> str:
     configuration = legacy_settings() if stored is None else stored
     primary = configuration.get("primary")
     if not primary:
         raise HTTPException(503, "Выберите основного провайдера Звездочёта в настройках сервера")
     try:
-        return await complete(primary, stored, messages)
+        return await complete(primary, stored, messages, max_tokens)
     except TemporaryProviderError:
         backup = configuration.get("backup")
         if not backup:
             raise
-        return await complete(backup, stored, messages)
+        return await complete(backup, stored, messages, max_tokens)

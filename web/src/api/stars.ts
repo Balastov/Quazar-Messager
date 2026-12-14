@@ -760,6 +760,8 @@ export interface ChannelUnread {
 }
 
 export type StarEvent =
+  /** История Звездочёта изменилась на другом устройстве или в другой вкладке (id: null — очищена). */
+  | { type: "stargazer_history"; star_id: string; id: string | null }
   /** Я прочитал канал на другом устройстве (или в другой вкладке). */
   | { type: "star_channel_read"; star_id: string; channel_id: string; read_at: string }
   /** Другие прочитали ленту канала: user_id → «прочитано до» (для «кто прочитал»; пачкой). */
@@ -977,14 +979,21 @@ export interface StargazerResponse {
   cards?: StargazerCard[];
 }
 
-export interface StargazerTurn {
+/** Вопрос и ответ из истории на сервере (своя у каждого человека в каждой Звезде). */
+export interface StargazerHistoryItem {
+  id: string;
   question: string;
-  answer: string;
+  created_at: string;
+  result: StargazerResponse;
 }
 
 export const starsApi = {
-  askStargazer: (starId: string, question: string, history: StargazerTurn[] = [], tz?: string) =>
-    http.post<StargazerResponse>(`/stars/${starId}/stargazer`, { question, history, tz }).then(({ data }) => data),
+  askStargazer: (starId: string, question: string, tz?: string) =>
+    http.post<StargazerResponse & { id: string; created_at: string }>(`/stars/${starId}/stargazer`, { question, tz })
+      .then(({ data }) => data),
+  stargazerHistory: (starId: string) =>
+    http.get<StargazerHistoryItem[]>(`/stars/${starId}/stargazer/history`).then(({ data }) => data),
+  clearStargazerHistory: (starId: string) => http.delete(`/stars/${starId}/stargazer/history`).then(() => undefined),
   limits: () => http.get<StarLimits>("/stars/limits").then((r) => r.data),
   list: () => http.get<StarSummary[]>("/stars").then((r) => r.data),
   /** Непрочитанное во всех моих Звёздах — только каналы, где оно есть. */

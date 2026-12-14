@@ -85,6 +85,7 @@ from app.schemas.star import (
     UpdateRolePermissions,
     UpdateStar,
 )
+from app.models.stargazer import StargazerExchange
 from app.ws.hub import manager
 
 router = APIRouter(prefix="/stars", tags=["stars"])
@@ -603,6 +604,9 @@ async def _remove_member(db: AsyncSession, star_id: str, user_id: str, reason: s
         delete(StarMember).where(StarMember.star_id == star_id, StarMember.user_id == user_id)
     )
     await floors_svc.forget_member(db, star_id, user_id)
+    # Ответы Звездочёта строились по доступу участника — вне Звезды им не место.
+    await db.execute(delete(StargazerExchange).where(
+        StargazerExchange.star_id == star_id, StargazerExchange.user_id == user_id))
     await db.commit()
     await _broadcast(db, star_id, {"type": "star_member_removed", "user_id": user_id, "reason": reason})
     await manager.send_to_user(user_id, {"type": "star_removed", "star_id": star_id, "reason": reason})
@@ -1446,15 +1450,40 @@ class StargazerQuestion(BaseModel):
     history: list[StargazerTurn] = Field(default_factory=list, max_length=3)
 
 
-@router.post("/{star_id}/stargazer")
-async def ask_stargazer(star_id: str, body: StargazerQuestion, current_user: CurrentUser, db: Db, response: Response):
-    star, member = await _load_membership(db, star_id, current_user.id)
+async def _stargazer_member(db: AsyncSession, star_id: str, user_id: str, response: Response):
+    star, member = await _load_membership(db, star_id, user_id)
     if not stargazer.enabled(star, member):
         raise HTTPException(404, "Звездочёт недоступен")
-    assert_can_post(star, member)
     response.headers["Cache-Control"] = "no-store"
-    history = [{"question": turn.question[:500], "answer": turn.answer[:800]} for turn in body.history]
-    return await stargazer.ask(db, star, member, body.question, body.tz, history)
+    return star, member
+
+
+@router.post("/{star_id}/stargazer")
+async def ask_stargazer(star_id: str, body: StargazerQuestion, current_user: CurrentUser, db: Db, response: Response):
+    star, member = await _stargazer_member(db, star_id, current_user.id, response)
+    assert_can_post(star, member)
+    # Для уточнений берём свою историю с сервера; body.history остаётся для старых клиентов.
+    earlier = await stargazer.history(db, star_id, current_user.id, limit=3)
+    history = [{"question": item.question[:500], "answer": item.answer[:800]} for item in earlier] or [
+        {"question": turn.question[:500], "answer": turn.answer[:800]} for turn in body.history]
+    result = await stargazer.ask(db, star, member, body.question, body.tz, history)
+    item = await stargazer.remember(db, star_id, current_user.id, body.question, result)
+    # Другие устройства и вкладки подтянут новый ответ.
+    await manager.send_to_user(current_user.id, {"type": "stargazer_history", "star_id": star_id, "id": item.id})
+    return {**result, "id": item.id, "created_at": item.created_at.isoformat()}
+
+
+@router.get("/{star_id}/stargazer/history")
+async def stargazer_history(star_id: str, current_user: CurrentUser, db: Db, response: Response):
+    await _stargazer_member(db, star_id, current_user.id, response)
+    return [stargazer.exchange_out(item) for item in await stargazer.history(db, star_id, current_user.id)]
+
+
+@router.delete("/{star_id}/stargazer/history", status_code=status.HTTP_204_NO_CONTENT)
+async def clear_stargazer_history(star_id: str, current_user: CurrentUser, db: Db, response: Response):
+    await _stargazer_member(db, star_id, current_user.id, response)
+    await stargazer.forget(db, star_id, current_user.id)
+    await manager.send_to_user(current_user.id, {"type": "stargazer_history", "star_id": star_id, "id": None})
 
 
 async def _recordings_out(db: AsyncSession, ids: list[str]) -> dict[str, "RecordingOut"]:

@@ -95,6 +95,11 @@
   cursor: default;
 }
 
+.ghostButton.confirming {
+  border-color: rgba(248, 113, 113, 0.55);
+  color: var(--qz-danger-text);
+}
+
 .linkButton {
   padding: 0;
   color: var(--qz-accent-text);
@@ -636,6 +641,15 @@
 
   .ghostLabel {
     display: none;
+  }
+
+  .ghostButton.confirming {
+    width: auto;
+    padding: 0 10px;
+  }
+
+  .confirming .ghostLabel {
+    display: inline;
   }
 
   .row {

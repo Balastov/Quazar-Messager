@@ -1,6 +1,9 @@
 import json
+import unittest
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zoneinfo import ZoneInfo
 from unittest import mock
 
 import httpx
@@ -8,11 +11,14 @@ from fastapi import HTTPException, Response
 from sqlalchemy import select
 
 from app.api import admin, stars
-from app.core import stargazer, stargazer_providers
+from app.core import stargazer, stargazer_plan, stargazer_providers
 from app.core.config import settings
 from app.models.server_settings import ServerSettings
-from app.models.meeting_recap import RoomMeetingRecap
-from app.models.star import StarMessage
+from app.models.meeting_recap import MeetingRecap, RoomMeetingRecap
+from app.models.recording import RecordingParticipant, RoomRecording
+from app.models.room_visit import RoomVisit
+from app.models.star import StarMember, StarMessage
+from app.models.transcription import RecordingTranscript
 from app.schemas.star import UpdateChannel
 from tests.stars_base import StarsTestBase
 
@@ -109,3 +115,162 @@ class StargazerTest(StarsTestBase):
                     with self.assertRaises(HTTPException):
                         await stargazer_providers.routed_completion(stored, messages)
             self.assertEqual([call.args[0] for call in provider.call_args_list], expected)
+
+
+
+TODAY = date(2026, 12, 14)  # понедельник
+ROOMS = ["Переговорная 1", "Переговорная 2", "Кухня"]
+
+
+class StargazerPlanTest(unittest.TestCase):
+    def tool(self, question):
+        plan = stargazer_plan.rules_plan(question, TODAY, ROOMS)
+        return [(s.tool, s.since, s.until, s.room, s.title) for s in plan.steps]
+
+    def test_rules_cover_typical_questions(self):
+        yesterday = date(2026, 12, 13)
+        self.assertEqual(self.tool("Кто вчера посещал «Переговорную 1»?"),
+                         [("room_visits", yesterday, yesterday, "Переговорная 1", None)])
+        self.assertEqual(self.tool("Кто вчера был в переговорной 2"),
+                         [("room_visits", yesterday, yesterday, "Переговорная 2", None)])
+        self.assertEqual(self.tool("Какие записи встречи появились за неделю?"),
+                         [("recordings", date(2026, 12, 8), TODAY, None, None)])
+        self.assertEqual(self.tool('О чём была встреча "Заменить Курсор на GPT"?'),
+                         [("meeting", None, None, None, "Заменить Курсор на GPT")])
+        self.assertEqual(self.tool("Дай мне итоги встречи «Заменить Курсор на GPT» и состав участников"),
+                         [("meeting", None, None, None, "Заменить Курсор на GPT")])
+        self.assertEqual(self.tool("Сколько пользователей присоединились к Звезде за 30 дней?"),
+                         [("members_joined", date(2026, 11, 15), TODAY, None, None)])
+        self.assertEqual(self.tool("Дай итоги последней встречи в переговорной 1"),
+                         [("meeting", None, None, "Переговорная 1", None)])
+        self.assertEqual(self.tool("Что решили про маяк?")[0][0], "search")
+
+    def test_periods(self):
+        period = lambda q: stargazer_plan.period(q, TODAY)  # noqa: E731
+        self.assertEqual(period("на прошлой неделе"), (date(2026, 12, 7), date(2026, 12, 13)))
+        self.assertEqual(period("на этой неделе"), (TODAY, TODAY))
+        self.assertEqual(period("за последние 3 дня"), (date(2026, 12, 12), TODAY))
+        self.assertEqual(period("за месяц"), (date(2026, 11, 15), TODAY))
+        self.assertEqual(period("12.12"), (date(2026, 12, 12), date(2026, 12, 12)))
+        self.assertEqual(period("в пятницу"), (date(2026, 12, 11), date(2026, 12, 11)))
+        self.assertEqual(period("что нового"), (None, None))
+
+    def test_model_plan_is_validated(self):
+        raw = """Вот план: {"steps": [
+            {"tool": "room_visits", "since": "2026-12-13", "until": "2027-01-01", "room": "переговорная 1"},
+            {"tool": "drop_tables"}, {"tool": "meeting", "title": ""},
+            {"tool": "search", "query": "маяк", "since": "2020-01-01"}]}"""
+        plan = stargazer_plan.parse_plan(raw, TODAY, ROOMS)
+        self.assertEqual([(s.tool, s.since, s.until, s.room) for s in plan.steps], [
+            ("room_visits", date(2026, 12, 13), TODAY, "Переговорная 1"), ("meeting", None, None, None),
+            ("search", None, None, None)])
+        self.assertIsNone(stargazer_plan.parse_plan("не знаю", TODAY, ROOMS))
+        self.assertIsNone(stargazer_plan.parse_plan('{"steps": [{"tool": "x"}]}', TODAY, ROOMS))
+
+
+class StargazerFactsTest(StarsTestBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.star = await self.star_with_roles("work")
+        self.room = next(c for c in self.star.channels if c.room_kind == "meeting")
+        self.tz = ZoneInfo("Europe/Moscow")
+        now = datetime.now(timezone.utc)
+        yesterday = datetime.combine(datetime.now(self.tz).date() - timedelta(days=1), time(10), self.tz)
+        uid = lambda n: self.users[n].id  # noqa: E731
+        async with self.Session() as db:
+            message = StarMessage(star_id=self.star.id, channel_id=self.room.id, kind="system", text="Запись встречи")
+            db.add(message)
+            await db.flush()
+            rec = RoomRecording(star_id=self.star.id, channel_id=self.room.id, status="finished",
+                                title="Заменить Курсор на GPT", started_at=now - timedelta(days=2),
+                                ended_at=now - timedelta(days=2) + timedelta(minutes=50), message_id=message.id,
+                                started_by=uid("alice"))
+            db.add(rec)
+            await db.flush()
+            self.rec_id = rec.id
+            db.add_all([
+                RecordingParticipant(recording_id=rec.id, identity=uid("alice"), user_id=uid("alice"), name="alice"),
+                RecordingParticipant(recording_id=rec.id, identity=uid("bob"), user_id=uid("bob"), name="bob"),
+                MeetingRecap(recording_id=rec.id, title="Переход на GPT", decisions="Переходим с понедельника",
+                             actions=[{"id": "1", "title": "Купить подписки", "assignee_id": uid("bob")}]),
+                RecordingTranscript(recording_id=rec.id, status="ready", text="[00:00]\nОбсудили переход на GPT"),
+                RoomVisit(star_id=self.star.id, channel_id=self.room.id, channel_name=self.room.name,
+                          identity=uid("alice"), user_id=uid("alice"), joined_at=yesterday,
+                          left_at=yesterday + timedelta(minutes=30)),
+                RoomVisit(star_id=self.star.id, channel_id=self.room.id, channel_name=self.room.name,
+                          identity=uid("alice"), user_id=uid("alice"), joined_at=yesterday + timedelta(hours=2),
+                          left_at=yesterday + timedelta(hours=2, minutes=15)),
+                RoomVisit(star_id=self.star.id, channel_id=self.room.id, channel_name=self.room.name,
+                          identity="guest-1", guest_name="Пётр", joined_at=yesterday,
+                          left_at=yesterday + timedelta(minutes=5)),
+                RoomVisit(star_id=self.star.id, channel_id=self.room.id, channel_name=self.room.name,
+                          identity=uid("bob"), user_id=uid("bob"), joined_at=now - timedelta(days=5),
+                          left_at=now - timedelta(days=5) + timedelta(minutes=5)),
+            ])
+            member = await db.get(StarMember, (self.star.id, uid("carol")))
+            self.assertIsNone(member)
+            old = await db.get(StarMember, (self.star.id, uid("bob")))
+            old.joined_at = now - timedelta(days=60)
+            await db.commit()
+
+    async def ask(self, user, question, plan_json):
+        answers = mock.AsyncMock(side_effect=[plan_json, "Ответ модели"])
+        with TemporaryDirectory() as media, mock.patch.multiple(
+            settings, MEDIA_ROOT=media, MEDIA_MARKER="", STARGAZER_STAR_ID=self.star.id,
+            STARGAZER_USER_IDS=",".join(self.users[n].id for n in ("alice", "admin")),
+            STARGAZER_PROVIDER="cloudflare",
+        ), mock.patch.object(stargazer_providers, "routed_completion", answers):
+            body = stars.StargazerQuestion(question=question, tz="Europe/Moscow")
+            result = await self.call(stars.ask_stargazer, self.star.id, body, user=user, response=Response())
+        return result, json.loads(answers.call_args_list[-1].args[1][1]["content"])
+
+    async def test_visits_only_for_admins(self):
+        day = (datetime.now(self.tz).date() - timedelta(days=1)).isoformat()
+        plan = json.dumps({"steps": [{"tool": "room_visits", "since": day, "until": day, "room": "Переговорная"}]})
+        result, sent = await self.ask("admin", "Кто вчера посещал Переговорную?", plan)
+        self.assertEqual(result["answer"], "Ответ модели")
+        card = result["cards"][0]
+        self.assertEqual(card["type"], "visits")
+        self.assertEqual([(p["name"], p["visits"], p["minutes"]) for p in card["people"]],
+                         [("alice", 2, 45), ("Пётр (гость)", 1, 5)])
+        self.assertEqual(sent["data"][0]["people_count"], 2)
+        self.assertEqual(sent["timezone"], "Europe/Moscow")
+
+        result, sent = await self.ask("alice", "Кто вчера посещал Переговорную?", plan)
+        self.assertEqual(result["cards"][0]["type"], "notice")
+        self.assertEqual(list(sent["data"][0]), ["tool", "denied"])
+
+    async def test_meeting_recap_participants_and_transcript(self):
+        plan = json.dumps({"steps": [{"tool": "meeting", "title": "заменить курсор на gpt"}]})
+        result, sent = await self.ask("alice", "Итоги встречи «Заменить Курсор на GPT» и участники", plan)
+        card = result["cards"][0]
+        self.assertEqual((card["type"], card["title"], card["minutes"]), ("meeting", "Заменить Курсор на GPT", 50))
+        self.assertEqual(card["participants"], ["alice", "bob"])
+        self.assertEqual(card["recap"]["actions"][0], {"title": "Купить подписки", "assignee": "bob", "due_on": None})
+        self.assertIn("Обсудили переход", sent["data"][0]["transcript"])
+        result, sent = await self.ask("alice", "Итоги последней встречи", json.dumps({"steps": [{"tool": "meeting"}]}))
+        self.assertEqual((result["cards"][0]["title"], sent["data"][0]["matched"]),
+                         ("Заменить Курсор на GPT", "последняя встреча"))
+
+    async def test_recordings_and_members_with_rule_fallback(self):
+        result, _ = await self.ask("alice", "Какие записи встречи появились за неделю?", "не JSON")
+        card = result["cards"][0]
+        self.assertEqual((card["type"], [i["title"] for i in card["items"]]), ("recordings", ["Заменить Курсор на GPT"]))
+        self.assertTrue(card["items"][0]["recap"] and card["items"][0]["transcript"])
+        result, sent = await self.ask("alice", "Сколько пользователей присоединились к Звезде за 30 дней?", "")
+        card = result["cards"][0]
+        # owner, admin, mod, alice — недавно; bob вступил 60 дней назад.
+        self.assertEqual((card["type"], card["count"], card["total"]), ("members", 4, 5))
+        self.assertEqual(sent["data"][0]["joined_count"], 4)
+
+    async def test_model_failure_still_returns_cards(self):
+        answers = mock.AsyncMock(side_effect=[stargazer_providers.TemporaryProviderError(502, "нет"),
+                                              stargazer_providers.TemporaryProviderError(502, "нет")])
+        with TemporaryDirectory() as media, mock.patch.multiple(
+            settings, MEDIA_ROOT=media, MEDIA_MARKER="", STARGAZER_STAR_ID=self.star.id,
+            STARGAZER_USER_IDS=self.users["alice"].id, STARGAZER_PROVIDER="cloudflare",
+        ), mock.patch.object(stargazer_providers, "routed_completion", answers):
+            body = stars.StargazerQuestion(question="Какие записи встреч были за неделю?")
+            result = await self.call(stars.ask_stargazer, self.star.id, body, user="alice", response=Response())
+        self.assertTrue(result["answer"].startswith("Не удалось получить пересказ"))
+        self.assertEqual(result["cards"][0]["type"], "recordings")

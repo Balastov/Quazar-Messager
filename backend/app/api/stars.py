@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1433,8 +1433,17 @@ async def _chat(db: AsyncSession, star_id: str, channel_id: str, user_id: str) -
     return star, me, await _satellite(db, star_id, channel_id)
 
 
+class StargazerTurn(BaseModel):
+    question: Annotated[str, StringConstraints(max_length=1500)]
+    answer: Annotated[str, StringConstraints(max_length=4000)] = ""
+
+
 class StargazerQuestion(BaseModel):
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1500)]
+    # Часовой пояс устройства: «вчера» и «за неделю» считаются в нём.
+    tz: Annotated[str, StringConstraints(max_length=64)] | None = None
+    # Последние вопросы и ответы — чтобы понять уточнение вроде «а позавчера?».
+    history: list[StargazerTurn] = Field(default_factory=list, max_length=3)
 
 
 @router.post("/{star_id}/stargazer")
@@ -1444,7 +1453,8 @@ async def ask_stargazer(star_id: str, body: StargazerQuestion, current_user: Cur
         raise HTTPException(404, "Звездочёт недоступен")
     assert_can_post(star, member)
     response.headers["Cache-Control"] = "no-store"
-    return await stargazer.ask(db, star, member, body.question)
+    history = [{"question": turn.question[:500], "answer": turn.answer[:800]} for turn in body.history]
+    return await stargazer.ask(db, star, member, body.question, body.tz, history)
 
 
 async def _recordings_out(db: AsyncSession, ids: list[str]) -> dict[str, "RecordingOut"]:

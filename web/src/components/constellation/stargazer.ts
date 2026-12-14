@@ -1,4 +1,4 @@
-import type { StargazerResponse, StargazerTurn } from "../../api/stars";
+import type { StargazerHistoryItem, StargazerResponse } from "../../api/stars";
 
 /** Готовые вопросы на пустом экране — показывают, что Звездочёт умеет кроме поиска по словам. */
 export const STARGAZER_EXAMPLES = [
@@ -20,48 +20,17 @@ export interface StargazerExchange {
   question: string;
   result?: StargazerResponse;
   error?: string;
+  /** Локальный: ждёт ответа или не удался — на сервере его нет. */
+  local?: boolean;
 }
 
-const MAX_KEPT = 20;
-const storageKey = (starId: string) => `qz.stargazer.${starId}`;
-
-/** Разговор живёт до закрытия вкладки: на устройстве не копим ответы с данными Звезды надолго. */
-export function loadExchanges(starId: string, storage: Pick<Storage, "getItem"> | undefined = sessionStorageSafe()) {
-  try {
-    const raw = storage?.getItem(storageKey(starId));
-    const parsed = raw ? (JSON.parse(raw) as StargazerExchange[]) : [];
-    return Array.isArray(parsed) ? parsed.filter((item) => item && typeof item.question === "string" && item.result) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveExchanges(
-  starId: string, items: StargazerExchange[], storage: Pick<Storage, "setItem" | "removeItem"> | undefined = sessionStorageSafe(),
-) {
-  try {
-    const kept = items.filter((item) => item.result).slice(-MAX_KEPT);
-    if (kept.length) storage?.setItem(storageKey(starId), JSON.stringify(kept));
-    else storage?.removeItem(storageKey(starId));
-  } catch {
-    /* переполнено или запрещено — просто не помним */
-  }
-}
-
-function sessionStorageSafe(): Storage | undefined {
-  try {
-    return typeof sessionStorage === "undefined" ? undefined : sessionStorage;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Контекст для уточнений («а позавчера?»): три последних удачных ответа, обрезанные. */
-export function historyOf(items: StargazerExchange[]): StargazerTurn[] {
-  return items
-    .filter((item) => item.result)
-    .slice(-3)
-    .map((item) => ({ question: item.question.slice(0, 500), answer: (item.result?.answer ?? "").slice(0, 800) }));
+/**
+ * История с сервера + то, что есть только здесь (вопрос в работе, ошибка).
+ * Местные записи остаются в конце, чтобы обновление с другого устройства их не стёрло.
+ */
+export function mergeHistory(server: StargazerHistoryItem[], current: StargazerExchange[]): StargazerExchange[] {
+  const saved = server.map(({ id, question, result }) => ({ id, question, result }));
+  return [...saved, ...current.filter((item) => item.local)];
 }
 
 export function deviceTimeZone(): string | undefined {

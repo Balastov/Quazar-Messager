@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowLeft, ArrowUp, Loader2, MessageSquareText, RotateCcw } from "lucide-react";
 import { starsApi, type StarDetail, type StargazerSource } from "../../api/stars";
 import { useStarsStore } from "../../store/stars";
+import { socket } from "../../ws/socket";
 import FormattedText from "../messages/FormattedText";
 import { IconSovietStar } from "../icons";
 import MeetingRecapDialog from "./MeetingRecapDialog";
 import StargazerCards, { type CardActions } from "./StargazerCards";
 import {
-  STARGAZER_EXAMPLES, deviceTimeZone, formatMoment, historyOf, loadExchanges, pendingLabel, saveExchanges,
-  type StargazerExchange,
+  STARGAZER_EXAMPLES, deviceTimeZone, formatMoment, mergeHistory, pendingLabel, type StargazerExchange,
 } from "./stargazer";
 import { telescopeLeaf } from "./TelescopeMessage";
 import v from "./StargazerView.module.css";
@@ -32,7 +32,8 @@ function Pending() {
 }
 
 export default function StargazerView({ detail, onBack }: { detail: StarDetail; onBack?: () => void }) {
-  const [items, setItems] = useState<StargazerExchange[]>(() => loadExchanges(detail.id));
+  const [items, setItems] = useState<StargazerExchange[]>([]);
+  const [loading, setLoading] = useState(true);
   const [question, setQuestion] = useState("");
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState("");
@@ -40,7 +41,28 @@ export default function StargazerView({ detail, onBack }: { detail: StarDetail; 
   const bottom = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => saveExchanges(detail.id, items), [detail.id, items]);
+  // История живёт на сервере: та же на всех устройствах, обновляется по событию с другого.
+  const reload = useCallback(async () => {
+    try {
+      const server = await starsApi.stargazerHistory(detail.id);
+      setItems((list) => mergeHistory(server, list));
+    } catch {
+      /* покажем то, что есть; при следующем событии или переподключении попробуем снова */
+    } finally {
+      setLoading(false);
+    }
+  }, [detail.id]);
+
+  useEffect(() => {
+    setItems([]);
+    setLoading(true);
+    void reload();
+    const offEvent = socket.on((event) => {
+      if (event.type === "stargazer_history" && event.star_id === detail.id) void reload();
+    });
+    const offStatus = socket.onStatus((open) => { if (open) void reload(); });
+    return () => { offEvent(); offStatus(); };
+  }, [detail.id, reload]);
   useEffect(() => {
     bottom.current?.scrollIntoView?.({ block: "end", behavior: "smooth" });
   }, [items, pending]);
@@ -48,15 +70,17 @@ export default function StargazerView({ detail, onBack }: { detail: StarDetail; 
   const ask = async (text: string) => {
     const trimmed = text.trim();
     if (pending || trimmed.length < 3) return;
-    const id = `${Date.now()}`;
-    const history = historyOf(items);
-    setItems((list) => [...list, { id, question: trimmed }]);
+    const id = `local-${Date.now()}`;
+    setItems((list) => [...list, { id, question: trimmed, local: true }]);
     setQuestion("");
     setProblem("");
     setPending(true);
     try {
-      const result = await starsApi.askStargazer(detail.id, trimmed, history, deviceTimeZone());
-      setItems((list) => list.map((item) => (item.id === id ? { ...item, result } : item)));
+      const { id: savedId, created_at: _created, ...result } = await starsApi.askStargazer(detail.id, trimmed, deviceTimeZone());
+      // Событие с сервера могло уже принести этот ответ — тогда просто убираем местную копию.
+      setItems((list) => list.some((item) => item.id === savedId)
+        ? list.filter((item) => item.id !== id)
+        : list.map((item) => (item.id === id ? { id: savedId, question: trimmed, result } : item)));
     } catch (failure) {
       const error = errorText(failure);
       setItems((list) => list.map((item) => (item.id === id ? { ...item, error } : item)));
@@ -96,6 +120,28 @@ export default function StargazerView({ detail, onBack }: { detail: StarDetail; 
     else if (source.message_id) void jump(source.channel_id, source.message_id, source.thread_id);
   };
 
+  // Очистка стирает историю на всех устройствах — второе нажатие подтверждает.
+  const [confirmClear, setConfirmClear] = useState(false);
+  useEffect(() => {
+    if (!confirmClear) return;
+    const timer = setTimeout(() => setConfirmClear(false), 4000);
+    return () => clearTimeout(timer);
+  }, [confirmClear]);
+
+  const clear = async () => {
+    if (!confirmClear) {
+      setConfirmClear(true);
+      return;
+    }
+    setConfirmClear(false);
+    try {
+      await starsApi.clearStargazerHistory(detail.id);
+      setItems([]);
+    } catch (failure) {
+      setProblem(errorText(failure));
+    }
+  };
+
   const retry = (item: StargazerExchange) => {
     setItems((list) => list.filter((entry) => entry.id !== item.id));
     void ask(item.question);
@@ -113,16 +159,18 @@ export default function StargazerView({ detail, onBack }: { detail: StarDetail; 
           <p>Знает всё, что открыто вам в «{detail.name}»</p>
         </div>
         {!!items.length && (
-          <button className={v.ghostButton} type="button" disabled={pending} onClick={() => setItems([])}
-            title="Новый разговор">
-            <RotateCcw size={14} aria-hidden /> <span className={v.ghostLabel}>Новый разговор</span>
+          <button className={`${v.ghostButton} ${confirmClear ? v.confirming : ""}`} type="button" disabled={pending}
+            onClick={() => void clear()}
+            title="Очистить историю на всех устройствах">
+            <RotateCcw size={14} aria-hidden />{" "}
+            <span className={v.ghostLabel}>{confirmClear ? "Точно очистить?" : "Очистить историю"}</span>
           </button>
         )}
       </header>
 
       <div className={v.conversation}>
         <div className={v.column}>
-          {!items.length && (
+          {!items.length && !loading && (
             <section className={v.hero}>
               <span className={v.heroMark} aria-hidden><IconSovietStar size={34} /></span>
               <h3>Спросите о жизни Звезды</h3>

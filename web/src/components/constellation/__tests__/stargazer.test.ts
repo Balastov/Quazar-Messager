@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  formatMinutes, formatPeriod, historyOf, loadExchanges, pendingLabel, plural, saveExchanges, type StargazerExchange,
-} from "../stargazer";
+import { formatMinutes, formatPeriod, mergeHistory, pendingLabel, plural, type StargazerExchange } from "../stargazer";
 
 describe("Звездочёт: подписи", () => {
   it("длительность в часах и минутах", () => {
@@ -29,28 +27,17 @@ describe("Звездочёт: подписи", () => {
   });
 });
 
-describe("Звездочёт: разговор", () => {
-  const done = (id: string, answer = "ответ"): StargazerExchange => ({ id, question: `вопрос ${id}`, result: { answer, sources: [] } });
-
-  it("история для уточнений — три последних ответа", () => {
-    const items = [done("1"), done("2"), { id: "3", question: "ошибка", error: "нет" }, done("4"), done("5", "x".repeat(900))];
-    const history = historyOf(items);
-    expect(history.map((turn) => turn.question)).toEqual(["вопрос 2", "вопрос 4", "вопрос 5"]);
-    expect(history[2].answer).toHaveLength(800);
-  });
-
-  it("хранит только завершённые ответы и чистит пустой разговор", () => {
-    const store = new Map<string, string>();
-    const storage = {
-      getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => void store.set(key, value),
-      removeItem: (key: string) => void store.delete(key),
-    };
-    saveExchanges("star", [done("1"), { id: "2", question: "ждёт" }], storage);
-    expect(loadExchanges("star", storage).map((item) => item.id)).toEqual(["1"]);
-    saveExchanges("star", [], storage);
-    expect(store.size).toBe(0);
-    store.set("qz.stargazer.bad", "{");
-    expect(loadExchanges("bad", storage)).toEqual([]);
+describe("Звездочёт: история с сервера", () => {
+  it("сервер задаёт историю, местные вопросы в работе и ошибки остаются в конце", () => {
+    const current: StargazerExchange[] = [
+      { id: "old", question: "старый", result: { answer: "a", sources: [] } },
+      { id: "local-1", question: "ждёт", local: true },
+      { id: "local-2", question: "не вышло", error: "нет", local: true },
+    ];
+    const server = [
+      { id: "s1", question: "с телефона", created_at: "2026-12-14T09:00:00Z", result: { answer: "b", sources: [] } },
+    ];
+    expect(mergeHistory(server, current).map((item) => item.id)).toEqual(["s1", "local-1", "local-2"]);
+    expect(mergeHistory([], [])).toEqual([]);
   });
 });

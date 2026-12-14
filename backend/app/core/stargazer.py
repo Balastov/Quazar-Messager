@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import recording_tracks, room_chat, star_files, stargazer_facts, stargazer_plan, stargazer_providers
@@ -19,6 +19,7 @@ from app.core.config import settings
 from app.core.media import media_ready
 from app.models.meeting_recap import MeetingRecap, RoomMeetingRecap
 from app.models.recording import RecordingTracks, RoomRecording
+from app.models.stargazer import StargazerExchange
 from app.models.star import Star, StarChannel, StarFile, StarMember, StarMessage
 from app.models.transcription import RecordingTranscript
 
@@ -238,3 +239,42 @@ async def ask(db: AsyncSession, star: Star, member: StarMember, question: str,
             answer = "Не удалось получить пересказ от модели, но вот что нашлось в данных Звезды:"
         return {"answer": answer, "sources": sources, "cards": cards,
                 "plan": [step.tool for step in the_plan.steps]}
+
+
+# --- история разговора (у аккаунта, на всех устройствах) ---
+
+MAX_HISTORY = 50
+
+
+def exchange_out(item: StargazerExchange) -> dict:
+    return {"id": item.id, "question": item.question, "created_at": item.created_at.isoformat(),
+            "result": {"answer": item.answer, "sources": item.sources, "cards": item.cards}}
+
+
+async def history(db: AsyncSession, star_id: str, user_id: str, limit: int = MAX_HISTORY) -> list[StargazerExchange]:
+    rows = await db.scalars(select(StargazerExchange).where(
+        StargazerExchange.star_id == star_id, StargazerExchange.user_id == user_id,
+    ).order_by(StargazerExchange.created_at.desc(), StargazerExchange.id.desc()).limit(limit))
+    return list(reversed(rows.all()))
+
+
+async def remember(db: AsyncSession, star_id: str, user_id: str, question: str, result: dict) -> StargazerExchange:
+    """Сохраняет удачный ответ и держит в истории не больше MAX_HISTORY последних."""
+    item = StargazerExchange(star_id=star_id, user_id=user_id, question=question, answer=result["answer"],
+                             sources=result.get("sources") or [], cards=result.get("cards") or [])
+    db.add(item)
+    await db.flush()
+    keep = select(StargazerExchange.id).where(
+        StargazerExchange.star_id == star_id, StargazerExchange.user_id == user_id,
+    ).order_by(StargazerExchange.created_at.desc(), StargazerExchange.id.desc()).limit(MAX_HISTORY)
+    await db.execute(delete(StargazerExchange).where(
+        StargazerExchange.star_id == star_id, StargazerExchange.user_id == user_id,
+        StargazerExchange.id.not_in(keep)))
+    await db.commit()
+    return item
+
+
+async def forget(db: AsyncSession, star_id: str, user_id: str) -> None:
+    await db.execute(delete(StargazerExchange).where(
+        StargazerExchange.star_id == star_id, StargazerExchange.user_id == user_id))
+    await db.commit()

@@ -113,13 +113,19 @@ const { useAuthStore } = await import("../auth");
 const { useNotifyStore: notifyStore } = await import("../../notifications/levels");
 const { useUiStore } = await import("../ui");
 const { starsApi } = await import("../../api/stars");
+const { useChatStore } = await import("../chat");
 
 function emit(event: StarEvent) {
   for (const h of handlers) h(event);
 }
 
 beforeEach(() => {
-  notifyStore.setState({settings: {}, loaded: true});
+  // При переподключении стор уровней уведомлений сам перечитывает настройки с сервера —
+  // в тесте сервера нет, и запрос уходил бы в сеть, иногда уже после закрытия окружения.
+  notifyStore.setState({settings: {}, loaded: true, load: async () => {}});
+  // Переход на вкладку «Чаты» через 150 мс перечитывает список чатов с сервера (GET /chats).
+  // Если тест к этому времени закончился, запрос уходит в закрытое окружение и роняет прогон.
+  useChatStore.setState({ loadChats: async () => {} });
   setNotificationUser(null); setNotificationUser(ME);
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
   vi.mocked(starsApi.scheduled).mockReset().mockResolvedValue([]);

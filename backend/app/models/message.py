@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Enum, ForeignKey, JSON, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, JSON, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import JSONB
 
@@ -10,6 +10,13 @@ from app.core.database import Base
 
 class Message(Base):
     __tablename__ = "messages"
+    __table_args__ = (
+        # Повтор той же отправки (очередь офлайн-режима, обрыв связи до ответа) не создаёт дубль.
+        Index(
+            "ux_messages_sender_client_id", "sender_id", "client_id", unique=True,
+            postgresql_where=text("client_id IS NOT NULL"),
+        ),
+    )
     # Groups are plaintext; retain identity-based mention targets across nickname changes.
     mention_user_ids: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
 
@@ -34,6 +41,8 @@ class Message(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True
     )
+    # Метка отправки от клиента: сообщение из очереди могли уже принять, а ответ не дошёл.
+    client_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     chat: Mapped["Chat"] = relationship("Chat", back_populates="messages")  # noqa: F821
     sender: Mapped["User"] = relationship("User")  # noqa: F821

@@ -19,6 +19,7 @@ import { useWallpaperStore } from "./wallpaper";
 import type { User } from "../api/types";
 import { useUnreadStore } from "./unread";
 import { clearOfflineData } from "../offline/vault";
+import { resetOutbox } from "../offline/outbox";
 import { RECONNECT_EVENT } from "../offline/connection";
 import { clearVoiceTranscripts } from "../attachments/transcription";
 
@@ -115,6 +116,7 @@ export const useAuthStore = create<AuthState>()(
 
       logout: (reason = "unknown", source) => {
         clearVoiceTranscripts();
+        resetOutbox();
         void clearOfflineData().catch(() => {});
         authRevision++;
         const token = get().token;

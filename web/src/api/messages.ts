@@ -30,14 +30,17 @@ export const messagesApi = {
       .then((r) => r.data),
 
   /** attachmentId — одно вложение или все картинки альбома. */
-  send: (chatId: string, payload: string, attachmentId?: string | string[], replyToId?: string, notificationMentions?: string[]) =>
+  /** clientId — метка отправки: повтор с той же меткой сервер не превращает во второе сообщение. */
+  send: (chatId: string, payload: string, attachmentId?: string | string[], replyToId?: string, notificationMentions?: string[],
+    clientId?: string, timeoutMs?: number) =>
     http
       .post<Message>(base(chatId), {
         payload,
         ...(Array.isArray(attachmentId) ? { attachment_ids: attachmentId } : { attachment_id: attachmentId }),
         reply_to_id: replyToId,
         notification_mentions: notificationMentions,
-      })
+        ...(clientId ? { client_id: clientId } : {}),
+      }, timeoutMs ? { timeout: timeoutMs } : undefined)
       .then((r) => r.data),
 
   /** Прежние версии исправленного сообщения, старые первыми (payload — как при отправке). */

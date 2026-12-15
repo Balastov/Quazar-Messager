@@ -614,3 +614,31 @@
   font-size: calc(12px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }
+
+/* Сообщение из очереди исходящих (офлайн-режим): «Ждёт связи» или «Не отправлено». */
+.queuedNote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 4px;
+  font-size: calc(12px * var(--qz-text-scale));
+  color: rgba(var(--qz-ink), 0.7);
+}
+
+.queuedAction {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.queuedFailed {
+  color: var(--qz-danger, #f87171);
+  font-weight: 700;
+}

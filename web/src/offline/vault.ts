@@ -99,6 +99,18 @@ export async function loadSnapshot<T>(userId: string, name: string): Promise<Sna
   } finally { plaintext.fill(0); }
 }
 
+/** Стереть сохранённое `prefix…` аккаунта, кроме `keep` (чаты, из которых вышли или которые удалены). */
+export async function pruneSnapshots(userId: string, prefix: string, keep: Set<string>): Promise<void> {
+  const start = recordKey(userId, prefix);
+  const stored = await run<IDBValidKey[]>("snapshots", "readonly", store => store.getAllKeys());
+  const stale = (stored ?? []).map(String).filter(key => key.startsWith(start) && !keep.has(key.slice(userId.length + 1)));
+  for (const key of stale) {
+    const timer = pending.get(key);
+    if (timer) { clearTimeout(timer.timer); pending.delete(key); }
+  }
+  if (stale.length) await run("snapshots", "readwrite", store => { for (const key of stale) store.delete(key); });
+}
+
 /** Выход из аккаунта: отложенные записи отменяем, сохранённое и ключи стираем. */
 export async function clearOfflineData(): Promise<void> {
   generation++;

@@ -132,6 +132,22 @@ class MessageActionsTest(unittest.IsolatedAsyncioTestCase):
 
     # --- ответы ---
 
+    async def test_repeated_send_with_client_id_creates_one_message(self):
+        """Очередь офлайн-режима повторяет отправку, если ответ не дошёл: дубля быть не должно."""
+        first = await self.send("из очереди", client_id="queued-0001")
+        events_after_first = len(self.events_of("new_message"))
+        again = await self.send("из очереди", client_id="queued-0001")
+        self.assertEqual(first.id, again.id)
+        self.assertEqual([m.id for m in await self.history()], [first.id])
+        self.assertEqual(len(self.events_of("new_message")), events_after_first)
+        # У другого человека своя метка, а без метки сообщения как раньше не склеиваются.
+        other = await self.send("та же метка", user="bob", client_id="queued-0001")
+        self.assertNotEqual(other.id, first.id)
+        plain = [await self.send("без метки"), await self.send("без метки")]
+        self.assertNotEqual(plain[0].id, plain[1].id)
+        # Метка из другого чата — ошибка клиента, а не повтор.
+        await self.expect_error(409, api.send_message, self.group.id, SendMessage(payload="x", client_id="queued-0001"), user="alice")
+
     async def test_reply_quotes_original_in_history_and_event(self):
         original = await self.send("ENC2:вопрос")
         self.events.clear()

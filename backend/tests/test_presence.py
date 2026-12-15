@@ -318,10 +318,19 @@ class TestPresence(StarsTestBase):
         ws = await self.connect("alice")
         await presence.on_game(self.uid("alice"), ws, "Hades")
         await self.disconnect("alice", ws)
-        await asyncio.sleep(0.1)
-        offline = [e for uid, e in self.events if e["type"] == "presence" and e["user_id"] == self.uid("alice")
-                   and e["status"] == "offline"]
-        self.assertEqual(offline[-1]["game"], None)
+
+        def offline() -> list[dict]:
+            return [e for uid, e in self.events if e["type"] == "presence" and e["user_id"] == self.uid("alice")
+                    and e["status"] == "offline"]
+
+        # «Не в сети» объявляется после паузы и записи last_seen в базу — на медленной машине
+        # это дольше фиксированных 0,1 с, поэтому ждём само объявление (не дольше 5 с).
+        for _ in range(100):
+            if offline():
+                break
+            await asyncio.sleep(0.05)
+        self.assertTrue(offline(), "offline was never announced")
+        self.assertEqual(offline()[-1]["game"], None)
 
     async def test_known_games_list(self):
         from fastapi import Response

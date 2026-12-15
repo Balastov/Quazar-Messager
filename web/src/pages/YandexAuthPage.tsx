@@ -148,13 +148,16 @@ function AlmostDone({ code, profile }: { code: string; profile: YandexProfile })
   const [loading, setLoading] = useState(false);
   const [phoneProof, setPhoneProof] = useState<string>();
   const usernameCheck = useUsernameCheck(username);
+  // Номер из Яндекс ID уже подтверждён Яндексом: оставили его — звонок не нужен.
+  const yandexPhone = profile.phone_confirmed && profile.phone ? toE164(formatPhoneInput(profile.phone)) : null;
+  const phoneOk = !!phoneProof || (!!yandexPhone && toE164(phone) === yandexPhone);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     if (!isCompletePhone(phone)) return setError("Введите номер полностью: +7 (999) 000-00-00 или с кодом другой страны");
     if (phoneDiscoverable === null) return setError("Выберите, можно ли найти вас по номеру");
-    if (!phoneProof) return setError("Подтвердите телефон");
+    if (!phoneOk) return setError("Подтвердите телефон");
     if (loading || usernameCheck.state !== "ok") return;
     setLoading(true);
     try {
@@ -179,14 +182,16 @@ function AlmostDone({ code, profile }: { code: string; profile: YandexProfile })
     }
   };
 
-  if (!phoneProof) return <Shell title="Подтвердите телефон">
+  if (!phoneOk) return <Shell title="Подтвердите телефон">
     <p className={s.lead}>Вы вошли через Яндекс ID. Подтвердите телефон, чтобы создать аккаунт Quazar без пароля.</p>
+    {profile.phone_taken && <p className={s.hint}>Номер из вашего Яндекс ID уже есть в Quazar. Если это ваш аккаунт, войдите в него
+      по телефону и привяжите Яндекс ID в настройках.</p>}
     <input className={s.input} type="tel" inputMode="tel" value={phone} onChange={e => setPhone(formatPhoneInput(e.target.value))}
       placeholder="+7 (999) 000-00-00" autoComplete="tel" />
     <PhoneCountryHint phone={phone} className={s.hint} />
     {isCompletePhone(phone) && <PhoneVerification centered phone={toE164(phone)!} onVerified={setPhoneProof} />}
     {error && <p className={s.error}>{error}</p>}
-    <p className={s.hint}>Уже есть аккаунт? Войдите в него и привяжите Яндекс ID в настройках.</p>
+    {!profile.phone_taken && <p className={s.hint}>Уже есть аккаунт? Войдите в него и привяжите Яндекс ID в настройках.</p>}
   </Shell>;
   return (
     <Shell title="Настройте профиль">
@@ -203,6 +208,7 @@ function AlmostDone({ code, profile }: { code: string; profile: YandexProfile })
           required
           autoComplete="tel"
         />
+        {yandexPhone && toE164(phone) === yandexPhone && !phoneProof && <p className={s.hint}>✓ Номер подтверждён в Яндекс ID</p>}
         <fieldset className={s.optionalFields}>
           <legend className={s.fieldLabel}>Необязательные поля</legend>
           <div className={s.pair}>
@@ -222,7 +228,7 @@ function AlmostDone({ code, profile }: { code: string; profile: YandexProfile })
         <button
           className={s.submit}
           type="submit"
-          disabled={loading || usernameCheck.state !== "ok" || !isCompletePhone(phone) || phoneDiscoverable === null || !phoneProof}
+          disabled={loading || usernameCheck.state !== "ok" || !isCompletePhone(phone) || phoneDiscoverable === null || !phoneOk}
         >
           {loading ? "..." : "Готово"}
         </button>

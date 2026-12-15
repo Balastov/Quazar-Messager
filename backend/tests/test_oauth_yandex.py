@@ -152,9 +152,40 @@ class YandexOAuthTest(StarsTestBase):
         out = await self.db_call(oauth.yandex_exchange, oauth.ExchangeBody(code=back["code"]))
         self.assertEqual(out.status, "register")
         self.assertIsNone(out.profile.phone)
+        self.assertEqual((out.profile.phone_confirmed, out.profile.phone_taken), (False, True))
         self.assertIsNone(out.profile.email)
         await self.expect_status(400, oauth.yandex_complete, oauth.CompleteBody(
             code=back["code"], username="anna_x", phone="+79161234567", phone_discoverable=True))
+
+    async def complete_without_call(self, **fields):
+        """Завершить регистрацию без токена проверки звонком (мимо db_call, который его подкладывает)."""
+        async with self.Session() as db:
+            return await oauth.yandex_complete(oauth.CompleteBody(phone_discoverable=False, **fields), db=db)
+
+    async def test_phone_from_yandex_needs_no_call(self):
+        back = await self.callback(await self.start())
+        out = await self.db_call(oauth.yandex_exchange, oauth.ExchangeBody(code=back["code"]))
+        self.assertEqual((out.profile.phone, out.profile.phone_confirmed, out.profile.phone_taken),
+                         ("+79161234567", True, False))
+        # Другой номер — только после проверки звонком.
+        with self.assertRaises(HTTPException) as ctx:
+            await self.complete_without_call(code=back["code"], username="anna_p", phone="+79160000009")
+        self.assertEqual(ctx.exception.status_code, 400)
+        token = await self.complete_without_call(code=back["code"], username="anna_p", phone="8 (916) 123-45-67")
+        async with self.Session() as db:
+            user = await db.get(User, decode_token(token.access_token))
+            self.assertEqual(user.phone, "+79161234567")
+            self.assertIsNotNone(user.phone_verified_at)
+
+    async def test_without_yandex_phone_the_call_is_required(self):
+        # Нет права «Номер телефона» или номера в Яндекс ID — обычная проверка.
+        del self.profile["default_phone"]
+        back = await self.callback(await self.start())
+        out = await self.db_call(oauth.yandex_exchange, oauth.ExchangeBody(code=back["code"]))
+        self.assertEqual((out.profile.phone, out.profile.phone_confirmed), (None, False))
+        with self.assertRaises(HTTPException) as ctx:
+            await self.complete_without_call(code=back["code"], username="anna_p", phone="+79161234567")
+        self.assertEqual(ctx.exception.status_code, 400)
 
     async def test_link_to_existing_account_and_unlink_rules(self):
         alice = self.users["alice"]

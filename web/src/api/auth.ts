@@ -17,6 +17,10 @@ export interface RegisterBody {
 export interface YandexProfile {
   username: string | null;
   phone: string | null;
+  /** Номер подтверждён Яндексом: если его оставить, звонок для проверки не нужен. */
+  phone_confirmed?: boolean;
+  /** Номер из Яндекса уже у аккаунта Quazar — войти в него и привязать Яндекс. */
+  phone_taken?: boolean;
   email: string | null;
   first_name: string | null;
   last_name: string | null;

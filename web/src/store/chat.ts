@@ -26,6 +26,7 @@ import { encodeForward, unwrapForward } from "../chat/forward";
 import { ttlLabel } from "../chat/ttl";
 import type { Recording } from "../voice/recorder";
 import { socket } from "../ws/socket";
+import { loadSnapshot, saveSnapshotSoon } from "../offline/vault";
 import { E2EError } from "../crypto/errors";
 import {
   fetchUserPublicKey,
@@ -112,6 +113,8 @@ interface ChatState {
   showMigrationNotice: boolean;
 
   loadChats: () => Promise<void>;
+  /** Нет связи с сервером: показать список чатов, сохранённый на этом устройстве в прошлый раз. */
+  loadCachedChats: () => Promise<void>;
   selectChat: (chatId: string) => Promise<void>;
   sendMessage: (
     chatId: string,
@@ -480,6 +483,22 @@ export async function openMessages(raw: Message[]): Promise<Message[]> {
   const keys = await loadDecryptionKeys();
   return Promise.all(raw.map((m) => openMessage(m, keys)));
 }
+
+/** Список чатов с сервера (или из сохранённого) — с расшифрованными превью, как в ленте. */
+async function openChatList(raw: Chat[]): Promise<Chat[]> {
+  const lasts = raw.flatMap((c) => (c.last_message ? [c.last_message] : []));
+  const opened = new Map(
+    (await openMessages(lasts).catch(() =>
+      lasts.map((m) => ({ ...m, payload: "Сообщение недоступно" }))
+    )).map((m) => [m.id, m])
+  );
+  return raw.map((c) =>
+    c.last_message ? { ...c, last_message: opened.get(c.last_message.id) ?? null } : c
+  );
+}
+
+/** Чей список чатов уже пришёл с сервера на этой странице: сохранённый тогда не нужен. */
+let chatsFromServerFor: string | null = null;
 
 /** Название чата для подписей: имя собеседника, название группы или «Записная книжка». */
 export function chatTitle(chat: Chat | undefined, myId = useAuthStore.getState().user?.id): string {
@@ -918,6 +937,8 @@ export const useChatStore = create<ChatState>((set, get) => {
   socket.onStatus(open => {
     if (!open) return;
     if (connectedBefore) void resyncAfterReconnect();
+    // Открылись без связи — на экране сохранённый список чатов: связь появилась, берём свежий.
+    else if (chatsFromServerFor !== useAuthStore.getState().user?.id) void get().loadChats().catch(() => {});
     connectedBefore = true;
     ackIfOnScreen();
   });
@@ -996,16 +1017,13 @@ export const useChatStore = create<ChatState>((set, get) => {
 
     loadChats: async () => {
       const raw = await chatsApi.list();
-      // Последние сообщения для превью — расшифровываем, как в ленте.
-      const lasts = raw.flatMap((c) => (c.last_message ? [c.last_message] : []));
-      const opened = new Map(
-        (await openMessages(lasts).catch(() =>
-          lasts.map((m) => ({ ...m, payload: "Сообщение недоступно" }))
-        )).map((m) => [m.id, m])
-      );
-      const chats = raw.map((c) =>
-        c.last_message ? { ...c, last_message: opened.get(c.last_message.id) ?? null } : c
-      );
+      const userId = useAuthStore.getState().user?.id;
+      if (userId) {
+        chatsFromServerFor = userId;
+        // Как пришло с сервера: превью личных чатов так и остаются зашифрованными E2E.
+        saveSnapshotSoon(userId, "chats", raw);
+      }
+      const chats = await openChatList(raw);
       set({ chats: sortByActivity(chats) });
       // Непрочитанные — как на сервере; чат, который сейчас перед глазами, — прочитан.
       const activeChatId = get().activeChatId;
@@ -1020,6 +1038,17 @@ export const useChatStore = create<ChatState>((set, get) => {
           .map(c => [c.id, c.unread_mentions ?? 0]))
       );
       await refreshBackgrounds(chats);
+    },
+
+    loadCachedChats: async () => {
+      const userId = useAuthStore.getState().user?.id;
+      const stillEmpty = () => chatsFromServerFor !== userId && !get().chats.length && useAuthStore.getState().user?.id === userId;
+      if (!userId || !stillEmpty()) return;
+      const saved = await loadSnapshot<Chat[]>(userId, "chats").catch(() => null);
+      if (!saved || !Array.isArray(saved.value) || !stillEmpty()) return;
+      const chats = await openChatList(saved.value);
+      // Пока расшифровывали, мог прийти свежий список с сервера — он главнее.
+      if (stillEmpty()) set({ chats: sortByActivity(chats) });
     },
 
     selectChat: async (chatId) => {

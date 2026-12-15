@@ -1,4 +1,4 @@
-/* Quazar service worker — notifications + Web Push for PWA */
+/* Quazar service worker — notifications + Web Push for PWA + offline shell */
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -6,7 +6,125 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(self.clients.claim().then(() => primeShell()).catch(() => {}));
+});
+
+/*
+ * Офлайн-оболочка. Интернет есть, а до quazar-msg.ru не достучаться (блокировка, белые списки
+ * оператора, сбой маршрута): соединение висит, и вместо Quazar — белый экран. Поэтому сам сайт
+ * (index.html и сборка из /assets) лежит в Cache API: страница открывается из него, если сервер
+ * не ответил за SHELL_WAIT_MS или ответил ошибкой. Здесь только общие файлы сайта — ни сообщений,
+ * ни ответов API, ни медиа. Свежая версия с сервера заменяет сохранённую при каждом открытии.
+ */
+const SHELL_CACHE = "quazar-shell-v1";
+const SHELL_KEY = "/";
+const SHELL_LIST = "/shell-assets.json";
+const SHELL_WAIT_MS = 4000;
+const SHELL_REFRESH_MS = 10 * 60 * 1000;
+/** Пути сервера, а не страницы сайта: их не подменяем никогда. */
+const SERVER_PATHS = /^\/(api|media|ws|livekit|desktop-updates|\.well-known)(\/|$)/;
+/** Картинки, шрифты и значки из web/public — нужны оболочке, чтобы выглядеть как обычно. */
+const PUBLIC_FILES = /^\/(fonts\/[^/]+|icons\/[^/]+|[^/]+\.(svg|png|jpg|ico|webmanifest))$/;
+let shellRefreshedAt = 0;
+
+function siteOrigin() {
+  return new URL(self.registration.scope).origin;
+}
+
+/** Переход на страницу сайта (не файл и не адрес сервера) — его можно показать из оболочки. */
+function isShellNavigation(request, url) {
+  return request.mode === "navigate" && url.origin === siteOrigin() && !SERVER_PATHS.test(url.pathname) &&
+    !/\.[a-z0-9]+$/i.test(url.pathname);
+}
+
+function isShellFile(url) {
+  return url.origin === siteOrigin() && (url.pathname.startsWith("/assets/") || PUBLIC_FILES.test(url.pathname));
+}
+
+function isPage(response) {
+  return !!response && response.ok && (response.headers.get("content-type") || "").includes("text/html");
+}
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Файлы сборки по списку shell-assets.json: докачать новые, убрать прежние версии. */
+async function refreshShellFiles(cache) {
+  shellRefreshedAt = Date.now();
+  const response = await self.fetch(SHELL_LIST, { cache: "no-store" });
+  if (!response.ok) return;
+  const files = (await response.json()).files;
+  if (!Array.isArray(files)) return;
+  const wanted = new Set(files);
+  for (const request of await cache.keys()) {
+    const path = new URL(request.url).pathname;
+    if (path.startsWith("/assets/") && !wanted.has(path)) await cache.delete(request);
+  }
+  for (const file of files) {
+    if (await cache.match(file)) continue;
+    try {
+      const asset = await self.fetch(file);
+      if (asset.ok) await cache.put(file, asset);
+    } catch {
+      return; // связь пропала — докачаем при следующем открытии
+    }
+  }
+}
+
+/** Воркер только что встал: сохраняем страницу и сборку, не дожидаясь следующего открытия. */
+async function primeShell() {
+  const cache = await self.caches.open(SHELL_CACHE);
+  for (const name of await self.caches.keys()) {
+    if (name.startsWith("quazar-shell-") && name !== SHELL_CACHE) await self.caches.delete(name);
+  }
+  const page = await self.fetch(SHELL_KEY, { cache: "no-store" });
+  if (!isPage(page)) return;
+  await cache.put(SHELL_KEY, page);
+  await refreshShellFiles(cache);
+}
+
+async function openPage(event) {
+  const cache = await self.caches.open(SHELL_CACHE);
+  const network = self.fetch(event.request).then(async (response) => {
+    if (isPage(response)) {
+      await cache.put(SHELL_KEY, response.clone());
+      if (Date.now() - shellRefreshedAt > SHELL_REFRESH_MS) refreshShellFiles(cache).catch(() => {});
+    }
+    return response;
+  });
+  const saved = await cache.match(SHELL_KEY);
+  if (!saved) return network; // первое открытие — как обычный сайт
+  // Сеть дозагрузит свежую страницу в кэш и после того, как показали сохранённую.
+  event.waitUntil(network.catch(() => {}));
+  return Promise.race([
+    network.then((response) => (response.status >= 500 ? saved : response)).catch(() => saved),
+    wait(SHELL_WAIT_MS).then(() => saved),
+  ]);
+}
+
+/** Сборка (/assets — имена с хешем) — сразу из кэша; картинки и шрифты — из кэша с обновлением. */
+async function openShellFile(event) {
+  const { request } = event;
+  const cache = await self.caches.open(SHELL_CACHE);
+  const saved = await cache.match(request);
+  const hashed = new URL(request.url).pathname.startsWith("/assets/");
+  if (saved && hashed) return saved;
+  const network = self.fetch(request).then(async (response) => {
+    if (response.ok && response.type === "basic") await cache.put(request, response.clone());
+    return response;
+  });
+  if (!saved) return network;
+  event.waitUntil(network.catch(() => {}));
+  return saved;
+}
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  if (request.method !== "GET") return;
+  const url = new URL(request.url);
+  if (isShellNavigation(request, url)) event.respondWith(openPage(event));
+  else if (isShellFile(url) && !request.headers.has("range")) event.respondWith(openShellFile(event));
 });
 
 function openOrFocus(url, message) {

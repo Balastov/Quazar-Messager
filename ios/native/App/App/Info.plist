@@ -72,5 +72,9 @@
 	<string>Dark</string>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>WKAppBoundDomains</key>
+	<array>
+		<string>quazar-msg.ru</string>
+	</array>
 </dict>
 </plist>

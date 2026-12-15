@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({ auth: { token: "test-session" as string | null
 vi.mock("../../store/auth", () => ({ useAuthStore: (selector: (value: typeof state.auth) => unknown) => selector(state.auth) }));
 vi.mock("../../store/call", () => ({ useCallStore: (selector: (value: typeof state.call) => unknown) => selector(state.call) }));
 vi.mock("../../store/voice", () => ({ useVoiceStore: (selector: (value: typeof state.voice) => unknown) => selector(state.voice) }));
-const { DesktopDownloads } = await import("../DesktopDownload");
+const { DesktopDownloads, DOWNLOADS_RECHECK_MS } = await import("../DesktopDownload");
 const { default: DesktopDownloadButton } = await import("../DesktopDownloadButton");
 
 let host: HTMLDivElement, root: Root;
@@ -29,6 +29,8 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("localStorage", { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => void memory.set(key, value) });
   vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", platform: "Win32" });
+  // Сервер обновлений по умолчанию не отвечает — остаются встроенные ссылки; сеть в тестах не трогаем.
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 404 })));
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   window.history.replaceState(null, "", "/"); delete window.quazarDesktop;
@@ -46,6 +48,30 @@ it("keeps the Windows installer button visible and offers the three answers afte
   expect(offer()?.textContent).toContain("Больше не спрашивать");
   expect(offer()?.querySelector("a")?.textContent).toBe("Да");
   expect(button("Позже")).toBeDefined(); expect(button("Не хочу")).toBeDefined();
+});
+
+it("takes the links from the update server, so new builds need no site deploy", async () => {
+  const feeds: Record<string, string> = {
+    "/desktop-updates/win-x64/latest.yml": "version: 9.1.0\n",
+    "/desktop-updates/mac-arm64/latest-mac.yml": "version: 9.1.0\n",
+    "/desktop-updates/mac-x64/latest-mac.yml": "version: 9.1.0\n",
+    "/desktop-updates/android/latest.json": JSON.stringify({ version: "9.0.5", url: "https://evil.example/x.apk" }),
+  };
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => url in feeds ? new Response(feeds[url]) : new Response("", { status: 404 })));
+  await render();
+  expect(host.querySelector("a")?.getAttribute("href")).toBe("/desktop-updates/win-x64/Quazar-9.1.0-win-x64.exe");
+  await tick();
+  expect(offer()?.querySelector("a")?.getAttribute("href")).toBe("/desktop-updates/win-x64/Quazar-9.1.0-win-x64.exe");
+});
+
+it("checks the update server again only after a while when the tab comes back", async () => {
+  await render();
+  expect(fetch).toHaveBeenCalledTimes(4);
+  await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  expect(fetch).toHaveBeenCalledTimes(4);
+  vi.setSystemTime(Date.now() + DOWNLOADS_RECHECK_MS);
+  await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  expect(fetch).toHaveBeenCalledTimes(8);
 });
 
 it.each([["Позже", 7], ["Не хочу", 30]] as const)("persists %s and asks again only after its cooldown", async (answer, days) => {
@@ -227,6 +253,13 @@ describe("Android", () => {
     expect(offer()?.querySelector("a")?.getAttribute("href")).toBe(`https://quazar-msg.ru/desktop-updates/android/Quazar-${ANDROID_RELEASE!.version}-android.apk`);
     expect(button("Не сейчас")).toBeDefined();
     expect(offer()?.textContent).toContain("Больше не показывать");
+  });
+
+  it("offers the APK version published on the server", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/android/latest.json")
+      ? new Response(JSON.stringify({ version: "9.0.5" })) : new Response("", { status: 404 })));
+    await render(); await tick(ANDROID_OFFER_DELAY);
+    expect(offer()?.querySelector("a")?.getAttribute("href")).toBe("https://quazar-msg.ru/desktop-updates/android/Quazar-9.0.5-android.apk");
   });
 
   it("'Not now' reminds on the next opening, but not before 48 hours", async () => {

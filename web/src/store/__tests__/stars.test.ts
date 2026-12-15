@@ -119,7 +119,9 @@ function emit(event: StarEvent) {
 }
 
 beforeEach(() => {
-  notifyStore.setState({settings: {}, loaded: true});
+  // При переподключении стор уровней уведомлений сам перечитывает настройки с сервера —
+  // в тесте сервера нет, и запрос уходил бы в сеть, иногда уже после закрытия окружения.
+  notifyStore.setState({settings: {}, loaded: true, load: async () => {}});
   setNotificationUser(null); setNotificationUser(ME);
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
   vi.mocked(starsApi.scheduled).mockReset().mockResolvedValue([]);

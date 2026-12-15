@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import HelpButton from "../../help/HelpButton";
 import { roomWords } from "./words";
 import { createPortal } from "react-dom";
@@ -10,9 +10,9 @@ import { useStarsStore } from "../../store/stars";
 import { useVoiceStore } from "../../store/voice";
 import { IconBack } from "../icons";
 import {
+  fitCell,
   fits,
-  GRID_H,
-  GRID_W,
+  mapBounds,
   moveRect,
   rectOf,
   resizeRect,
@@ -45,8 +45,13 @@ interface Drag {
   start: Rect;
 }
 
-const BASE_CELL = 28;
-const ZOOMS = [0.6, 0.8, 1, 1.25, 1.5];
+/** Масштаб относительно «вписать в окно» (1). Больше 1 — крупнее, карту прокручивают. */
+const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
+const FIT_ZOOM = ZOOMS.indexOf(1);
+/** Отступ окна карты (padding в .mapViewport) и рамка сетки. */
+const VIEWPORT_PAD = 16;
+/** Мельче этого клетки комнаты показываем компактно. */
+const COMPACT_CELL = 20;
 
 export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: Props) {
   const myId = useAuthStore((st) => st.user?.id);
@@ -65,10 +70,27 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
     if (id) setOfficeFloor(detail.id, id);
   };
   const floor = floors.find((f) => f.id === floorId) ?? floors[0];
-  const [zoomIndex, setZoomIndex] = useState(() =>
-    window.matchMedia("(max-width: 767px)").matches ? 1 : 2
-  );
-  const cell = BASE_CELL * ZOOMS[zoomIndex];
+  const [zoomIndex, setZoomIndex] = useState(FIT_ZOOM);
+  // Размер окна карты: клетка подбирается так, чтобы все Комнаты помещались целиком.
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const [viewportEl, setViewportEl] = useState<HTMLDivElement | null>(null);
+  const viewportRef = useCallback((el: HTMLDivElement | null) => setViewportEl(el), []);
+  useEffect(() => {
+    if (!viewportEl) return;
+    const update = () =>
+      setViewport({
+        width: viewportEl.clientWidth - VIEWPORT_PAD * 2 - 2,
+        height: viewportEl.clientHeight - VIEWPORT_PAD * 2 - 2,
+      });
+    update();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", update);
+      return () => window.removeEventListener("resize", update);
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(viewportEl);
+    return () => observer.disconnect();
+  }, [viewportEl]);
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Record<string, Rect>>({});
@@ -97,6 +119,10 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
   const unplaced = rooms.filter((c) => !rectOf(c));
 
   const rectFor = (c: StarChannel): Rect => (editing && draft[c.id]) || rectOf(c)!;
+  // Смотрим — только часть этажа с Комнатами; правим план — весь этаж, чтобы было куда двигать.
+  const bounds = editing ? mapBounds([], 0) : mapBounds(placed.map((c) => rectOf(c)!));
+  const cell = fitCell(viewport.width, viewport.height, bounds) * ZOOMS[zoomIndex];
+  const compact = cell < COMPACT_CELL;
   const memberName = (userId: string) => {
     const p = Object.values(detail.voice ?? {}).flat().find((x) => x.user_id === userId);
     return p ? presenceName(detail, p) : (displayName(detail.members.find((m) => m.user.id === userId)?.user) ?? "?");
@@ -319,8 +345,19 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
             onClick={() => setZoomIndex((i) => Math.max(0, i - 1))}
             disabled={zoomIndex === 0}
             aria-label="Мельче"
+            title="Мельче"
           >
             −
+          </button>
+          <button
+            type="button"
+            className={`${s.secondary} ${s.small}`}
+            onClick={() => setZoomIndex(FIT_ZOOM)}
+            disabled={zoomIndex === FIT_ZOOM}
+            aria-label="Вписать в окно"
+            title="Вписать в окно — видно все Комнаты"
+          >
+            ⤢
           </button>
           <button
             type="button"
@@ -328,19 +365,21 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
             onClick={() => setZoomIndex((i) => Math.min(ZOOMS.length - 1, i + 1))}
             disabled={zoomIndex === ZOOMS.length - 1}
             aria-label="Крупнее"
+            title="Крупнее"
           >
             +
           </button>
         </div>
       </div>
 
-      <div className={s.mapViewport} data-tour="office-map">
+      <div className={s.mapViewport} data-tour="office-map" ref={viewportRef}>
         <div
-          className={s.mapGrid}
+          className={compact ? `${s.mapGrid} ${s.mapCompact}` : s.mapGrid}
           style={{
-            width: GRID_W * cell,
-            height: GRID_H * cell,
+            width: bounds.w * cell,
+            height: bounds.h * cell,
             backgroundSize: `${cell}px ${cell}px`,
+            backgroundPosition: `${-bounds.x * cell}px ${-bounds.y * cell}px`,
           }}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -384,7 +423,12 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
                 role="button"
                 tabIndex={0}
                 className={classes.filter(Boolean).join(" ")}
-                style={{ left: r.x * cell, top: r.y * cell, width: r.w * cell, height: r.h * cell }}
+                style={{
+                  left: (r.x - bounds.x) * cell,
+                  top: (r.y - bounds.y) * cell,
+                  width: r.w * cell,
+                  height: r.h * cell,
+                }}
                 title={
                   (editing
                     ? c.name
@@ -417,9 +461,14 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
                       {knocking ? "✊" : doorKind(c) === "personal" ? "🔑" : "🔒"}
                     </span>
                   )}
-                  <span className={s.roomCount}>
-                    {inside.length}/{capacity}
-                  </span>
+                  {/* Тесно — оставляем место названию: только сколько внутри, без вместимости. */}
+                  {compact ? (
+                    inside.length > 0 && <span className={s.roomCount}>{inside.length}</span>
+                  ) : (
+                    <span className={s.roomCount}>
+                      {inside.length}/{capacity}
+                    </span>
+                  )}
                 </div>
                 {!editing && <ActiveTime since={activeSince(detail, c.id)} className={s.roomActive} />}
                 {booked && !editing && (

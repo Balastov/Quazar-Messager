@@ -80,3 +80,24 @@ export function groupByFloor(rooms: StarChannel[], floors: StarFloor[]): FloorGr
   }
   return groups;
 }
+
+/** Часть этажа, которую показываем: все комнаты плюс клетка поля вокруг. Без комнат — весь этаж. */
+export function mapBounds(rects: Rect[], margin = 1): Rect {
+  if (!rects.length) return { x: 0, y: 0, w: GRID_W, h: GRID_H };
+  const x0 = Math.max(0, Math.min(...rects.map((r) => r.x)) - margin);
+  const y0 = Math.max(0, Math.min(...rects.map((r) => r.y)) - margin);
+  const x1 = Math.min(GRID_W, Math.max(...rects.map((r) => r.x + r.w)) + margin);
+  const y1 = Math.min(GRID_H, Math.max(...rects.map((r) => r.y + r.h)) + margin);
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+export const MIN_CELL = 8;
+export const MAX_FIT_CELL = 56;
+
+/** Размер клетки в пикселях, чтобы область bounds целиком влезла в окно width×height. */
+export function fitCell(width: number, height: number, bounds: Rect): number {
+  if (width <= 0 || height <= 0) return 28;
+  const raw = Math.min(width / bounds.w, height / bounds.h);
+  // Полпикселя — чтобы линии сетки не размывались от дробных размеров.
+  return Math.max(MIN_CELL, Math.min(MAX_FIT_CELL, Math.floor(raw * 2) / 2));
+}

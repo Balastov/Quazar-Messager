@@ -22,6 +22,8 @@ class SendMessage(BaseModel):
     reply_to_id: str | None = None
     # Только адресаты @упоминания: текст личного сообщения остаётся зашифрованным.
     notification_mentions: list[NotificationTarget] = Field(default_factory=list, max_length=100)
+    # Метка отправки (очередь офлайн-режима): та же метка от того же человека — то же сообщение.
+    client_id: str | None = Field(default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class EditMessage(BaseModel):

@@ -39,10 +39,12 @@ app.whenReady().then(async()=>{
  await run(`document.querySelector('[aria-label="Сохранить"]').click()`);await until(async()=>await value()==='Черновик первого чата','draft survives editing');
  slow=true;await run(`document.querySelector('form [aria-label="Отправить"]').click()`);await until(()=>run(`document.querySelector('form [aria-label="Отправить"]')?.disabled`),'send pending');
  await input('Новый текст во время отправки');await until(()=>run(`!document.querySelector('form [aria-label="Отправить"]')?.disabled`),'send accepted');assert.equal(await value(),'Новый текст во время отправки');
- fail=true;await run(`document.querySelector('form [aria-label="Отправить"]').click()`);await pause(300);assert.equal(await value(),'Новый текст во время отправки');
- await run(`document.querySelector('form [aria-label="Отправить"]').click()`);await until(async()=>await value()==='','successful send clears');
+ // Обрыв при отправке: текст не теряется — встаёт в очередь исходящих («Ждёт связи») и уходит, когда связь есть.
+ fail=true;await run(`document.querySelector('form [aria-label="Отправить"]').click()`);await until(async()=>await value()==='','failed send queued');
+ await until(()=>run(`document.body.innerText.includes('Ждёт связи')`),'queued bubble');
+ await run(`window.dispatchEvent(new Event('quazar-reconnect'))`);await until(()=>run(`!document.body.innerText.includes('Ждёт связи')&&[...document.querySelectorAll('[data-mid]')].some(n=>!n.dataset.mid.startsWith('outbox:')&&n.textContent.includes('Новый текст во время отправки'))`),'queued message sent');
  await reload();await chat('Первый черновик');assert.equal(await value(),'');await chat('Второй черновик');await until(async()=>await value()==='Черновик второго чата','second persists');
- console.log('DRAFT_CHAT_OK: switching, reload, editing, in-flight typing, failure and confirmed clearing');
+ console.log('DRAFT_CHAT_OK: switching, reload, editing, in-flight typing, failure queued and sent');
  await star();await input('Черновик Спутника');await openThread();await input('Черновик ветки','Ответ в ветке');
  await run(`document.querySelector('[aria-label="Ветка"] [aria-label="Закрыть ветку"]').click()`);await until(async()=>await value()==='Черновик Спутника','satellite preserved');
  await openThread();await until(async()=>await value('Ответ в ветке')==='Черновик ветки','thread restored');

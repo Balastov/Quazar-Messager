@@ -26,6 +26,10 @@ import { encodeForward, unwrapForward } from "../chat/forward";
 import { ttlLabel } from "../chat/ttl";
 import type { Recording } from "../voice/recorder";
 import { socket } from "../ws/socket";
+import { loadSnapshot, pruneSnapshots, saveSnapshotSoon } from "../offline/vault";
+import { isNetworkError, orOffline, useConnectionStore } from "../offline/status";
+import { RECONNECT_EVENT } from "../offline/connection";
+import { enqueue, loadOutbox, newClientId, removeOutboxItem, updateOutboxItem, useOutboxStore } from "../offline/outbox";
 import { E2EError } from "../crypto/errors";
 import {
   fetchUserPublicKey,
@@ -112,6 +116,13 @@ interface ChatState {
   showMigrationNotice: boolean;
 
   loadChats: () => Promise<void>;
+  /** Нет связи с сервером: показать список чатов, сохранённый на этом устройстве в прошлый раз. */
+  loadCachedChats: () => Promise<void>;
+  /** Отправить то, что ждёт в очереди исходящих (связь появилась). */
+  /** force — связь только что вернулась: не ждать попытку, зависшую, пока её не было. */
+  flushOutbox: (force?: boolean) => Promise<void>;
+  retryOutbox: (clientId: string) => void;
+  discardOutbox: (clientId: string) => void;
   selectChat: (chatId: string) => Promise<void>;
   sendMessage: (
     chatId: string,
@@ -481,6 +492,68 @@ export async function openMessages(raw: Message[]): Promise<Message[]> {
   return Promise.all(raw.map((m) => openMessage(m, keys)));
 }
 
+/** Список чатов с сервера (или из сохранённого) — с расшифрованными превью, как в ленте. */
+async function openChatList(raw: Chat[]): Promise<Chat[]> {
+  const lasts = raw.flatMap((c) => (c.last_message ? [c.last_message] : []));
+  const opened = new Map(
+    (await openMessages(lasts).catch(() =>
+      lasts.map((m) => ({ ...m, payload: "Сообщение недоступно" }))
+    )).map((m) => [m.id, m])
+  );
+  return raw.map((c) =>
+    c.last_message ? { ...c, last_message: opened.get(c.last_message.id) ?? null } : c
+  );
+}
+
+/** Сколько последних сообщений чата хранить на устройстве для офлайн-режима. */
+const HISTORY_CACHE_LIMIT = 200;
+const historySnapshot = (chatId: string) => `messages:${chatId}`;
+/** Без связи запрос отправки ждём не дольше — дальше сообщение остаётся в очереди. */
+const OUTBOX_SEND_TIMEOUT_MS = 20_000;
+/** Пока в очереди есть ждущие, пробуем отправить их так часто (вдруг сокет закрыт, а HTTP проходит). */
+const OUTBOX_RETRY_MS = 20_000;
+
+/** Без связи: статус шифрования личного чата — по ключу собеседника, проверенному здесь раньше. */
+async function cachedDirectE2E(
+  chat: Chat,
+  myId: string
+): Promise<{ ready: boolean; error: string | null; trust: TrustCheckResult | null }> {
+  const keys = await loadAccountKeys().catch(() => null);
+  if (!keys) return { ready: false, error: NO_DEVICE_KEY_ERROR, trust: null };
+  const otherUserId = getOtherUserId(chat, myId);
+  const known = otherUserId ? getTrustedKey(otherUserId) : null;
+  if (!otherUserId || !known) return { ready: true, error: null, trust: null };
+  const trust = await resolvePeerTrust(otherUserId, keys.publicKey, known.publicKey);
+  return { ...trustToUi(trust), trust };
+}
+
+/** Что из ленты сохранить на устройстве: последние сообщения, без исчезающих. */
+function historyToKeep(messages: Message[]): Message[] {
+  return messages.filter((m) => !m.expires_at).slice(-HISTORY_CACHE_LIMIT);
+}
+
+/** Не дождались ответа — для очереди это «нет связи» (как обрыв), а не отказ сервера. */
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(Object.assign(new Error("Сервер не ответил"), { isAxiosError: true })), ms);
+    work.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
+/** Почему сервер не принял сообщение из очереди — для подписи «Не отправлено». */
+function outboxError(err: unknown): string {
+  const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+  if (typeof detail === "string" && detail) return detail;
+  if (err instanceof Error && err.message && !(err as { isAxiosError?: boolean }).isAxiosError) return err.message;
+  return "Сервер не принял сообщение";
+}
+
+/** Чат, открытый из сохранённого без связи: свежая история с сервера заменит его целиком. */
+const historyFromCache = new Set<string>();
+
+/** Чей список чатов уже пришёл с сервера на этой странице: сохранённый тогда не нужен. */
+let chatsFromServerFor: string | null = null;
+
 /** Название чата для подписей: имя собеседника, название группы или «Записная книжка». */
 export function chatTitle(chat: Chat | undefined, myId = useAuthStore.getState().user?.id): string {
   if (!chat) return "чат";
@@ -503,6 +576,31 @@ export const useChatStore = create<ChatState>((set, get) => {
       if (userId && useAuthStore.getState().user?.id === userId) void get().loadChats().catch(() => {});
     }, 150);
   };
+  /**
+   * Зашифровать и отправить текст. Ответ сервера сразу кладём в ленту: без сокета эха не будет,
+   * а придёт — склеится по id.
+   */
+  const deliverText = async (
+    chat: Chat, myId: string, plaintext: string, attachmentId?: string | string[], replyToId?: string,
+    clientId?: string, timeoutMs?: number,
+  ) => {
+    const payload = await sealForChat(chat, myId, plaintext);
+    const targets = chat.type === "direct" ? chat.members.filter(member => member.user.id !== myId && mentionsName(plaintext, member.user.username)).map(member => member.user.id) : [];
+    const msg = await messagesApi.send(chat.id, payload, attachmentId, replyToId, targets, clientId, timeoutMs);
+    // Мгновенный echo по WS; история читается через ENC2 self-box.
+    if (payload !== plaintext) sentPlaintextById.set(msg.id, plaintext);
+    if (!clientId) return;
+    const [opened] = await openMessages([msg]).catch(() => [null]);
+    if (!opened || useAuthStore.getState().user?.id !== myId) return;
+    set((s) => {
+      const list = s.messages[chat.id];
+      if (!list || list.some((m) => m.id === opened.id)) return s;
+      rememberIncoming(opened.id);
+      return { messages: { ...s.messages, [chat.id]: [...list, opened] }, chats: touchChat(s.chats, chat.id, opened.created_at) };
+    });
+  };
+  let flushing = false;
+  let flushRun = 0;
   const scheduledRequests = new Map<string, number>();
   if (typeof window !== "undefined") {
     window.setInterval(() => {
@@ -917,8 +1015,10 @@ export const useChatStore = create<ChatState>((set, get) => {
   };
   socket.onStatus(open => {
     if (!open) return;
-    if (connectedBefore) void resyncAfterReconnect();
+    // Открылись без связи — на экране сохранённые список чатов и переписка: связь появилась, берём свежие.
+    if (connectedBefore || chatsFromServerFor !== useAuthStore.getState().user?.id || historyFromCache.size) void resyncAfterReconnect();
     connectedBefore = true;
+    void get().flushOutbox(true);
     ackIfOnScreen();
   });
   useUiStore.subscribe((st, prev) => {
@@ -996,16 +1096,15 @@ export const useChatStore = create<ChatState>((set, get) => {
 
     loadChats: async () => {
       const raw = await chatsApi.list();
-      // Последние сообщения для превью — расшифровываем, как в ленте.
-      const lasts = raw.flatMap((c) => (c.last_message ? [c.last_message] : []));
-      const opened = new Map(
-        (await openMessages(lasts).catch(() =>
-          lasts.map((m) => ({ ...m, payload: "Сообщение недоступно" }))
-        )).map((m) => [m.id, m])
-      );
-      const chats = raw.map((c) =>
-        c.last_message ? { ...c, last_message: opened.get(c.last_message.id) ?? null } : c
-      );
+      const userId = useAuthStore.getState().user?.id;
+      if (userId) {
+        chatsFromServerFor = userId;
+        // Как пришло с сервера: превью личных чатов так и остаются зашифрованными E2E.
+        saveSnapshotSoon(userId, "chats", raw);
+        // Чат удалён или из него вышли — его сохранённая переписка на устройстве больше не нужна.
+        void pruneSnapshots(userId, "messages:", new Set(raw.map((c) => historySnapshot(c.id)))).catch(() => {});
+      }
+      const chats = await openChatList(raw);
       set({ chats: sortByActivity(chats) });
       // Непрочитанные — как на сервере; чат, который сейчас перед глазами, — прочитан.
       const activeChatId = get().activeChatId;
@@ -1022,6 +1121,18 @@ export const useChatStore = create<ChatState>((set, get) => {
       await refreshBackgrounds(chats);
     },
 
+    loadCachedChats: async () => {
+      const userId = useAuthStore.getState().user?.id;
+      const stillEmpty = () => chatsFromServerFor !== userId && !get().chats.length && useAuthStore.getState().user?.id === userId;
+      if (userId) void loadOutbox(userId);
+      if (!userId || !stillEmpty()) return;
+      const saved = await loadSnapshot<Chat[]>(userId, "chats").catch(() => null);
+      if (!saved || !Array.isArray(saved.value) || !stillEmpty()) return;
+      const chats = await openChatList(saved.value);
+      // Пока расшифровывали, мог прийти свежий список с сервера — он главнее.
+      if (stillEmpty()) set({ chats: sortByActivity(chats) });
+    },
+
     selectChat: async (chatId) => {
       const myId = useAuthStore.getState().user?.id;
       const chat = get().chats.find((c) => c.id === chatId);
@@ -1033,7 +1144,8 @@ export const useChatStore = create<ChatState>((set, get) => {
       let peerUserId: string | null = null;
 
       if (chat?.type === "direct" && myId) {
-        const status = await checkDirectE2E(chat, myId);
+        // Без связи ключ собеседника не спросить — берём проверенный здесь раньше.
+        const status = await orOffline(checkDirectE2E(chat, myId), () => cachedDirectE2E(chat, myId));
         e2eReady = status.ready;
         e2eError = status.error;
         e2eTrust = status.trust?.status ?? null;
@@ -1057,32 +1169,55 @@ export const useChatStore = create<ChatState>((set, get) => {
         showE2ePanel: false,
       });
 
+      const catchUp = () => {
+        // History catch-up: mark received messages delivered, and read if visible.
+        ackChatMessages(get, set, chatId, "delivered");
+        if (chatOnScreen(get().activeChatId, chatId)) {
+          ackChatMessages(get, set, chatId, "read");
+          useUnreadStore.getState().clear(chatId);
+        }
+      };
+
+      let offline = false;
       if (!get().messages[chatId]) {
         // Пока история грузится, новые сообщения чата копятся здесь (см. pendingLoads).
         const late: Message[] = pendingLoads.get(chatId) ?? [];
         pendingLoads.set(chatId, late);
-        try {
-          const rawMsgs = await messagesApi.list(chatId);
-          const keys = await loadDecryptionKeys();
-          const decrypted = await Promise.all(rawMsgs.map((m) => openMessage(m, keys)));
-          set((s) => ({
-            messages: { ...s.messages, [chatId]: mergeHistory(decrypted, late, s.messages[chatId] ?? []) },
-            historyDone: { ...s.historyDone, [chatId]: rawMsgs.length < HISTORY_PAGE },
+        const fromServer = (async () => {
+          try {
+            const rawMsgs = await messagesApi.list(chatId);
+            const keys = await loadDecryptionKeys();
+            const decrypted = await Promise.all(rawMsgs.map((m) => openMessage(m, keys)));
+            const cachedBefore = historyFromCache.delete(chatId);
+            set((s) => ({
+              // Показанное из сохранённого заменяем целиком: там могут быть уже удалённые сообщения.
+              messages: { ...s.messages, [chatId]: mergeHistory(decrypted, late, cachedBefore ? [] : s.messages[chatId] ?? []) },
+              historyDone: { ...s.historyDone, [chatId]: rawMsgs.length < HISTORY_PAGE },
+            }));
+          } finally {
+            if (pendingLoads.get(chatId) === late) pendingLoads.delete(chatId);
+          }
+        })();
+        // Сервер не отвечает — показываем переписку, сохранённую на устройстве; придёт ответ — заменим.
+        offline = await orOffline(fromServer.then(() => false), async () => {
+          const userId = useAuthStore.getState().user?.id;
+          const saved = userId ? await loadSnapshot<Message[]>(userId, historySnapshot(chatId)).catch(() => null) : null;
+          if (useAuthStore.getState().user?.id !== userId) return true;
+          historyFromCache.add(chatId);
+          set((s) => (s.messages[chatId] ? s : {
+            messages: { ...s.messages, [chatId]: Array.isArray(saved?.value) ? saved.value : [] },
+            historyDone: { ...s.historyDone, [chatId]: true },
           }));
-        } finally {
-          if (pendingLoads.get(chatId) === late) pendingLoads.delete(chatId);
+          return true;
+        });
+        if (offline) {
+          void fromServer.then(() => { if (get().activeChatId === chatId) catchUp(); }).catch(() => {});
         }
       }
 
       set({ loadingMessages: false });
-      if (!get().pins[chatId]) void get().loadPins(chatId).catch(() => {});
-
-      // History catch-up: mark received messages delivered, and read if visible.
-      ackChatMessages(get, set, chatId, "delivered");
-      if (chatOnScreen(get().activeChatId, chatId)) {
-        ackChatMessages(get, set, chatId, "read");
-        useUnreadStore.getState().clear(chatId);
-      }
+      if (!get().pins[chatId] && !offline) void get().loadPins(chatId).catch(() => {});
+      if (!offline) catchUp();
     },
 
     sendMessage: async (chatId, plaintext, attachmentId, replyToId) => {
@@ -1091,12 +1226,66 @@ export const useChatStore = create<ChatState>((set, get) => {
       if (!chat || !myId) return;
 
       if (chat.type === "news") throw new Error("Новостной чат доступен только для чтения");
-      const payload = await sealForChat(chat, myId, plaintext);
-      const targets = chat.type === "direct" ? chat.members.filter(member => member.user.id !== myId && mentionsName(plaintext, member.user.username)).map(member => member.user.id) : [];
-      const msg = await messagesApi.send(chatId, payload, attachmentId, replyToId, targets);
-      // Мгновенный echo по WS; история читается через ENC2 self-box.
-      if (payload !== plaintext) sentPlaintextById.set(msg.id, plaintext);
+      if (attachmentId) {
+        await deliverText(chat, myId, plaintext, attachmentId, replyToId);
+        return;
+      }
+      // Текст без связи не теряем: он встаёт в очередь и уйдёт сам (offline/outbox.ts).
+      const clientId = newClientId();
+      const queue = () => enqueue(myId, { clientId, chatId, text: plaintext, replyToId: replyToId ?? null });
+      if (useConnectionStore.getState().offline) {
+        await queue();
+        return;
+      }
+      await orOffline(deliverText(chat, myId, plaintext, undefined, replyToId, clientId).then(() => undefined), queue);
     },
+
+    flushOutbox: async (force = false) => {
+      const userId = useAuthStore.getState().user?.id;
+      if (!userId || (flushing && !force)) return;
+      const run = ++flushRun;
+      flushing = true;
+      const current = () => flushRun === run;
+      try {
+        await loadOutbox(userId);
+        const due = useOutboxStore.getState().items.filter((i) => i.state === "waiting" || (force && i.state === "sending"));
+        for (const item of due) {
+          if (!current() || useAuthStore.getState().user?.id !== userId) break;
+          const chat = get().chats.find((c) => c.id === item.chatId);
+          if (!chat) {
+            // Список чатов ещё сохранённый — подождём свежего; в свежем чата нет — отправить некуда.
+            if (chatsFromServerFor === userId) updateOutboxItem(item.clientId, { state: "failed", error: "Чат недоступен" });
+            continue;
+          }
+          updateOutboxItem(item.clientId, { state: "sending" });
+          try {
+            // Срок — на всё сразу: ключ собеседника тоже спрашивается у сервера и может зависнуть.
+            await withTimeout(
+              deliverText(chat, userId, item.text, undefined, item.replyToId ?? undefined, item.clientId, OUTBOX_SEND_TIMEOUT_MS),
+              OUTBOX_SEND_TIMEOUT_MS + 5000,
+            );
+            removeOutboxItem(item.clientId);
+          } catch (err) {
+            // Попытку уже заменила новая (связь вернулась) — её результат решает судьбу сообщения.
+            if (!current()) break;
+            if (isNetworkError(err)) {
+              updateOutboxItem(item.clientId, { state: "waiting" });
+              break;
+            }
+            updateOutboxItem(item.clientId, { state: "failed", error: outboxError(err) });
+          }
+        }
+      } finally {
+        if (current()) flushing = false;
+      }
+    },
+
+    retryOutbox: (clientId) => {
+      updateOutboxItem(clientId, { state: "waiting", error: null });
+      void get().flushOutbox();
+    },
+
+    discardOutbox: (clientId) => removeOutboxItem(clientId),
 
     sendImage: async (chatId, file, replyToId) => {
       const ref = await uploadChatImage(chatId, file);
@@ -1461,3 +1650,21 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
   };
 });
+
+if (typeof window !== "undefined") {
+  // Переписку открытых чатов сохраняем на устройстве (зашифрованно, offline/vault.ts) — для офлайн-режима.
+  useChatStore.subscribe((state, prev) => {
+    if (state.messages === prev.messages) return;
+    const userId = useAuthStore.getState().user?.id;
+    if (!userId) return;
+    for (const [chatId, list] of Object.entries(state.messages)) {
+      if (list !== prev.messages[chatId] && !historyFromCache.has(chatId)) saveSnapshotSoon(userId, historySnapshot(chatId), historyToKeep(list));
+    }
+  });
+  // Очередь исходящих: связь могла вернуться без сокета (его режут отдельно) — пробуем и сами.
+  window.addEventListener("online", () => void useChatStore.getState().flushOutbox(true));
+  window.addEventListener(RECONNECT_EVENT, () => void useChatStore.getState().flushOutbox(true));
+  window.setInterval(() => {
+    if (useOutboxStore.getState().items.some((item) => item.state === "waiting")) void useChatStore.getState().flushOutbox();
+  }, OUTBOX_RETRY_MS);
+}

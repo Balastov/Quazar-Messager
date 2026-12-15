@@ -22,6 +22,8 @@ import {
   IconVideo,
 } from "./icons";
 import s from "./MessageView.module.css";
+import { useOutboxStore, type OutboxItem } from "../offline/outbox";
+import { unwrapForward } from "../chat/forward";
 import m from "./messages/Messages.module.css";
 import { usePresence, usePresenceStore, usePresenceText } from "../store/presence";
 import { presenceTone } from "../utils/presence";
@@ -219,6 +221,9 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
 
   const chat = chats.find((c) => c.id === activeChatId);
   const msgs = activeChatId ? (messages[activeChatId] ?? []) : [];
+  // Написанное без связи: ждёт в очереди с «часиками» и уйдёт само (offline/outbox.ts).
+  const outbox = useOutboxStore((st) => st.items);
+  const queued = useMemo(() => (activeChatId ? outbox.filter((item) => item.chatId === activeChatId) : []), [outbox, activeChatId]);
   const isDirect = chat?.type === "direct";
   const isSaved = chat?.type === "saved";
   // Чат с Quazar_Admin_bot: обращения и ответы команды, без E2E.
@@ -948,6 +953,30 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
             />
           </Fragment>
         ))}
+        {queued.map((item) => (
+          <ChatMessage
+            key={item.clientId}
+            msg={queuedMessage(item, currentUser?.id)}
+            isOwn
+            showAuthor={false}
+            myId={currentUser?.id}
+            nameOf={nameOf}
+            stickersLoaded={stickersLoaded}
+            stickerOf={(pack, id) => stickersByKey[`${pack}/${id}`]}
+            statusIcon={statusIcon}
+            statusClass={statusClass}
+            onOpenMenu={() => {}}
+            onQuoteClick={(id) => revealMessage(listRef.current, id)}
+            mention={mentionKind}
+            onShowEdits={() => {}}
+            withDate={isDirect}
+            queued={{
+              item,
+              onRetry: () => useChatStore.getState().retryOutbox(item.clientId),
+              onDiscard: () => useChatStore.getState().discardOutbox(item.clientId),
+            }}
+          />
+        ))}
         {albumProgress && (
           <div className={s.hint}>
             {albumProgress.total > 1
@@ -1303,6 +1332,17 @@ interface ChatMessageProps {
   onShowReaders?: () => void;
   /** В личных чатах рядом со временем — дата. */
   withDate?: boolean;
+  /** Сообщение из очереди исходящих: ещё не на сервере — без меню, с «часиками» или «Не отправлено». */
+  queued?: { item: OutboxItem; onRetry: () => void; onDiscard: () => void };
+}
+
+/** Сообщение из очереди — в виде обычного, чтобы показать его в ленте. */
+function queuedMessage(item: OutboxItem, myId: string | undefined): Message {
+  const opened = unwrapForward(item.text);
+  return {
+    id: `outbox:${item.clientId}`, chat_id: item.chatId, sender_id: myId ?? null, payload: opened.payload, status: "sent",
+    created_at: item.createdAt, forwarded_from: opened.forwardedFrom, link_preview: opened.preview, reactions: [],
+  };
 }
 
 function ChatMessage({
@@ -1324,6 +1364,7 @@ function ChatMessage({
   onShowEdits,
   onShowReaders,
   withDate = false,
+  queued,
 }: ChatMessageProps) {
   const trigger = useMessageMenuTrigger(onOpenMenu, onReply);
   const unavailable = msg.payload.startsWith("Сообщение недоступно");
@@ -1419,7 +1460,11 @@ function ChatMessage({
         <time dateTime={msg.created_at} title={messageTimeTitle(msg.created_at)}>
           {messageTime(msg.created_at, withDate)}
         </time>
-        {isOwn && (
+        {queued ? (
+          queued.item.state === "failed"
+            ? <span className={s.queuedFailed} aria-label="Не отправлено" title="Не отправлено">!</span>
+            : <span className={s.statusSent} aria-label="Ждёт отправки" title="Отправится, когда появится связь">🕓</span>
+        ) : isOwn && (
           onShowReaders ? <button type="button" className={`${s.readStatusButton} ${statusClass(msg.status)}`} onClick={onShowReaders}
             aria-label="Кто прочитал сообщение" title="Кто прочитал">
             {statusIcon(msg.status)}
@@ -1428,7 +1473,19 @@ function ChatMessage({
           </span>
         )}
       </span>
-      <button
+      {queued && (queued.item.state === "failed" ? (
+        <div className={s.queuedNote}>
+          <span>Не отправлено{queued.item.error ? `: ${queued.item.error}` : ""}</span>
+          <button type="button" className={s.queuedAction} onClick={queued.onRetry}>Повторить</button>
+          <button type="button" className={s.queuedAction} onClick={queued.onDiscard}>Удалить</button>
+        </div>
+      ) : queued.item.state === "waiting" && (
+        <div className={s.queuedNote}>
+          <span>Ждёт связи</span>
+          <button type="button" className={s.queuedAction} onClick={queued.onDiscard}>Отменить</button>
+        </div>
+      ))}
+      {!queued && <button
         type="button"
         className={m.menuBtn}
         aria-label="Действия с сообщением"
@@ -1440,7 +1497,7 @@ function ChatMessage({
         }}
       >
         ⌄
-      </button>
+      </button>}
     </div>
   );
 }

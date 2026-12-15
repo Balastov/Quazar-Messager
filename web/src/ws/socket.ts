@@ -1,5 +1,6 @@
 import type { WsEvent } from "../api/types";
 import { publicOrigin } from "../platform/desktop";
+import { RECONNECT_EVENT } from "../offline/connection";
 import { clientName } from "../platform/clientName";
 
 type Handler = (event: WsEvent) => void;
@@ -38,6 +39,7 @@ class SocketManager {
   constructor() {
     if (typeof window !== "undefined") {
       window.addEventListener("online", () => this.reconnectNow());
+      window.addEventListener(RECONNECT_EVENT, () => this.reconnectNow());
     }
     if (typeof document !== "undefined") {
       // Вернулись к окну (после сна, из фона) — сразу проверяем, что сокет живой.

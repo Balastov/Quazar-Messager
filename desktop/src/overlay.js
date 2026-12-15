@@ -93,7 +93,9 @@ function renderToasts(toasts) {
         const button = document.createElement('button');
         button.type = 'button'; button.textContent = action.label;
         if (action.tone !== 'plain') button.className = action.tone;
-        button.addEventListener('click', () => window.quazarOverlay.act(toast.id, action.id));
+        // Windows не отдаёт нажатие (mousedown) неактивируемому окну оверлея, начиная со второго показа,
+        // и «click» не наступает. Отпускание кнопки приходит всегда — по нему и действуем.
+        button.addEventListener('mouseup', event => { if (event.button === 0) window.quazarOverlay.act(toast.id, action.id); });
         return button;
       }));
       card.append(row);

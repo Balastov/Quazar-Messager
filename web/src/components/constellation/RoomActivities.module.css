@@ -124,3 +124,8 @@
   border-radius: 16px;
   background: var(--qz-glass-bg);
 }
+
+/* Цвет ореола при наведении (styles/glow.css). */
+.danger {
+  --qz-glow-rgb: var(--qz-danger-rgb);
+}

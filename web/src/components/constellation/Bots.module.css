@@ -101,3 +101,8 @@
   font-size: calc(12px * var(--qz-text-scale));
   overflow-wrap: anywhere;
 }
+
+/* Цвет ореола при наведении (styles/glow.css). */
+.danger {
+  --qz-glow-rgb: var(--qz-danger-rgb);
+}

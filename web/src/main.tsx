@@ -21,6 +21,7 @@ import { startAndroidPush } from "./platform/androidPush";
 import { startAndroidShare } from "./platform/androidShare";
 import { startAndroidSession } from "./platform/androidSession";
 import { installBackButton } from "./platform/backButton";
+import { installTapGlow } from "./styles/tapGlow";
 import DesktopUpdates from "./components/DesktopUpdates";
 import AndroidUpdates from "./components/AndroidUpdates";
 import Quiet from "./components/Quiet";
@@ -67,6 +68,7 @@ startAndroidShare();
 startAndroidSession();
 // …и системная кнопка «Назад»: закрывает открытое, а не сворачивает приложение.
 installBackButton();
+installTapGlow();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -487,3 +487,8 @@
   color: var(--qz-text-muted);
   line-height: 1.3;
 }
+
+/* Цвет ореола при наведении (styles/glow.css). */
+.danger {
+  --qz-glow-rgb: var(--qz-danger-rgb);
+}

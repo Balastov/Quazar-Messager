@@ -292,3 +292,8 @@
 .backupOffer p {
   margin: 0;
 }
+
+/* Цвет ореола при наведении (styles/glow.css). */
+.danger {
+  --qz-glow-rgb: var(--qz-danger-rgb);
+}

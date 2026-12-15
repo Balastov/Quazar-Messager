@@ -1,0 +1,83 @@
+/*
+ * Подсветка при наведении (15.12).
+ * Ореол — у всех кнопок: цветное свечение под кнопкой. Цвет — --qz-glow-rgb
+ * (по умолчанию фирменный фиолетовый; у красных/зелёных кнопок задан в их модуле).
+ * Контур — у строк чатов, пользователей, комнат и Планет: класс qz-contour
+ * (в CSS-модуле — `composes: qz-contour from global;`).
+ * Только при мыши (hover: hover и pointer: fine): на сенсорном экране наведение
+ * «залипает», там вместо него короткая вспышка при касании (класс qz-tap, styles/tapGlow.ts).
+ * Анимация, а не transition: у кнопок свои transition в модулях, их не перебиваем.
+ */
+:root {
+  --qz-glow-rgb: var(--qz-accent-rgb);
+}
+
+@keyframes qz-halo {
+  from {
+    box-shadow: 0 4px 32px -2px rgba(var(--qz-glow-rgb), 0), 0 0 14px 0 rgba(var(--qz-glow-rgb), 0);
+  }
+  to {
+    box-shadow: 0 4px 32px -2px rgba(var(--qz-glow-rgb), 0.8), 0 0 14px 0 rgba(var(--qz-glow-rgb), 0.45);
+  }
+}
+
+@keyframes qz-contour {
+  from {
+    box-shadow: inset 0 0 0 1px rgba(var(--qz-glow-rgb), 0), 0 0 0 0 rgba(var(--qz-glow-rgb), 0);
+  }
+  to {
+    box-shadow:
+      inset 0 0 0 1px rgba(var(--qz-glow-rgb), 0.7),
+      0 0 0 3px rgba(var(--qz-glow-rgb), 0.12),
+      0 0 16px rgba(var(--qz-glow-rgb), 0.3);
+  }
+}
+
+@keyframes qz-tap {
+  0% {
+    box-shadow: 0 0 0 0 rgba(var(--qz-glow-rgb), 0.55), 0 0 6px rgba(var(--qz-glow-rgb), 0.4);
+  }
+  35% {
+    box-shadow: 0 0 0 4px rgba(var(--qz-glow-rgb), 0.28), 0 0 22px rgba(var(--qz-glow-rgb), 0.55);
+  }
+  100% {
+    box-shadow: 0 0 0 8px rgba(var(--qz-glow-rgb), 0), 0 0 28px rgba(var(--qz-glow-rgb), 0);
+  }
+}
+
+@keyframes qz-tap-contour {
+  0% {
+    box-shadow: inset 0 0 0 1px rgba(var(--qz-glow-rgb), 0.8), inset 0 0 24px rgba(var(--qz-glow-rgb), 0.3);
+  }
+  100% {
+    box-shadow: inset 0 0 0 1px rgba(var(--qz-glow-rgb), 0), inset 0 0 24px rgba(var(--qz-glow-rgb), 0);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(button, [role="button"]):not(:disabled, [aria-disabled="true"], .qz-contour, .qz-no-glow):hover {
+    animation: qz-halo 0.22s ease-out both;
+  }
+
+  .qz-contour:not([aria-disabled="true"]):hover {
+    animation: qz-contour 0.2s ease-out both;
+  }
+}
+
+.qz-tap {
+  animation: qz-tap 0.45s ease-out;
+}
+
+.qz-contour.qz-tap {
+  animation: qz-tap-contour 0.45s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(button, [role="button"], .qz-contour):hover {
+    animation-duration: 1ms !important;
+  }
+
+  .qz-tap {
+    animation: none !important;
+  }
+}

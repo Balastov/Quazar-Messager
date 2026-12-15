@@ -2617,3 +2617,34 @@
   color: var(--qz-online);
   font-weight: 600;
 }
+
+/* Контур при наведении и вспышка при касании (styles/glow.css). */
+.channel {
+  composes: qz-contour from global;
+}
+
+.channelActive {
+  composes: qz-contour from global;
+}
+
+.room {
+  composes: qz-contour from global;
+}
+
+.memberRow {
+  composes: qz-contour from global;
+}
+
+/* Своя комната — контур зелёный, как её рамка. */
+.roomMine {
+  --qz-glow-rgb: var(--qz-success-text-rgb);
+}
+
+/* Цвет ореола при наведении (styles/glow.css). */
+.danger {
+  --qz-glow-rgb: var(--qz-danger-rgb);
+}
+
+.leaveBtn {
+  --qz-glow-rgb: var(--qz-danger-rgb);
+}

@@ -3,15 +3,23 @@ name: Tests
 # Тесты бэкенда (на настоящей PostgreSQL 16) и сайта (tsc + vitest).
 # Запускаются на каждый PR и пуш в dev, а деплой (deploy.yml) вызывает их сам
 # и выкатывает прод только после зелёного прогона.
+# Тесты бэкенда пропускаются, если с последнего проверенного коммита менялись только сайт,
+# документы и клиенты (.github/scripts/backend-changed.sh). Тесты сайта идут всегда.
 on:
   pull_request:
   push:
     branches: [dev]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      base:
+        description: С каким коммитом сравнивать (у деплоя — последний выкаченный); «all» — гонять всё
+        type: string
+        default: all
 
 permissions:
   contents: read
+  actions: read   # найти последний зелёный прогон, с которым сравнивать
 
 concurrency:
   # При вызове из деплоя github.workflow — имя деплоя, поэтому группы не пересекаются с PR.
@@ -19,8 +27,30 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Нужны ли тесты бэкенда
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ inputs.base }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BRANCH: ${{ github.ref_name }}
+          WORKFLOW: tests.yml
+        run: bash .github/scripts/backend-changed.sh
+
   backend:
     name: Backend (shard ${{ matrix.shard }}/4)
+    needs: [changes]
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:

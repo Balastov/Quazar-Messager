@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { DESKTOP_INSTALLERS, detectDownloadOS, downloadPreference, parseDownloadPreference } from "../desktopDownloads";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BUILT_IN_DOWNLOADS, DESKTOP_INSTALLERS, androidFeedVersion, publishedDownloads, detectDownloadOS, downloadPreference, parseDownloadPreference } from "../desktopDownloads";
 
 describe("desktop download platform", () => {
   it.each([
@@ -39,5 +39,34 @@ describe("desktop download prompt preference", () => {
       expect(parseDownloadPreference(value)).toBeNull();
     }
     expect(parseDownloadPreference('{"never":true,"nextAt":123}')).toEqual({ never: true, nextAt: 123 });
+  });
+});
+
+describe("publishedDownloads", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const serve = (feeds: Record<string, string>) => vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+    url in feeds ? new Response(feeds[url]) : new Response("", { status: 404 })));
+
+  it("builds same-origin links from the published versions", async () => {
+    serve({ "/desktop-updates/win-x64/latest.yml": "version: 4.0.0\n", "/desktop-updates/mac-arm64/latest-mac.yml": "version: 4.0.1\n",
+      "/desktop-updates/mac-x64/latest-mac.yml": "version: 4.0.1\n", "/desktop-updates/android/latest.json": '{"version":"3.9.0"}' });
+    const result = await publishedDownloads(new AbortController().signal);
+    expect(result.installers.windows.url).toBe("/desktop-updates/win-x64/Quazar-4.0.0-win-x64.exe");
+    expect(result.installers.macArm.url).toBe("/desktop-updates/mac-arm64/Quazar-4.0.1-mac-arm64.dmg");
+    expect(result.installers.macIntel.url).toBe("/desktop-updates/mac-x64/Quazar-4.0.1-mac-x64.dmg");
+    expect(result.android).toEqual({ version: "3.9.0" });
+  });
+
+  it("keeps the built-in links for channels that are missing, broken or half-published", async () => {
+    serve({ "/desktop-updates/mac-arm64/latest-mac.yml": "version: 4.0.1\n", "/desktop-updates/mac-x64/latest-mac.yml": "version: 4.0.0\n",
+      "/desktop-updates/android/latest.json": "<html>" });
+    expect(await publishedDownloads(new AbortController().signal)).toEqual(BUILT_IN_DOWNLOADS);
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
+    expect(await publishedDownloads(new AbortController().signal)).toEqual(BUILT_IN_DOWNLOADS);
+  });
+
+  it("accepts only a plain version from the Android feed", () => {
+    expect(androidFeedVersion({ version: "3.2.0", url: "https://evil.example/x.apk" })).toBe("3.2.0");
+    for (const value of [null, {}, { version: "3.2.0-beta" }, { version: "../x" }, { version: 3 }]) expect(androidFeedVersion(value)).toBeNull();
   });
 });

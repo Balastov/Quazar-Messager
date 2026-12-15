@@ -10,6 +10,7 @@ from unittest import mock
 from app.ws import calls
 from app.ws.calls import _media_from_payload
 from app.ws.hub import manager
+from tests.waiting import eventually
 
 
 class TestCallMedia(unittest.TestCase):
@@ -252,8 +253,7 @@ class TestMultiDeviceCalls(unittest.IsolatedAsyncioTestCase):
         await self.drop("bob", self.bob_phone)
         self.assertIsNotNone(calls.get_active_call("c1"))
         self.assertEqual(self.alice.sent[-1], {"type": "call_reconnecting", "call_id": "c1", "user_id": "bob"})
-        await asyncio.sleep(0.1)
-        self.assertIsNone(calls.get_active_call("c1"))
+        await eventually(lambda: calls.get_active_call("c1") is None)
         self.assertEqual(self.alice.sent[-1]["type"], "call_hangup")
         self.assertEqual(self.alice.sent[-1]["reason"], "disconnect")
         self.assertIn(("c1", "ended"), self.statuses)

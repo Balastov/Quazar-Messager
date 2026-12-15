@@ -64,8 +64,8 @@ APK выпускаем **только когда изменилось само �
 `"android": true`. Тогда выпуск требует артефакт
 `quazar-desktop-android`, прикладывает APK к выпуску на GitHub и публикует
 `/desktop-updates/android/Quazar-<версия>-android.apk` и `latest.json` тем же скриптом, что и файлы
-обновлений ПК. После публикации — `ANDROID_RELEASE` в `web/src/platform/desktopDownloads.ts`:
-сайт начнёт предлагать APK на Android вместо «почти готово».
+обновлений ПК. Сайт сам читает `latest.json` и сразу предлагает новый APK — выкладывать сайт
+заново не нужно (`ANDROID_RELEASE` в `web/src/platform/desktopDownloads.ts` — только запасной вариант).
 
 ## Уведомления (Firebase Cloud Messaging)
 

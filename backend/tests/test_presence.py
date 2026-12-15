@@ -12,6 +12,7 @@ from app.models.contact import UserContact
 from app.models.user import User
 from app.ws.hub import manager
 from tests.stars_base import StarsTestBase
+from tests.waiting import eventually
 
 
 class FakeSocket:
@@ -95,7 +96,7 @@ class TestPresence(StarsTestBase):
         self.events.clear()
         await self.disconnect("alice", ws)
         self.assertEqual(self.presence_events("alice"), [])  # ещё ждём
-        await asyncio.sleep(0.15)
+        await eventually(lambda: self.presence_events("alice"))
         self.assertEqual({online for _, online in self.presence_events("alice")}, {False})
         async with self.Session() as db:
             last_seen = (await db.execute(select(User.last_seen_at).where(User.id == self.uid("alice")))).scalar_one()
@@ -153,7 +154,7 @@ class TestPresence(StarsTestBase):
         await self.disconnect("alice", pc)
         self.assertEqual(self.statuses("alice"), ["online", "away"])
         await self.disconnect("alice", phone)
-        await asyncio.sleep(0.15)
+        await eventually(lambda: "offline" in self.statuses("alice"))
         self.assertEqual(self.statuses("alice"), ["online", "away", "offline"])
 
     # --- «На встрече» / «Не беспокоить» -------------------------------------
@@ -304,7 +305,7 @@ class TestPresence(StarsTestBase):
             await presence.on_game(self.uid("alice"), ws, None)
             await presence.on_game(self.uid("alice"), ws, "Hades")
             self.assertEqual(len(self.games("alice")), 1)
-            await asyncio.sleep(0.2)
+            await eventually(lambda: len(self.games("alice")) >= 2)
             self.assertEqual(self.games("alice")[-1], "Hades")
             self.assertEqual(len(self.games("alice")), 2)
             await asyncio.sleep(0.15)
@@ -325,11 +326,7 @@ class TestPresence(StarsTestBase):
 
         # «Не в сети» объявляется после паузы и записи last_seen в базу — на медленной машине
         # это дольше фиксированных 0,1 с, поэтому ждём само объявление (не дольше 5 с).
-        for _ in range(100):
-            if offline():
-                break
-            await asyncio.sleep(0.05)
-        self.assertTrue(offline(), "offline was never announced")
+        await eventually(offline)
         self.assertEqual(offline()[-1]["game"], None)
 
     async def test_known_games_list(self):

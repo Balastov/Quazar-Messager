@@ -4,9 +4,13 @@
 в адресе (#code=…) и меняет его на сессию (/auth/yandex/exchange). Новичку вместо сессии
 отдаём данные из Яндекса — он выбирает ник и телефон (/auth/yandex/complete).
 
-Склеивать аккаунты по совпадению телефона или почты нельзя: телефон в Quazar не подтверждается,
-так можно было бы войти в чужой аккаунт. Привязать Яндекс к существующему аккаунту — только
-войдя в него (/auth/yandex/link).
+Склеивать аккаунты по совпадению телефона или почты нельзя: номер в Яндексе подтверждён когда-то
+давно (его могли уже передать другому человеку), так можно было бы войти в чужой аккаунт.
+Привязать Яндекс к существующему аккаунту — только войдя в него (/auth/yandex/link).
+
+Телефон новичка обязателен (защита от ботов). Номер из Яндекс ID Яндекс подтвердил кодом при
+привязке — если новичок оставил именно его, повторно звонком не проверяем. Другой номер или
+Яндекс номер не отдал — обычная проверка звонком / кодом в Telegram.
 """
 
 import re
@@ -265,6 +269,10 @@ class ExchangeBody(BaseModel):
 class SuggestedProfile(BaseModel):
     username: str | None
     phone: str | None
+    # Номер подтверждён Яндексом: если оставить его, проверка звонком не нужна.
+    phone_confirmed: bool = False
+    # Номер из Яндекса уже у аккаунта Quazar: войти в него и привязать Яндекс в настройках.
+    phone_taken: bool = False
     email: str | None
     first_name: str | None
     last_name: str | None
@@ -314,6 +322,12 @@ def _clean(fn, value: str | None, *args) -> str | None:
         return None
 
 
+def _yandex_phone(profile: dict) -> str | None:
+    """Номер из Яндекс ID в нашем формате. Яндекс отдаёт только привязанный (подтверждённый кодом)
+    номер и только с правом «Номер телефона» (login:default_phone) в настройках приложения."""
+    return _clean(normalize_phone, profile.get("phone"))
+
+
 @router.post("/yandex/exchange", response_model=ExchangeOut)
 async def yandex_exchange(body: ExchangeBody, db: Db):
     flow = await _flow_by_handoff(db, body.code)
@@ -328,13 +342,16 @@ async def yandex_exchange(body: ExchangeBody, db: Db):
             raise HTTPException(status_code=403, detail="Аккаунт заблокирован администрацией")
         return ExchangeOut(status="login", access_token=create_access_token(user.id, method="yandex"))
     p = flow.profile or {}
-    phone = _clean(normalize_phone, p.get("phone"))
+    phone = _yandex_phone(p)
+    taken = bool(phone and await phone_taken(db, phone))
     email = _clean(normalize_email, p.get("email"))
     return ExchangeOut(
         status="register",
         profile=SuggestedProfile(
             username=await _suggest_username(db, p.get("login")),
-            phone=phone if phone and not await phone_taken(db, phone) else None,
+            phone=None if taken else phone,
+            phone_confirmed=bool(phone) and not taken,
+            phone_taken=taken,
             email=email if email and not await email_taken(db, email) else None,
             first_name=_clean(normalize_person_name, p.get("first_name"), NAME_LABELS["first_name"]),
             last_name=_clean(normalize_person_name, p.get("last_name"), NAME_LABELS["last_name"]),
@@ -381,7 +398,11 @@ async def yandex_complete(body: CompleteBody, db: Db):
         raise HTTPException(status_code=400, detail=TAKEN["phone"])
     if await username_taken(db, body.username):
         raise HTTPException(status_code=400, detail=TAKEN["username"])
-    verified_at = await consume_phone_verification(db, body.phone, body.phone_verification_token)
+    if body.phone == _yandex_phone(p):
+        # Номер подтвердил Яндекс — берём его из ответа Яндекса на сервере, не со слов клиента.
+        verified_at = _now()
+    else:
+        verified_at = await consume_phone_verification(db, body.phone, body.phone_verification_token)
     email = _clean(normalize_email, p.get("email"))
     if email and await email_taken(db, email):
         email = None

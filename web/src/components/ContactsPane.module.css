@@ -394,3 +394,16 @@
   border-bottom: 1px solid var(--qz-border);
   margin-bottom: 6px;
 }
+
+/* Контур при наведении и вспышка при касании (styles/glow.css). */
+.item {
+  composes: qz-contour from global;
+}
+
+.itemActive {
+  composes: qz-contour from global;
+}
+
+.userResult {
+  composes: qz-contour from global;
+}

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel
 from sqlalchemy import delete, or_, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import attachments as attachment_files
@@ -152,6 +153,7 @@ async def deliver(
     attachment_ids: list[str] | None = None,
     card: bool = False,
     notification_mentions: list[str] | None = None,
+    client_id: str | None = None,
 ) -> Message:
     """Создать сообщение и разослать его. Общая для отправки и отложенных сообщений.
 
@@ -189,6 +191,7 @@ async def deliver(
         reply_to_id=reply_to.id if reply_to else None,
         expires_at=_now() + timedelta(seconds=chat.ttl_seconds) if chat.ttl_seconds else None,
         status="delivered" if chat.type == "support" and from_person else "sent",
+        client_id=client_id,
     )
     db.add(message)
     await db.flush()
@@ -321,6 +324,8 @@ async def send_message(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     await _assert_member(chat_id, current_user.id, db)
+    if body.client_id and (sent := await _sent_with_client_id(db, current_user.id, chat_id, body.client_id)):
+        return (await messages_out(db, [sent], current_user.id))[0]
 
     reply_to = None
     if body.reply_to_id:
@@ -335,17 +340,36 @@ async def send_message(
             raise HTTPException(status_code=422, detail="Сообщение для ответа не найдено")
 
     chat = (await db.execute(select(Chat).where(Chat.id == chat_id))).scalar_one()
-    message = await deliver(
-        db,
-        chat,
-        current_user.id,
-        body.payload,
-        reply_to=reply_to,
-        attachment_id=body.attachment_id,
-        attachment_ids=body.attachment_ids,
-        notification_mentions=body.notification_mentions,
-    )
+    try:
+        message = await deliver(
+            db,
+            chat,
+            current_user.id,
+            body.payload,
+            reply_to=reply_to,
+            attachment_id=body.attachment_id,
+            attachment_ids=body.attachment_ids,
+            notification_mentions=body.notification_mentions,
+            client_id=body.client_id,
+        )
+    except IntegrityError:
+        # Тот же повтор пришёл дважды одновременно: второй получает уже созданное сообщение.
+        await db.rollback()
+        sent = body.client_id and await _sent_with_client_id(db, current_user.id, chat_id, body.client_id)
+        if not sent:
+            raise
+        message = sent
     return (await messages_out(db, [message], current_user.id))[0]
+
+
+async def _sent_with_client_id(db: AsyncSession, sender_id: str, chat_id: str, client_id: str) -> Message | None:
+    """Сообщение, уже отправленное с этой меткой. Метка из другого чата — ошибка клиента, не повтор."""
+    sent = (
+        await db.execute(select(Message).where(Message.sender_id == sender_id, Message.client_id == client_id))
+    ).scalar_one_or_none()
+    if sent and sent.chat_id != chat_id:
+        raise HTTPException(status_code=409, detail="Эта метка отправки уже использована в другом чате")
+    return sent
 
 
 @router.get("/media", response_model=list[MessageOut])

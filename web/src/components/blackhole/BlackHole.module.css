@@ -615,3 +615,8 @@
   padding: 0;
   list-style: none;
 }
+
+/* Цвет ореола при наведении (styles/glow.css). */
+.btnDanger {
+  --qz-glow-rgb: var(--qz-danger-rgb);
+}

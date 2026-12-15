@@ -124,3 +124,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Контур при наведении и вспышка при касании (styles/glow.css). */
+.item {
+  composes: qz-contour from global;
+}
+
+.activeItem {
+  composes: qz-contour from global;
+}
+
+.userResult {
+  composes: qz-contour from global;
+}

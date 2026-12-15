@@ -324,3 +324,12 @@
     top: calc(14px + var(--qz-safe-top));
   }
 }
+
+/* Цвет ореола при наведении (styles/glow.css). */
+.accept {
+  --qz-glow-rgb: var(--qz-online-rgb);
+}
+
+.reject {
+  --qz-glow-rgb: var(--qz-danger-rgb);
+}

@@ -16,12 +16,27 @@
 <body>
 <main>
   <h1>Нет связи с Quazar</h1>
-  <p>Проверьте интернет — приложение откроется, как только связь появится.</p>
-  <button type="button" onclick="location.href='https://quazar-msg.ru/'">Повторить</button>
+  <p id="hint">Нет интернета или сервер Quazar сейчас недоступен. Приложение откроется само, как только связь появится.</p>
+  <button type="button" onclick="openQuazar()">Повторить</button>
 </main>
 <script>
-  // Связь вернулась — открываем Quazar сами.
-  addEventListener('online', function () { location.href = 'https://quazar-msg.ru/'; });
+  var SITE = 'https://quazar-msg.ru/';
+  function openQuazar() { location.href = SITE; }
+  // Интернет бывает и без доступа к Quazar (блокировка, белые списки оператора): событие online
+  // тогда не придёт. Поэтому сами раз в несколько секунд спрашиваем сервер — ответил, открываем.
+  var checking = false;
+  function check() {
+    if (checking || document.visibilityState === 'hidden') return;
+    checking = true;
+    var controller = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { if (controller) controller.abort(); }, 6000);
+    fetch(SITE + 'favicon.svg?ping=' + Date.now(), { mode: 'no-cors', cache: 'no-store', signal: controller && controller.signal })
+      .then(openQuazar, function () {})
+      .then(function () { clearTimeout(timer); checking = false; });
+  }
+  setInterval(check, 5000);
+  addEventListener('online', check);
+  document.addEventListener('visibilitychange', check);
 </script>
 </body>
 </html>

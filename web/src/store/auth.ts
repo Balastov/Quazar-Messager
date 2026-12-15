@@ -18,6 +18,9 @@ import { useDoorsStore } from "./doors";
 import { useWallpaperStore } from "./wallpaper";
 import type { User } from "../api/types";
 import { useUnreadStore } from "./unread";
+import { clearOfflineData } from "../offline/vault";
+import { resetOutbox } from "../offline/outbox";
+import { RECONNECT_EVENT } from "../offline/connection";
 import { clearVoiceTranscripts } from "../attachments/transcription";
 
 interface AuthState {
@@ -113,6 +116,8 @@ export const useAuthStore = create<AuthState>()(
 
       logout: (reason = "unknown", source) => {
         clearVoiceTranscripts();
+        resetOutbox();
+        void clearOfflineData().catch(() => {});
         authRevision++;
         const token = get().token;
         if (token) void http.delete("/auth/devices/current", { headers: { Authorization: `Bearer ${token}` },
@@ -170,6 +175,7 @@ function restoreSession(token: string) {
   const stop = () => {
     clearTimeout(timer);
     window.removeEventListener("online", retryNow);
+    window.removeEventListener(RECONNECT_EVENT, retryNow);
     document.removeEventListener("visibilitychange", onVisible);
   };
   const check = async () => {
@@ -194,6 +200,7 @@ function restoreSession(token: string) {
   function retryNow() { clearTimeout(timer); void check(); }
   function onVisible() { if (document.visibilityState === "visible") retryNow(); }
   window.addEventListener("online", retryNow);
+  window.addEventListener(RECONNECT_EVENT, retryNow);
   document.addEventListener("visibilitychange", onVisible);
   void check();
 }

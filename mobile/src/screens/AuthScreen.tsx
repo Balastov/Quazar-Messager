@@ -18,6 +18,8 @@ export default function AuthScreen() {
   const [password, setPassword] = useState(''), [legacy, setLegacy] = useState(false);
   const [passwordAllowed, setPasswordAllowed] = useState(false);
   const [proof, setProof] = useState<string>();
+  // Номер, подтверждённый в Яндекс ID: если его оставить, звонок не нужен.
+  const [yandexPhone, setYandexPhone] = useState<string | null>(null);
   const [firstName, setFirstName] = useState(''), [lastName, setLastName] = useState(''), [email, setEmail] = useState('');
   const [discoverable, setDiscoverable] = useState<boolean | null>(null);
   const [error, setError] = useState(''), [loading, setLoading] = useState(false);
@@ -26,9 +28,10 @@ export default function AuthScreen() {
   const [yandexCode, setYandexCode] = useState<{code: string; verifier: string} | null>(null);
   const handled = useRef<string | null>(null);
   const setToken = useAuthStore(st => st.setToken);
-  const profile = mode === 'profile' || (mode === 'yandex' && !!proof);
-  const check = useUsernameCheck(profile ? username : '');
   const e164 = isCompleteRuPhone(phone) ? toE164Ru(phone) : null;
+  const phoneOk = !!proof || (mode === 'yandex' && !!yandexPhone && e164 === yandexPhone);
+  const profile = mode === 'profile' || (mode === 'yandex' && phoneOk);
+  const check = useUsernameCheck(profile ? username : '');
   useEffect(() => {
     void authApi.providers().then(p => setYandex(p.yandex)).catch(() => {});
     const onUrl = async (url: string | null) => {
@@ -44,6 +47,7 @@ export default function AuthScreen() {
         if (result.status === 'login') {await forgetVerifier(); await setToken(result.access_token); return;}
         setUsername(result.profile.username ?? ''); setPhone(result.profile.phone ? formatRuPhoneMask(result.profile.phone) : '+7');
         setFirstName(result.profile.first_name ?? ''); setLastName(result.profile.last_name ?? '');
+        setYandexPhone(result.profile.phone_confirmed && result.profile.phone ? result.profile.phone : null);
         setProof(undefined); setDiscoverable(null); setYandexCode({code: params.code, verifier}); setMode('yandex');
       } catch (err) {setError(apiErrorText(err));}
       finally {setLoading(false);}
@@ -68,7 +72,7 @@ export default function AuthScreen() {
     setLoading(true); setError('');
     try {
       if (mode === 'login' && legacy) {await setToken((await authApi.login(e164, password)).access_token);}
-      else if (profile && proof && discoverable !== null) {
+      else if (profile && phoneOk && discoverable !== null) {
         const body = {username: username.trim().replace(/^@/, ''), phone: e164, phone_discoverable: discoverable,
           phone_verification_token: proof, first_name: firstName, last_name: lastName};
         const result = mode === 'yandex' && yandexCode
@@ -90,7 +94,7 @@ export default function AuthScreen() {
           <Text style={s.tabText}>{value === 'login' ? 'Войти' : 'Создать аккаунт'}</Text></Pressable>)}
       </View>}
       {profile ? <>
-        <Text style={s.hint}>✓ Телефон {phone} подтверждён</Text>
+        <Text style={s.hint}>✓ Телефон {phone} подтверждён{proof ? '' : ' в Яндекс ID'}</Text>
         <TextInput style={s.input} placeholder="никнейм" placeholderTextColor="#888" value={username} onChangeText={value => setUsername(value.replace(/\s/g, ''))}
           maxLength={USERNAME_MAX + 1} autoCapitalize="none" autoCorrect={false} />
         <Text style={s.hint}>{check.state === 'bad' ? check.message : 'Латиницей: по нему вас найдут и @упомянут'}</Text>
@@ -98,9 +102,9 @@ export default function AuthScreen() {
         <TextInput style={s.input} placeholder="Фамилия — необязательно" placeholderTextColor="#888" value={lastName} onChangeText={setLastName} maxLength={64} />
         {mode !== 'yandex' && <TextInput style={s.input} placeholder="Почта — необязательно" placeholderTextColor="#888" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />}
         <PhoneVisibilityChoice value={discoverable} onChange={setDiscoverable} />
-        <Pressable style={[s.submit, (loading || !proof || check.state !== 'ok' || discoverable === null) && s.disabled]}
-          disabled={loading || !proof || check.state !== 'ok' || discoverable === null} onPress={() => void submit()}><Text style={s.submitText}>Создать аккаунт</Text></Pressable>
-        <Pressable style={s.skip} onPress={() => {setProof(undefined); if (mode !== 'yandex') {setMode('register');}}}><Text style={s.skipText}>Изменить номер</Text></Pressable>
+        <Pressable style={[s.submit, (loading || !phoneOk || check.state !== 'ok' || discoverable === null) && s.disabled]}
+          disabled={loading || !phoneOk || check.state !== 'ok' || discoverable === null} onPress={() => void submit()}><Text style={s.submitText}>Создать аккаунт</Text></Pressable>
+        <Pressable style={s.skip} onPress={() => {setProof(undefined); setYandexPhone(null); if (mode !== 'yandex') {setMode('register');}}}><Text style={s.skipText}>Изменить номер</Text></Pressable>
       </> : <>
         <TextInput style={s.input} placeholder="+7 (999) 000-00-00" placeholderTextColor="#888" value={phone} keyboardType="phone-pad"
           onChangeText={value => {setPhone(formatRuPhoneMask(value)); setProof(undefined); setError('');}} />

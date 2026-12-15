@@ -760,6 +760,8 @@ export interface ChannelUnread {
 }
 
 export type StarEvent =
+  /** История Звездочёта изменилась на другом устройстве или в другой вкладке (id: null — очищена). */
+  | { type: "stargazer_history"; star_id: string; id: string | null }
   /** Я прочитал канал на другом устройстве (или в другой вкладке). */
   | { type: "star_channel_read"; star_id: string; channel_id: string; read_at: string }
   /** Другие прочитали ленту канала: user_id → «прочитано до» (для «кто прочитал»; пачкой). */
@@ -903,22 +905,95 @@ export type StarEvent =
 
 const base = (starId: string) => `/stars/${starId}`;
 
-export interface StargazerResponse {
-  answer: string;
-  sources: {
-    number: number;
-    kind: "message" | "transcript" | "recap";
-    channel_id: string;
-    title: string;
-    source_id: string;
-    message_id: string | null;
-    thread_id: string | null;
+export interface StargazerSource {
+  number: number;
+  kind: "message" | "transcript" | "recap";
+  channel_id: string;
+  title: string;
+  source_id: string;
+  message_id: string | null;
+  thread_id: string | null;
+  date?: string;
+}
+
+/** Период выборки: местные даты YYYY-MM-DD включительно; null — без границы. */
+interface StargazerPeriod {
+  since: string | null;
+  until: string | null;
+}
+
+export interface StargazerVisitsCard extends StargazerPeriod {
+  type: "visits";
+  room: string;
+  people: {
+    name: string; guest: boolean; visits: number; minutes: number;
+    first_at: string; last_at: string | null; now: boolean; rooms: string[];
   }[];
 }
 
+export interface StargazerRecordingItem {
+  id: string; title: string; room: string; channel_id: string; message_id: string; started_at: string;
+  minutes: number | null; participants: string[]; recap: boolean; transcript: boolean; files_deleted: boolean;
+}
+
+export interface StargazerRecordingsCard extends StargazerPeriod {
+  type: "recordings";
+  more: boolean;
+  items: StargazerRecordingItem[];
+}
+
+export interface StargazerMeetingCard {
+  type: "meeting";
+  title: string;
+  room: string;
+  channel_id: string;
+  message_id: string | null;
+  recording_id: string | null;
+  room_recap_id: string | null;
+  started_at: string;
+  minutes: number | null;
+  participants: string[];
+  participants_source?: "booking";
+  recap: { title: string; decisions: string; actions: { title: string; assignee: string | null; due_on: string | null }[] } | null;
+  transcript: boolean;
+  others: string[];
+}
+
+export interface StargazerMembersCard extends StargazerPeriod {
+  type: "members";
+  count: number;
+  total: number;
+  items: { name: string; joined_at: string; role: string }[];
+}
+
+export type StargazerCard =
+  | StargazerVisitsCard
+  | StargazerRecordingsCard
+  | StargazerMeetingCard
+  | StargazerMembersCard
+  | { type: "notice"; text: string };
+
+export interface StargazerResponse {
+  answer: string;
+  sources: StargazerSource[];
+  cards?: StargazerCard[];
+}
+
+/** Вопрос и ответ из истории на сервере (своя у каждого человека в каждой Звезде). */
+export interface StargazerHistoryItem {
+  id: string;
+  question: string;
+  created_at: string;
+  result: StargazerResponse;
+}
+
 export const starsApi = {
-  askStargazer: (starId: string, question: string) =>
-    http.post<StargazerResponse>(`/stars/${starId}/stargazer`, { question }).then(({ data }) => data),
+  askStargazer: (starId: string, question: string, tz?: string) =>
+    http.post<StargazerResponse & { id: string; created_at: string }>(`/stars/${starId}/stargazer`, { question, tz })
+      .then(({ data }) => data),
+  stargazerHistory: (starId: string) =>
+    http.get<StargazerHistoryItem[]>(`/stars/${starId}/stargazer/history`).then(({ data }) => data),
+  clearStargazerHistory: (starId: string) => http.delete(`/stars/${starId}/stargazer/history`).then(() => undefined),
   limits: () => http.get<StarLimits>("/stars/limits").then((r) => r.data),
   list: () => http.get<StarSummary[]>("/stars").then((r) => r.data),
   /** Непрочитанное во всех моих Звёздах — только каналы, где оно есть. */

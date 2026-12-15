@@ -15,7 +15,7 @@
     "contentInset": "never",
     "scheme": "Quazar",
     "backgroundColor": "#0f1117",
-    "limitsNavigationsToAppBoundDomains": false,
+    "limitsNavigationsToAppBoundDomains": true,
     "webContentsDebuggingEnabled": false
   }
 }

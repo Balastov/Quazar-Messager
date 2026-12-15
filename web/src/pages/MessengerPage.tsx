@@ -38,6 +38,7 @@ import { useContactsStore } from "../store/contacts";
 import { activityTracker } from "../presence/activity";
 import { useVoiceStore } from "../store/voice";
 import E2EKeyGate from "../components/E2EKeyGate";
+import OfflineBanner from "../components/OfflineBanner";
 import PasskeyOffer from "../components/PasskeyOffer";
 import GamePrompt from "../components/GamePrompt";
 import ContactsPrompt from "../components/ContactsPrompt";
@@ -354,6 +355,7 @@ export default function MessengerPage() {
       <ToastStack />
       <UserProfileHost />
       <E2EKeyGate />
+      <OfflineBanner />
       <PasskeyOffer />
       <GamePrompt />
       <PhoneVisibilityGate />

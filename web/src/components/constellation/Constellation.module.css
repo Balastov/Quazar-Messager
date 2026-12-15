@@ -1459,6 +1459,8 @@
 
 .mapGrid {
   position: relative;
+  /* Вписанная карта — по центру окна; крупнее окна — прокрутка с левого края. */
+  margin: 0 auto;
   border-radius: 10px;
   border: 1px solid var(--qz-border);
   background-color: rgba(255, 255, 255, 0.015);
@@ -1615,6 +1617,37 @@
   touch-action: none;
   background: linear-gradient(135deg, transparent 50%, var(--qz-border-strong) 50%);
   border-bottom-right-radius: 7px;
+}
+
+/* Мелкая клетка (узкое окно, телефон): Комнаты плотнее, лишнее прячем — название и счёт видны. */
+.mapCompact .room {
+  gap: 1px;
+  padding: 2px 4px;
+  border-radius: 5px;
+}
+
+.mapCompact .roomHead {
+  gap: 2px;
+  font-size: calc(10px * var(--qz-text-scale));
+}
+
+.mapCompact .roomCount,
+.mapCompact .roomActive {
+  font-size: calc(9px * var(--qz-text-scale));
+}
+
+.mapCompact .roomPerson {
+  width: 14px;
+  height: 14px;
+  font-size: calc(7px * var(--qz-text-scale));
+}
+
+.mapCompact .roomInfo {
+  bottom: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  font-size: calc(9px * var(--qz-text-scale));
 }
 
 .mapFooter {
@@ -2583,4 +2616,35 @@
 .kindPremium {
   color: var(--qz-online);
   font-weight: 600;
+}
+
+/* Контур при наведении и вспышка при касании (styles/glow.css). */
+.channel {
+  composes: qz-contour from global;
+}
+
+.channelActive {
+  composes: qz-contour from global;
+}
+
+.room {
+  composes: qz-contour from global;
+}
+
+.memberRow {
+  composes: qz-contour from global;
+}
+
+/* Своя комната — контур зелёный, как её рамка. */
+.roomMine {
+  --qz-glow-rgb: var(--qz-success-text-rgb);
+}
+
+/* Цвет ореола при наведении (styles/glow.css). */
+.danger {
+  --qz-glow-rgb: var(--qz-danger-rgb);
+}
+
+.leaveBtn {
+  --qz-glow-rgb: var(--qz-danger-rgb);
 }

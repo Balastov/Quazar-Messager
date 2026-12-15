@@ -1,6 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { StarChannel, StarFloor } from "../../../api/stars";
-import { fits, GRID_H, GRID_W, groupByFloor, MAX_W, MIN_SIZE, moveRect, overlaps, resizeRect } from "../office";
+import {
+  fitCell,
+  fits,
+  GRID_H,
+  GRID_W,
+  groupByFloor,
+  MAX_FIT_CELL,
+  mapBounds,
+  MAX_W,
+  MIN_CELL,
+  MIN_SIZE,
+  moveRect,
+  overlaps,
+  resizeRect,
+} from "../office";
 
 describe("office geometry", () => {
   it("allows touching walls but not overlapping", () => {
@@ -46,5 +60,22 @@ describe("groupByFloor", () => {
 
   it("returns nothing when there are no floors", () => {
     expect(groupByFloor([room("a", null)], [])).toEqual([]);
+  });
+});
+
+describe("office map fitting", () => {
+  it("crops the floor to the rooms with a one-cell margin", () => {
+    expect(mapBounds([])).toEqual({ x: 0, y: 0, w: GRID_W, h: GRID_H });
+    expect(mapBounds([{ x: 0, y: 0, w: 4, h: 3 }, { x: 10, y: 5, w: 4, h: 4 }])).toEqual({ x: 0, y: 0, w: 15, h: 10 });
+    expect(mapBounds([{ x: 28, y: 16, w: 4, h: 4 }])).toEqual({ x: 27, y: 15, w: 5, h: 5 });
+  });
+
+  it("picks a cell size so the whole area fits the window", () => {
+    const floor = { x: 0, y: 0, w: GRID_W, h: GRID_H };
+    expect(fitCell(1280, 600, floor)).toBe(30);
+    expect(fitCell(960, 900, floor)).toBe(30);
+    expect(fitCell(330, 500, floor)).toBe(10);
+    expect(fitCell(100, 100, floor)).toBe(MIN_CELL);
+    expect(fitCell(4000, 3000, { x: 0, y: 0, w: 4, h: 3 })).toBe(MAX_FIT_CELL);
   });
 });

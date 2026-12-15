@@ -1,49 +1,680 @@
+/*
+ * Звездочёт — разговор с ИИ о данных Звезды, в одном стиле с Телескопом.
+ * Зелёный (--qz-success-text / --qz-online) — знак Звездочёта и «живое» (думает, «в комнате»),
+ * фиолетовый — действия (отправить, открыть итоги).
+ */
+
 .panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   box-sizing: border-box;
-  width: min(100%, 760px);
   height: 100%;
-  margin-inline: auto;
-  padding: 18px;
-  overflow: auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 14px 16px 14px;
+  color: var(--qz-text);
 }
 
 .header {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  max-width: 820px;
+  width: 100%;
+  margin: 0 auto;
 }
 
-.header h2 {
+.titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.titles h2 {
   margin: 0;
+  font-size: calc(18px * var(--qz-text-scale));
 }
 
-.form {
+.titles p {
+  margin: 1px 0 0;
+  overflow: hidden;
+  color: var(--qz-text-muted);
+  font-size: calc(12px * var(--qz-text-scale));
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.brandMark, .answerAvatar, .heroMark {
   display: grid;
-  gap: 8px;
-  margin-block: 18px;
+  flex: none;
+  place-items: center;
+  background: rgba(var(--qz-success-text-rgb), 0.14);
+  color: var(--qz-success-text);
 }
 
-.form textarea {
-  padding: 9px;
-  font: inherit;
-  color: inherit;
+.brandMark {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+
+.iconButton, .ghostButton, .linkButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
   background: transparent;
-  border: 1px solid currentColor;
-  border-radius: 8px;
-  resize: vertical;
+  color: var(--qz-text-muted);
+  font: inherit;
+  cursor: pointer;
 }
 
-.form button {
-  justify-self: start;
+.iconButton {
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
 }
 
-.answer {
+.ghostButton {
+  height: 32px;
+  padding: 0 11px;
+  border-color: var(--qz-glass-border);
+  border-radius: 999px;
+  font-size: calc(13px * var(--qz-text-scale));
+}
+
+.iconButton:hover, .ghostButton:hover:not(:disabled) {
+  background: rgba(var(--qz-ink), 0.06);
+  color: var(--qz-text-strong);
+}
+
+.ghostButton:disabled, .linkButton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ghostButton.confirming {
+  border-color: rgba(248, 113, 113, 0.55);
+  color: var(--qz-danger-text);
+}
+
+.linkButton {
+  padding: 0;
+  color: var(--qz-accent-text);
+  text-decoration: underline;
+}
+
+.conversation {
+  flex: 1;
+  min-height: 0;
+  margin-top: 8px;
+  overflow: auto;
+  padding: 14px 4px 18px;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 820px;
+  margin: 0 auto;
+}
+
+/* Пустой экран: знак, короткое объяснение и готовые вопросы. */
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-top: min(9vh, 70px);
+  text-align: center;
+}
+
+.heroMark {
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  box-shadow: 0 0 40px rgba(52, 211, 153, 0.22);
+}
+
+.hero h3 {
+  margin: 6px 0 0;
+  font-size: calc(20px * var(--qz-text-scale));
+}
+
+.hero p {
+  max-width: 520px;
+  margin: 0;
+  color: var(--qz-text-muted);
+  line-height: 1.5;
+}
+
+.examples {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 640px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.examples button {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 11px 13px;
+  border: 1px solid var(--qz-glass-border);
+  border-radius: 14px;
+  background: var(--qz-glass-inner);
+  backdrop-filter: var(--qz-glass-filter);
+  color: var(--qz-text);
+  font: inherit;
+  font-size: calc(13px * var(--qz-text-scale));
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.examples button svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--qz-success-text);
+}
+
+.examples button:hover:not(:disabled) {
+  border-color: rgba(var(--qz-accent-rgb), 0.5);
+  background: rgba(var(--qz-accent-rgb), 0.08);
+}
+
+.exchange {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.userBubble {
+  align-self: flex-end;
+  max-width: min(78%, 620px);
+  padding: 9px 14px;
+  border-radius: 18px 18px 6px 18px;
+  background: var(--qz-outgoing);
+  color: #fff;
+  line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.sources {
+.answer {
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+}
+
+.answerAvatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+}
+
+.answerBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 4px;
+}
+
+.answerText {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--qz-success-text);
+}
+
+.live i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--qz-online);
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.55);
+  animation: livePulse 1.4s ease-in-out infinite;
+}
+
+.error {
+  margin: 0;
+  color: var(--qz-danger-text, #f87171);
+}
+
+/* Карточки с точными данными под ответом. */
+.cards {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+
+.card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--qz-glass-border);
+  border-radius: 14px;
+  background: var(--qz-glass-inner);
+  backdrop-filter: var(--qz-glass-filter);
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cardHead h4 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: calc(14px * var(--qz-text-scale));
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.cardIcon {
+  display: grid;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 8px;
+  background: rgba(var(--qz-accent-rgb), 0.12);
+  color: var(--qz-accent-text);
+}
+
+.cardMeta {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cardMeta, .cardHint, .cardEmpty {
+  color: var(--qz-text-muted);
+  font-size: calc(12px * var(--qz-text-scale));
+}
+
+.cardHint, .cardEmpty {
+  margin: 0;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--qz-glass-border);
+  font-size: calc(13px * var(--qz-text-scale));
+}
+
+.row:first-child {
+  border-top: 0;
+}
+
+.rowMain {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rowMain b {
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rowMain small {
+  overflow: hidden;
+  color: var(--qz-text-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rowSide {
+  color: var(--qz-text-muted);
+  white-space: nowrap;
+}
+
+.rowActions {
+  display: flex;
+  grid-column: span 2;
+  justify-content: flex-end;
   gap: 6px;
-  padding-inline-start: 24px;
+}
+
+.chipButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(var(--qz-accent-rgb), 0.35);
+  border-radius: 999px;
+  background: rgba(var(--qz-accent-rgb), 0.08);
+  color: var(--qz-accent-text);
+  font: inherit;
+  font-size: calc(12px * var(--qz-text-scale));
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chipButton:hover {
+  background: rgba(var(--qz-accent-rgb), 0.16);
+}
+
+.liveTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--qz-success-text);
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  color: var(--qz-text-muted);
+  font-size: calc(13px * var(--qz-text-scale));
+}
+
+.facts span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.block h5 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  color: var(--qz-text-muted);
+  font-size: calc(12px * var(--qz-text-scale));
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.people li {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(var(--qz-ink), 0.06);
+  font-size: calc(13px * var(--qz-text-scale));
+}
+
+.decisions {
+  margin: 0 0 6px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.actions {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.5;
+}
+
+.actions small {
+  color: var(--qz-text-muted);
+}
+
+.cardFooter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cardFooter:empty {
+  display: none;
+}
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(var(--qz-ink), 0.05);
+  color: var(--qz-text-muted);
+  font-size: calc(13px * var(--qz-text-scale));
+}
+
+.notice svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sources button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 320px;
+  height: 28px;
+  padding: 0 10px 0 4px;
+  overflow: hidden;
+  border: 1px solid var(--qz-glass-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--qz-text-muted);
+  font: inherit;
+  font-size: calc(12px * var(--qz-text-scale));
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.sources button:hover {
+  border-color: rgba(var(--qz-accent-rgb), 0.5);
+  color: var(--qz-text);
+}
+
+.sources b {
+  display: grid;
+  min-width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 999px;
+  background: rgba(var(--qz-accent-rgb), 0.16);
+  color: var(--qz-accent-text);
+  font-size: 11px;
+}
+
+.sources small {
+  color: var(--qz-text-dim);
+}
+
+/* Поле вопроса закреплено внизу, как в Телескопе. */
+.composer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 820px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 10px 10px 10px 14px;
+  border: 1px solid rgba(var(--qz-accent-rgb), 0.3);
+  border-radius: 20px;
+  background: var(--qz-bg-elevated);
+  backdrop-filter: var(--qz-glass-filter);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.32);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.composer:focus-within {
+  border-color: rgba(var(--qz-accent-rgb), 0.6);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.32), 0 0 0 3px rgba(var(--qz-accent-rgb), 0.1);
+}
+
+.composerInput {
+  width: 100%;
+  min-height: 26px;
+  max-height: 180px;
+  padding: 4px 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  field-sizing: content;
+  background: transparent;
+  color: var(--qz-text);
+  font: inherit;
+  line-height: 1.5;
+}
+
+.composerInput::placeholder {
+  color: var(--qz-text-dim);
+}
+
+.composerRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.privacy {
+  flex: 1;
+  color: var(--qz-text-dim);
+  font-size: calc(11px * var(--qz-text-scale));
+}
+
+.send {
+  display: grid;
+  margin-left: auto;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--qz-gradient-accent, var(--qz-accent));
+  color: #fff;
+  cursor: pointer;
+}
+
+.send:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .panel {
+    padding: 10px 10px 10px;
+  }
+
+  .examples {
+    grid-template-columns: 1fr;
+  }
+
+  .ghostButton {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .ghostLabel {
+    display: none;
+  }
+
+  .ghostButton.confirming {
+    width: auto;
+    padding: 0 10px;
+  }
+
+  .confirming .ghostLabel {
+    display: inline;
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .row .rowSide:last-of-type {
+    grid-column: 1 / -1;
+  }
+
+  .rowActions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+
+  .privacy {
+    display: none;
+  }
+}
+
+@keyframes livePulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }

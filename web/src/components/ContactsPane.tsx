@@ -62,7 +62,7 @@ function PreviewLine({ chat, className, children }: { chat: Chat; className: str
 type Filter = "all" | "phonebook";
 
 export default function ContactsPane() {
-  const { chats, activeChatId, loadChats, selectChat, openDirectChat, openSavedChat, messages } =
+  const { chats, activeChatId, loadChats, loadCachedChats, selectChat, openDirectChat, openSavedChat, messages } =
     useChatStore();
   const pinned = usePinnedStore((st) => st.pinned);
   const togglePin = usePinnedStore((st) => st.toggle);
@@ -107,8 +107,10 @@ export default function ContactsPane() {
   const contactPickerOk = isContactPickerSupported();
 
   useEffect(() => {
-    void loadChats();
-  }, [loadChats]);
+    // Сохранённый список — сразу; свежий с сервера заменит его, как только придёт.
+    void loadCachedChats();
+    void loadChats().catch(() => undefined);
+  }, [loadChats, loadCachedChats]);
 
   useEffect(() => {
     void loadPinned().catch(() => undefined);

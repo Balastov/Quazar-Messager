@@ -343,3 +343,8 @@
 .typing {
   color: var(--qz-violet-text);
 }
+
+/* Цвет ореола при наведении (styles/glow.css). */
+.menuItemDanger {
+  --qz-glow-rgb: var(--qz-danger-rgb);
+}

@@ -1,4 +1,5 @@
 import { desktop, publicOrigin } from "../platform/desktop";
+import type { OAuthProvider } from "./providers";
 
 const KEY = "quazar.desktop.yandexVerifier";
 function base64url(bytes: Uint8Array): string {
@@ -25,7 +26,8 @@ export function openYandex(url: string): Promise<void> {
   if (bridge) return bridge.openAuth(url);
   window.location.assign(url); return Promise.resolve();
 }
-export async function startDesktopYandexLogin() {
+/** Вход через внешнего провайдера в настольном приложении: в системном браузере, возврат по quazar-desktop://. */
+export async function startDesktopOAuthLogin(provider: OAuthProvider = "yandex") {
   const params = await desktopYandexParams();
-  await openYandex(`${publicOrigin()}/api/auth/yandex/start?${new URLSearchParams(params)}`);
+  await openYandex(`${publicOrigin()}/api/auth/${provider}/start?${new URLSearchParams(params)}`);
 }

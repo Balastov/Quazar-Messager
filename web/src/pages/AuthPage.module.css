@@ -322,3 +322,19 @@
   font-weight: 700;
   line-height: 1;
 }
+
+/* Битрикс24 компании: метка «Б24» в фирменном голубом. */
+.bitrixMark {
+  width: auto;
+  min-width: 24px;
+  padding: 0 6px;
+  border-radius: 12px;
+  background: #2fc6f6;
+  color: #fff;
+  font-size: calc(11px * var(--qz-text-scale));
+  letter-spacing: 0.02em;
+}
+
+.formCard .yandex + .yandex {
+  margin-top: 10px;
+}

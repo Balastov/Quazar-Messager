@@ -29,6 +29,15 @@ test('OAuth opens only the expected entry points and accepts no token-bearing de
   assert.ok(authUrl('https://oauth.yandex.ru/authorize?client_id=x'));
   assert.equal(authUrl('https://evil.test/authorize'), null);
   assert.equal(authUrl('https://quazar-msg.ru/api/auth/yandex/start?client=web'), null);
+  // Битрикс24 компании: старт на нашем сервере и привязка сразу на облачном портале.
+  assert.ok(authUrl('https://quazar-msg.ru/api/auth/bitrix24/start?client=desktop&challenge=' + 'a'.repeat(43)));
+  assert.ok(authUrl('https://acme.bitrix24.ru/oauth/authorize/?client_id=local.x&state=s'));
+  assert.equal(authUrl('https://acme.bitrix24.ru.evil.test/oauth/authorize/'), null);
+  assert.equal(authUrl('https://acme.bitrix24.ru/rest/user.current'), null);
+  assert.equal(authUrl('http://acme.bitrix24.ru/oauth/authorize/'), null);
+  assert.equal(authReturn('quazar-desktop://auth/bitrix24#code=abc'), '#bitrix24&code=abc');
+  assert.equal(authReturn('quazar-desktop://auth/yandex#code=abc'), '#code=abc');
+  assert.equal(authReturn('quazar-desktop://auth/bitrix24#token=abc'), null);
   const key = 'a'.repeat(43);
   assert.ok(authUrl(`https://quazar-msg.ru/passkey-desktop?challenge=${key}&box=${key}`));
   assert.equal(authUrl(`https://quazar-msg.ru/passkey-desktop?challenge=${key}&box=${key}&next=x`), null);

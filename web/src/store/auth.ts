@@ -135,6 +135,7 @@ export const useAuthStore = create<AuthState>()(
         useStarsStore.getState().reset();
         useNotifyStore.getState().reset();
         void import("./inbox").then(({ useInboxStore }) => useInboxStore.getState().reset()).catch(() => {});
+        void import("./reminders").then(({ useRemindersStore }) => useRemindersStore.getState().reset()).catch(() => {});
         useUnreadStore.getState().replace({});
         useAdminStore.getState().reset();
         useWallpaperStore.getState().reset();

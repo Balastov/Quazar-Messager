@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.chat import Chat
 from app.models.message import Message, MessageReminder, ScheduledMessage
-from app.models.star import ScheduledStarMessage
+from app.models.star import ScheduledStarMessage, StarMessageReminder
 from app.models.user import User
 
 log = logging.getLogger(__name__)
@@ -128,6 +128,7 @@ async def send_due_star_scheduled(db: AsyncSession, now: datetime | None = None)
 
 
 async def fire_due_reminders(db: AsyncSession, now: datetime | None = None) -> int:
+    from app.api.later import reminders_changed
     from app.core import inbox
     from app.core.push import send_push_to_user
     from app.ws.hub import manager
@@ -167,7 +168,57 @@ async def fire_due_reminders(db: AsyncSession, now: datetime | None = None) -> i
                 "chat_id": chat_id,
             },
         )
+    for user_id in dict.fromkeys(d[1] for d in due):
+        await reminders_changed(user_id)
     return len(due)
+
+
+async def fire_due_star_reminders(db: AsyncSession, now: datetime | None = None) -> int:
+    """Напоминания о сообщениях Спутников и чатов комнат → «Активность» и push с текстом.
+
+    Если доступ к каналу с тех пор пропал (вышел из Звезды, закрыли комнату), молча снимаем.
+    """
+    from app.api.later import place_of, preview, reminders_changed
+    from app.api.stars import _chat, _star_message
+    from app.core import inbox
+    from app.core.push import send_push_to_user
+
+    rows = (
+        await db.execute(
+            select(StarMessageReminder)
+            .where(StarMessageReminder.remind_at <= (now or _now()))
+            .order_by(StarMessageReminder.remind_at, StarMessageReminder.id)
+            .limit(BATCH)
+            .with_for_update(skip_locked=True)
+        )
+    ).scalars().all()
+    due = [(r.id, r.user_id, r.star_id, r.channel_id, r.message_id) for r in rows]
+    if not due:
+        return 0
+    await db.execute(delete(StarMessageReminder).where(StarMessageReminder.id.in_([d[0] for d in due])))
+    activity = []
+    for _, user_id, star_id, channel_id, message_id in due:
+        try:
+            _, _, channel = await _chat(db, star_id, channel_id, user_id)
+            message = await _star_message(db, star_id, channel_id, message_id)
+        except HTTPException as exc:
+            log.info("star reminder dropped: %s", exc.detail)
+            continue
+        body = f"{place_of(channel)}: {preview(message.text)}"
+        data = {"star_id": star_id, "channel_id": channel_id, "message_id": message_id, "thread_id": message.thread_id}
+        activity.extend(inbox.add(db, [user_id], "reminder", "Напоминание о сообщении", body, data))
+    await db.commit()
+    await inbox.publish(db, activity)
+    for row in activity:
+        # Тег как у уведомления «Активности» на открытой вкладке — одно не покажется дважды.
+        await send_push_to_user(
+            row.user_id,
+            {"type": "inbox", "title": "Напоминание", "body": row.body, "tag": f"quazar-inbox-{row.id}",
+             "star_id": row.data["star_id"], "channel_id": row.data["channel_id"], "notification_id": row.id},
+        )
+    for user_id in dict.fromkeys(d[1] for d in due):
+        await reminders_changed(user_id)
+    return len(activity)
 
 
 async def fire_due_task_reminders(db: AsyncSession, now: datetime | None = None) -> int:
@@ -272,6 +323,7 @@ async def run_forever(session_factory: async_sessionmaker) -> None:
             send_due_scheduled,
             send_due_star_scheduled,
             fire_due_reminders,
+            fire_due_star_reminders,
             fire_due_task_reminders,
             expire_messages,
             start_due_lfg,

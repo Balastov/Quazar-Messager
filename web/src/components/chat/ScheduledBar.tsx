@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useChatStore, type ScheduledView } from "../../store/chat";
-import { formatWhen } from "../../chat/when";
+import { formatAhead } from "../../chat/when";
 import { socket } from "../../ws/socket";
 import { apiError } from "../constellation/rules";
 import s from "./Chat.module.css";
@@ -64,7 +64,7 @@ export function ScheduledList({ items, error, onCancel }: {
         <div className={s.scheduledList}>
           {items.map((item) => (
             <div key={item.id} className={s.scheduledItem}>
-              <span className={s.scheduledWhen}>{formatWhen(item.sendAt)}</span>
+              <span className={s.scheduledWhen}>{formatAhead(item.sendAt)}</span>
               <span className={s.scheduledText}>{item.text}</span>
               <button
                 type="button"

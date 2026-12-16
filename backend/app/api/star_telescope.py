@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
 from time import time
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response
@@ -603,6 +603,66 @@ async def send_message(chat_id: ChatId, body: SendMessage, access: PilotAccess, 
         updated = display_chat(await owned_chat(chat_id, session))
         if (isinstance(result, dict) and result.get("error")) or updated["parent_id"] != response_id:
             raise HTTPException(502, "Ответ не подтверждён Open WebUI. Проверьте переписку перед повтором.")
+        return updated
+
+
+# Как в меню «Перегенерировать» OWUI: просто ещё раз, подробнее или короче.
+REGENERATE_PROMPTS = {
+    "retry": None,
+    "details": "Перепиши свой предыдущий ответ подробнее: добавь деталей, пояснений и примеров.",
+    "concise": "Перепиши свой предыдущий ответ короче: оставь главное, без лишних подробностей.",
+}
+
+
+class Regenerate(BaseModel):
+    message_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,128}$")
+    mode: Literal["retry", "details", "concise"] = "retry"
+    model_id: str | None = Field(default=None, min_length=1, max_length=512)
+
+
+@router.post("/chats/{chat_id}/regenerate")
+async def regenerate(chat_id: ChatId, body: Regenerate, access: PilotAccess, db: Db):
+    """Новый вариант последнего ответа: OWUI добавляет его рядом со старым (ветка) и делает текущим."""
+    session = session_for(access)
+    await require_link(chat_id, access, session, db)
+    async with chat_mutation(session, chat_id):
+        data = await owned_chat(chat_id, session)
+        chain = telescope.active_history(data["chat"])
+        current = display_chat(data)
+        last = chain[-1] if chain else {}
+        if current["question"]:
+            raise HTTPException(409, "Сначала ответьте на вопрос модели в карточке.")
+        if (not data.get("write_access") or last.get("id") != body.message_id or last.get("role") != "assistant"
+                or current["generating"] or telescope.pending_tool_calls(last)):
+            raise HTTPException(409, "Перегенерировать можно только последний готовый ответ. Обновите переписку.")
+        question = chain[-2] if len(chain) > 1 else {}
+        if question.get("role") != "user" or question.get("id") != last.get("parentId"):
+            raise HTTPException(409, "Не найден вопрос к этому ответу. Обновите переписку.")
+        model = await resolve_model(session, body.model_id or last.get("model"))
+        prompt = REGENERATE_PROMPTS[body.mode]
+        earlier = [{"role": item["role"], "content": item["text"]} for item in current["messages"][:-1]]
+        if prompt:
+            earlier.append({"role": "assistant", "content": last.get("content") or ""})
+        response_id = str(uuid4())
+        user_message = {key: question[key] for key in ("id", "parentId", "role", "content", "files", "timestamp")
+                        if key in question}
+        async with telescope.chat_session(session) as session_id:
+            result = await telescope.call("/api/chat/completions", method="POST", token=session.token, payload={
+                "stream": True,
+                "session_id": session_id,
+                "params": {"function_calling": "native"},
+                "model": model,
+                "chat_id": chat_id,
+                "parent_id": question.get("parentId"),
+                "id": response_id,
+                "user_message": user_message,
+                # Свежий OWUI сам берёт переписку из базы и дописывает просьбу после старого ответа.
+                **({"regeneration_prompt": prompt, "regeneration_message_id": body.message_id} if prompt else {}),
+                "messages": earlier,
+            })
+        updated = display_chat(await owned_chat(chat_id, session))
+        if (isinstance(result, dict) and result.get("error")) or updated["parent_id"] != response_id:
+            raise HTTPException(502, "Новый ответ не подтверждён Open WebUI. Обновите переписку перед повтором.")
         return updated
 
 

@@ -426,6 +426,71 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.json()["messages"][-1]["text"], "Новый ответ")
 
+    def regenerating_owui(self, data, payloads):
+        async def fake_owui(path, **request):
+            if path == "/api/models":
+                return {"data": [{"id": "qwen-flash"}, {"id": "private-reasoner"}]}
+            if path == "/api/chat/completions":
+                payload = request["payload"]
+                payloads.append(payload)
+                history = data["chat"]["history"]
+                history["messages"][payload["id"]] = {
+                    "role": "assistant", "content": "Другой ответ", "parentId": payload["user_message"]["id"],
+                    "done": True, "model": payload["model"],
+                }
+                history["currentId"] = payload["id"]
+                return {}
+            self.assertEqual(path, "/api/v1/chats/chat-id")
+            return data
+        return fake_owui
+
+    async def test_regenerate_adds_a_sibling_answer_to_the_same_question(self):
+        data = conversation()
+        data["chat"]["history"]["messages"]["answer"]["model"] = "private-reasoner"
+        payloads = []
+        with patch.object(telescope, "call", self.regenerating_owui(data, payloads)):
+            result = await self.client.post(self.root + "/chats/chat-id/regenerate", json={"message_id": "answer"})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual([row["text"] for row in result.json()["messages"]], ["Первый вопрос", "Другой ответ"])
+        payload, = payloads
+        self.assertEqual(payload["user_message"]["id"], "question")
+        self.assertIsNone(payload["parent_id"])
+        self.assertEqual(payload["chat_id"], "chat-id")
+        self.assertEqual(payload["model"], "private-reasoner")
+        self.assertNotIn("regeneration_prompt", payload)
+        self.assertEqual(payload["messages"], [{"role": "user", "content": "Первый вопрос"}])
+        # Старый ответ остаётся в OWUI соседней веткой.
+        self.assertIn("answer", data["chat"]["history"]["messages"])
+
+    async def test_regenerate_with_more_or_less_detail_shows_the_old_answer_and_asks_to_rewrite(self):
+        for mode, word in (("details", "подробнее"), ("concise", "короче")):
+            data = conversation()
+            payloads = []
+            with patch.object(telescope, "call", self.regenerating_owui(data, payloads)):
+                result = await self.client.post(self.root + "/chats/chat-id/regenerate", json={
+                    "message_id": "answer", "mode": mode, "model_id": "qwen-flash",
+                })
+            self.assertEqual(result.status_code, 200)
+            payload, = payloads
+            self.assertIn(word, payload["regeneration_prompt"])
+            self.assertEqual(payload["regeneration_message_id"], "answer")
+            self.assertEqual(payload["model"], "qwen-flash")
+            self.assertEqual(payload["messages"][-1], {"role": "assistant", "content": "Первый ответ"})
+
+    async def test_regenerate_only_the_last_finished_answer(self):
+        data = conversation_with_question()
+        payloads = []
+        with patch.object(telescope, "call", self.regenerating_owui(data, payloads)):
+            asking = await self.client.post(self.root + "/chats/chat-id/regenerate", json={"message_id": "answer"})
+        with patch.object(telescope, "call", self.regenerating_owui(conversation(), payloads)):
+            stale = await self.client.post(self.root + "/chats/chat-id/regenerate", json={"message_id": "other"})
+            wrong_mode = await self.client.post(self.root + "/chats/chat-id/regenerate",
+                                                json={"message_id": "answer", "mode": "louder"})
+        self.assertEqual(asking.status_code, 409)
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(wrong_mode.status_code, 422)
+        self.assertEqual(payloads, [])
+
     async def test_send_uses_a_user_selected_model_only_if_it_is_still_available(self):
         data = conversation()
         chosen_models = []

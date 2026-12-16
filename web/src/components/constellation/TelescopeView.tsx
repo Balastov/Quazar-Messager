@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { signInPenalty, telescopeApi, type TelescopeAnswer, type TelescopeChat, type TelescopeFolder, type TelescopeModel, type TelescopePage, type TelescopePenalty, type TelescopeSession, type TelescopeSummary } from "../../api/telescope";
+import { signInPenalty, telescopeApi, type RegenerateMode, type TelescopeAnswer, type TelescopeChat, type TelescopeFolder, type TelescopeModel, type TelescopePage, type TelescopePenalty, type TelescopeSession, type TelescopeSummary } from "../../api/telescope";
 import { saveBytes } from "../../attachments/file";
 import { ArrowLeft, ChevronDown, Folder, LogOut, RefreshCw, Telescope as TelescopeIcon } from "lucide-react";
 import { apiError } from "./rules";
@@ -33,6 +33,8 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
   const [busy, setBusy] = useState(false);
   /** Сообщение ушло, а Open WebUI ещё не подтвердил его: показываем его и ждём ответ. */
   const [sending, setSending] = useState<string | null>(null);
+  /** id ответа, вместо которого OWUI сейчас пишет новый вариант. */
+  const [regenerating, setRegenerating] = useState<string | null>(null);
   /** Справочник фраз ожидания ответа («Чёрная дыра»). */
   const [phrases, setPhrases] = useState<string[]>([]);
   const [sessionCheck, setSessionCheck] = useState(0);
@@ -234,6 +236,19 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
     }, "Не удалось подтвердить ответ. Обновите переписку перед повтором.");
   };
 
+  const regenerate = (messageId: string, mode: RegenerateMode) => {
+    if (!chat || !chat.can_send) return;
+    const modelId = models.some((model) => model.id === selectedModelId) ? selectedModelId : undefined;
+    void perform(async () => {
+      setRegenerating(messageId);
+      try {
+        setChat(await telescopeApi.regenerate(starId, chat.id, messageId, mode, modelId));
+      } finally {
+        setRegenerating(null);
+      }
+    }, "Не удалось подтвердить новый ответ. Обновите переписку перед повтором.");
+  };
+
   const startChat = (folderId: string | null) => {
     setError("");
     setChat(undefined);
@@ -362,8 +377,12 @@ export default function TelescopeView({ starId, onBack }: { starId: string; onBa
             <section ref={conversation} className={t.conversation} aria-label="Переписка">
               <div className={t.column}>
                 {chat.messages.map((message, index) => (
-                  <TelescopeMessage key={message.id} message={message} modelName={modelName} phrases={phrases}
-                    generating={!!chat.generating && index === chat.messages.length - 1}
+                  <TelescopeMessage key={message.id} phrases={phrases} modelName={modelName}
+                    message={regenerating === message.id
+                      ? { ...message, text: "", results: [], model: selectedModelId || message.model } : message}
+                    generating={regenerating === message.id || (!!chat.generating && index === chat.messages.length - 1)}
+                    onRegenerate={message.role === "assistant" && index === chat.messages.length - 1
+                      && chat.can_send && !busy && !chat.question ? (mode) => regenerate(message.id, mode) : undefined}
                     onDownload={async (resultId, name) => saveBytes(
                       await telescopeApi.download(starId, chat.id, message.id, resultId), name,
                     )} />

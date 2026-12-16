@@ -146,11 +146,23 @@ ANSWER_PROMPT = (
 )
 
 
+# Меню «Перегенерировать», как в OWUI: ещё раз, подробнее или короче.
+REWRITE_PROMPTS = {
+    "retry": None,
+    "details": "Перепиши свой предыдущий ответ подробнее: добавь деталей и пояснений по тем же данным.",
+    "concise": "Перепиши свой предыдущий ответ короче: оставь главное.",
+}
+
+
 async def complete(question: str, parts: list[dict], stored: dict | None = None,
-                   data: list[dict] | None = None, context: dict | None = None) -> str:
+                   data: list[dict] | None = None, context: dict | None = None,
+                   rewrite: tuple[str, str] | None = None) -> str:
+    """rewrite — (прежний ответ, просьба): модель видит свой ответ и переписывает его."""
     payload = {"question": question, **(context or {}), "data": data or [], "sources": parts}
     messages = [{"role": "system", "content": ANSWER_PROMPT},
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+    if rewrite:
+        messages += [{"role": "assistant", "content": rewrite[0]}, {"role": "user", "content": rewrite[1]}]
     return await stargazer_providers.routed_completion(stored, messages)
 
 
@@ -185,7 +197,8 @@ def _source_rows(matches: list[tuple], offset: int) -> tuple[list[dict], list[di
 
 
 async def ask(db: AsyncSession, star: Star, member: StarMember, question: str,
-              tz_name: str | None = None, history: list[dict] | None = None) -> dict:
+              tz_name: str | None = None, history: list[dict] | None = None,
+              rewrite: tuple[str, str] | None = None) -> dict:
     if _request.locked():
         raise HTTPException(429, "Звездочёт уже отвечает. Попробуйте чуть позже")
     async with _request:
@@ -231,7 +244,7 @@ async def ask(db: AsyncSession, star: Star, member: StarMember, question: str,
                               "название встречи — например, возьмите его в кавычки.", "sources": [], "cards": []}
         context = {"today": today.strftime("%d.%m.%Y"), "timezone": tz.key}
         try:
-            answer = await complete(question, parts, stored, data, context)
+            answer = await complete(question, parts, stored, data, context, rewrite)
         except HTTPException:
             if not cards:
                 raise
@@ -270,6 +283,15 @@ async def remember(db: AsyncSession, star_id: str, user_id: str, question: str, 
     await db.execute(delete(StargazerExchange).where(
         StargazerExchange.star_id == star_id, StargazerExchange.user_id == user_id,
         StargazerExchange.id.not_in(keep)))
+    await db.commit()
+    return item
+
+
+async def replace_answer(db: AsyncSession, item: StargazerExchange, result: dict) -> StargazerExchange:
+    """Новый вариант ответа на тот же вопрос: место в истории не меняется."""
+    item.answer = result["answer"]
+    item.sources = result.get("sources") or []
+    item.cards = result.get("cards") or []
     await db.commit()
     return item
 

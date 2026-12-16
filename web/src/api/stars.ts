@@ -1,4 +1,5 @@
 import { http } from "./client";
+import type { RegenerateMode } from "./telescope";
 import { publicOrigin } from "../platform/desktop";
 import type { LinkPreview } from "../chat/linkPreview";
 
@@ -991,6 +992,11 @@ export const starsApi = {
   askStargazer: (starId: string, question: string, tz?: string) =>
     http.post<StargazerResponse & { id: string; created_at: string }>(`/stars/${starId}/stargazer`, { question, tz })
       .then(({ data }) => data),
+  /** Заново ответить на вопрос из истории: ещё раз, подробнее или короче. Ответ заменяется на месте. */
+  regenerateStargazer: (starId: string, exchangeId: string, mode: RegenerateMode, tz?: string) =>
+    http.post<StargazerResponse & { id: string; created_at: string }>(
+      `/stars/${starId}/stargazer/${exchangeId}/regenerate`, { mode, tz },
+    ).then(({ data }) => data),
   stargazerHistory: (starId: string) =>
     http.get<StargazerHistoryItem[]>(`/stars/${starId}/stargazer/history`).then(({ data }) => data),
   clearStargazerHistory: (starId: string) => http.delete(`/stars/${starId}/stargazer/history`).then(() => undefined),

@@ -537,6 +537,35 @@
   color: var(--qz-text-dim);
 }
 
+/* Действия под ответом, как в Телескопе: служебные иконки приглушённым зелёным. */
+.answerActions {
+  display: flex;
+  gap: 2px;
+  margin-left: -6px;
+}
+
+.answerAction {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(var(--qz-success-text-rgb), 0.72);
+  cursor: pointer;
+}
+
+.answerAction:hover:not(:disabled) {
+  background: rgba(var(--qz-ink), 0.07);
+  color: var(--qz-success-text);
+}
+
+.answerAction:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 /* Поле вопроса закреплено внизу, как в Телескопе. */
 .composer {
   display: flex;

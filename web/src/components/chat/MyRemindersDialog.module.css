@@ -1,0 +1,23 @@
+.row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.row > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.when {
+  color: var(--qz-online);
+  font-weight: 600;
+}
+
+.preview {
+  color: var(--qz-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

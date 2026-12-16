@@ -246,6 +246,30 @@ class ScheduledStarMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class StarMessageReminder(Base):
+    """«Напомни мне об этом сообщении» в Спутнике или чате комнаты: одно на человека и сообщение.
+
+    star_id — Звезда, из которой поставили (для общего Спутника — своя, а не хозяйская).
+    """
+
+    __tablename__ = "star_message_reminders"
+    __table_args__ = (UniqueConstraint("user_id", "message_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    star_id: Mapped[str] = mapped_column(ForeignKey("stars.id", ondelete="CASCADE"), nullable=False)
+    channel_id: Mapped[str] = mapped_column(
+        ForeignKey("star_channels.id", ondelete="CASCADE"), nullable=False
+    )
+    message_id: Mapped[str] = mapped_column(
+        ForeignKey("star_messages.id", ondelete="CASCADE"), nullable=False
+    )
+    remind_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class StarThreadSubscription(Base):
     __tablename__ = "star_thread_subscriptions"
 

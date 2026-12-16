@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { chatsApi } from "../api/chats";
 import { supportApi, type Ticket } from "../api/support";
 import type { TicketKind } from "../support/ticket";
-import { messagesApi, remindersApi, scheduledApi } from "../api/messages";
+import { messagesApi, scheduledApi } from "../api/messages";
 import { attachmentsApi } from "../api/attachments";
 import {
   AttachmentError,
@@ -167,8 +167,6 @@ interface ChatState {
   loadScheduled: (chatId: string) => Promise<void>;
   scheduleMessage: (chatId: string, plaintext: string, at: Date, replyToId?: string) => Promise<void>;
   cancelScheduled: (chatId: string, id: string) => Promise<void>;
-  /** «Напомнить об этом сообщении». */
-  setReminder: (chatId: string, messageId: string, at: Date) => Promise<void>;
   /** Открыть чат и прокрутить к сообщению (из напоминания). */
   revealRequest: { chatId: string; messageId: string } | null;
   /** Открыть чат и прокрутить к сообщению (догружает историю, если оно старое). */
@@ -1592,10 +1590,6 @@ export const useChatStore = create<ChatState>((set, get) => {
       set((s) => ({
         scheduled: { ...s.scheduled, [chatId]: (s.scheduled[chatId] ?? []).filter((x) => x.id !== id) },
       }));
-    },
-
-    setReminder: async (chatId, messageId, at) => {
-      await remindersApi.set(chatId, messageId, at);
     },
 
     openMessage: async (chatId, messageId) => {

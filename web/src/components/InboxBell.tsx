@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Bell } from "lucide-react";
 import type { InboxItem } from "../api/inbox";
@@ -7,6 +7,10 @@ import { useInboxStore } from "../store/inbox";
 import s from "./InboxBell.module.css";
 import { useBackButton } from "../platform/backButton";
 import MyTasksDialog from "./constellation/MyTasksDialog";
+import { useRemindersStore } from "../store/reminders";
+
+// Окно тянет за собой хранилище чатов — грузим, только когда его открыли.
+const MyRemindersDialog = lazy(() => import("./chat/MyRemindersDialog"));
 
 const ICON: Record<string, string> = {
   booking_invite: "📅",
@@ -50,6 +54,7 @@ export default function InboxBell({ variant }: { variant: "side" | "floating" })
   const unread = useInboxStore((st) => st.unread);
   const [open, setOpen] = useState(false);
   const [tasksOpen, setTasksOpen] = useState(false);
+  const [remindersOpen, setRemindersOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<React.CSSProperties | null>(null);
@@ -104,16 +109,23 @@ export default function InboxBell({ variant }: { variant: "side" | "floating" })
           <InboxPanel onDone={() => setOpen(false)} onOpenTasks={() => {
             setOpen(false);
             setTasksOpen(true);
+          }} onOpenReminders={() => {
+            setOpen(false);
+            setRemindersOpen(true);
           }} />
         </div>,
         document.body
       )}
       {tasksOpen && <MyTasksDialog onClose={() => setTasksOpen(false)} />}
+      {remindersOpen && <Suspense fallback={null}><MyRemindersDialog onClose={() => setRemindersOpen(false)} /></Suspense>}
     </>
   );
 }
 
-function InboxPanel({ onDone, onOpenTasks }: { onDone: () => void; onOpenTasks: () => void }) {
+function InboxPanel({ onDone, onOpenTasks, onOpenReminders }: {
+  onDone: () => void; onOpenTasks: () => void; onOpenReminders: () => void;
+}) {
+  const reminderCount = useRemindersStore((st) => st.items.length);
   const items = useInboxStore((st) => st.items);
   const unread = useInboxStore((st) => st.unread);
   const loaded = useInboxStore((st) => st.loaded);
@@ -170,7 +182,12 @@ function InboxPanel({ onDone, onOpenTasks }: { onDone: () => void; onOpenTasks: 
         <button type="button" aria-pressed={!onlyUnread} onClick={() => changeFilter(false)}>Все</button>
         <button type="button" aria-pressed={onlyUnread} onClick={() => changeFilter(true)}>Непрочитанное</button>
       </div>
-      <button type="button" className={s.readAll} onClick={onOpenTasks}>Мои задачи</button>
+      <div className={s.shortcuts}>
+        <button type="button" className={s.readAll} onClick={onOpenTasks}>Мои задачи</button>
+        <button type="button" className={s.readAll} onClick={onOpenReminders}>
+          Напоминания{reminderCount > 0 ? ` (${reminderCount})` : ""}
+        </button>
+      </div>
       {/* Прокручивается только список — внутри отступов панели, а не вся панель: иначе полоса
           прокрутки заходит в скруглённые углы. Заголовок с «Прочитать все» остаётся на месте. */}
       <div className={s.scroll}>

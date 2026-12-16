@@ -93,18 +93,36 @@ export const scheduledApi = {
   cancel: (chatId: string, id: string) => http.delete(`/chats/${chatId}/scheduled/${id}`),
 };
 
+/** «Напомнить о сообщении»: в чате (kind chat) или в Спутнике / чате комнаты (kind star). */
 export interface Reminder {
   id: string;
-  chat_id: string;
+  kind: "chat" | "star";
+  chat_id: string | null;
+  star_id: string | null;
+  channel_id: string | null;
+  thread_id: string | null;
   message_id: string;
   remind_at: string;
+  /** Только у Спутников (там нет сквозного шифрования): начало текста, «#канал», имя Звезды. */
+  preview: string | null;
+  place: string | null;
+  star_name: string | null;
 }
+
+export type ReminderTarget =
+  | { kind: "chat"; chatId: string; messageId: string }
+  | { kind: "star"; starId: string; channelId: string; messageId: string };
 
 export const remindersApi = {
   list: () => http.get<Reminder[]>("/reminders").then((r) => r.data),
-  set: (chatId: string, messageId: string, at: Date) =>
-    http
-      .post<Reminder>("/reminders", { chat_id: chatId, message_id: messageId, remind_at: at.toISOString() })
-      .then((r) => r.data),
+  set: (target: ReminderTarget, at: Date) =>
+    (target.kind === "chat"
+      ? http.post<Reminder>("/reminders", {
+        chat_id: target.chatId, message_id: target.messageId, remind_at: at.toISOString(),
+      })
+      : http.post<Reminder>("/reminders/star", {
+        star_id: target.starId, channel_id: target.channelId, message_id: target.messageId, remind_at: at.toISOString(),
+      })
+    ).then((r) => r.data),
   cancel: (id: string) => http.delete(`/reminders/${id}`),
 };

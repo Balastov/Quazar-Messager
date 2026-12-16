@@ -164,6 +164,8 @@ export type WsEvent =
   | { type: "scheduled_changed"; chat_id: string }
   /** Пора напомнить о сообщении. */
   | { type: "reminder"; reminder_id: string; chat_id: string; message_id: string }
+  /** Мои напоминания изменились (поставил, отменил, сработало) — на любом устройстве. */
+  | { type: "reminders_changed" }
   /** Собеседник по звонку включил/выключил камеру или показ экрана. */
   | { type: "call_media"; call_id: string; video: boolean; screen: boolean; screen_audio?: boolean; from_user_id: string }
   /** Мой рабочий график сменили (в том числе на другом устройстве). */

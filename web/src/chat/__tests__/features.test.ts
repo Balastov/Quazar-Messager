@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { encodeForward, parseForward, unwrapForward } from "../forward";
-import { formatWhen, toLocalInput, whenPresets } from "../when";
+import { formatAhead, formatWhen, toLocalInput, whenPresets } from "../when";
 import { timeLeft, ttlLabel } from "../ttl";
 import {
   computeFingerprint,
@@ -32,6 +32,29 @@ describe("when", () => {
     expect(whenPresets(late).map((p) => p.label)).not.toContain("Сегодня в 20:00");
     const tomorrow = whenPresets(morning).find((p) => p.label === "Завтра в 9:00")!.at;
     expect([tomorrow.getDate(), tomorrow.getHours()]).toEqual([27, 9]);
+  });
+
+  it("offers Friday and Monday unless that is tomorrow or a week from now", () => {
+    const day = (p: { at: Date }) => [p.at.getDate(), p.at.getHours()];
+    // Среда, 16 декабря 2026.
+    const wednesday = whenPresets(new Date(2026, 11, 16, 10, 0));
+    expect(day(wednesday.find((p) => p.label === "В пятницу в 9:00")!)).toEqual([18, 9]);
+    expect(day(wednesday.find((p) => p.label === "В понедельник в 9:00")!)).toEqual([21, 9]);
+    const times = wednesday.map((p) => p.at.getTime());
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    // Четверг: пятница — это «Завтра в 9:00».
+    expect(whenPresets(new Date(2026, 11, 17, 10, 0)).map((p) => p.label)).not.toContain("В пятницу в 9:00");
+    // Пятница: следующая пятница — это «Через неделю».
+    expect(whenPresets(new Date(2026, 11, 18, 10, 0)).map((p) => p.label)).not.toContain("В пятницу в 9:00");
+    // Воскресенье: понедельник — завтра.
+    expect(whenPresets(new Date(2026, 11, 20, 10, 0)).map((p) => p.label)).not.toContain("В понедельник в 9:00");
+  });
+
+  it("names the weekday for the days ahead", () => {
+    const now = new Date(2026, 11, 16, 10, 0);
+    expect(formatAhead(new Date(2026, 11, 18, 9, 0), now)).toBe("в пятницу, 18 декабря в 09:00");
+    expect(formatAhead(new Date(2026, 11, 17, 9, 0), now)).toBe("завтра в 09:00");
+    expect(formatAhead(new Date(2026, 11, 30, 9, 0), now)).toBe("30 декабря в 09:00");
   });
 
   it("formats dates for people", () => {

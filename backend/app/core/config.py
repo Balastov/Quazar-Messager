@@ -90,6 +90,12 @@ class Settings(BaseSettings):
     # {PUBLIC_URL}/api/auth/yandex/callback.
     YANDEX_CLIENT_ID: str = ""
     YANDEX_CLIENT_SECRET: str = ""
+    # Вход через облачный Битрикс24 компании (локальное приложение портала, docs/BITRIX24-LOGIN.md).
+    # Пусто — кнопки нет. Портал без https:// (company.bitrix24.ru); путь обработчика приложения —
+    # {PUBLIC_URL}/api/auth/bitrix24/callback.
+    BITRIX24_PORTAL: str = ""
+    BITRIX24_CLIENT_ID: str = ""
+    BITRIX24_CLIENT_SECRET: str = ""
     # Публичный адрес сайта — для адресов возврата после внешнего входа.
     PUBLIC_URL: str = "https://quazar-msg.ru"
     # Ключи доступа (WebAuthn). Пусто — домен и origin берутся из PUBLIC_URL. Дополнительные origin —

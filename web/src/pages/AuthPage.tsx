@@ -12,7 +12,8 @@ import PhoneVerification from "../components/profile/PhoneVerification";
 import PhoneCountryHint from "../components/profile/PhoneCountryHint";
 import s from "./AuthPage.module.css";
 import { desktop } from "../platform/desktop";
-import { startDesktopYandexLogin } from "../auth/desktopYandex";
+import { startDesktopOAuthLogin } from "../auth/desktopYandex";
+import type { OAuthProvider } from "../auth/providers";
 import DesktopDownloadButton from "../components/DesktopDownloadButton";
 import DeviceReceiver from "../components/devices/DeviceReceiver";
 import CodeLogin from "../components/auth/CodeLogin";
@@ -38,6 +39,7 @@ export default function AuthPage() {
   const [email, setEmail] = useState("");
   const [discoverable, setDiscoverable] = useState<boolean | null>(null);
   const [yandex, setYandex] = useState(false);
+  const [bitrix24, setBitrix24] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [forgot, setForgot] = useState(false);
@@ -51,7 +53,7 @@ export default function AuthPage() {
     : check.state === "unavailable" ? "Повторите проверку никнейма."
     : "";
   const e164 = toE164(phone);
-  useEffect(() => { void authApi.providers().then(p => setYandex(p.yandex)).catch(() => {}); }, []);
+  useEffect(() => { void authApi.providers().then(p => { setYandex(p.yandex); setBitrix24(!!p.bitrix24); }).catch(() => {}); }, []);
   useEffect(() => {
     let active = true;
     setPasswordAllowed(false); setLegacy(false); setPassword("");
@@ -109,9 +111,12 @@ export default function AuthPage() {
   };
   const passkeyButton = (passkeysSupported() || !!desktop()) && <button type="button" className={s.ghost} disabled={busy} onClick={() => void withPasskey()}>
     Войти по Face ID или отпечатку</button>;
-  const yandexButton = yandex && <><div className={s.or}>или</div><a className={s.yandex} href={authApi.yandexStartUrl}
-    onClick={event => { if (desktop()) { event.preventDefault(); void startDesktopYandexLogin().catch(err => setError(apiErrorText(err))); } }}>
-    <span className={s.yandexMark} aria-hidden>Я</span>Войти с Яндекс ID</a></>;
+  const oauthLink = (provider: OAuthProvider, children: React.ReactNode) => <a className={s.yandex} href={authApi.oauthStartUrl(provider)}
+    onClick={event => { if (desktop()) { event.preventDefault(); void startDesktopOAuthLogin(provider).catch(err => setError(apiErrorText(err))); } }}>
+    {children}</a>;
+  const yandexButton = (yandex || bitrix24) && <><div className={s.or}>или</div>
+    {bitrix24 && oauthLink("bitrix24", <><span className={`${s.yandexMark} ${s.bitrixMark}`} aria-hidden>Б24</span>Войти через Битрикс24</>)}
+    {yandex && oauthLink("yandex", <><span className={s.yandexMark} aria-hidden>Я</span>Войти с Яндекс ID</>)}</>;
   if (screen === "device") return <div className={s.root}><div className={s.card}><div className={s.formCard}>
     <button type="button" className={s.back} onClick={() => go("welcome")}>← Назад</button>
     <h2 className={s.formTitle}>Вход с другого устройства</h2>

@@ -4,10 +4,11 @@ import { useAuthStore } from "../../store/auth";
 import { reauthCode, startReauth, type ReauthPurpose } from "../../auth/reauth";
 import PhoneVerification from "./PhoneVerification";
 import { authApi } from "../../api/auth";
+import { OAUTH_PROVIDERS, PROVIDER_TITLES, type OAuthProvider } from "../../auth/providers";
 
 /**
- * Подтвердить важное действие: пароль аккаунта — или, если пароля нет (аккаунт через Яндекс),
- * кнопка «Подтвердить через Яндекс ID». Готовое подтверждение отдаёт через onChange (null — ещё нет).
+ * Подтвердить важное действие: пароль аккаунта — или, если пароля нет (аккаунт через Яндекс или Б24),
+ * кнопка «Подтвердить через Яндекс ID / Битрикс24» (тем входом, что привязан). Готовое подтверждение отдаёт через onChange (null — ещё нет).
  */
 export default function AccountProofInput({
   purpose,
@@ -30,8 +31,16 @@ export default function AccountProofInput({
   const user = useAuthStore(st => st.user);
   const phoneVerified = !!user?.phone_verified_at;
   const [phoneProof, setPhoneProof] = useState<string>();
-  const [hasYandex, setHasYandex] = useState(false);
-  useEffect(() => { if (phoneVerified) void authApi.signInMethods().then(methods => setHasYandex(methods.identities.some(i => i.provider === "yandex"))).catch(() => {}); }, [phoneVerified]);
+  const [linked, setLinked] = useState<OAuthProvider[]>([]);
+  useEffect(() => {
+    void authApi.signInMethods()
+      .then(methods => setLinked(OAUTH_PROVIDERS.filter(p => methods.identities.some(i => i.provider === p))))
+      .catch(() => {});
+  }, [phoneVerified]);
+  const reauthButtons = (providers: OAuthProvider[]) => providers.map(provider =>
+    <button key={provider} type="button" className={buttonClassName} disabled={disabled}
+      onClick={() => void startReauth(purpose, provider).catch(() => setError(`Не получилось открыть ${PROVIDER_TITLES[provider]}`))}>
+      Подтвердить через {PROVIDER_TITLES[provider]}</button>);
   const [password, setPassword] = useState("");
   const [code] = useState(reauthCode);
   const [error, setError] = useState<string | null>(null);
@@ -44,10 +53,9 @@ export default function AccountProofInput({
   }, [hasPassword, phoneVerified, code]);
 
   if (phoneVerified) return <>
-    {code ? <p className={hintClassName}>✓ Подтверждено через Яндекс ID</p> : <>
+    {code ? <p className={hintClassName}>✓ Подтверждено</p> : <>
       <PhoneVerification phone={user!.phone!} account="reauth" proof={phoneProof} onVerified={token => { setPhoneProof(token); onChange({phoneProof: token}); }} />
-      {hasYandex && <button type="button" className={buttonClassName} disabled={disabled}
-        onClick={() => void startReauth(purpose).catch(() => setError("Не получилось открыть Яндекс ID"))}>Подтвердить через Яндекс ID</button>}
+      {reauthButtons(linked)}
     </>}
     {error && <p className={hintClassName}>{error}</p>}
   </>;
@@ -68,17 +76,10 @@ export default function AccountProofInput({
       />
     );
   }
-  if (code) return <p className={hintClassName}>✓ Подтверждено через Яндекс ID</p>;
+  if (code) return <p className={hintClassName}>✓ Подтверждено</p>;
   return (
     <>
-      <button
-        type="button"
-        className={buttonClassName}
-        disabled={disabled}
-        onClick={() => void startReauth(purpose).catch(() => setError("Не получилось открыть Яндекс ID"))}
-      >
-        Подтвердить через Яндекс ID
-      </button>
+      {reauthButtons(linked.length ? linked : ["yandex"])}
       {error && <p className={hintClassName}>{error}</p>}
     </>
   );

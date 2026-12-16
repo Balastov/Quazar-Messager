@@ -24,7 +24,7 @@ async def require_account_proof(db, user, proof):
             return
         if await consume_reauth(db, user.id, proof.reauth_code):
             return
-        raise HTTPException(status_code=403, detail="Подтвердите действие звонком или через привязанный Яндекс ID")
+        raise HTTPException(status_code=403, detail="Подтвердите действие звонком или через привязанный Яндекс ID / Битрикс24")
     if user.password_hash and verify_password(proof.password or "", user.password_hash):
         return
     if await consume_reauth(db, user.id, proof.reauth_code):

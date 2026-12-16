@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { desktop, publicOrigin, type DesktopBridge, type DesktopUpdate } from "../desktop";
 import DesktopUpdates from "../../components/DesktopUpdates";
-import { desktopYandexParams, desktopYandexVerifier, startDesktopYandexLogin } from "../../auth/desktopYandex";
+import { desktopYandexParams, desktopYandexVerifier, startDesktopOAuthLogin } from "../../auth/desktopYandex";
 
 let host: HTMLDivElement, root: Root;
 let update: (state: DesktopUpdate) => void;
@@ -51,7 +51,7 @@ it("offers manual download for Mac instead of promising an unsigned automatic in
 });
 it("sends a challenge to the system browser while the verifier stays in this app", async () => {
   window.quazarDesktop = bridge;
-  await startDesktopYandexLogin();
+  await startDesktopOAuthLogin();
   const url = new URL(vi.mocked(bridge.openAuth).mock.calls[0][0]);
   expect(url.origin).toBe("https://quazar-msg.ru");
   expect(url.searchParams.get("client")).toBe("desktop");
@@ -62,6 +62,13 @@ it("sends a challenge to the system browser while the verifier stays in this app
   const hashed = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
   const expected = btoa(String.fromCharCode(...hashed)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   expect(url.searchParams.get("challenge")).toBe(expected);
+});
+it("starts Bitrix24 sign-in on our server too", async () => {
+  window.quazarDesktop = bridge;
+  await startDesktopOAuthLogin("bitrix24");
+  const url = new URL(vi.mocked(bridge.openAuth).mock.calls[0][0]);
+  expect(url.pathname).toBe("/api/auth/bitrix24/start");
+  expect(url.searchParams.get("client")).toBe("desktop");
 });
 it("does not add desktop OAuth parameters to the normal website", async () => {
   expect(await desktopYandexParams()).toEqual({});

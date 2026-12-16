@@ -36,6 +36,7 @@ export default function App() {
         />
         {/* Возврат из Яндекса: и вход, и привязка к уже открытому аккаунту. */}
         <Route path="/auth/yandex" element={<YandexAuthPage />} />
+        <Route path="/auth/bitrix24" element={<YandexAuthPage provider="bitrix24" />} />
         {/* Ключ доступа для приложения на компьютере: подтверждение в браузере и возврат кода в приложение. */}
         <Route path="/passkey-desktop" element={<DesktopPasskeyPage />} />
         <Route path="/auth/passkey" element={<PasskeyReturnPage />} />

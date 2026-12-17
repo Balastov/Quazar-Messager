@@ -7,6 +7,97 @@
 # Dedicated VM (Quazar owns 80/443):
 #   docker compose -f docker-compose.prod.yml --env-file .env.prod --profile edge up -d --build
 
+# Общее у копий backend (backend, backend-2, worker).
+x-backend: &backend
+  image: quazar-backend:local
+  restart: unless-stopped
+  # Выкладка по очереди: копия дожидается ответов на начатые запросы и закрывает соединения
+  # (приложения переподключаются к другой копии).
+  command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "20"]
+  stop_grace_period: 30s
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+    interval: 3s
+    timeout: 5s
+    retries: 3
+    start_period: 120s
+  environment: &backend-env
+    QUAZAR_ROLE: api
+    SHARED_STATE_URL: redis://redis:6379/0
+    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-quazar}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-quazar}
+    REDIS_URL: redis://redis:6379
+    JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
+    CORS_ORIGINS: ${CORS_ORIGINS:-https://quazar-msg.ru,https://www.quazar-msg.ru}
+    MEDIA_ROOT: /app/media
+    # Медиа на отдельном диске: без этой метки в его корне файлы не принимаются.
+    MEDIA_MARKER: ${MEDIA_MARKER:-}
+    # Картинки в чатах не принимаются, если на диске останется меньше (МБ).
+    MEDIA_MIN_FREE_MB: ${MEDIA_MIN_FREE_MB:-2048}
+    # Картинки из чатов удаляются через столько дней (0 — хранить бессрочно).
+    ATTACHMENT_TTL_DAYS: ${ATTACHMENT_TTL_DAYS:-30}
+    WEBRTC_STUN_URLS: ${WEBRTC_STUN_URLS:-stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302}
+    WEBRTC_TURN_URLS: ${WEBRTC_TURN_URLS:-}
+    WEBRTC_TURN_USERNAME: ${WEBRTC_TURN_USERNAME:-}
+    WEBRTC_TURN_CREDENTIAL: ${WEBRTC_TURN_CREDENTIAL:-}
+    VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+    VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+    VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@quazar-msg.ru}
+    # Уведомления в приложение для Android: ключ Firebase кладёт деплой (секрет FIREBASE_SERVICE_ACCOUNT).
+    FIREBASE_SERVICE_ACCOUNT_FILE: /run/quazar-secrets/firebase-service-account.json
+    # Вход через Яндекс ID: ключи приложения с oauth.yandex.ru. Пусто — кнопки входа нет.
+    YANDEX_CLIENT_ID: ${YANDEX_CLIENT_ID:-}
+    YANDEX_CLIENT_SECRET: ${YANDEX_CLIENT_SECRET:-}
+    BITRIX24_PORTAL: ${BITRIX24_PORTAL:-}
+    BITRIX24_CLIENT_ID: ${BITRIX24_CLIENT_ID:-}
+    BITRIX24_CLIENT_SECRET: ${BITRIX24_CLIENT_SECRET:-}
+    PADMA_OAUTH_CLIENT_ID: ${PADMA_OAUTH_CLIENT_ID:-}
+    PADMA_OAUTH_CLIENT_SECRET: ${PADMA_OAUTH_CLIENT_SECRET:-}
+    PADMA_OAUTH_REDIRECT_URIS: ${PADMA_OAUTH_REDIRECT_URIS:-}
+    PUBLIC_URL: ${PUBLIC_URL:-https://quazar-msg.ru}
+    ZVONOK_API_KEY: ${ZVONOK_API_KEY:-}
+    ZVONOK_CAMPAIGN_ID: ${ZVONOK_CAMPAIGN_ID:-}
+    ZVONOK_DAILY_LIMIT: ${ZVONOK_DAILY_LIMIT:-500}
+    TELEGRAM_GATEWAY_TOKEN: ${TELEGRAM_GATEWAY_TOKEN:-}
+    TELEGRAM_GATEWAY_SENDER: ${TELEGRAM_GATEWAY_SENDER:-}
+    TELEGRAM_GATEWAY_DAILY_LIMIT: ${TELEGRAM_GATEWAY_DAILY_LIMIT:-300}
+    # Host nginx перезаписывает заголовок; backend опубликован только на 127.0.0.1.
+    TRUST_PROXY_REAL_IP: "true"
+    CALL_RING_TIMEOUT_SEC: ${CALL_RING_TIMEOUT_SEC:-45}
+    # Голос на Планетах (profile voice). Пустые ключи = голос выключен.
+    LIVEKIT_URL: http://livekit:7880
+    LIVEKIT_PUBLIC_URL: wss://${DOMAIN:-quazar-msg.ru}/livekit
+    LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+    LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+    # Ники владельцев ресурса через запятую (роль выдаётся при старте).
+    SUPERUSER_BOOTSTRAP: ${SUPERUSER_BOOTSTRAP:-}
+    CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+    CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+    CLOUDFLARE_ASR_MODEL: ${CLOUDFLARE_ASR_MODEL:-@cf/openai/whisper-large-v3-turbo}
+    CLOUDFLARE_RECAP_MODEL: ${CLOUDFLARE_RECAP_MODEL:-@cf/openai/gpt-oss-120b}
+    STARGAZER_STAR_ID: ${STARGAZER_STAR_ID:-}
+    STARGAZER_USER_IDS: ${STARGAZER_USER_IDS:-}
+    STARGAZER_PROVIDER: ${STARGAZER_PROVIDER:-}
+    STARGAZER_OPENAI_API_KEY: ${STARGAZER_OPENAI_API_KEY:-}
+    STARGAZER_OPENAI_MODEL: ${STARGAZER_OPENAI_MODEL:-}
+    STARGAZER_BROVIBE_MODEL: ${STARGAZER_BROVIBE_MODEL:-}
+    TELESCOPE_STAR_ID: ${TELESCOPE_STAR_ID:-}
+    TELESCOPE_CONFIG_PATH: ${TELESCOPE_CONFIG_PATH:-}
+    BITRIX24_ALLOWED_HOSTS: ${BITRIX24_ALLOWED_HOSTS:-}
+    RECAP_DRAFTS_PER_DAY: ${RECAP_DRAFTS_PER_DAY:-40}
+    TRANSCRIPTION_USER_MINUTES_PER_DAY: ${TRANSCRIPTION_USER_MINUTES_PER_DAY:-100}
+    TRANSCRIPTION_TOTAL_MINUTES_PER_DAY: ${TRANSCRIPTION_TOTAL_MINUTES_PER_DAY:-180}
+    RECORDING_TRACKS_ENABLED: ${RECORDING_TRACKS_ENABLED:-false}
+  volumes:
+    # Пусто — docker-том media_data; на проде — каталог на HDD (deploy/scripts/move-media-to-hdd.sh).
+    - ${MEDIA_DIR:-media_data}:/app/media
+    # Каталог, а не файл: если ключа ещё нет, docker не создаст на его месте папку.
+    - ./secrets:/run/quazar-secrets:ro
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -23,88 +114,42 @@ services:
       timeout: 5s
       retries: 10
 
+  # Копии backend (docs/SCALING.md): backend и backend-2 принимают запросы и соединения (роль api),
+  # worker ведёт фоновые задачи. Общее состояние и события между ними — через Redis.
+  # Снаружи их не видно: host nginx ходит на балансировщик api (127.0.0.1:8002).
   backend:
+    <<: *backend
+    # Образ собирается один раз; backend-2 и worker запускают его же.
     build:
       context: ./backend
       target: ${QUAZAR_BACKEND_TARGET:-runtime}
       additional_contexts:
         recorder: ./tools/track-recorder
+
+  backend-2:
+    <<: *backend
+
+  # Фоновые задачи: отложенные сообщения, напоминания, расшифровка, задачи Б24, сверка голоса с LiveKit.
+  worker:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      QUAZAR_ROLE: worker
+
+  # Балансировщик между копиями: при перезапуске одной копии запросы идут в другую.
+  api:
+    image: nginx:1.28-alpine
     restart: unless-stopped
+    volumes:
+      - ./deploy/api-balancer/nginx.conf:/etc/nginx/nginx.conf:ro
     ports:
       # Host nginx proxies here (8000 is often used by other apps on shared VMs)
       - "127.0.0.1:8002:8000"
-    environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-quazar}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-quazar}
-      REDIS_URL: redis://redis:6379
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
-      CORS_ORIGINS: ${CORS_ORIGINS:-https://quazar-msg.ru,https://www.quazar-msg.ru}
-      MEDIA_ROOT: /app/media
-      # Медиа на отдельном диске: без этой метки в его корне файлы не принимаются.
-      MEDIA_MARKER: ${MEDIA_MARKER:-}
-      # Картинки в чатах не принимаются, если на диске останется меньше (МБ).
-      MEDIA_MIN_FREE_MB: ${MEDIA_MIN_FREE_MB:-2048}
-      # Картинки из чатов удаляются через столько дней (0 — хранить бессрочно).
-      ATTACHMENT_TTL_DAYS: ${ATTACHMENT_TTL_DAYS:-30}
-      WEBRTC_STUN_URLS: ${WEBRTC_STUN_URLS:-stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302}
-      WEBRTC_TURN_URLS: ${WEBRTC_TURN_URLS:-}
-      WEBRTC_TURN_USERNAME: ${WEBRTC_TURN_USERNAME:-}
-      WEBRTC_TURN_CREDENTIAL: ${WEBRTC_TURN_CREDENTIAL:-}
-      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
-      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
-      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@quazar-msg.ru}
-      # Уведомления в приложение для Android: ключ Firebase кладёт деплой (секрет FIREBASE_SERVICE_ACCOUNT).
-      FIREBASE_SERVICE_ACCOUNT_FILE: /run/quazar-secrets/firebase-service-account.json
-      # Вход через Яндекс ID: ключи приложения с oauth.yandex.ru. Пусто — кнопки входа нет.
-      YANDEX_CLIENT_ID: ${YANDEX_CLIENT_ID:-}
-      YANDEX_CLIENT_SECRET: ${YANDEX_CLIENT_SECRET:-}
-      BITRIX24_PORTAL: ${BITRIX24_PORTAL:-}
-      BITRIX24_CLIENT_ID: ${BITRIX24_CLIENT_ID:-}
-      BITRIX24_CLIENT_SECRET: ${BITRIX24_CLIENT_SECRET:-}
-      PADMA_OAUTH_CLIENT_ID: ${PADMA_OAUTH_CLIENT_ID:-}
-      PADMA_OAUTH_CLIENT_SECRET: ${PADMA_OAUTH_CLIENT_SECRET:-}
-      PADMA_OAUTH_REDIRECT_URIS: ${PADMA_OAUTH_REDIRECT_URIS:-}
-      PUBLIC_URL: ${PUBLIC_URL:-https://quazar-msg.ru}
-      ZVONOK_API_KEY: ${ZVONOK_API_KEY:-}
-      ZVONOK_CAMPAIGN_ID: ${ZVONOK_CAMPAIGN_ID:-}
-      ZVONOK_DAILY_LIMIT: ${ZVONOK_DAILY_LIMIT:-500}
-      TELEGRAM_GATEWAY_TOKEN: ${TELEGRAM_GATEWAY_TOKEN:-}
-      TELEGRAM_GATEWAY_SENDER: ${TELEGRAM_GATEWAY_SENDER:-}
-      TELEGRAM_GATEWAY_DAILY_LIMIT: ${TELEGRAM_GATEWAY_DAILY_LIMIT:-300}
-      # Host nginx перезаписывает заголовок; backend опубликован только на 127.0.0.1.
-      TRUST_PROXY_REAL_IP: "true"
-      CALL_RING_TIMEOUT_SEC: ${CALL_RING_TIMEOUT_SEC:-45}
-      # Голос на Планетах (profile voice). Пустые ключи = голос выключен.
-      LIVEKIT_URL: http://livekit:7880
-      LIVEKIT_PUBLIC_URL: wss://${DOMAIN:-quazar-msg.ru}/livekit
-      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
-      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
-      # Ники владельцев ресурса через запятую (роль выдаётся при старте).
-      SUPERUSER_BOOTSTRAP: ${SUPERUSER_BOOTSTRAP:-}
-      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
-      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
-      CLOUDFLARE_ASR_MODEL: ${CLOUDFLARE_ASR_MODEL:-@cf/openai/whisper-large-v3-turbo}
-      CLOUDFLARE_RECAP_MODEL: ${CLOUDFLARE_RECAP_MODEL:-@cf/openai/gpt-oss-120b}
-      STARGAZER_STAR_ID: ${STARGAZER_STAR_ID:-}
-      STARGAZER_USER_IDS: ${STARGAZER_USER_IDS:-}
-      STARGAZER_PROVIDER: ${STARGAZER_PROVIDER:-}
-      STARGAZER_OPENAI_API_KEY: ${STARGAZER_OPENAI_API_KEY:-}
-      STARGAZER_OPENAI_MODEL: ${STARGAZER_OPENAI_MODEL:-}
-      STARGAZER_BROVIBE_MODEL: ${STARGAZER_BROVIBE_MODEL:-}
-      TELESCOPE_STAR_ID: ${TELESCOPE_STAR_ID:-}
-      TELESCOPE_CONFIG_PATH: ${TELESCOPE_CONFIG_PATH:-}
-      BITRIX24_ALLOWED_HOSTS: ${BITRIX24_ALLOWED_HOSTS:-}
-      RECAP_DRAFTS_PER_DAY: ${RECAP_DRAFTS_PER_DAY:-40}
-      TRANSCRIPTION_USER_MINUTES_PER_DAY: ${TRANSCRIPTION_USER_MINUTES_PER_DAY:-100}
-      TRANSCRIPTION_TOTAL_MINUTES_PER_DAY: ${TRANSCRIPTION_TOTAL_MINUTES_PER_DAY:-180}
-      RECORDING_TRACKS_ENABLED: ${RECORDING_TRACKS_ENABLED:-false}
-    volumes:
-      # Пусто — docker-том media_data; на проде — каталог на HDD (deploy/scripts/move-media-to-hdd.sh).
-      - ${MEDIA_DIR:-media_data}:/app/media
-      # Каталог, а не файл: если ключа ещё нет, docker не создаст на его месте папку.
-      - ./secrets:/run/quazar-secrets:ro
-    depends_on:
-      postgres:
-        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
 
   web:
     build: ./web
@@ -128,7 +173,7 @@ services:
       - certbot_www:/var/www/certbot
       - certbot_conf:/etc/letsencrypt
     depends_on:
-      - backend
+      - api
       - web
 
   certbot:
@@ -139,10 +184,19 @@ services:
     entrypoint: /bin/sh
     profiles: ["certs"]
 
+  # Общее состояние копий backend: кто в сети, звонки, Планеты, стуки, шина событий.
+  # AOF — переживает перезапуск; объём крошечный.
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    profiles: ["redis"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction", "--save", ""]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   # WebRTC relay for calls behind NAT (profile turn — see docs/WEBRTC-TURN.md)
   coturn:
@@ -185,6 +239,7 @@ networks:
 
 volumes:
   postgres_data:
+  redis_data:
   media_data:
   certbot_www:
   certbot_conf:

@@ -31,4 +31,4 @@ room:
 webhook:
   api_key: {{LIVEKIT_API_KEY}}
   urls:
-    - http://backend:8000/livekit/webhook
+    - http://api:8000/livekit/webhook

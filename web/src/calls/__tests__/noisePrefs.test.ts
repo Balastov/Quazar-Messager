@@ -15,6 +15,7 @@ import {
   getMicGateLevelPref,
   getMicGatePref,
   getNoiseEnginePref,
+  migrateGateOn,
   migrateNoisePrefs,
   setMicGatePref,
   setNoiseEnginePref,
@@ -121,5 +122,47 @@ describe("one-time switch to RNNoise −45 dB", () => {
     setMicGatePref(null);
     migrateNoisePrefs();
     expect(prefs()).toEqual(["gtcrn", "off"]);
+  });
+});
+
+describe("one-time gate switch-on after the toolbar button was removed", () => {
+  const prefs = () => [
+    localStorage.getItem("quazar_noise_suppression"),
+    localStorage.getItem("quazar_mic_gate"),
+  ];
+
+  it("turns the gate back on at the last slider level and keeps the engine", () => {
+    localStorage.setItem("quazar_noise_engine", "gtcrn");
+    localStorage.setItem("quazar_mic_gate", "off");
+    localStorage.setItem("quazar_mic_gate_level", "-38");
+    migrateGateOn();
+    expect(getMicGatePref()).toBe(-38);
+    expect(getNoiseEnginePref()).toBe("gtcrn");
+  });
+
+  it("turns suppression back on and falls back to −45 dB", () => {
+    localStorage.setItem("quazar_noise_suppression", "0");
+    localStorage.setItem("quazar_mic_gate", "off");
+    migrateGateOn();
+    expect(prefs()).toEqual(["1", "-45"]);
+  });
+
+  it("leaves untouched and already-on settings alone", () => {
+    migrateGateOn();
+    expect(prefs()).toEqual([null, null]);
+    expect(getMicGatePref()).toBe(-45);
+
+    localStorage.clear();
+    localStorage.setItem("quazar_mic_gate", "-30");
+    migrateGateOn();
+    expect(prefs()).toEqual([null, "-30"]);
+  });
+
+  it("runs only once, so the gate can be switched off again", () => {
+    localStorage.setItem("quazar_mic_gate", "off");
+    migrateGateOn();
+    setMicGatePref(null);
+    migrateGateOn();
+    expect(getMicGatePref()).toBeNull();
   });
 });

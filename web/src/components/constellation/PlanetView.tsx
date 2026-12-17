@@ -8,7 +8,7 @@ import { useDoorsStore } from "../../store/doors";
 import { canShareScreen, useVoiceStore, type VoicePeer } from "../../store/voice";
 import UserAvatar from "../UserAvatar";
 import ProfileLink from "../profile/ProfileLink";
-import { IconBack, IconGear, IconPlanet, IconStarCamera, IconStarCameraOff, IconStarMic, IconStarMicOff, IconNoiseFilter, IconScreenShare, IconScreenStop, IconStarAudioSettings, IconStarHeadphones, IconStarHeadphonesOff, IconStarInvite, IconStarVolume, IconPlayerPause, IconPlayerPlay } from "../icons";
+import { IconBack, IconGear, IconPlanet, IconStarCamera, IconStarCameraOff, IconStarMic, IconStarMicOff, IconScreenShare, IconScreenStop, IconStarAudioSettings, IconStarHeadphones, IconStarHeadphonesOff, IconStarInvite, IconStarVolume, IconPlayerPause, IconPlayerPlay } from "../icons";
 import { ActiveTime, activeSince } from "./ActiveTime";
 import Dialog from "./Dialog";
 import AudioDevices from "../AudioDevices";
@@ -600,7 +600,8 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
     const key = actionKey(voice.keys, action);
     return key ? ` (${comboLabel(key)})` : "";
   };
-  // «Не слышать собеседников»: между шумоподавлением и камерой (в «Только слушать» — после значка).
+  // Порядок кнопок (решение 17.12): Микрофон, Выкл звук, Камера, Демонстрация, Настройки, Звуки, [запись], Пригласить, Выйти.
+  // «Не слышать собеседников»: между микрофоном и камерой (в «Только слушать» — после значка).
   const deafenButton = (
     <ControlButton
       icon={voice.deafened ? <IconStarHeadphonesOff /> : <IconStarHeadphones />}
@@ -669,19 +670,6 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
               disabled={voice.serverMuted || voice.status !== "connected" || voice.keys.ptt}
               onClick={() => void (voice.micUnavailable ? voice.retryMic() : voice.toggleMic())}
             />
-            <ControlButton
-              icon={<IconNoiseFilter />}
-              tone={voice.noiseSuppression ? "on" : "default"}
-              label={
-                !voice.noiseSuppression
-                  ? "Шумоподавление выключено — включить"
-                  : voice.noiseActive || voice.micUnavailable
-                    ? "Шумоподавление включено: убирает клавиатуру, вентилятор, улицу"
-                    : "Шумоподавление включено, но не работает на этом устройстве"
-              }
-              pressed={voice.noiseSuppression}
-              onClick={() => void voice.toggleNoise()}
-            />
             {deafenButton}
             <ControlButton
               icon={voice.cameraOn ? <IconStarCamera /> : <IconStarCameraOff />}
@@ -702,14 +690,6 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
               onClick={() => void voice.toggleCamera()}
             />
           </>
-        )}
-        {detail.soundboard !== false && !visitor && (
-          <ControlButton
-            icon={<span aria-hidden>🎵</span>}
-            label="Звуковая панель"
-            disabled={voice.status !== "connected"}
-            onClick={() => setSoundsOpen(true)}
-          />
         )}
         {canShareScreen() && !visitor &&
           (voice.sharingScreen || presence.some((p) => p.screen_sharing && p.user_id === myId) ? (
@@ -738,6 +718,19 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
               onClick={() => setScreenDialogOpen(true)}
             />
           ))}
+        <ControlButton
+          icon={<IconStarAudioSettings />}
+          label="Микрофон и динамик"
+          onClick={() => setDevicesOpen(true)}
+        />
+        {detail.soundboard !== false && !visitor && (
+          <ControlButton
+            icon={<span aria-hidden>🎵</span>}
+            label="Звуковая панель"
+            disabled={voice.status !== "connected"}
+            onClick={() => setSoundsOpen(true)}
+          />
+        )}
         {recorderHere && !myRecordingHere && recorderHere.user_id !== myId && !visitor &&
           roleRank(detail.my_role) >= roleRank("moderator") && (
             <ControlButton
@@ -794,11 +787,6 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
             />
           )
         )}
-        <ControlButton
-          icon={<IconStarAudioSettings />}
-          label="Микрофон и динамик"
-          onClick={() => setDevicesOpen(true)}
-        />
         {canInvite && !visitor && (
           <ControlButton
             icon={<IconStarInvite />}

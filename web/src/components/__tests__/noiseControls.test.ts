@@ -106,3 +106,15 @@ it("two copies on screen do not share radio groups", async () => {
   const names = new Set([...host.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((input) => input.name));
   expect(names.size).toBe(2);
 });
+
+it("in the call window it is a collapsed «Шумоподавление» section that sums up the choice", async () => {
+  localStorage.removeItem("quazar-section-open:call-noise");
+  prefs.gate = -45;
+  await act(async () => root.render(createElement(NoiseControls, { enabled: true, toggle, live: true, collapsible: true })));
+  const section = host.querySelector("details")!;
+  expect(section.open).toBe(false);
+  expect(section.querySelector("summary")!.textContent).toContain("Шумоподавление");
+  expect(section.querySelector("summary")!.textContent).toContain("RNNoise · порог −45 дБ");
+  await act(async () => root.render(createElement(NoiseControls, { enabled: false, toggle, live: true, collapsible: true })));
+  expect(host.querySelector("summary")!.textContent).toContain("выключено");
+});

@@ -837,7 +837,7 @@ export default function CallOverlay() {
       {devicesOpen && (
         <Dialog title="Микрофон и динамик" onClose={() => setDevicesOpen(false)}>
           <AudioDevices />
-          <NoiseControls enabled={noiseSuppression} toggle={toggleNoiseSuppression} live divided />
+          <NoiseControls enabled={noiseSuppression} toggle={toggleNoiseSuppression} live collapsible />
         </Dialog>
       )}
       {screenDialogOpen && <ScreenShareDialog quality={false} audioSupported={canSendScreenAudio()}

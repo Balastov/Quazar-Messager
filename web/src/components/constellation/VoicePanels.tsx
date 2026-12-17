@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { starsApi, type StarAsset, type StarDetail } from "../../api/stars";
 import { useStarsStore } from "../../store/stars";
 import { useVoiceStore } from "../../store/voice";
@@ -6,6 +6,7 @@ import { actionKey, comboLabel, comboOf, DEFAULT_DEAFEN_KEY, DEFAULT_MIC_KEY, ke
 import { desktop } from "../../platform/desktop";
 import { overlaySupported, useOverlayPrefs, type OverlayCorner } from "../../platform/overlay";
 import CollapsibleSection from "../CollapsibleSection";
+import settings from "../SettingsView.module.css";
 import { BUILTIN_SOUNDS } from "./soundboard";
 import { apiError } from "./rules";
 import s from "./Constellation.module.css";
@@ -66,7 +67,7 @@ export function VoiceKeysSettings() {
     : `включён · ${overlay.corner === "custom" ? "своё место" : CORNERS.find((c) => c.value === overlay.corner)?.label.toLowerCase() ?? ""}`;
 
   return (
-    <div className={g.form} style={{ marginTop: 16 }}>
+    <div>
       <CollapsibleSection id="voice-keys" title="Горячие клавиши" summary={keysSummary}>
         <HotkeysSettings />
       </CollapsibleSection>
@@ -76,6 +77,17 @@ export function VoiceKeysSettings() {
         </CollapsibleSection>
       )}
     </div>
+  );
+}
+
+/** Переключатель вместо галочки — как «Порог микрофона». */
+function Switch({ label, children }: { label: string; children: React.ReactElement }) {
+  return (
+    <label className={settings.toggle}>
+      {children}
+      <span className={settings.toggleUi} />
+      <span className={settings.toggleLabel}>{label}</span>
+    </label>
   );
 }
 
@@ -188,10 +200,9 @@ export function HotkeysSettings() {
           F1–F12 или сочетание с Ctrl или Alt.
         </p>
       )}
-      <label className={g.check}>
+      <Switch label="Рация: говорить, только пока держу клавишу">
         <input type="checkbox" checked={keys.ptt} onChange={(e) => void setVoiceKeys({ ...keys, ptt: e.target.checked })} />
-        Рация: говорить, только пока держу клавишу
-      </label>
+      </Switch>
       {keys.ptt && (
         <div className={s.row}>
           <span className={s.hint}>Клавиша:</span>
@@ -247,10 +258,9 @@ function GlobalKeysSettings({ oldApp }: { oldApp: boolean }) {
   const taken = keysTaken.map((k) => (k === "mic" || k === "deafen" ? comboLabel(actionKey(keys, k)) : "")).filter(Boolean);
   return (
     <>
-      <label className={g.check}>
+      <Switch label="Клавиши работают и в других программах">
         <input type="checkbox" checked={globalKeys} onChange={(e) => setPrefs({ globalKeys: e.target.checked })} />
-        Клавиши работают и в других программах
-      </label>
+      </Switch>
       {globalKeys && oldApp && (
         <p className={`${s.hint} ${s.warn}`} role="status">
           В других программах эта версия приложения пока ловит только Ctrl+Shift+M и Ctrl+Shift+D — ваши клавиши
@@ -273,25 +283,23 @@ function OverlaySettings() {
   const { enabled, corner, onlySpeaking, scale, opacity, display, alerts, placing, setPrefs } = useOverlayPrefs();
   const bridge = desktop();
   const displays = useDisplays();
+  const opacityId = useId();
   // Выбранный монитор отключили — оверлей на основном, так и показываем.
   const shownDisplay = displays.some((d) => d.id === display) ? String(display) : "";
   return (
     <>
-      <label className={g.check}>
+      <Switch label="Показывать оверлей поверх окон: кто в комнате и кто говорит">
         <input type="checkbox" checked={enabled} onChange={(e) => setPrefs({ enabled: e.target.checked })} />
-        Показывать оверлей поверх окон: кто в комнате и кто говорит
-      </label>
+      </Switch>
       {enabled && (
         <>
-          <label className={g.check}>
+          <Switch label="Только те, кто говорит">
             <input type="checkbox" checked={onlySpeaking} onChange={(e) => setPrefs({ onlySpeaking: e.target.checked })} />
-            Только те, кто говорит
-          </label>
+          </Switch>
           {bridge?.onOverlayAction && (
-            <label className={g.check}>
+            <Switch label="Звонки, стук, приглашения, «Скоро встреча» и новые сообщения — в оверлее, с кнопками">
               <input type="checkbox" checked={alerts} onChange={(e) => setPrefs({ alerts: e.target.checked })} />
-              Звонки, стук, приглашения, «Скоро встреча» и новые сообщения — в оверлее, с кнопками
-            </label>
+            </Switch>
           )}
           {bridge?.onOverlayAction && alerts && (
             <p className={s.hint}>
@@ -332,12 +340,15 @@ function OverlaySettings() {
               onChange={(e) => setPrefs({ scale: Number(e.target.value) })}>
               {SIZES.map((size) => <option key={size.value} value={String(size.value)}>{size.label}</option>)}
             </select>
-            <label className={s.hint}>
-              Фон: {opacity}%{" "}
-              <input type="range" min={20} max={100} step={1} value={opacity} aria-label="Непрозрачность фона оверлея"
-                onChange={(e) => setPrefs({ opacity: Number(e.target.value) })} />
-            </label>
           </div>
+          <div className={settings.sliderHead}>
+            <label htmlFor={opacityId} className={settings.toggleLabel}>Фон</label>
+            <span className={settings.sliderValue}>{opacity}%</span>
+          </div>
+          <input id={opacityId} type="range" min={20} max={100} step={1} value={opacity} className={settings.slider}
+            aria-label="Непрозрачность фона оверлея"
+            style={{ "--fill": `${((opacity - 20) / 80) * 100}%` } as React.CSSProperties}
+            onChange={(e) => setPrefs({ opacity: Number(e.target.value) })} />
         </>
       )}
       <p className={s.hint}>

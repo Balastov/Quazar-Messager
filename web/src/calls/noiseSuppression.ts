@@ -2,10 +2,11 @@
  * Нейросетевое шумоподавление микрофона для звонков и Планет.
  *
  * Микрофон → AudioWorklet с нейросетью (WASM) → порог микрофона → MediaStreamDestination → звонок.
- * Нейросети на выбор (окно «Микрофон и динамик», настройки звонков): RNNoise — лёгкая, хорошо
- * убирает ровный фон; GTCRN (по умолчанию) — новее, гораздо лучше справляется с отрывистыми
- * звуками: щелчки клавиатуры без речи у RNNoise ≈ −19 дБ, у GTCRN ≈ −49 дБ. Чуть тяжелее.
- * Порог микрофона (micGateWorklet.js) глушит всё, пока человек молчит.
+ * Нейросети на выбор (окно «Микрофон и динамик», настройки звонков): RNNoise (по умолчанию) — лёгкая,
+ * хорошо убирает ровный фон; GTCRN — новее, лучше справляется с отрывистыми звуками
+ * (щелчки клавиатуры без речи у RNNoise ≈ −19 дБ, у GTCRN ≈ −49 дБ), но тяжелее.
+ * Порог микрофона (micGateWorklet.js) глушит всё, пока человек молчит; по умолчанию включён на −45 дБ —
+ * вместе с RNNoise он убирает и клавиатуру.
  * Если что-то не поддерживается, create() вернёт null
  * и звонок пойдёт со встроенной обработкой браузера.
  *
@@ -56,8 +57,8 @@ export function setNoiseSuppressionPref(enabled: boolean): void {
 export type NoiseEngine = "rnnoise" | "gtcrn";
 export const NOISE_ENGINES: readonly NoiseEngine[] = ["rnnoise", "gtcrn"];
 
-/** По умолчанию GTCRN: заметно лучше убирает клавиатуру и щелчки (замеры — в шапке файла). */
-export const DEFAULT_NOISE_ENGINE: NoiseEngine = "gtcrn";
+/** По умолчанию RNNoise с порогом микрофона −45 дБ (решение 17.12.2026). */
+export const DEFAULT_NOISE_ENGINE: NoiseEngine = "rnnoise";
 
 export function getNoiseEnginePref(): NoiseEngine {
   try {
@@ -115,21 +116,22 @@ export function setNoiseEnginePref(engine: NoiseEngine): void {
 /** Порог микрофона в дБ: ниже — тишина. */
 export const GATE_MIN_DB = -70;
 export const GATE_MAX_DB = -20;
-export const GATE_DEFAULT_DB = -50;
+export const GATE_DEFAULT_DB = -45;
 
 function clampGate(db: number): number {
   return Math.min(GATE_MAX_DB, Math.max(GATE_MIN_DB, Math.round(db)));
 }
 
-/** Порог микрофона (дБ) или null — выключен. */
+/** Порог микрофона (дБ) или null — выключен. Пока человек не трогал порог — включён на GATE_DEFAULT_DB. */
 export function getMicGatePref(): number | null {
   try {
     const raw = localStorage.getItem(GATE_KEY);
-    if (raw === null || raw === "off") return null;
+    if (raw === null) return GATE_DEFAULT_DB;
+    if (raw === "off") return null;
     const db = Number(raw);
     return Number.isFinite(db) ? clampGate(db) : null;
   } catch {
-    return null;
+    return GATE_DEFAULT_DB;
   }
 }
 
@@ -156,6 +158,31 @@ export function setMicGatePref(db: number | null): void {
   }
   for (const mic of liveMics) mic.setGate(value);
   notifyPrefs();
+}
+
+const PREFS_MIGRATED_KEY = "quazar_noise_prefs_rnnoise45";
+
+/**
+ * Разовый перевод 17.12.2026: у кого шумоподавление включено, выбран GTCRN (сам или по старому
+ * умолчанию) и выключен порог микрофона — ставим RNNoise с порогом −45 дБ. Остальные настройки
+ * не трогаем. Повторно не срабатывает, так что человек может вернуть GTCRN.
+ */
+export function migrateNoisePrefs(): void {
+  try {
+    if (localStorage.getItem(PREFS_MIGRATED_KEY) !== null) return;
+    localStorage.setItem(PREFS_MIGRATED_KEY, "1");
+    const suppressionOn = localStorage.getItem(PREF_KEY) !== "0";
+    const engine = localStorage.getItem(ENGINE_KEY);
+    const wasGtcrn = engine === null || engine === "gtcrn";
+    const gate = localStorage.getItem(GATE_KEY);
+    const gateOff = gate === null || gate === "off";
+    if (!suppressionOn || !wasGtcrn || !gateOff) return;
+    localStorage.setItem(ENGINE_KEY, "rnnoise");
+    localStorage.setItem(GATE_KEY, String(GATE_DEFAULT_DB));
+    localStorage.setItem(GATE_KEY + "_level", String(GATE_DEFAULT_DB));
+  } catch {
+    // ignore
+  }
 }
 
 export function clearFailedOnThisDevice(): void {

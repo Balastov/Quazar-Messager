@@ -122,7 +122,7 @@ export default function NoiseControls({ enabled, toggle, live = false, divided =
               <span className={s.text}>
                 <span className={s.name}>
                   {item.title}
-                  {item.id === "gtcrn" && <span className={s.badge}>по умолчанию</span>}
+                  {item.id === "rnnoise" && <span className={s.badge}>по умолчанию</span>}
                 </span>
                 <span className={s.hint}>
                   {item.hint}

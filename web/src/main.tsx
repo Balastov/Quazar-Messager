@@ -16,6 +16,7 @@ import { applyTheme, cachedTheme, parseTheme } from "./styles/themes";
 import { useAuthStore } from "./store/auth";
 import { startSessionBackup, takeSnapshot } from "./auth/sessionBackup";
 import "./index.css";
+import { migrateNoisePrefs } from "./calls/noiseSuppression";
 import { startDesktop } from "./platform/bootstrap";
 import { startAndroidPush } from "./platform/androidPush";
 import { startAndroidShare } from "./platform/androidShare";
@@ -30,6 +31,9 @@ import { DesktopDownloads } from "./components/DesktopDownload";
 // Что было в браузере до того, как приложение начнёт писать в хранилище, — для запасной копии входа.
 const storageAtStart = takeSnapshot();
 void startSessionBackup(storageAtStart);
+
+// Шумодав: разовый перевод с GTCRN без порога на RNNoise −45 дБ (до первого звонка).
+migrateNoisePrefs();
 
 // Тема — до первой отрисовки: с прошлого запуска, потом — из профиля (одна на аккаунт).
 applyTheme(cachedTheme());

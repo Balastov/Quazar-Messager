@@ -11,6 +11,8 @@ import { apiError } from "./rules";
 import { useStarDisplayName } from "./StarProfiles";
 import { TASK_STATUS, taskDate } from "./StarTasksView";
 import RecapAiDraft from "./RecapAiDraft";
+import RecapBulkBar from "./RecapBulkBar";
+import { DUE_PRESETS, defaultDue, withDefaultDue } from "./recapBulk";
 import s from "./Constellation.module.css";
 import r from "./MeetingRecapDialog.module.css";
 
@@ -100,6 +102,12 @@ function RecapEditor({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const togglePicked = (id: string) => setPicked((current) => {
+    const next = new Set(current);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
   const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(saved, defaultTitle));
   const ready = !!draft.title.trim() && draft.actions.every((action) => !!action.title.trim());
   const canPublishText = !!draft.decisions.trim() || !!draft.actions.length;
@@ -116,7 +124,8 @@ function RecapEditor({
     ? "Поручения, по которым уже созданы задачи, уйдут из итогов, а сами задачи останутся."
     : "Текущие тема, решения и поручения будут заменены.";
   const applyAiDraft = (ai: MeetingRecapDraft) => {
-    setDraft({ title: ai.title, decisions: ai.decisions, actions: ai.actions.map((action) => ({ ...action, task_id: null })) });
+    setDraft({ title: ai.title, decisions: ai.decisions, actions: withDefaultDue(ai.actions.map((action) => ({ ...action, task_id: null }))) });
+    setPicked(new Set());
     setNotice(null);
     setError(null);
   };
@@ -157,12 +166,16 @@ function RecapEditor({
 
   const addAction = () => setDraft((current) => ({
     ...current,
-    actions: [...current.actions, { id: crypto.randomUUID(), title: "", assignee_id: null, due_on: null, task_id: null }],
+    actions: [...current.actions, { id: crypto.randomUUID(), title: "", assignee_id: null, due_on: defaultDue(), task_id: null }],
   }));
 
   const removeAction = (id: string) => setDraft((current) => ({
     ...current, actions: current.actions.filter((action) => action.id !== id),
   }));
+  useEffect(() => {
+    const live = new Set(draft.actions.filter((action) => !action.task_id).map((action) => action.id));
+    setPicked((current) => [...current].every((id) => live.has(id)) ? current : new Set([...current].filter((id) => live.has(id))));
+  }, [draft.actions]);
 
   const save = () => run(async () => {
     await persist();
@@ -174,6 +187,22 @@ function RecapEditor({
     accept(await meetingRecapsApi.createTask(detail.id, recapId, id, current.version, roomId));
     setNotice("Поручение добавлено в задачи");
   }, "Не удалось создать задачу");
+
+  const createTasks = (ids: string[]) => run(async () => {
+    let current = await persist();
+    let created = 0;
+    try {
+      for (const id of ids) {
+        if (current.actions.find((action) => action.id === id)?.task_id) continue;
+        current = await meetingRecapsApi.createTask(detail.id, recapId, id, current.version, roomId);
+        accept(current);
+        created += 1;
+      }
+    } finally {
+      if (created) setPicked(new Set());
+    }
+    setNotice(`Создано задач: ${created}`);
+  }, "Не удалось создать все задачи");
 
   const publish = () => run(async () => {
     const current = await persist();
@@ -232,14 +261,24 @@ function RecapEditor({
               </button>}
             </div>
             {canEdit && draft.actions.length > 0 && <p className={s.hint}>Созданные задачи видны участникам рабочей Звезды.</p>}
+            {canEdit && draft.actions.length > 1 && <RecapBulkBar actions={draft.actions} members={detail.members} nameOf={nameOf}
+              selected={picked} busy={busy} canCreate={ready} onSelectAll={(ids) => setPicked(new Set(ids))}
+              onApply={(actions) => { setDraft((current) => ({ ...current, actions })); setNotice(null); }}
+              onCreateTasks={(ids) => void createTasks(ids)} />}
             {draft.actions.map((action, index) => {
               const person = detail.members.find((member) => member.user.id === action.assignee_id);
               return <div key={action.id} className={r.action}>
                 {canEdit ? <>
+                  <div className={r.actionTitle}>
+                  {draft.actions.length > 1 && <input type="checkbox" className={r.pick} aria-label={`Выбрать поручение ${index + 1}`}
+                    checked={picked.has(action.id)} disabled={busy || !!action.task_id}
+                    title={action.task_id ? "По поручению уже создана задача" : undefined}
+                    onChange={() => togglePicked(action.id)} />}
                   <label className={s.label}>{`Поручение ${index + 1}`}
                     <input className={s.input} value={action.title} maxLength={160} disabled={busy}
                       placeholder="Что нужно сделать?" onChange={(event) => setAction(action.id, { title: event.target.value })} />
                   </label>
+                  </div>
                   <div className={r.fields}>
                     <label className={s.label}>Исполнитель
                       <select className={s.input} aria-label={`Исполнитель поручения ${index + 1}`}
@@ -255,6 +294,15 @@ function RecapEditor({
                         value={action.due_on ?? ""} disabled={busy}
                         onChange={(event) => setAction(action.id, { due_on: event.target.value || null })} />
                     </label>
+                  </div>
+                  <div className={r.presets} role="group" aria-label={`Быстрый срок поручения ${index + 1}`}>
+                    {DUE_PRESETS.map((preset) => {
+                      const value = preset.value();
+                      return <button type="button" key={preset.label} className={r.preset} disabled={busy}
+                        aria-pressed={action.due_on === value} onClick={() => setAction(action.id, { due_on: value })}>
+                        {preset.label}
+                      </button>;
+                    })}
                   </div>
                 </> : <>
                   <strong>{action.title}</strong>

@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import uuid
@@ -9,6 +10,8 @@ from fastapi import WebSocket
 from app.core import cluster
 
 log = logging.getLogger(__name__)
+
+SEND_TIMEOUT_SEC = 10.0
 
 
 def conn_id(websocket: Any) -> str:
@@ -162,18 +165,33 @@ class ConnectionManager:
         except Exception:
             pass
 
-    async def _send_local(self, user_id: str, text: str, exclude_conn: str | None = None) -> None:
-        for ws in list(self.user_connections.get(user_id, [])):
-            if exclude_conn and conn_id(ws) == exclude_conn:
-                continue
+    async def _send_text(self, ws: Any, text: str) -> None:
+        try:
+            # Медленный клиент (забитый канал) не задерживает остальных дольше этого.
+            await asyncio.wait_for(ws.send_text(text), SEND_TIMEOUT_SEC)
+        except asyncio.TimeoutError:
+            log.info("websocket send timed out, closing the connection")
             try:
-                await ws.send_text(text)
+                await ws.close(code=1011)
             except Exception:
                 pass
+        except Exception:
+            pass
+
+    async def _send_local_many(self, user_ids: list[str], text: str, exclude_conn: str | None = None) -> None:
+        """Всем сокетам этих людей в этой копии — одновременно, а не по очереди."""
+        sockets = [
+            ws for uid in user_ids for ws in self.user_connections.get(uid, ())
+            if not (exclude_conn and conn_id(ws) == exclude_conn)
+        ]
+        if len(sockets) == 1:
+            await self._send_text(sockets[0], text)
+        elif sockets:
+            await asyncio.gather(*(self._send_text(ws, text) for ws in sockets))
 
     async def send_to_user(self, user_id: str, event: dict, exclude_conn: str | None = None):
         """Всем устройствам человека (кроме exclude_conn), где бы они ни были подключены."""
-        await self._send_local(user_id, json.dumps(event), exclude_conn)
+        await self._send_local_many([user_id], json.dumps(event), exclude_conn)
         await cluster.publish("send", users=[user_id], event=event, exclude_conn=exclude_conn)
 
     async def send_to_conn(self, user_id: str, cid: str, event: dict) -> None:
@@ -214,9 +232,7 @@ class ConnectionManager:
         targets = [uid for uid in dict.fromkeys(user_ids) if uid != exclude_user]
         if not targets:
             return
-        text = json.dumps(event)
-        for uid in targets:
-            await self._send_local(uid, text)
+        await self._send_local_many(targets, json.dumps(event))
         await cluster.publish("send", users=targets, event=event)
 
     # --- закрытие -----------------------------------------------------------------------------
@@ -252,10 +268,7 @@ async def _on_send(data: dict) -> None:
     users = data.get("users") or []
     if not any(manager.user_connections.get(uid) for uid in users):
         return
-    text = json.dumps(data.get("event"))
-    exclude = data.get("exclude_conn")
-    for uid in users:
-        await manager._send_local(uid, text, exclude)
+    await manager._send_local_many(users, json.dumps(data.get("event")), data.get("exclude_conn"))
 
 
 @cluster.on("send_conn")

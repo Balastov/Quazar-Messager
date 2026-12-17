@@ -6,6 +6,9 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = "postgresql+asyncpg://quazar:quazar@localhost:5432/quazar"
     REDIS_URL: str = "redis://localhost:6379"
+    # Пул соединений с базой одной копии backend (app/core/database.py).
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 10
     # Общее состояние нескольких копий backend (app/core/cluster.py): адрес Redis, например
     # redis://redis:6379/0. Пусто — одна копия, всё в памяти процесса (разработка и тесты).
     SHARED_STATE_URL: str = ""

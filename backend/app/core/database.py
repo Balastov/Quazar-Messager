@@ -3,7 +3,19 @@ from sqlalchemy.orm import DeclarativeBase
 
 from app.core.config import settings
 
-engine = create_async_engine(settings.DATABASE_URL, echo=False)
+# Пул соединений одной копии backend. Копий три (backend, backend-2, worker — docs/SCALING.md):
+# 3 × (DB_POOL_SIZE + DB_MAX_OVERFLOW) = 60 при max_connections PostgreSQL 100 по умолчанию.
+engine = create_async_engine(
+    settings.DATABASE_URL,
+    echo=False,
+    pool_size=settings.DB_POOL_SIZE,
+    max_overflow=settings.DB_MAX_OVERFLOW,
+    # Не ждать свободного соединения дольше: лучше быстрая ошибка, чем зависший запрос.
+    pool_timeout=10,
+    # База перезапустилась — мёртвые соединения из пула не достаются запросам.
+    pool_pre_ping=True,
+    pool_recycle=1800,
+)
 AsyncSessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 

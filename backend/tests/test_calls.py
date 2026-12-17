@@ -102,8 +102,7 @@ class TestMultiDeviceCalls(unittest.IsolatedAsyncioTestCase):
         manager.user_connections["alice"] = [self.alice]
         manager.user_connections["bob"] = [self.bob_phone, self.bob_pc]
         self.addCleanup(manager.user_connections.clear)
-        self.addCleanup(calls._active.clear)
-        self.addCleanup(calls._user_call.clear)
+        self.addCleanup(calls.reset)
 
         grace = mock.patch.object(calls, "_reconnect_grace", lambda: 0.05)
         grace.start()

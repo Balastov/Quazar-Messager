@@ -17,7 +17,7 @@ from fastapi import HTTPException
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core import ai_providers, livekit, speaker_dialogue, star_files, transcription, voice
+from app.core import ai_providers, cluster, livekit, speaker_dialogue, star_files, transcription, voice
 from app.core.config import settings
 from app.models.recording import RecordingTrackChunk, RecordingTracks, RoomRecording
 from app.models.server_settings import ServerSettings
@@ -170,7 +170,16 @@ def _read_json(path: Path) -> dict:
     return result
 
 
-async def _disconnect(recording_id: str) -> asyncio.subprocess.Process | None:
+class _Remote:
+    """Рекордер закрыли в другой копии backend: известен только код выхода."""
+
+    def __init__(self, returncode: int | None):
+        self.returncode = returncode
+
+
+async def _disconnect(recording_id: str) -> asyncio.subprocess.Process | _Remote | None:
+    if recording_id not in _captures and cluster.enabled():
+        return await _disconnect_remote(recording_id)
     proc = _captures.pop(recording_id, None)
     if monitor := _monitors.pop(recording_id, None):
         monitor.cancel()
@@ -181,9 +190,44 @@ async def _disconnect(recording_id: str) -> asyncio.subprocess.Process | None:
     return proc
 
 
+async def _disconnect_remote(recording_id: str) -> _Remote | None:
+    """Рекордер мог запустить другая копия backend (запись начали через неё): просим её закрыть
+    процесс и ждём ответа — файлы дорожек лежат в общем каталоге медиа."""
+    redis = cluster.client()
+    done = cluster.key("tracks-closed", recording_id)
+    await redis.delete(done)
+    await cluster.publish("track_capture", action="close", id=recording_id)
+    for _ in range(100):
+        value = await redis.get(done)
+        if value is not None:
+            return None if value == "none" else _Remote(int(value) if value.lstrip("-").isdigit() else None)
+        await asyncio.sleep(0.1)
+    log.warning("No backend copy closed track capture %s", recording_id)
+    return None
+
+
+@cluster.on("track_capture")
+async def _on_track_capture(data: dict) -> None:
+    recording_id = str(data.get("id"))
+    if recording_id not in _captures:
+        return
+    if data.get("action") in ("pause", "resume"):
+        await set_paused(recording_id, data["action"] == "pause")
+        return
+    proc = await _disconnect(recording_id)
+    limited = recording_id in _limited
+    _limited.discard(recording_id)
+    code = proc.returncode if proc is not None else None
+    await cluster.client().set(cluster.key("tracks-closed", recording_id),
+                               "limited" if limited else ("none" if proc is None else str(code)), ex=120)
+
+
 async def set_paused(recording_id: str, paused: bool) -> None:
     """Пауза записи: рекордер перестаёт сохранять звук дорожек, после «resume» — снова пишет
     (tools/track-recorder: строки «pause»/«resume» в stdin). Рекордера нет — ничего не делаем."""
+    if recording_id not in _captures:
+        await cluster.publish("track_capture", action="pause" if paused else "resume", id=recording_id)
+        return
     proc = _captures.get(recording_id)
     if proc is None or proc.stdin is None or proc.stdin.is_closing():
         return
@@ -204,6 +248,8 @@ async def stop_capture(db: AsyncSession, recording_id: str) -> None:
     proc = await _disconnect(recording_id)
     limited = recording_id in _limited
     _limited.discard(recording_id)
+    if isinstance(proc, _Remote) and proc.returncode is None and await _remote_limited(recording_id):
+        limited = True
     job = await db.get(RecordingTracks, recording_id)
     if not job or job.capture_status != "capturing":
         return
@@ -220,6 +266,11 @@ async def stop_capture(db: AsyncSession, recording_id: str) -> None:
         job.capture_error = "Часть дорожек не сохранилась."
     elif not has_audio:
         job.capture_error = "Отдельные дорожки встречи не сохранились."
+
+
+async def _remote_limited(recording_id: str) -> bool:
+    value = await cluster.client().get(cluster.key("tracks-closed", recording_id))
+    return value == "limited"
 
 
 async def close_captures() -> None:

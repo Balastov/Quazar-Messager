@@ -15,7 +15,10 @@
 
 Статус человека видят те, с кем у него общий чат или Звезда, и те, у кого он в контактах.
 При каждом подключении человек получает сводку по всем, чей статус он видит (и свой).
-Реестр в памяти: бэкенд работает одним процессом (как и ConnectionManager).
+Несколько копий backend (app/core/cluster.py): соединения всех копий — в реестре
+ConnectionManager.connections(), объявленное о человеке — в общей таблице _people
+(одна запись на человека в сети: статус, «отошёл с», ручной и свой статус, показанная игра).
+Решение «объявить» принимается под блокировкой записи — две копии не разошлют одно и то же дважды.
 """
 
 from __future__ import annotations
@@ -28,7 +31,7 @@ from datetime import datetime, timezone
 from fastapi import WebSocket
 from sqlalchemy import select, union, update
 
-from app.core import games
+from app.core import cluster, games
 from app.core.database import AsyncSessionLocal
 from app.models.chat import ChatMember
 from app.models.contact import UserContact
@@ -45,26 +48,31 @@ MANUAL_KINDS = ("meeting", "dnd")
 # Подменяется в тестах, чтобы работать с тестовой схемой БД.
 session_factory = AsyncSessionLocal
 
-# Что уже объявлено о человеке: online | away (offline — нет в словаре).
-_announced: dict[str, str] = {}
-# С какого момента «отошёл(ла)».
-_away_since: dict[str, datetime] = {}
-# Активно ли соединение (websocket → True/False).
-_active: dict[WebSocket, bool] = {}
-# Отложенное «не в сети» (ждём, не вернётся ли человек).
+# Объявленное о тех, кто в сети: user_id → {"status", "away_since", "manual", "custom", "game"}.
+# Нет записи — «не в сети». Общая для копий backend.
+_people: cluster.Replicated[dict] = cluster.Replicated("presence", dump=lambda e: e, load=lambda d: d)
+# Отложенное «не в сети» (ждём, не вернётся ли человек) — в той копии, где пропало соединение.
 _going_offline: dict[str, asyncio.Task] = {}
-# Ручной статус тех, кто подключён: user_id → (kind, until).
-_manual: dict[str, tuple[str, datetime | None]] = {}
-# Свой статус тех, кто подключён: user_id → {"icon", "text", "until"}.
-_custom: dict[str, dict] = {}
-# Во что играет (по соединению приложения для компьютера): websocket → {"name", "since"}.
-_games: dict[WebSocket, dict] = {}
-# Последняя объявленная игра человека — чтобы рассылать только изменения.
-_shown_game: dict[str, dict | None] = {}
 # Рассылка об игре — не чаще раза в GAME_EVERY_SEC на человека; более частое — одной отложенной.
 _game_sent_at: dict[str, float] = {}
 _game_later: dict[str, asyncio.Task] = {}
 GAME_EVERY_SEC = 5.0
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+def _dt(value: str | None) -> datetime | None:
+    try:
+        return datetime.fromisoformat(value) if value else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _manual_of(entry: dict | None) -> tuple[str, datetime | None] | None:
+    raw = (entry or {}).get("manual")
+    return (raw[0], _dt(raw[1])) if raw else None
 
 
 def _manual_out(kind: str | None, until: datetime | None) -> dict | None:
@@ -87,22 +95,33 @@ def _custom_out(raw: dict | None) -> dict | None:
     return {"icon": raw.get("icon"), "text": raw.get("text") or "", "until": until}
 
 
+def _dnd(entry: dict | None) -> bool:
+    manual = _manual_of(entry)
+    return bool(manual and (_manual_out(*manual) or {}).get("kind") == "dnd")
+
+
 def game_of(user_id: str) -> dict | None:
-    """Во что играет: последняя начатая игра среди соединений; при «Не беспокоить» — ничего."""
-    manual = _manual.get(user_id)
-    if manual and (_manual_out(*manual) or {}).get("kind") == "dnd":
+    """Во что играет (последнее объявленное); при «Не беспокоить» — ничего."""
+    entry = _people.get(user_id)
+    return None if _dnd(entry) else (entry or {}).get("game")
+
+
+def _game_from(conns: list[dict], entry: dict | None) -> dict | None:
+    """Последняя начатая игра среди соединений человека; при «Не беспокоить» — ничего."""
+    if _dnd(entry):
         return None
-    found = [_games[ws] for ws in manager.user_connections.get(user_id, []) if ws in _games]
+    found = [c["game"] for c in conns if isinstance(c.get("game"), dict)]
     return max(found, key=lambda g: g["since"]) if found else None
 
 
 def status_of(user_id: str) -> str:
-    return _announced.get(user_id, OFFLINE)
+    entry = _people.get(user_id)
+    return (entry or {}).get("status") or OFFLINE
 
 
 def is_online(user_id: str) -> bool:
     """Есть хоть одно соединение (в сети или отошёл)."""
-    return user_id in _announced
+    return status_of(user_id) != OFFLINE
 
 
 def _co_members(user_id: str):
@@ -146,17 +165,17 @@ async def visible_to(user_id: str) -> list[dict]:
 
 
 def _status_event(
-    user_id: str, last_seen: datetime | None, manual: dict | None = None, custom: dict | None = None
+    user_id: str, last_seen: datetime | None, manual: dict | None = None, custom: dict | None = None,
+    entry: dict | None = None,
 ) -> dict:
-    status = status_of(user_id)
-    away_since = _away_since.get(user_id) if status == AWAY else None
-    if manual is None and user_id in _manual:
-        manual = _manual_out(*_manual[user_id])
-    if custom is None and user_id in _custom:
-        custom = _custom_out(_custom[user_id])
-    game = game_of(user_id) if status != OFFLINE else None
-    if status != OFFLINE:
-        _shown_game[user_id] = game
+    entry = _people.get(user_id) if entry is None else entry
+    status = (entry or {}).get("status") or OFFLINE
+    away_since = _dt(entry.get("away_since")) if entry and status == AWAY else None
+    if manual is None and _manual_of(entry):
+        manual = _manual_out(*_manual_of(entry))
+    if custom is None and entry and entry.get("custom"):
+        custom = _custom_out(entry["custom"])
+    game = (None if _dnd(entry) else entry.get("game")) if entry and status != OFFLINE else None
     return {
         "user_id": user_id,
         "status": status,
@@ -170,9 +189,8 @@ def _status_event(
     }
 
 
-def _connected_status(user_id: str) -> str:
-    sockets = manager.user_connections.get(user_id, [])
-    return ONLINE if any(_active.get(ws, True) for ws in sockets) else AWAY
+def _status_from(conns: list[dict]) -> str:
+    return ONLINE if any(c.get("active", True) for c in conns) else AWAY
 
 
 async def _announce(user_id: str, event: dict) -> None:
@@ -182,34 +200,59 @@ async def _announce(user_id: str, event: dict) -> None:
         logger.warning("presence broadcast for %s failed: %s", user_id, exc)
 
 
-async def _refresh(user_id: str) -> None:
-    """Пересчитать online/away по всем соединениям и разослать, если изменилось."""
-    status = _connected_status(user_id)
-    if _announced.get(user_id) == status:
-        return
-    _announced[user_id] = status
-    if status == AWAY:
-        _away_since[user_id] = datetime.now(timezone.utc)
-    else:
-        _away_since.pop(user_id, None)
-    await _announce(user_id, _status_event(user_id, None))
+_UNSET = object()
 
 
-async def _load_manual(user_id: str) -> None:
+async def _refresh(user_id: str, manual=_UNSET, custom=_UNSET) -> None:
+    """Пересчитать online/away по всем соединениям (всех копий) и разослать, если изменилось.
+    manual/custom — свежие из базы (при подключении): запоминаются в записи человека."""
+    announce = False
+    async with _people.edit(user_id) as box:
+        conns = await manager.connections(user_id)
+        if not conns:
+            box.keep()  # «не в сети» объявляет отложенная проверка
+            return
+        entry = dict(box.value or {})
+        before = dict(entry)
+        if manual is not _UNSET:
+            entry["manual"] = [manual[0], _iso(manual[1])] if manual else None
+        if custom is not _UNSET:
+            entry["custom"] = custom or None
+        status = _status_from(conns)
+        if entry.get("status") != status:
+            entry["status"] = status
+            entry["away_since"] = _iso(datetime.now(timezone.utc)) if status == AWAY else None
+            entry["game"] = _game_from(conns, entry)
+            announce = True
+        if entry == before:
+            box.keep()
+        else:
+            box.value = entry
+    if announce:
+        await _announce(user_id, _status_event(user_id, None))
+
+
+async def _load_manual(user_id: str) -> tuple[tuple[str, datetime | None] | None, dict | None]:
     async with session_factory() as db:
         row = (
             await db.execute(
                 select(User.manual_status, User.manual_status_until, User.custom_status).where(User.id == user_id)
             )
         ).first()
-    if row and row[0]:
-        _manual[user_id] = (row[0], row[1])
-    else:
-        _manual.pop(user_id, None)
-    if row and row[2]:
-        _custom[user_id] = row[2]
-    else:
-        _custom.pop(user_id, None)
+    manual = (row[0], row[1]) if row and row[0] else None
+    custom = row[2] if row and row[2] else None
+    return manual, custom
+
+
+async def _remember(user_id: str, field_name: str, value) -> None:
+    """Запомнить ручной/свой статус в записи человека в сети (не в сети — записи нет)."""
+    if user_id not in _people and not cluster.enabled():
+        return
+    async with _people.edit(user_id) as box:
+        if box.value is None:
+            box.keep()
+            return
+        box.value = {**box.value, field_name: value}
 
 
 async def set_manual(user_id: str, kind: str | None, until: datetime | None) -> dict | None:
@@ -221,10 +264,7 @@ async def set_manual(user_id: str, kind: str | None, until: datetime | None) -> 
             .values(manual_status=kind, manual_status_until=until if kind else None)
         )
         await db.commit()
-    if kind:
-        _manual[user_id] = (kind, until)
-    else:
-        _manual.pop(user_id, None)
+    await _remember(user_id, "manual", [kind, _iso(until)] if kind else None)
     manual = _manual_out(kind, until)
     event = {"type": "presence", **_status_event(user_id, None, manual)}
     if event["status"] == OFFLINE:
@@ -246,10 +286,7 @@ async def set_custom(user_id: str, value: dict | None) -> dict | None:
         await db.execute(update(User).where(User.id == user_id).values(custom_status=value))
         await db.commit()
         last_seen = (await db.execute(select(User.last_seen_at).where(User.id == user_id))).scalar_one_or_none()
-    if value:
-        _custom[user_id] = value
-    else:
-        _custom.pop(user_id, None)
+    await _remember(user_id, "custom", value or None)
     event = {"type": "presence", **_status_event(user_id, last_seen, custom=_custom_out(value))}
     try:
         await manager.broadcast_to_users([*await audience(user_id), user_id], event)
@@ -275,16 +312,17 @@ async def do_not_disturb(user_id: str) -> bool:
 
 
 async def on_connect(user_id: str, websocket: WebSocket, active: bool = True) -> None:
-    _active[websocket] = active
-    if user_id not in _manual:
-        try:
-            await _load_manual(user_id)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("manual status for %s failed: %s", user_id, exc)
+    websocket._quazar_active = active
+    await manager.register(websocket, user_id)
+    try:
+        manual, custom = await _load_manual(user_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("manual status for %s failed: %s", user_id, exc)
+        manual = custom = _UNSET
     pending = _going_offline.pop(user_id, None)
     if pending:
         pending.cancel()  # вернулся вовремя — для остальных он и не уходил
-    await _refresh(user_id)
+    await _refresh(user_id, manual, custom)
     try:
         await manager.send(websocket, {"type": "presence_snapshot", "users": await visible_to(user_id)})
     except Exception as exc:  # noqa: BLE001
@@ -293,25 +331,29 @@ async def on_connect(user_id: str, websocket: WebSocket, active: bool = True) ->
 
 async def on_activity(user_id: str, websocket: WebSocket, active: bool) -> None:
     """Клиент сообщил: с ним работают (active) или нет (idle)."""
-    if _active.get(websocket) == active:
+    if getattr(websocket, "_quazar_active", None) == active:
         return
-    _active[websocket] = active
-    if user_id in _announced:
+    websocket._quazar_active = active
+    await manager.register(websocket, user_id)
+    if is_online(user_id):
         await _refresh(user_id)
 
 
 async def on_game(user_id: str, websocket: WebSocket, name: object, since: object = None) -> None:
     """Приложение для компьютера: начал играть (name) или закончил (name пустое)."""
+    previous = getattr(websocket, "_quazar_game", None)
     if name:
         clean = games.clean_name(name)
         if not clean:
             return  # не строка или нецензурное — не принимаем, прежнее остаётся
-        previous = _games.get(websocket)
         if previous and previous["name"] == clean:
             return
-        _games[websocket] = {"name": clean, "since": games.clean_since(since)}
-    elif _games.pop(websocket, None) is None:
+        websocket._quazar_game = {"name": clean, "since": games.clean_since(since)}
+    elif previous is None:
         return
+    else:
+        websocket._quazar_game = None
+    await manager.register(websocket, user_id)
     await _announce_game(user_id)
 
 
@@ -323,7 +365,19 @@ async def _announce_game(user_id: str) -> None:
     if wait > 0:
         _game_later[user_id] = asyncio.create_task(_announce_game_later(user_id, wait))
         return
-    if user_id not in _announced or game_of(user_id) == _shown_game.get(user_id):
+    if not is_online(user_id):
+        return
+    changed = False
+    async with _people.edit(user_id) as box:
+        entry = box.value
+        conns = await manager.connections(user_id)
+        game = _game_from(conns, entry)
+        if entry is None or not conns or entry.get("game") == game:
+            box.keep()
+        else:
+            box.value = {**entry, "game": game}
+            changed = True
+    if not changed:
         return
     _game_sent_at[user_id] = time.monotonic()
     event = {"type": "presence", **_status_event(user_id, None)}
@@ -344,9 +398,11 @@ async def _announce_game_later(user_id: str, wait: float) -> None:
 
 async def on_disconnect(user_id: str, websocket: WebSocket | None = None) -> None:
     if websocket is not None:
-        _active.pop(websocket, None)
-        _games.pop(websocket, None)
-    if manager.user_connections.get(user_id):
+        try:
+            websocket._quazar_game = None
+        except Exception:  # noqa: BLE001
+            pass
+    if await manager.connections(user_id):
         # Ушло, например, активное устройство, а свёрнутый телефон остался — «отошёл».
         await _refresh(user_id)
         await _announce_game(user_id)
@@ -362,10 +418,16 @@ async def _go_offline_later(user_id: str) -> None:
     except asyncio.CancelledError:
         return
     _going_offline.pop(user_id, None)
-    if manager.user_connections.get(user_id):
+    gone = None
+    async with _people.edit(user_id) as box:
+        # Вернулся — в эту или другую копию backend.
+        if await manager.connections(user_id) or box.value is None:
+            box.keep()
+        else:
+            gone = box.value
+            box.value = None
+    if gone is None:
         return
-    _announced.pop(user_id, None)
-    _away_since.pop(user_id, None)
     now = datetime.now(timezone.utc)
     try:
         async with session_factory() as db:
@@ -373,11 +435,20 @@ async def _go_offline_later(user_id: str) -> None:
             await db.commit()
     except Exception as exc:  # noqa: BLE001
         logger.warning("last_seen for %s failed: %s", user_id, exc)
-    await _announce(user_id, _status_event(user_id, now))
-    _manual.pop(user_id, None)
-    _custom.pop(user_id, None)
-    _shown_game.pop(user_id, None)
+    # Ручной и свой статус остаются в событии — их видно и у тех, кто не в сети.
+    offline = {**gone, "status": OFFLINE}
+    await _announce(user_id, _status_event(user_id, now, entry=offline))
     _game_sent_at.pop(user_id, None)
+
+
+@cluster.sweeper
+async def _sweep() -> None:
+    """Копия backend остановилась вместе с соединениями — её люди не дождутся отложенного «не в сети»."""
+    for user_id in _people.keys():
+        if user_id in _going_offline:
+            continue
+        if not await manager.connections(user_id):
+            _going_offline[user_id] = asyncio.create_task(_go_offline_later(user_id))
 
 
 def reset() -> None:
@@ -387,10 +458,4 @@ def reset() -> None:
     _going_offline.clear()
     _game_later.clear()
     _game_sent_at.clear()
-    _announced.clear()
-    _away_since.clear()
-    _active.clear()
-    _manual.clear()
-    _custom.clear()
-    _games.clear()
-    _shown_game.clear()
+    _people.clear_local()

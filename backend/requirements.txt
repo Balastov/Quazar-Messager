@@ -19,3 +19,5 @@ python-socketio[asyncio-client]==5.19.0
 regex==2026.9.29
 phonenumbers==9.0.43
 webauthn==3.0.1
+# Общее состояние нескольких копий backend (app/core/cluster.py).
+redis==8.2.1

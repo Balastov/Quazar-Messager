@@ -3,14 +3,17 @@
 - Пропуск — разовое разрешение войти в комнату (после «Впустить» или «Позвать»), живёт пару минут.
 - Стук — просьба впустить: ждёт ответа (pending) или человек отправлен в зал ожидания (waiting).
 
-Хранится в памяти: бэкенд работает одним процессом, а всё это короткоживущее.
+Общее для всех копий backend (app/core/cluster.py): читается из памяти, меняется через общую таблицу.
+Сроки — по часам сервера (time.time), одинаковым у всех копий.
 """
 
 from __future__ import annotations
 
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+
+from app.core import cluster
 
 PASS_TTL_SEC = 120
 INVITE_TTL_SEC = 300
@@ -19,7 +22,7 @@ WAITING_TTL_SEC = 60 * 60
 
 
 def _now() -> float:
-    return time.monotonic()
+    return time.time()
 
 
 @dataclass
@@ -45,60 +48,91 @@ class Knock:
         }
 
 
-# (user_id, channel_id) -> срок действия пропуска
-_passes: dict[tuple[str, str], float] = {}
-_knocks: dict[str, Knock] = {}
+# "user_id|channel_id" -> срок действия пропуска
+_passes: cluster.Replicated[float] = cluster.Replicated("door_passes", dump=float, load=float)
+_knocks: cluster.Replicated[Knock] = cluster.Replicated("knocks", dump=asdict, load=lambda d: Knock(**d))
 
 
-def _expire() -> list[Knock]:
+def _pass_key(user_id: str, channel_id: str) -> str:
+    return f"{user_id}|{channel_id}"
+
+
+def _live(knock_: Knock | None) -> Knock | None:
+    return knock_ if knock_ is not None and knock_.expires_at > _now() else None
+
+
+async def _expire() -> list[Knock]:
     """Убирает просроченное; возвращает стуки, оставшиеся без ответа (чтобы сообщить людям)."""
     now = _now()
-    for key in [k for k, until in _passes.items() if until <= now]:
-        del _passes[key]
-    expired = [k for k in _knocks.values() if k.expires_at <= now]
-    for knock in expired:
-        del _knocks[knock.id]
+    for k, until in _passes.items():
+        if until <= now:
+            async with _passes.edit(k) as box:
+                if box.value is not None and box.value <= now:
+                    box.value = None
+                else:
+                    box.keep()
+    expired = []
+    for knock_id, knock_ in _knocks.items():
+        if knock_.expires_at <= now:
+            async with _knocks.edit(knock_id) as box:
+                if box.value is not None and box.value.expires_at <= now:
+                    expired.append(box.value)
+                    box.value = None
+                else:
+                    box.keep()
     return expired
 
 
-def grant_pass(user_id: str, channel_id: str, ttl: float = PASS_TTL_SEC) -> None:
+async def grant_pass(user_id: str, channel_id: str, ttl: float = PASS_TTL_SEC) -> None:
     until = _now() + ttl
-    _passes[(user_id, channel_id)] = max(until, _passes.get((user_id, channel_id), 0))
+    async with _passes.edit(_pass_key(user_id, channel_id)) as box:
+        box.value = max(until, box.value or 0)
 
 
 def has_pass(user_id: str, channel_id: str) -> bool:
-    _expire()
-    return (user_id, channel_id) in _passes
+    return (_passes.get(_pass_key(user_id, channel_id)) or 0) > _now()
 
 
-def consume_pass(user_id: str, channel_id: str) -> bool:
-    _expire()
-    return _passes.pop((user_id, channel_id), None) is not None
+async def consume_pass(user_id: str, channel_id: str) -> bool:
+    async with _passes.edit(_pass_key(user_id, channel_id)) as box:
+        had = (box.value or 0) > _now()
+        if box.value is None:
+            box.keep()
+        box.value = None
+    return had
 
 
-def knock(star_id: str, channel_id: str, user_id: str) -> tuple[Knock, bool]:
+async def knock(star_id: str, channel_id: str, user_id: str) -> tuple[Knock, bool]:
     """Новый стук или уже существующий того же человека в ту же дверь. Второе — создан ли новый."""
-    _expire()
-    for existing in _knocks.values():
-        if existing.channel_id == channel_id and existing.user_id == user_id:
-            return existing, False
-    created = Knock(star_id=star_id, channel_id=channel_id, user_id=user_id)
-    _knocks[created.id] = created
+    async with cluster.lock(f"knock:{channel_id}:{user_id}"):
+        for existing in _knocks.values():
+            if existing.channel_id == channel_id and existing.user_id == user_id and _live(existing):
+                return existing, False
+        created = Knock(star_id=star_id, channel_id=channel_id, user_id=user_id)
+        await _knocks.put(created.id, created)
     return created, True
 
 
 def get(knock_id: str) -> Knock | None:
-    _expire()
-    return _knocks.get(knock_id)
+    return _live(_knocks.get(knock_id))
 
 
-def remove(knock_id: str) -> Knock | None:
-    return _knocks.pop(knock_id, None)
+async def remove(knock_id: str) -> Knock | None:
+    """Убрать стук. None — его уже нет (ответил кто-то другой)."""
+    async with _knocks.edit(knock_id) as box:
+        gone = box.value
+        if gone is None:
+            box.keep()
+        box.value = None
+    return gone
 
 
-def send_to_waiting(knock_id: str, lobby_channel_id: str) -> Knock | None:
-    knock_ = _knocks.get(knock_id)
-    if knock_:
+async def send_to_waiting(knock_id: str, lobby_channel_id: str) -> Knock | None:
+    async with _knocks.edit(knock_id) as box:
+        knock_ = box.value
+        if knock_ is None:
+            box.keep()
+            return None
         knock_.status = "waiting"
         knock_.lobby_channel_id = lobby_channel_id
         knock_.expires_at = _now() + WAITING_TTL_SEC
@@ -106,36 +140,43 @@ def send_to_waiting(knock_id: str, lobby_channel_id: str) -> Knock | None:
 
 
 def star_knocks(star_id: str) -> list[Knock]:
-    _expire()
-    return sorted((k for k in _knocks.values() if k.star_id == star_id), key=lambda k: k.created_at)
+    return sorted(
+        (k for k in _knocks.values() if k.star_id == star_id and _live(k)), key=lambda k: k.created_at
+    )
 
 
-def expire_now() -> list[Knock]:
-    return _expire()
+async def expire_now() -> list[Knock]:
+    return await _expire()
 
 
-def left_lobby(star_id: str, lobby_channel_id: str, user_id: str) -> list[Knock]:
+async def left_lobby(star_id: str, lobby_channel_id: str, user_id: str) -> list[Knock]:
     """Человек ушёл из зала ожидания — его ожидание снимается."""
-    gone = [
-        k
-        for k in _knocks.values()
-        if k.star_id == star_id
-        and k.user_id == user_id
-        and k.status == "waiting"
-        and k.lobby_channel_id == lobby_channel_id
-    ]
-    for knock_ in gone:
-        del _knocks[knock_.id]
+    gone = []
+    for knock_ in _knocks.values():
+        if (
+            knock_.star_id == star_id
+            and knock_.user_id == user_id
+            and knock_.status == "waiting"
+            and knock_.lobby_channel_id == lobby_channel_id
+        ):
+            removed = await remove(knock_.id)
+            if removed is not None:
+                gone.append(removed)
     return gone
 
 
-def forget_user(star_id: str, user_id: str) -> None:
+async def forget_user(star_id: str, user_id: str) -> None:
     """Выгнали или заблокировали — его стуки в этой Звезде больше не действуют."""
     for knock_ in [k for k in _knocks.values() if k.star_id == star_id and k.user_id == user_id]:
-        del _knocks[knock_.id]
+        await remove(knock_.id)
+
+
+@cluster.sweeper
+async def _sweep() -> None:
+    await _expire()
 
 
 def reset() -> None:
     """Для тестов."""
-    _passes.clear()
-    _knocks.clear()
+    _passes.clear_local()
+    _knocks.clear_local()

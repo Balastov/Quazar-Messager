@@ -6,6 +6,15 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = "postgresql+asyncpg://quazar:quazar@localhost:5432/quazar"
     REDIS_URL: str = "redis://localhost:6379"
+    # Общее состояние нескольких копий backend (app/core/cluster.py): адрес Redis, например
+    # redis://redis:6379/0. Пусто — одна копия, всё в памяти процесса (разработка и тесты).
+    SHARED_STATE_URL: str = ""
+    # Роль копии: all — всё сразу (одна копия); api — только запросы и соединения;
+    # worker — только фоновые задачи (расписание, расшифровка, задачи Б24, сверка голоса).
+    QUAZAR_ROLE: str = "all"
+    # Как часто копия отмечается живой и убирает общее; через сколько молчащая копия считается упавшей.
+    CLUSTER_BEAT_SEC: float = 5.0
+    CLUSTER_ALIVE_TTL_SEC: int = 15
 
     JWT_SECRET: str = "change-me-in-production"
     JWT_ALGORITHM: str = "HS256"

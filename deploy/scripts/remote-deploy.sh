@@ -59,7 +59,38 @@ mkdir -p desktop-updates
 ( umask 077; mkdir -p secrets )
 sudo python3 deploy/scripts/ensure-desktop-updates-nginx.py
 sudo python3 deploy/scripts/ensure-www-redirect-nginx.py
-docker compose -f docker-compose.prod.yml --env-file .env.prod "${COMPOSE_PROFILES[@]}" up -d --build
+compose=(docker compose -f docker-compose.prod.yml --env-file .env.prod "${COMPOSE_PROFILES[@]}")
+"${compose[@]}" build
+
+# Копии backend выкатываются по очереди (docs/SCALING.md): пока одна перезапускается, запросы
+# и соединения обслуживает другая. Остальное (база, Redis, сайт, голос) — как обычно.
+ROLLING=(backend api backend-2 worker)
+others=()
+while IFS= read -r svc; do
+  [[ " ${ROLLING[*]} " == *" $svc "* ]] || others+=("$svc")
+done < <("${compose[@]}" config --services)
+"${compose[@]}" up -d --no-build "${others[@]}"
+
+wait_healthy() {
+  local svc=$1 cid status
+  for attempt in {1..90}; do
+    cid=$("${compose[@]}" ps -q "$svc")
+    status=$([[ -n "$cid" ]] && docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" || echo missing)
+    [[ "$status" == healthy ]] && return 0
+    sleep 2
+  done
+  echo "==> ERROR: $svc is not healthy ($status)" >&2
+  "${compose[@]}" logs --tail 80 "$svc" >&2 || true
+  return 1
+}
+
+# Порядок: backend (первая выкладка освобождает 127.0.0.1:8002 для балансировщика), балансировщик,
+# вторая копия, потом фоновая (старая фоновая копия к этому времени уже остановлена — задачи не задвоятся).
+for svc in "${ROLLING[@]}"; do
+  echo "==> Rolling $svc..."
+  "${compose[@]}" up -d --no-build --no-deps "$svc"
+  wait_healthy "$svc"
+done
 
 # Каждая сборка оставляет прежние образы и кэш — без уборки они заполняют системный диск.
 echo "==> Removing unused images and old build cache..."
@@ -179,6 +210,6 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod exec -T backend \
   python -m app.release_news --expected-version "$release_version" < deploy/release-notes.json
 
 echo "==> Status:"
-docker compose -f docker-compose.prod.yml --env-file .env.prod "${COMPOSE_PROFILES[@]}" ps
+"${compose[@]}" ps
 
 echo "==> Deploy finished."

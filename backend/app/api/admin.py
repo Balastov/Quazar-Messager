@@ -257,7 +257,7 @@ async def update_ai_settings(body: AiSettingsIn, me: Super, db: Db):
         id=1, recording_tracks_enabled=settings.RECORDING_TRACKS_ENABLED, ai=value,
     ).on_conflict_do_update(index_elements=[ServerSettings.id], set_={"ai": value}))
     await db.commit()
-    ai_providers.set_stored(value)
+    await ai_providers.saved(value)
     return _ai_settings()
 
 
@@ -365,7 +365,7 @@ async def admin_me(me: Super, db: Db):
     ).scalar_one()
     return StatsOut(
         users=users,
-        online=len(manager.user_connections),
+        online=await manager.online_count(),
         blocked=blocked,
         stars=stars,
         chats=chats,
@@ -553,11 +553,7 @@ async def block_user(user_id: str, body: BlockBody, me: Super, db: Db):
     user.blocked_reason = " ".join(body.reason.split()) or None
     await db.commit()
     # Сессии: закрываем соединения; HTTP-запросы с его токеном дальше получают 401.
-    for ws in list(manager.user_connections.get(user.id, [])):
-        try:
-            await ws.close(code=4001)
-        except Exception:  # noqa: BLE001
-            pass
+    await manager.close_user(user.id, 4001)
     star_ids = (await db.execute(select(StarMember.star_id).where(StarMember.user_id == user.id))).scalars().all()
     for star_id in star_ids:
         await voice.evict_user(star_id, user.id)

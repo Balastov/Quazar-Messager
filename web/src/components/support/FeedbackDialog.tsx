@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import ChatDialog from "../chat/ChatDialog";
 import { useChatStore } from "../../store/chat";
-import { useUiStore } from "../../store/ui";
+import { useToastStore } from "../../notifications/toastStore";
 import { AttachmentError } from "../../attachments/image";
 import { apiErrorText } from "../../utils/profile";
 import { KINDS, MAX_TICKET_IMAGES, TICKET_TEXT_MAX, type TicketKind } from "../../support/ticket";
@@ -16,7 +16,8 @@ const PLACEHOLDER: Record<TicketKind, string> = {
 
 /**
  * «Обратная связь»: предложение, вопрос или ошибка — команде Квазара. Обращение приходит
- * карточкой в чат с Quazar_Admin_bot, туда же — ответы и смена статуса.
+ * карточкой в чат с Quazar_Admin_bot, туда же — ответы и смена статуса. После отправки
+ * чат не открывается сам: только всплывашка, по нажатию на неё — переход в чат.
  */
 export default function FeedbackDialog({ onClose }: { onClose: () => void }) {
   const createTicket = useChatStore((st) => st.createTicket);
@@ -52,11 +53,13 @@ export default function FeedbackDialog({ onClose }: { onClose: () => void }) {
     try {
       const ticket = await createTicket(kind, text.trim(), files);
       onClose();
-      // Сразу в чат с ботом: там карточка обращения и ответ.
-      const ui = useUiStore.getState();
-      ui.setTab("chats");
-      await useChatStore.getState().selectChat(ticket.chat_id);
-      ui.setMobileChatOpen(true);
+      // В чат с ботом не переводим — человек остаётся там, где был. Всплывашка подтверждает
+      // отправку; нажатие на неё по желанию откроет чат с карточкой обращения.
+      useToastStore.getState().push({
+        title: "Обращение отправлено",
+        body: "Ответим в чате с Quazar_Admin_bot",
+        chatId: ticket.chat_id,
+      });
     } catch (err) {
       setError(err instanceof AttachmentError ? err.message : apiErrorText(err, "Не удалось отправить — попробуйте ещё раз"));
       setBusy(false);

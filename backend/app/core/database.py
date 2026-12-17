@@ -10,8 +10,8 @@ engine = create_async_engine(
     echo=False,
     pool_size=settings.DB_POOL_SIZE,
     max_overflow=settings.DB_MAX_OVERFLOW,
-    # Не ждать свободного соединения дольше: лучше быстрая ошибка, чем зависший запрос.
-    pool_timeout=10,
+    # Всплеск (все переподключаются после выкладки) пережидаем в очереди, а не роняем запросы.
+    pool_timeout=settings.DB_POOL_TIMEOUT_SEC,
     # База перезапустилась — мёртвые соединения из пула не достаются запросам.
     pool_pre_ping=True,
     pool_recycle=1800,

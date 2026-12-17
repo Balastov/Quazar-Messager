@@ -1,5 +1,7 @@
 import asyncio
 import json
+import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
@@ -23,31 +25,65 @@ from app.ws.hub import manager
 router = APIRouter()
 
 _STATUS_RANK = {"sent": 0, "delivered": 1, "read": 2}
+_gate: asyncio.Semaphore | None = None
+_waiting = 0
+
+
+@asynccontextmanager
+async def _connect_gate():
+    """Очередь на вход: не больше WS_CONNECT_CONCURRENCY сокетов разом. Если в очереди уже
+    WS_CONNECT_QUEUE — отдаёт False: столько копия не пропустит, пока клиент ждёт ответа."""
+    global _gate, _waiting
+    if _gate is None:
+        _gate = asyncio.Semaphore(settings.WS_CONNECT_CONCURRENCY)
+    gate = _gate
+    if gate.locked() and _waiting >= settings.WS_CONNECT_QUEUE:
+        yield False
+        return
+    _waiting += 1
+    try:
+        await gate.acquire()
+    finally:
+        _waiting -= 1
+    try:
+        yield True
+    finally:
+        gate.release()
 
 
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket, token: str, state: str = "active"):
-    user_id = decode_token(token)
-    async with AsyncSessionLocal() as db:
-        user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none() if user_id else None
-        if not user or user.blocked_at or not token_is_current(token, user):
-            # Почему отказали — в журнал входов (повторы одного токена не чаще раза в 10 минут).
-            reason, detail = ("bad_token", None) if not user_id else ("user_missing", None) if not user else \
-                ("blocked", None) if user.blocked_at else auth_log.cutoff_reason(user)
-            await auth_log.rejected(db, reason, token_hash=device_sessions.digest(token), user_id=user_id, detail=detail)
-            await websocket.close(code=4001)
+    # Подключения проходят не больше WS_CONNECT_CONCURRENCY разом: после перезапуска все
+    # переподключаются сразу, и без очереди они делят пул базы и отваливаются по таймауту.
+    async with _connect_gate() as admitted:
+        if not admitted:
+            # Перегрузка: сразу отказ (приложение повторит позже, с паузой), а не таймаут через полминуты.
+            await websocket.close(code=1013)
             return
-        try:
-            session = await device_sessions.ensure(db, token, user, websocket.headers.get("user-agent", "") if hasattr(websocket, "headers") else "")
-        except HTTPException:
-            await websocket.close(code=4001)
-            return
-        websocket._quazar_session_id = session.id
+        user_id = decode_token(token)
+        async with AsyncSessionLocal() as db:
+            user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none() if user_id else None
+            if not user or user.blocked_at or not token_is_current(token, user):
+                # Почему отказали — в журнал входов (повторы одного токена не чаще раза в 10 минут).
+                reason, detail = ("bad_token", None) if not user_id else ("user_missing", None) if not user else \
+                    ("blocked", None) if user.blocked_at else auth_log.cutoff_reason(user)
+                await auth_log.rejected(db, reason, token_hash=device_sessions.digest(token), user_id=user_id, detail=detail)
+                await websocket.close(code=4001)
+                return
+            try:
+                session = await device_sessions.ensure(db, token, user, websocket.headers.get("user-agent", "") if hasattr(websocket, "headers") else "")
+            except HTTPException:
+                await websocket.close(code=4001)
+                return
+            websocket._quazar_session_id = session.id
+            manual = (user.manual_status, user.manual_status_until) if user.manual_status else None
+            custom = user.custom_status or None
+        checked_at = time.monotonic()
 
-    await manager.connect(websocket, user_id)
-    # state=idle — подключились в фоне (свёрнутый телефон): не мигаем «в сети».
-    await presence.on_connect(user_id, websocket, active=state != "idle")
-    await call_signaling.deliver_pending_invites(user_id)
+        await manager.connect(websocket, user_id)
+        # state=idle — подключились в фоне (свёрнутый телефон): не мигаем «в сети».
+        await presence.on_connect(user_id, websocket, active=state != "idle", manual=manual, custom=custom)
+        await call_signaling.deliver_pending_invites(user_id)
     heartbeats = False  # the client sends pings — silence mid-call then means it is gone
     try:
         while True:
@@ -58,20 +94,27 @@ async def websocket_endpoint(websocket: WebSocket, token: str, state: str = "act
             )
             try:
                 raw = await asyncio.wait_for(websocket.receive_text(), timeout)
+            except RuntimeError:
+                break  # сокет уже закрыли мы сами (медленный клиент, выход) — дальше читать нечего
             except asyncio.TimeoutError:
                 if heartbeats and call_signaling.ws_in_active_call(user_id, websocket):
                     await websocket.close(code=4008)
                     break
                 raw = None
-            async with AsyncSessionLocal() as db:
-                current = await db.get(User, user_id)
-                try:
-                    if not current or current.blocked_at:
-                        raise HTTPException(status_code=401)
-                    await device_sessions.ensure(db, token, current)
-                except HTTPException:
-                    await websocket.close(code=4001)
-                    break
+            # Сессию перепроверяем не на каждое событие, а раз в WS_RECHECK_SEC: блокировка, выход
+            # и смена пароля закрывают соединения сразу (manager.close_user), а пинги тысяч людей
+            # иначе занимают весь пул соединений с базой.
+            if raw is None or time.monotonic() - checked_at >= settings.WS_RECHECK_SEC:
+                async with AsyncSessionLocal() as db:
+                    current = await db.get(User, user_id)
+                    try:
+                        if not current or current.blocked_at:
+                            raise HTTPException(status_code=401)
+                        await device_sessions.ensure(db, token, current)
+                    except HTTPException:
+                        await websocket.close(code=4001)
+                        break
+                checked_at = time.monotonic()
             if raw is None:
                 continue
             try:

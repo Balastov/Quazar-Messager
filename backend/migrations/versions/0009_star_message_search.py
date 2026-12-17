@@ -10,6 +10,7 @@ Revision ID: 0009
 Revises: 0008
 Create Date: 2026-12-17
 """
+import sqlalchemy as sa
 from alembic import op
 
 revision = "0009"
@@ -24,9 +25,16 @@ def upgrade() -> None:
         "CREATE INDEX IF NOT EXISTS ix_star_messages_text_fts "
         "ON star_messages USING gin (to_tsvector('russian'::regconfig, text))"
     )
+    # Расширение могло встать в другую схему (уже было в базе, а search_path у нас свой) —
+    # класс операторов называем с его схемой.
+    schema = op.get_bind().execute(sa.text(
+        "SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace "
+        "WHERE e.extname = 'pg_trgm'"
+    )).scalar_one()
+    opclass = '"' + schema.replace('"', '""') + '".gin_trgm_ops'
     op.execute(
         "CREATE INDEX IF NOT EXISTS ix_star_messages_text_trgm "
-        "ON star_messages USING gin (text gin_trgm_ops)"
+        f"ON star_messages USING gin (text {opclass})"
     )
 
 

@@ -135,13 +135,8 @@ def token_for(row: DeviceSession) -> str:
 
 
 async def close_connections(user_id: str, session_id: str | None = None, *, except_id: str | None = None) -> None:
-    for ws in list(manager.user_connections.get(user_id, [])):
-        current = getattr(ws, "_quazar_session_id", None)
-        if (session_id is None or current == session_id) and (except_id is None or current != except_id):
-            try:
-                await ws.close(code=4001)
-            except Exception:
-                pass
+    # Во всех копиях backend (app/core/cluster.py).
+    await manager.close_user(user_id, 4001, session_id=session_id, except_session=except_id)
 
 
 async def cleanup(db: AsyncSession) -> int:

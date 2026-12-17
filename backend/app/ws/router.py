@@ -110,6 +110,7 @@ async def websocket_endpoint(websocket: WebSocket, token: str, state: str = "act
         pass
     finally:
         manager.disconnect(websocket, user_id)
+        await manager.unregister(websocket, user_id)
         await call_signaling.on_user_offline(user_id, websocket)
         await presence.on_disconnect(user_id, websocket)
 

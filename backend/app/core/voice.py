@@ -654,7 +654,7 @@ async def handle_webhook(event: dict) -> None:
         started = planet is None
         participant = event.get("participant") or {}
         _add(star_id, channel_id, identity, listen_only, participant.get("name"), participant.get("metadata"))
-        doors.consume_pass(identity, channel_id)
+        await doors.consume_pass(identity, channel_id)
         if listen_only:
             # Токен выдали до того, как Планету сделали «Только слушать», — забираем микрофон.
             try:

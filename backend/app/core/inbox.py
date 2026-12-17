@@ -110,7 +110,7 @@ async def cleanup(db: AsyncSession, *, force: bool = False) -> int:
     for notification_id, user_id in removed:
         by_user.setdefault(user_id, []).append(notification_id)
     for user_id, ids in by_user.items():
-        if manager.user_connections.get(user_id):
+        if await manager.is_connected(user_id):
             await manager.send_to_user(user_id, {"type": "inbox_removed", "ids": ids, "unread": await unread_count(db, user_id)})
     return len(removed)
 

@@ -610,7 +610,7 @@ async def _remove_member(db: AsyncSession, star_id: str, user_id: str, reason: s
     await db.commit()
     await _broadcast(db, star_id, {"type": "star_member_removed", "user_id": user_id, "reason": reason})
     await manager.send_to_user(user_id, {"type": "star_removed", "star_id": star_id, "reason": reason})
-    doors.forget_user(star_id, user_id)
+    await doors.forget_user(star_id, user_id)
     await voice.evict_user(star_id, user_id)
 
 

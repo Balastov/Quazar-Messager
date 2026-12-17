@@ -185,6 +185,29 @@ export function migrateNoisePrefs(): void {
   }
 }
 
+const GATE_ON_MIGRATED_KEY = "quazar_noise_prefs_gate_on";
+
+/**
+ * Разовый перевод 17.12.2026 (кнопку шумоподавления убрали из панели разговора): включаем
+ * шумоподавление и порог микрофона всем, у кого они выключены. Порог — на последнем значении
+ * ползунка (или −45 дБ), нейросеть не меняем. Повторно не срабатывает: выключить можно
+ * в «Микрофон и динамик».
+ */
+export function migrateGateOn(): void {
+  try {
+    if (localStorage.getItem(GATE_ON_MIGRATED_KEY) !== null) return;
+    localStorage.setItem(GATE_ON_MIGRATED_KEY, "1");
+    if (localStorage.getItem(PREF_KEY) === "0") localStorage.setItem(PREF_KEY, "1");
+    if (localStorage.getItem(GATE_KEY) === "off") {
+      const level = getMicGateLevelPref();
+      localStorage.setItem(GATE_KEY, String(level));
+      localStorage.setItem(GATE_KEY + "_level", String(level));
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export function clearFailedOnThisDevice(): void {
   try {
     localStorage.removeItem(UNSUPPORTED_KEY);

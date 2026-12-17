@@ -37,7 +37,7 @@ const toggle = vi.fn();
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  prefs.engine = "rnnoise"; prefs.gate = null; prefs.level = -60; prefs.meters.clear();
+  prefs.engine = "rnnoise"; prefs.gate = null; prefs.level = -45; prefs.meters.clear();
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
@@ -80,7 +80,7 @@ it("the gate toggle and slider apply right away", async () => {
   await render();
   expect(slider()).toBeNull();
   await act(async () => gateToggle().click());
-  expect(prefs.setGate).toHaveBeenLastCalledWith(-60);
+  expect(prefs.setGate).toHaveBeenLastCalledWith(-45);
   await act(async () => { slider()!.value = "-40"; Simulate.change(slider()!); });
   expect(prefs.setGate).toHaveBeenLastCalledWith(-40);
   expect(host.textContent).toContain("−40 дБ");

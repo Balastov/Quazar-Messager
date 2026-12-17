@@ -32,7 +32,7 @@ import { DesktopDownloads } from "./components/DesktopDownload";
 const storageAtStart = takeSnapshot();
 void startSessionBackup(storageAtStart);
 
-// Шумодав: разовый перевод с GTCRN без порога на RNNoise −60 дБ (до первого звонка).
+// Шумодав: разовый перевод с GTCRN без порога на RNNoise −45 дБ (до первого звонка).
 migrateNoisePrefs();
 
 // Тема — до первой отрисовки: с прошлого запуска, потом — из профиля (одна на аккаунт).

@@ -51,13 +51,13 @@ describe("noise engine preference", () => {
 });
 
 describe("microphone gate preference", () => {
-  it("is on at −60 dB by default", () => {
-    expect(GATE_DEFAULT_DB).toBe(-60);
-    expect(getMicGatePref()).toBe(-60);
-    expect(getMicGateLevelPref()).toBe(-60);
+  it("is on at −45 dB by default", () => {
+    expect(GATE_DEFAULT_DB).toBe(-45);
+    expect(getMicGatePref()).toBe(-45);
+    expect(getMicGateLevelPref()).toBe(-45);
     setMicGatePref(null);
     expect(getMicGatePref()).toBeNull();
-    expect(getMicGateLevelPref()).toBe(-60);
+    expect(getMicGateLevelPref()).toBe(-45);
   });
 
   it("clamps the threshold and keeps the slider value when turned off", () => {
@@ -73,25 +73,25 @@ describe("microphone gate preference", () => {
   });
 });
 
-describe("one-time switch to RNNoise −60 dB", () => {
+describe("one-time switch to RNNoise −45 dB", () => {
   const prefs = () => [
     localStorage.getItem("quazar_noise_engine"),
     localStorage.getItem("quazar_mic_gate"),
   ];
 
-  it("moves GTCRN without the gate to RNNoise with the gate at −60 dB", () => {
+  it("moves GTCRN without the gate to RNNoise with the gate at −45 dB", () => {
     localStorage.setItem("quazar_noise_engine", "gtcrn");
     localStorage.setItem("quazar_mic_gate", "off");
-    localStorage.setItem("quazar_mic_gate_level", "-45");
+    localStorage.setItem("quazar_mic_gate_level", "-30");
     migrateNoisePrefs();
     expect(getNoiseEnginePref()).toBe("rnnoise");
-    expect(getMicGatePref()).toBe(-60);
-    expect(getMicGateLevelPref()).toBe(-60);
+    expect(getMicGatePref()).toBe(-45);
+    expect(getMicGateLevelPref()).toBe(-45);
   });
 
   it("covers people who never touched the old GTCRN default", () => {
     migrateNoisePrefs();
-    expect(prefs()).toEqual(["rnnoise", "-60"]);
+    expect(prefs()).toEqual(["rnnoise", "-45"]);
   });
 
   it("keeps GTCRN with the gate on, RNNoise users and people with suppression off", () => {

@@ -5,7 +5,7 @@
  * Нейросети на выбор (окно «Микрофон и динамик», настройки звонков): RNNoise (по умолчанию) — лёгкая,
  * хорошо убирает ровный фон; GTCRN — новее, лучше справляется с отрывистыми звуками
  * (щелчки клавиатуры без речи у RNNoise ≈ −19 дБ, у GTCRN ≈ −49 дБ), но тяжелее.
- * Порог микрофона (micGateWorklet.js) глушит всё, пока человек молчит; по умолчанию включён на −60 дБ —
+ * Порог микрофона (micGateWorklet.js) глушит всё, пока человек молчит; по умолчанию включён на −45 дБ —
  * вместе с RNNoise он убирает и клавиатуру.
  * Если что-то не поддерживается, create() вернёт null
  * и звонок пойдёт со встроенной обработкой браузера.
@@ -57,7 +57,7 @@ export function setNoiseSuppressionPref(enabled: boolean): void {
 export type NoiseEngine = "rnnoise" | "gtcrn";
 export const NOISE_ENGINES: readonly NoiseEngine[] = ["rnnoise", "gtcrn"];
 
-/** По умолчанию RNNoise с порогом микрофона −60 дБ (решение 17.12.2026). */
+/** По умолчанию RNNoise с порогом микрофона −45 дБ (решение 17.12.2026). */
 export const DEFAULT_NOISE_ENGINE: NoiseEngine = "rnnoise";
 
 export function getNoiseEnginePref(): NoiseEngine {
@@ -116,7 +116,7 @@ export function setNoiseEnginePref(engine: NoiseEngine): void {
 /** Порог микрофона в дБ: ниже — тишина. */
 export const GATE_MIN_DB = -70;
 export const GATE_MAX_DB = -20;
-export const GATE_DEFAULT_DB = -60;
+export const GATE_DEFAULT_DB = -45;
 
 function clampGate(db: number): number {
   return Math.min(GATE_MAX_DB, Math.max(GATE_MIN_DB, Math.round(db)));
@@ -160,11 +160,11 @@ export function setMicGatePref(db: number | null): void {
   notifyPrefs();
 }
 
-const PREFS_MIGRATED_KEY = "quazar_noise_prefs_rnnoise60";
+const PREFS_MIGRATED_KEY = "quazar_noise_prefs_rnnoise45";
 
 /**
  * Разовый перевод 17.12.2026: у кого шумоподавление включено, выбран GTCRN (сам или по старому
- * умолчанию) и выключен порог микрофона — ставим RNNoise с порогом −60 дБ. Остальные настройки
+ * умолчанию) и выключен порог микрофона — ставим RNNoise с порогом −45 дБ. Остальные настройки
  * не трогаем. Повторно не срабатывает, так что человек может вернуть GTCRN.
  */
 export function migrateNoisePrefs(): void {

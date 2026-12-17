@@ -142,7 +142,7 @@
 }
 
 .toggle input:checked + .toggleUi {
-  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
+  background: linear-gradient(135deg, var(--qz-online), rgba(var(--qz-online-rgb), 0.72));
 }
 
 .toggle input:checked + .toggleUi::after {

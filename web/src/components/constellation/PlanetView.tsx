@@ -801,8 +801,10 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
       {devicesOpen && (
         <Dialog title="Микрофон и динамик" onClose={() => setDevicesOpen(false)}>
           <AudioDevices />
-          <NoiseControls enabled={voice.noiseSuppression} toggle={voice.toggleNoise} live divided />
-          <VoiceKeysSettings />
+          <div>
+            <NoiseControls enabled={voice.noiseSuppression} toggle={voice.toggleNoise} live collapsible />
+            <VoiceKeysSettings />
+          </div>
         </Dialog>
       )}
       {soundsOpen && (

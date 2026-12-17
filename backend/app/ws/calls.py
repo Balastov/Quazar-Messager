@@ -743,7 +743,7 @@ async def _handle_resume(data: dict, user_id: str, ws: Any = None) -> None:
             )
 
 
-async def on_user_offline(user_id: str, ws: Any = None) -> None:
+async def on_user_offline(user_id: str, ws: Any = None, *, lost: bool = False) -> None:
     """When the device an active call runs on disconnects, give it CALL_RECONNECT_GRACE_SEC to
     come back (call_resume) before hanging up; keep ringing so push can wake the callee.
     Closing another device of the same user does not touch the call."""
@@ -751,7 +751,9 @@ async def on_user_offline(user_id: str, ws: Any = None) -> None:
     if not call or call.status == "ringing":
         return
     bound = _bound_conn(call, user_id)
-    if bound is not None and ws is not None:
+    if lost:
+        pass  # the connection the call runs on is gone with its backend copy
+    elif bound is not None and ws is not None:
         if bound != conn_id(ws):
             return
     elif await manager.is_connected(user_id):
@@ -783,6 +785,14 @@ async def _sweep() -> None:
             if now > until + 3 and (call.id, uid) not in _reconnect_tasks:
                 await _reconnect_expired(call.id, uid)
                 break
+        else:
+            if call.status != "active":
+                continue
+            # The copy holding a participant's connection stopped: treat it as a dropped device.
+            for uid in (call.caller_id, call.callee_id):
+                bound = _bound_conn(call, uid)
+                if uid not in call.reconnect_until and bound and not await manager.has_conn(uid, bound):
+                    await on_user_offline(uid, None, lost=True)
 
 
 async def list_history_for_user(db: AsyncSession, user_id: str, limit: int = 50) -> list[Call]:

@@ -441,6 +441,16 @@ async def _go_offline_later(user_id: str) -> None:
     _game_sent_at.pop(user_id, None)
 
 
+@cluster.sweeper
+async def _sweep() -> None:
+    """Копия backend остановилась вместе с соединениями — её люди не дождутся отложенного «не в сети»."""
+    for user_id in _people.keys():
+        if user_id in _going_offline:
+            continue
+        if not await manager.connections(user_id):
+            _going_offline[user_id] = asyncio.create_task(_go_offline_later(user_id))
+
+
 def reset() -> None:
     """Для тестов."""
     for task in [*_going_offline.values(), *_game_later.values()]:

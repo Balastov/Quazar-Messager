@@ -3,7 +3,7 @@ import json
 import math
 import re
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from time import time
 from typing import Annotated, Literal
@@ -16,7 +16,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.device_pairing import client_ip
-from app.core import secret_box, telescope, telescope_files, telescope_questions, telescope_results
+from app.core import cluster, secret_box, telescope, telescope_files, telescope_questions, telescope_results
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.device_pairing import rate_limit
@@ -31,8 +31,39 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 Db = Annotated[AsyncSession, Depends(get_db)]
 ChatId = Annotated[str, Path(pattern=r"^[a-zA-Z0-9_-]{1,128}$")]
 _sessions: dict[tuple[str, str, str], telescope.Session] = {}
-_sending: set[tuple[str, str]] = set()
-_signing_in: set[tuple[str, str, str]] = set()
+
+
+def _seal_shared(session: telescope.Session) -> dict:
+    return {"sealed": secret_box.seal(json.dumps(asdict(session)))}
+
+
+def _open_shared(data: dict) -> telescope.Session:
+    return telescope.Session(**json.loads(secret_box.open_sealed(data["sealed"]) or "null"))
+
+
+# Вход без «Запомнить меня» — общий для копий backend (токен OWUI зашифрован), ключ "звезда|человек|устройство".
+# Запомненный вход и так поднимается из базы на каждом запросе.
+_shared: cluster.Replicated[telescope.Session] = cluster.Replicated(
+    "telescope_sessions", dump=_seal_shared, load=_open_shared
+)
+
+
+def _shared_key(key: tuple[str, str, str]) -> str:
+    return "|".join(key)
+
+
+def _cached(key: tuple[str, str, str]) -> telescope.Session | None:
+    session = _sessions.get(key)
+    if session is None:
+        session = _shared.get(_shared_key(key))
+        if session is not None:
+            _sessions[key] = session
+    return session
+
+
+async def _share(key: tuple[str, str, str], session: telescope.Session | None) -> None:
+    if cluster.enabled():
+        await _shared.put(_shared_key(key), session)
 
 
 @dataclass(frozen=True)
@@ -169,6 +200,8 @@ async def forget_session(access: Access, db: AsyncSession) -> None:
     """Выход из OWUI в Телескопе завершает вход на всех устройствах аккаунта."""
     for key in [key for key in _sessions if key[:2] == access.key[:2]]:
         _sessions.pop(key, None)
+    for shared in [k for k in _shared.keys() if k.startswith(_shared_key(access.key[:2]) + "|")]:
+        await _shared.delete(shared)
     changed = False
     row = await account_row(access, db)
     if row is not None and row.remembered_session:
@@ -185,15 +218,21 @@ async def forget_session(access: Access, db: AsyncSession) -> None:
 PilotAccess = Annotated[Access, Depends(check_access)]
 
 
-def session_for(access: Access) -> telescope.Session:
-    session = _sessions.get(access.key)
+async def session_for(access: Access) -> telescope.Session:
+    session = _cached(access.key)
     now = time()
     if not session or min(session.deadline(), access.expires_at) <= now:
         _sessions.pop(access.key, None)
+        if session and not session.remembered:
+            await _share(access.key, None)
         raise HTTPException(409, "Войдите в Open WebUI заново.")
     if not session.remembered:
+        shared = _shared.get(_shared_key(access.key))
         session = replace(session, last_used=now)
         _sessions[access.key] = session
+        # Срок неактивности общий: другим копиям сообщаем не чаще раза в TOUCH_INTERVAL.
+        if shared is not None and now - shared.last_used >= telescope.TOUCH_INTERVAL:
+            await _share(access.key, session)
     return session
 
 
@@ -214,13 +253,13 @@ async def sign_in(access: PilotAccess, request: Request, db: Db):
         raise HTTPException(422, "Некорректное значение «Запомнить меня».")
     if not isinstance(password, str) or not 1 <= len(password) <= 1024:
         raise HTTPException(422, "Введите пароль Open WebUI.")
-    if access.key in _signing_in:
-        raise HTTPException(409, "Вход уже выполняется.")
     # Пароль OWUI проходит через Квазар: не даём перебирать его через Телескоп.
     await rate_limit(db, "telescope-signin-ip", client_ip(request), limit=20)
     await telescope.check_signin_lock(db, access.user_id)
 
-    _signing_in.add(access.key)
+    signing_in = "telescope-signin:" + _shared_key(access.key)
+    if not await cluster.claim(signing_in, 120):
+        raise HTTPException(409, "Вход уже выполняется.")
     try:
         await db.commit()
         try:
@@ -259,14 +298,15 @@ async def sign_in(access: PilotAccess, request: Request, db: Db):
         await telescope.signin_succeeded(db, access.user_id)
         await db.commit()
         _sessions[access.key] = session
+        await _share(access.key, None if remember else session)
     finally:
-        _signing_in.discard(access.key)
+        await cluster.release(signing_in)
     return {"connected": True}
 
 
 @router.get("/session")
 async def read_session(access: PilotAccess):
-    session = _sessions.get(access.key)
+    session = _cached(access.key)
     config = telescope.pilot_config()
     return {"connected": bool(session and min(session.deadline(), access.expires_at) > time()),
             "model": config.demo_model.requested_label}
@@ -279,7 +319,7 @@ async def sign_out(access: PilotAccess, db: Db):
 
 @router.get("/models")
 async def list_models(access: PilotAccess):
-    session = session_for(access)
+    session = await session_for(access)
     data = await telescope.call("/api/models", token=session.token)
     models = data.get("data") if isinstance(data, dict) else None
     if not isinstance(models, list):
@@ -318,7 +358,7 @@ async def list_chats(
     access: PilotAccess, db: Db, page: Annotated[int, Query(ge=1)] = 1, browse: bool = False,
     folder_id: Annotated[str | None, Query(pattern=r"^[a-zA-Z0-9_-]{1,128}$")] = None,
 ):
-    session = session_for(access)
+    session = await session_for(access)
     query = select(TelescopeChat.chat_id).where(
         TelescopeChat.star_id == access.star_id,
         TelescopeChat.user_id == access.user_id,
@@ -379,7 +419,7 @@ def folder_link_key(access: Access, session: telescope.Session, folder_id: str) 
 
 @router.get("/folders")
 async def list_folders(access: PilotAccess, db: Db):
-    session = session_for(access)
+    session = await session_for(access)
     linked = set(await db.scalars(select(TelescopeFolder.folder_id).where(
         TelescopeFolder.star_id == access.star_id,
         TelescopeFolder.user_id == access.user_id,
@@ -400,7 +440,7 @@ class CreateFolder(BaseModel):
 
 @router.post("/folders", status_code=201)
 async def create_folder(body: CreateFolder, access: PilotAccess, db: Db):
-    session = session_for(access)
+    session = await session_for(access)
     await db.commit()
     name = " ".join(body.name.split())
     if not name:
@@ -429,7 +469,7 @@ async def create_folder(body: CreateFolder, access: PilotAccess, db: Db):
 
 @router.put("/chats/{chat_id}/link", status_code=204)
 async def link_chat(chat_id: ChatId, access: PilotAccess, db: Db):
-    session = session_for(access)
+    session = await session_for(access)
     await db.commit()
     await owned_chat(chat_id, session)
     await db.execute(insert(TelescopeChat).values(**link_key(access, session, chat_id)).on_conflict_do_nothing())
@@ -481,14 +521,14 @@ def display_chat(data: dict) -> dict:
 
 @router.get("/chats/{chat_id}")
 async def read_chat(chat_id: ChatId, access: PilotAccess, db: Db):
-    session = session_for(access)
+    session = await session_for(access)
     await require_link(chat_id, access, session, db)
     return display_chat(await owned_chat(chat_id, session))
 
 
 @router.get("/chats/{chat_id}/messages/{message_id}/results/{file_id}/download")
 async def download_result(chat_id: ChatId, message_id: ChatId, file_id: ChatId, access: PilotAccess, db: Db):
-    session = session_for(access)
+    session = await session_for(access)
     await require_link(chat_id, access, session, db)
     data = await owned_chat(chat_id, session)
     message = next((item for item in telescope.active_history(data["chat"]) if item["id"] == message_id), {})
@@ -502,7 +542,7 @@ async def upload_file(
     chat_id: ChatId, access: PilotAccess, db: Db, request: Request,
     x_quazar_filename: Annotated[str, Header(min_length=1, max_length=4096)],
 ):
-    session = session_for(access)
+    session = await session_for(access)
     await require_link(chat_id, access, session, db)
     if not (await owned_chat(chat_id, session)).get("write_access"):
         raise HTTPException(403, "В этой переписке нельзя добавлять вложения.")
@@ -519,7 +559,7 @@ class FileStatusRequest(BaseModel):
 
 @router.post("/chats/{chat_id}/files/status")
 async def file_status(chat_id: ChatId, body: FileStatusRequest, access: PilotAccess, db: Db):
-    session = session_for(access)
+    session = await session_for(access)
     await require_link(chat_id, access, session, db)
     scope = telescope_files.FileScope(**link_key(access, session, chat_id))
     receipt = telescope_files.read_receipt(body.receipt, scope)
@@ -545,22 +585,21 @@ async def resolve_model(session: telescope.Session, model_id: str | None) -> str
 
 @asynccontextmanager
 async def chat_mutation(session: telescope.Session, chat_id: str):
-    key = session.user_id, chat_id
-    if key in _sending:
+    key = f"telescope-send:{session.user_id}:{chat_id}"
+    if not await cluster.claim(key, 120):
         raise HTTPException(409, "В этой переписке уже готовится ответ.")
-    _sending.add(key)
     try:
         async with asyncio.timeout(52):
             yield
     except TimeoutError:
         raise HTTPException(504, "Open WebUI ещё не подтвердил ответ. Обновите переписку перед повтором.") from None
     finally:
-        _sending.discard(key)
+        await cluster.release(key)
 
 
 @router.post("/chats/{chat_id}/messages")
 async def send_message(chat_id: ChatId, body: SendMessage, access: PilotAccess, db: Db):
-    session = session_for(access)
+    session = await session_for(access)
     await require_link(chat_id, access, session, db)
     async with chat_mutation(session, chat_id):
         data = await owned_chat(chat_id, session)
@@ -623,7 +662,7 @@ class Regenerate(BaseModel):
 @router.post("/chats/{chat_id}/regenerate")
 async def regenerate(chat_id: ChatId, body: Regenerate, access: PilotAccess, db: Db):
     """Новый вариант последнего ответа: OWUI добавляет его рядом со старым (ветка) и делает текущим."""
-    session = session_for(access)
+    session = await session_for(access)
     await require_link(chat_id, access, session, db)
     async with chat_mutation(session, chat_id):
         data = await owned_chat(chat_id, session)
@@ -674,7 +713,7 @@ class AnswerQuestion(BaseModel):
 
 @router.post("/chats/{chat_id}/questions/answer")
 async def answer_question(chat_id: ChatId, body: AnswerQuestion, access: PilotAccess, db: Db):
-    session = session_for(access)
+    session = await session_for(access)
     await require_link(chat_id, access, session, db)
     async with chat_mutation(session, chat_id):
         data = await owned_chat(chat_id, session)
@@ -701,7 +740,7 @@ class CreateChat(BaseModel):
 @router.post("/chats", status_code=201)
 async def create_chat(body: CreateChat, access: PilotAccess, db: Db):
     """Новый чат: OWUI сам создаёт переписку по первому сообщению (parent_id: null) и придумывает название."""
-    session = session_for(access)
+    session = await session_for(access)
     await db.commit()
     text = body.text.strip()
     if not text:

@@ -257,7 +257,7 @@ async def update_ai_settings(body: AiSettingsIn, me: Super, db: Db):
         id=1, recording_tracks_enabled=settings.RECORDING_TRACKS_ENABLED, ai=value,
     ).on_conflict_do_update(index_elements=[ServerSettings.id], set_={"ai": value}))
     await db.commit()
-    ai_providers.set_stored(value)
+    await ai_providers.saved(value)
     return _ai_settings()
 
 

@@ -31,8 +31,8 @@ log = logging.getLogger(__name__)
 INSTANCE_ID = f"{socket.gethostname()}-{uuid.uuid4().hex[:8]}"
 PREFIX = "qz:"
 BUS = PREFIX + "bus"
-ALIVE_TTL_SEC = 15
-BEAT_SEC = 5.0
+ALIVE_TTL_SEC = max(2, int(settings.CLUSTER_ALIVE_TTL_SEC))
+BEAT_SEC = max(0.2, float(settings.CLUSTER_BEAT_SEC))
 LOCK_TTL_MS = 15_000
 
 _redis: Any = None
@@ -205,6 +205,29 @@ async def lock(name: str, timeout: float = 10.0) -> AsyncIterator[None]:
             await _redis.eval(_UNLOCK, 1, lock_key, token)
         except Exception:  # noqa: BLE001 — истечёт сама
             log.warning("cluster unlock %s failed", name, exc_info=True)
+
+
+_claimed: set[str] = set()
+
+
+async def claim(name: str, ttl_sec: int = 60) -> bool:
+    """Занять имя (одна операция на всех копиях, например «ответ в этой переписке уже готовится»)."""
+    if _redis is None:
+        if name in _claimed:
+            return False
+        _claimed.add(name)
+        return True
+    return bool(await _redis.set(key("claim", name), INSTANCE_ID, nx=True, ex=ttl_sec))
+
+
+async def release(name: str) -> None:
+    if _redis is None:
+        _claimed.discard(name)
+        return
+    try:
+        await _redis.delete(key("claim", name))
+    except Exception:  # noqa: BLE001 — истечёт сама
+        log.warning("cluster release %s failed", name, exc_info=True)
 
 
 # --- Общая таблица --------------------------------------------------------------------------------

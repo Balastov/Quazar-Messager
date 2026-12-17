@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     # Роль копии: all — всё сразу (одна копия); api — только запросы и соединения;
     # worker — только фоновые задачи (расписание, расшифровка, задачи Б24, сверка голоса).
     QUAZAR_ROLE: str = "all"
+    # Как часто копия отмечается живой и убирает общее; через сколько молчащая копия считается упавшей.
+    CLUSTER_BEAT_SEC: float = 5.0
+    CLUSTER_ALIVE_TTL_SEC: int = 15
 
     JWT_SECRET: str = "change-me-in-production"
     JWT_ALGORITHM: str = "HS256"

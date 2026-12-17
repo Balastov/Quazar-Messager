@@ -468,7 +468,7 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
     const preview = composerPreview.preview;
     resetTypingThrottle(chatTypingKey(activeChatId));
     try {
-      const cleared = await draft.send(() => sendMessage(activeChatId, preview ? encodeWithPreview(payload, preview) : payload, undefined, reply?.id));
+      const cleared = await draft.send(async () => { await sendMessage(activeChatId, preview ? encodeWithPreview(payload, preview) : payload, undefined, reply?.id); });
       if (cleared && useChatStore.getState().activeChatId === activeChatId && useAuthStore.getState().user?.id === currentUser?.id) {
         setReplyTo(current => current?.id === reply?.id ? null : current);
         composerPreview.reset();

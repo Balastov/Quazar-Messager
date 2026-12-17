@@ -4,6 +4,7 @@ import HelpDialog from "../help/HelpDialog";
 import { useBlocksStore } from "../store/blocks";
 import { useChatStore } from "../store/chat";
 import { useCallStore } from "../store/call";
+import { useCallViewStore } from "../store/callView";
 import { useUiStore } from "../store/ui";
 import { consumeMigrationUiFlag } from "../crypto/keys";
 import { socket } from "../ws/socket";
@@ -77,6 +78,12 @@ export default function MessengerPage() {
     if (storedTab === "contacts" && !phone) useUiStore.setState({ tab: "chats" });
   }, [storedTab, phone]);
   const mobileChatOpen = useUiStore((st) => st.mobileChatOpen);
+  // Личный звонок с перепиской рядом: звонок слева, справа только чат с этим человеком.
+  const callView = useCallViewStore((st) => st.view);
+  const inCall = useCallStore((st) => st.phase === "outgoing" || st.phase === "connecting" || st.phase === "active");
+  const callBeside = callView === "chat" && inCall;
+  // На телефоне свёрнутый звонок — полоска сверху: опускаем под неё весь мессенджер.
+  const callMini = callView === "mini" && inCall && phone;
   const setMobileChatOpen = useUiStore((st) => st.setMobileChatOpen);
   const peerPanelOpen = useUiStore((st) => st.peerPanelOpen);
   const feedbackOpen = useUiStore((st) => st.feedbackOpen);
@@ -298,7 +305,7 @@ export default function MessengerPage() {
   }, []);
 
   return (
-    <div className={s.root}>
+    <div className={[s.root, callBeside ? s.callBeside : "", callMini ? s.callMini : ""].filter(Boolean).join(" ")}>
       <AppNav />
 
       <div

@@ -130,7 +130,8 @@ interface ChatState {
     /** Вложение сообщения; у альбома — все его картинки. */
     attachmentId?: string | string[],
     replyToId?: string
-  ) => Promise<void>;
+  /** Id сообщения на сервере; undefined — встало в очередь без связи (или чата нет). */
+  ) => Promise<string | undefined>;
   /** Бросает AttachmentError (или E2EError) с текстом для пользователя. */
   sendImage: (chatId: string, file: File, replyToId?: string) => Promise<void>;
   /**
@@ -581,21 +582,22 @@ export const useChatStore = create<ChatState>((set, get) => {
   const deliverText = async (
     chat: Chat, myId: string, plaintext: string, attachmentId?: string | string[], replyToId?: string,
     clientId?: string, timeoutMs?: number,
-  ) => {
+  ): Promise<string> => {
     const payload = await sealForChat(chat, myId, plaintext);
     const targets = chat.type === "direct" ? chat.members.filter(member => member.user.id !== myId && mentionsName(plaintext, member.user.username)).map(member => member.user.id) : [];
     const msg = await messagesApi.send(chat.id, payload, attachmentId, replyToId, targets, clientId, timeoutMs);
     // Мгновенный echo по WS; история читается через ENC2 self-box.
     if (payload !== plaintext) sentPlaintextById.set(msg.id, plaintext);
-    if (!clientId) return;
+    if (!clientId) return msg.id;
     const [opened] = await openMessages([msg]).catch(() => [null]);
-    if (!opened || useAuthStore.getState().user?.id !== myId) return;
+    if (!opened || useAuthStore.getState().user?.id !== myId) return msg.id;
     set((s) => {
       const list = s.messages[chat.id];
       if (!list || list.some((m) => m.id === opened.id)) return s;
       rememberIncoming(opened.id);
       return { messages: { ...s.messages, [chat.id]: [...list, opened] }, chats: touchChat(s.chats, chat.id, opened.created_at) };
     });
+    return msg.id;
   };
   let flushing = false;
   let flushRun = 0;
@@ -1225,17 +1227,17 @@ export const useChatStore = create<ChatState>((set, get) => {
 
       if (chat.type === "news") throw new Error("Новостной чат доступен только для чтения");
       if (attachmentId) {
-        await deliverText(chat, myId, plaintext, attachmentId, replyToId);
-        return;
+        return deliverText(chat, myId, plaintext, attachmentId, replyToId);
       }
       // Текст без связи не теряем: он встаёт в очередь и уйдёт сам (offline/outbox.ts).
       const clientId = newClientId();
       const queue = () => enqueue(myId, { clientId, chatId, text: plaintext, replyToId: replyToId ?? null });
       if (useConnectionStore.getState().offline) {
         await queue();
-        return;
+        return undefined;
       }
-      await orOffline(deliverText(chat, myId, plaintext, undefined, replyToId, clientId).then(() => undefined), queue);
+      return orOffline<string | undefined>(deliverText(chat, myId, plaintext, undefined, replyToId, clientId),
+        async () => { await queue(); return undefined; });
     },
 
     flushOutbox: async (force = false) => {

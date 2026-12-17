@@ -423,3 +423,41 @@ export const IconSovietStar = ({ size = 22, className }: IconProps) => (
     />
   </svg>
 );
+
+/** Свернуть звонок в капсулу: стрелки внутрь. */
+export const IconMinimize = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 14h6v6" />
+    <path d="M20 10h-6V4" />
+    <path d="M14 10l7-7" />
+    <path d="M3 21l7-7" />
+  </Svg>
+);
+
+/** Развернуть: стрелки наружу. */
+export const IconExpand = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M15 3h6v6" />
+    <path d="M9 21H3v-6" />
+    <path d="M21 3l-7 7" />
+    <path d="M3 21l7-7" />
+  </Svg>
+);
+
+/** Переключить камеру (фронтальная/основная). */
+export const IconFlipCamera = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M20 7h-3l-2-3H9L7 7H4v13h16z" />
+    <path d="M9 13a3 3 0 0 1 5.4-1.8" />
+    <path d="M15 14a3 3 0 0 1-5.4 1.8" />
+    <path d="M14.4 9.6v1.6h-1.6M9.6 17.4v-1.6h1.6" />
+  </Svg>
+);
+
+/** Картинка в картинке: маленькое окно в углу большого. */
+export const IconPip = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="2.5" y="4" width="19" height="15" rx="2.5" />
+    <rect x="12" y="11" width="7" height="5.5" rx="1.2" />
+  </Svg>
+);

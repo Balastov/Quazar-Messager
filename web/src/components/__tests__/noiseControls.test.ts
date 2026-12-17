@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 type Meter = { levelDb: number; open: boolean };
 const prefs = vi.hoisted(() => {
   const state = {
-    engine: "gtcrn" as "rnnoise" | "gtcrn",
+    engine: "rnnoise" as "rnnoise" | "gtcrn",
     gate: null as number | null,
     level: -50,
     listeners: new Set<() => void>(),
@@ -37,7 +37,7 @@ const toggle = vi.fn();
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  prefs.engine = "gtcrn"; prefs.gate = null; prefs.level = -50; prefs.meters.clear();
+  prefs.engine = "rnnoise"; prefs.gate = null; prefs.level = -60; prefs.meters.clear();
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
@@ -48,19 +48,20 @@ const option = (title: string) => [...host.querySelectorAll("label")].find((l) =
 const gateToggle = () => [...host.querySelectorAll("label")].find((l) => l.textContent === "Порог микрофона")!.querySelector("input")!;
 const slider = () => host.querySelector<HTMLInputElement>('input[type="range"]');
 
-it("shows three modes with GTCRN checked by default", async () => {
+it("shows three modes with RNNoise checked and marked by default", async () => {
   await render();
   expect(option("Без обработки").checked).toBe(false);
-  expect(option("RNNoise").checked).toBe(false);
-  expect(option("GTCRN").checked).toBe(true);
-  expect(host.textContent).toContain("по умолчанию");
+  expect(option("RNNoise").checked).toBe(true);
+  expect(option("GTCRN").checked).toBe(false);
+  expect(option("RNNoise").closest("label")!.textContent).toContain("по умолчанию");
+  expect(option("GTCRN").closest("label")!.textContent).not.toContain("по умолчанию");
 });
 
-it("RNNoise switches the engine; «Без обработки» turns suppression off", async () => {
+it("GTCRN switches the engine; «Без обработки» turns suppression off", async () => {
   await render();
-  await act(async () => option("RNNoise").click());
-  expect(prefs.setEngine).toHaveBeenCalledWith("rnnoise");
-  expect(option("RNNoise").checked).toBe(true);
+  await act(async () => option("GTCRN").click());
+  expect(prefs.setEngine).toHaveBeenCalledWith("gtcrn");
+  expect(option("GTCRN").checked).toBe(true);
   expect(toggle).not.toHaveBeenCalled();
   await act(async () => option("Без обработки").click());
   expect(toggle).toHaveBeenCalledOnce();
@@ -70,7 +71,7 @@ it("when suppression is off, picking a network turns it on; the gate waits for i
   await render(false);
   expect(option("Без обработки").checked).toBe(true);
   expect(gateToggle().closest("fieldset")!.disabled).toBe(true);
-  await act(async () => option("GTCRN").click());
+  await act(async () => option("RNNoise").click());
   expect(toggle).toHaveBeenCalledOnce();
   expect(prefs.setEngine).not.toHaveBeenCalled();
 });
@@ -79,7 +80,7 @@ it("the gate toggle and slider apply right away", async () => {
   await render();
   expect(slider()).toBeNull();
   await act(async () => gateToggle().click());
-  expect(prefs.setGate).toHaveBeenLastCalledWith(-50);
+  expect(prefs.setGate).toHaveBeenLastCalledWith(-60);
   await act(async () => { slider()!.value = "-40"; Simulate.change(slider()!); });
   expect(prefs.setGate).toHaveBeenLastCalledWith(-40);
   expect(host.textContent).toContain("−40 дБ");

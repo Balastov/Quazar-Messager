@@ -240,6 +240,9 @@ class Replicated(Generic[T]):
     def get(self, k: str) -> T | None:
         return self.local.get(k)
 
+    def __getitem__(self, k: str) -> T:
+        return self.local[k]
+
     def __contains__(self, k: object) -> bool:
         return k in self.local
 

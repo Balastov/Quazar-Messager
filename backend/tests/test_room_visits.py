@@ -109,7 +109,7 @@ class RoomVisitsTest(StarsTestBase):
         await self.enter("alice")
         voice.restored = True
         # Выход потерялся: в реестре Алисы нет, а визит открыт.
-        voice._planets.clear()
+        voice._planets.clear_local()
         async with self.Session() as db:
             self.assertEqual(await room_visits.sweep(db), 0)  # только что вошла — ждём
             await db.execute(update(RoomVisit).values(joined_at=datetime.now(timezone.utc) - timedelta(minutes=5)))

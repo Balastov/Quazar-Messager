@@ -28,7 +28,9 @@ AFTER_BASELINE = ["telescope_accounts", "telescope_signin_locks", "telescope_wai
 def _diff(sync_conn):
     ctx = MigrationContext.configure(sync_conn, opts={"compare_type": True})
     return [d for d in compare_metadata(ctx, Base.metadata)
-            if not (d[0] == "remove_index" and d[1].name in {"ux_users_username_lower", "ux_users_email_lower"})]
+            if not (d[0] == "remove_index" and d[1].name in {"ux_users_username_lower", "ux_users_email_lower",
+                                                          # Поиск (ревизия 0009): выражения и pg_trgm — только в миграции.
+                                                          "ix_star_messages_text_fts", "ix_star_messages_text_trgm"})]
 
 
 class MigrationsTest(unittest.IsolatedAsyncioTestCase):

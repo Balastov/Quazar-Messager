@@ -1,10 +1,16 @@
-"""Поиск по сообщениям Спутников и чатов комнат. Личные чаты сервер прочитать не может — их ищет клиент."""
+"""Поиск по сообщениям Спутников и чатов комнат. Личные чаты сервер прочитать не может — их ищет клиент.
+
+Слово находится по смыслу (русская морфология PostgreSQL: «сметы» найдёт «смета», «отчётов» — «отчет»)
+и по началу слова, а также как часть текста (ILIKE — «0%» в «100%_скидка»). Оба способа идут по индексам
+(миграция 0009: GIN по to_tsvector('russian', text) и по триграммам pg_trgm).
+"""
+import re
 
 from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import exists, or_, select
+from sqlalchemy import exists, func, literal_column, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.stars import _as_star, _load_membership, _messages_out
@@ -19,6 +25,19 @@ router = APIRouter(prefix="/stars", tags=["stars"])
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
 Db = Annotated[AsyncSession, Depends(get_db)]
+
+
+# Конфигурация полнотекстового поиска: та же, что в индексе ix_star_messages_text_fts.
+FTS_CONFIG = "russian"
+_TOKEN = re.compile(r"\w+")
+# Константой в тексте запроса, а не параметром: иначе планировщик не узнаёт выражение индекса.
+_CONFIG = literal_column(f"'{FTS_CONFIG}'::regconfig")
+
+
+def _fts_query(word: str) -> str | None:
+    """Слово запроса → to_tsquery: каждая часть слова по началу (сметы → смет:*). Только буквы и цифры."""
+    parts = _TOKEN.findall(word.lower())
+    return " & ".join(f"{part}:*" for part in parts) or None
 
 
 def _like(word: str) -> str:
@@ -54,10 +73,16 @@ async def search_messages(
     hidden = await room_chat.hidden_rooms(db, star, me)
     if hidden:
         query = query.where(StarMessage.channel_id.not_in(hidden))
+    vector = func.to_tsvector(_CONFIG, StarMessage.text)
     for word in q.split()[:8]:
         pattern = _like(word)
         has_file = exists().where(StarFile.message_id == StarMessage.id, StarFile.name.ilike(pattern, escape="\\"))
-        query = query.where(or_(StarMessage.text.ilike(pattern, escape="\\"), has_file))
+        found = [StarMessage.text.ilike(pattern, escape="\\"), has_file]
+        if fts := _fts_query(word):
+            tsquery = func.to_tsquery(_CONFIG, fts)
+            # Слово из одних стоп-слов («и», «в») само ничего не сужает.
+            found += [vector.op("@@")(tsquery), func.numnode(tsquery) == 0]
+        query = query.where(or_(*found))
     if channel_id:
         query = query.where(StarMessage.channel_id == channel_id)
     if before:

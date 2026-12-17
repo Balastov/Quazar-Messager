@@ -19,6 +19,15 @@ function wsUrl(token: string, activity: Activity): string {
   return `${proto}//${origin.host}/ws?token=${encodeURIComponent(token)}&state=${activity}&client=${encodeURIComponent(clientName())}`;
 }
 
+/**
+ * Пауза перед переподключением: 1,5–3 с, затем вдвое дольше до 15–30 с, со случайным разбросом —
+ * чтобы после перезапуска сервера тысячи клиентов не стучались в одну и ту же секунду.
+ */
+export function reconnectDelay(attempt: number, random: () => number = Math.random): number {
+  const base = Math.min(30_000, 3000 * 2 ** Math.min(attempt, 4));
+  return Math.round(base * (0.5 + random() * 0.5));
+}
+
 class SocketManager {
   private ws: WebSocket | null = null;
   private handlers = new Set<Handler>();
@@ -27,6 +36,8 @@ class SocketManager {
   private token: string | null = null;
   /** Во время звонка переподключаемся чаще: на возврат даётся 10 секунд. */
   private fastReconnect = false;
+  /** Неудачных попыток подряд: пауза перед следующей растёт (сервер перегружен — не добиваем его). */
+  private failures = 0;
   /** Работают ли с этим устройством (для «в сети» / «отошёл»). */
   private activity: Activity = "active";
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null;
@@ -179,6 +190,7 @@ class SocketManager {
     ws.onmessage = (e) => {
       if (this.ws !== ws) return;
       this.frames++;
+      this.failures = 0;
       try {
         const data = JSON.parse(e.data) as WsEvent;
         this.handlers.forEach((h) => h(data));
@@ -199,7 +211,7 @@ class SocketManager {
       }
       if (this.token) {
         if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-        this.reconnectTimer = setTimeout(() => this._open(), this.fastReconnect ? 1000 : 3000);
+        this.reconnectTimer = setTimeout(() => this._open(), this.fastReconnect ? 1000 : reconnectDelay(this.failures++));
       }
     };
   }

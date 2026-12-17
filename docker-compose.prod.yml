@@ -13,7 +13,7 @@ x-backend: &backend
   restart: unless-stopped
   # Выкладка по очереди: копия дожидается ответов на начатые запросы и закрывает соединения
   # (приложения переподключаются к другой копии).
-  command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "20"]
+  command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "20", "--ws-per-message-deflate", "false"]
   stop_grace_period: 30s
   healthcheck:
     test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
@@ -189,7 +189,9 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction", "--save", ""]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction", "--save", "",
+      # Копия backend под нагрузкой читает шину с задержкой — не отключать её на 8 МБ очереди.
+      "--client-output-buffer-limit", "pubsub 128mb 32mb 60"]
     volumes:
       - redis_data:/data
     healthcheck:

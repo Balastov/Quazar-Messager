@@ -395,7 +395,12 @@ async def start(url: str | None = None) -> None:
         return
     import redis.asyncio as aioredis
 
-    _redis = aioredis.from_url(url, decode_responses=True, health_check_interval=30)
+    # Блокирующий пул: при всплеске команды ждут свободное соединение, а не падают с «Too many connections».
+    pool = aioredis.BlockingConnectionPool.from_url(
+        url, decode_responses=True, health_check_interval=30,
+        max_connections=settings.REDIS_MAX_CONNECTIONS, timeout=10,
+    )
+    _redis = aioredis.Redis.from_pool(pool)  # aclose() закроет и пул
     await _redis.ping()
     await _beat()
     await load_all()

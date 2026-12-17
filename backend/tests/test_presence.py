@@ -159,6 +159,15 @@ class TestPresence(StarsTestBase):
 
     # --- «На встрече» / «Не беспокоить» -------------------------------------
 
+    async def test_with_several_copies_status_goes_only_to_those_online(self):
+        # Несколькими копиями событие идёт по шине: тем, кого нет в сети, его не шлём.
+        with mock.patch.object(presence.cluster, "enabled", return_value=True):
+            await self.connect("bob")
+            self.events.clear()
+            await self.connect("alice")
+        receivers = {uid for uid, online in self.presence_events("alice") if online}
+        self.assertEqual(receivers, {self.uid("bob")})
+
     async def test_manual_status_goes_to_audience_and_my_devices(self):
         from datetime import datetime, timedelta, timezone
 

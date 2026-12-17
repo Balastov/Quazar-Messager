@@ -145,6 +145,16 @@ async def audience(user_id: str) -> list[str]:
         return [uid for (uid,) in rows if uid != user_id]
 
 
+async def online_audience(user_id: str) -> list[str]:
+    """Кому из видящих статус user_id его слать сейчас. Несколькими копиями — только тем, кто
+    в сети (у остальных сводка придёт при подключении): в большой Звезде это в разы меньше на шине,
+    и копия под нагрузкой не отстаёт от неё. Одной копией адресаты не в сети и так ничего не стоят."""
+    targets = await audience(user_id)
+    if not cluster.enabled():
+        return targets
+    return [uid for uid in targets if uid in _people]
+
+
 async def visible_to(user_id: str) -> list[dict]:
     """Статусы всех, кого видит user_id (сводка при подключении)."""
     async with session_factory() as db:
@@ -195,7 +205,7 @@ def _status_from(conns: list[dict]) -> str:
 
 async def _announce(user_id: str, event: dict) -> None:
     try:
-        await manager.broadcast_to_users(await audience(user_id), {"type": "presence", **event})
+        await manager.broadcast_to_users(await online_audience(user_id), {"type": "presence", **event})
     except Exception as exc:  # noqa: BLE001 — статус не должен ронять соединение
         logger.warning("presence broadcast for %s failed: %s", user_id, exc)
 
@@ -274,7 +284,7 @@ async def set_manual(user_id: str, kind: str | None, until: datetime | None) -> 
             ).scalar_one_or_none()
         event["last_seen"] = last_seen.isoformat() if last_seen else None
     try:
-        await manager.broadcast_to_users([*await audience(user_id), user_id], event)
+        await manager.broadcast_to_users([*await online_audience(user_id), user_id], event)
     except Exception as exc:  # noqa: BLE001
         logger.warning("manual status broadcast for %s failed: %s", user_id, exc)
     return manual
@@ -289,7 +299,7 @@ async def set_custom(user_id: str, value: dict | None) -> dict | None:
     await _remember(user_id, "custom", value or None)
     event = {"type": "presence", **_status_event(user_id, last_seen, custom=_custom_out(value))}
     try:
-        await manager.broadcast_to_users([*await audience(user_id), user_id], event)
+        await manager.broadcast_to_users([*await online_audience(user_id), user_id], event)
     except Exception as exc:  # noqa: BLE001
         logger.warning("custom status broadcast for %s failed: %s", user_id, exc)
     return _custom_out(value)
@@ -311,14 +321,16 @@ async def do_not_disturb(user_id: str) -> bool:
     return bool(manual and manual["kind"] == "dnd")
 
 
-async def on_connect(user_id: str, websocket: WebSocket, active: bool = True) -> None:
+async def on_connect(user_id: str, websocket: WebSocket, active: bool = True, manual=_UNSET, custom=_UNSET) -> None:
+    """manual/custom — ручной и свой статус, если их уже прочитали из базы (при входе по сокету)."""
     websocket._quazar_active = active
     await manager.register(websocket, user_id)
-    try:
-        manual, custom = await _load_manual(user_id)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("manual status for %s failed: %s", user_id, exc)
-        manual = custom = _UNSET
+    if manual is _UNSET or custom is _UNSET:
+        try:
+            manual, custom = await _load_manual(user_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("manual status for %s failed: %s", user_id, exc)
+            manual = custom = _UNSET
     pending = _going_offline.pop(user_id, None)
     if pending:
         pending.cancel()  # вернулся вовремя — для остальных он и не уходил
@@ -382,7 +394,7 @@ async def _announce_game(user_id: str) -> None:
     _game_sent_at[user_id] = time.monotonic()
     event = {"type": "presence", **_status_event(user_id, None)}
     try:
-        await manager.broadcast_to_users([*await audience(user_id), user_id], event)
+        await manager.broadcast_to_users([*await online_audience(user_id), user_id], event)
     except Exception as exc:  # noqa: BLE001
         logger.warning("game broadcast for %s failed: %s", user_id, exc)
 

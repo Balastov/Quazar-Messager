@@ -72,11 +72,47 @@ def webhook_path(value: str, portal: str) -> str:
     return path.rstrip("/") + "/"
 
 
+# Задачи, поставленные в очередь по общим настройкам сервера (.env), а не по настройкам Звезды.
+# Ревизии настроек Звезды начинаются с 1, поэтому 0 их не пересекает.
+SERVER_REVISION = 0
+
+
+@dataclass(frozen=True)
+class ServerConfig:
+    portal: str
+    webhook: str
+    project_id: int
+    responsible_id: int
+
+
+def server_config() -> ServerConfig | None:
+    """Общие правила для всех рабочих Звёзд: BITRIX24_TASKS_* в .env. None — если не настроено или с ошибкой."""
+    url = settings.BITRIX24_TASKS_WEBHOOK.strip()
+    if not url or settings.BITRIX24_TASKS_PROJECT_ID <= 0 or settings.BITRIX24_TASKS_RESPONSIBLE_ID <= 0:
+        return None
+    try:
+        parts = _parse_https(url, "")
+        portal = portal_origin(f"https://{parts.hostname}")
+        webhook = webhook_path(url, portal)
+    except HTTPException:
+        log.error("BITRIX24_TASKS_WEBHOOK is not an incoming webhook URL of a Bitrix24 portal")
+        return None
+    return ServerConfig(portal, webhook, settings.BITRIX24_TASKS_PROJECT_ID, settings.BITRIX24_TASKS_RESPONSIBLE_ID)
+
+
+def tags() -> tuple[str, ...]:
+    return tuple(dict.fromkeys(tag.strip()[:255] for tag in settings.BITRIX24_TASKS_TAGS.split(",") if tag.strip()))
+
+
 async def enqueue(db: AsyncSession, task: StarTask) -> None:
+    """Поставить задачу из поручения в очередь Б24. Настройки Звезды важнее общих настроек сервера."""
     integration = await db.get(StarBitrixTasks, task.star_id)
     if integration and integration.enabled:
         task.bitrix_status = "queued"
         task.bitrix_revision = integration.revision
+    elif server_config() and await db.scalar(select(Star.kind).where(Star.id == task.star_id)) == "work":
+        task.bitrix_status = "queued"
+        task.bitrix_revision = SERVER_REVISION
 
 
 @dataclass(frozen=True)
@@ -88,6 +124,7 @@ class Delivery:
     title: str
     task_id: str
     deadline: str | None
+    tags: tuple[str, ...] = ()
 
 
 class DeliveryError(Exception):
@@ -101,6 +138,8 @@ async def send(delivery: Delivery, transport: httpx.AsyncBaseTransport | None = 
     }
     if delivery.deadline:
         fields["DEADLINE"] = delivery.deadline
+    if delivery.tags:
+        fields["TAGS"] = list(delivery.tags)
     try:
         portal = portal_origin(delivery.portal)
         async with asyncio.timeout(15):
@@ -143,13 +182,19 @@ async def _claim(db: AsyncSession) -> tuple[str, str, Delivery | None] | None:
                            .order_by(StarTask.created_at, StarTask.id).limit(1).with_for_update(skip_locked=True))
     if task is None:
         return None
-    integration = await db.get(StarBitrixTasks, task.star_id)
     task_id, star_id = task.id, task.star_id
-    if not integration or not integration.enabled or task.bitrix_revision != integration.revision:
+    if task.bitrix_revision == SERVER_REVISION:
+        integration = server_config()
+        webhook = integration.webhook if integration else None
+    else:
+        integration = await db.get(StarBitrixTasks, task.star_id)
+        if integration and (not integration.enabled or task.bitrix_revision != integration.revision):
+            integration = None
+        webhook = secret_box.open_sealed(integration.webhook) if integration else None
+    if integration is None:
         task.bitrix_status = None
         await db.commit()
         return task_id, star_id, None
-    webhook = secret_box.open_sealed(integration.webhook)
     if not webhook:
         task.bitrix_status = "failed"
         task.bitrix_error = "Сохраните входящий вебхук Б24 заново."
@@ -161,7 +206,7 @@ async def _claim(db: AsyncSession) -> tuple[str, str, Delivery | None] | None:
         tz = ZoneInfo((work_schedule or work_hours.DEFAULT_SCHEDULE)["tz"])
         deadline = datetime.combine(task.due_on, time(23, 59, 59), tz).isoformat()
     delivery = Delivery(integration.portal, webhook, integration.project_id, integration.responsible_id,
-                        task.title, task_id, deadline)
+                        task.title, task_id, deadline, tags())
     task.bitrix_status = "sending"
     task.bitrix_started_at = datetime.now(timezone.utc)
     await db.commit()

@@ -124,6 +124,8 @@ async def yandex(opus: Path, seconds: int, tmp: Path) -> dict:
         "content": base64.b64encode(opus.read_bytes()).decode(),
         "recognitionModel": {
             "model": "general",
+            # Разметка говорящих у Яндекса — только в FULL_DATA и только для моно, не больше двух.
+            "audioProcessingType": "FULL_DATA",
             "audioFormat": {"containerAudio": {"containerAudioType": "OGG_OPUS"}},
             "textNormalization": {"textNormalization": "TEXT_NORMALIZATION_ENABLED",
                                   "profanityFilter": False, "literatureText": True},

@@ -150,9 +150,10 @@
     inset 1px 0 0 rgba(255, 255, 255, 0.05),
     inset 0 0 28px rgba(190, 160, 255, 0.07);
 
+  /* Фон размыт заранее (bg-*-soft.jpg из bg-*.jpg) и приглушён — не спорит с сообщениями. */
   --qz-wallpaper:
-    linear-gradient(180deg, rgba(7, 6, 15, 0.12), rgba(7, 6, 15, 0.38)),
-    url("/bg-desktop.jpg") center / cover no-repeat,
+    linear-gradient(180deg, rgba(7, 6, 15, 0.3), rgba(7, 6, 15, 0.55)),
+    url("/bg-desktop-soft.jpg") center / cover no-repeat,
     #07060f;
   /* Дымка поверх своего фона (личного, чата, Звезды) — utils/wallpaper.ts. */
   --qz-wallpaper-shade: linear-gradient(180deg, rgba(7, 6, 15, 0.18), rgba(7, 6, 15, 0.45));
@@ -164,8 +165,8 @@
 @media (max-width: 767px) {
   :root {
     --qz-wallpaper:
-      linear-gradient(180deg, rgba(7, 6, 15, 0.12), rgba(7, 6, 15, 0.38)),
-      url("/bg-mobile.jpg") center top / cover no-repeat,
+      linear-gradient(180deg, rgba(7, 6, 15, 0.3), rgba(7, 6, 15, 0.55)),
+      url("/bg-mobile-soft.jpg") center top / cover no-repeat,
       #07060f;
   }
 }

@@ -7,7 +7,17 @@
  * Новая тема: сюда, в themes.css и в ветку в backend/app/schemas/user.py.
  */
 
-export type ThemeId = "quazar" | "dark_matter" | "pulsar";
+export type ThemeId =
+  | "quazar"
+  | "dark_matter"
+  | "nebula"
+  | "mars"
+  | "black_hole"
+  | "pulsar"
+  | "venus"
+  | "ice_comet"
+  | "solar_wind"
+  | "aurora";
 export type ThemeBranch = "light" | "dark";
 /** light/dark — всегда эта ветка; system — как оформление системы на устройстве. */
 export type ThemeMode = ThemeBranch | "system";
@@ -53,6 +63,48 @@ export const THEMES: ThemeInfo[] = [
     chrome: "#101218",
   },
   {
+    id: "nebula",
+    branch: "dark",
+    name: "Туманность",
+    hint: "Глубокий синий с бирюзой",
+    preview: {
+      background: "radial-gradient(circle at 80% 10%, #5a2a55 0%, #0b2533 50%, #040d13 100%)",
+      incoming: "rgba(16, 40, 54, 0.9)",
+      outgoing: "linear-gradient(135deg, #1e8fc4 0%, #1aa7b8 55%, #23b59c 100%)",
+      text: "#e6f4f7",
+      ownText: "#fff",
+    },
+    chrome: "#06141c",
+  },
+  {
+    id: "mars",
+    branch: "dark",
+    name: "Марс",
+    hint: "Графит и медь",
+    preview: {
+      background: "radial-gradient(circle at 85% 10%, #4a2a1a 0%, #1b1817 55%, #100e0e 100%)",
+      incoming: "rgba(40, 36, 34, 0.92)",
+      outgoing: "linear-gradient(135deg, #d47440 0%, #b4582a 55%, #91431d 100%)",
+      text: "#ece4df",
+      ownText: "#fff",
+    },
+    chrome: "#141212",
+  },
+  {
+    id: "black_hole",
+    branch: "dark",
+    name: "Чёрная дыра (OLED)",
+    hint: "Чистый чёрный — бережёт батарею",
+    preview: {
+      background: "#000",
+      incoming: "#141416",
+      outgoing: "#242230",
+      text: "#e8e8ec",
+      ownText: "#fff",
+    },
+    chrome: "#000000",
+  },
+  {
     id: "pulsar",
     branch: "light",
     name: "Пульсар",
@@ -65,6 +117,62 @@ export const THEMES: ThemeInfo[] = [
       ownText: "#1f1834",
     },
     chrome: "#f4f2fa",
+  },
+  {
+    id: "venus",
+    branch: "light",
+    name: "Венера",
+    hint: "Тёплая персиковая с кораллом",
+    preview: {
+      background: "radial-gradient(circle at 20% 10%, #ffc9ad 0%, #fff4ec 55%, #fbece2 100%)",
+      incoming: "#ffffff",
+      outgoing: "linear-gradient(135deg, #ffe9dc 0%, #ffd6c2 100%)",
+      text: "#2d1a13",
+      ownText: "#1f100a",
+    },
+    chrome: "#fdf4ee",
+  },
+  {
+    id: "ice_comet",
+    branch: "light",
+    name: "Ледяная комета",
+    hint: "Холодная бело-голубая",
+    preview: {
+      background: "radial-gradient(circle at 20% 10%, #cfe3fd 0%, #f6f9fc 55%, #ebf1f7 100%)",
+      incoming: "#ffffff",
+      outgoing: "linear-gradient(135deg, #e6f1fd 0%, #d4e6fa 100%)",
+      text: "#122033",
+      ownText: "#0a1524",
+    },
+    chrome: "#f2f6fa",
+  },
+  {
+    id: "solar_wind",
+    branch: "light",
+    name: "Солнечный ветер",
+    hint: "Кремовая с золотым — мягкая для глаз",
+    preview: {
+      background: "radial-gradient(circle at 20% 10%, #f3dcae 0%, #fbf7ef 55%, #f3ece0 100%)",
+      incoming: "#ffffff",
+      outgoing: "linear-gradient(135deg, #f8eedb 0%, #f0e0bf 100%)",
+      text: "#2a2216",
+      ownText: "#1c160c",
+    },
+    chrome: "#f8f4ec",
+  },
+  {
+    id: "aurora",
+    branch: "light",
+    name: "Аврора",
+    hint: "Мятная с бирюзой, как полярное сияние",
+    preview: {
+      background: "radial-gradient(circle at 20% 10%, #b9f0db 0%, #f3fbf8 55%, #e6f5f0 100%)",
+      incoming: "#ffffff",
+      outgoing: "linear-gradient(135deg, #ddf7ef 0%, #c6efe4 100%)",
+      text: "#10261f",
+      ownText: "#081813",
+    },
+    chrome: "#eff9f6",
   },
 ];
 
@@ -183,11 +291,14 @@ export function cachedTheme(): ThemeId {
   }
 }
 
-/** Включить тему: data-theme на <html>, цвет панели браузера, запомнить на устройстве. */
+/** Включить тему: data-theme (и data-qz-branch у светлых) на <html>, цвет панели браузера, запомнить на устройстве. */
 export function applyTheme(id: ThemeId, doc: Document = document): void {
   const root = doc.documentElement;
   if (id === DEFAULT_THEME) root.removeAttribute("data-theme");
   else root.setAttribute("data-theme", id);
+  // Общие для светлых тем правила (themes.css): тёмный звонок/просмотр, светлые календари.
+  if (themeInfo(id).branch === "light") root.setAttribute("data-qz-branch", "light");
+  else root.removeAttribute("data-qz-branch");
   for (const meta of doc.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
     meta.content = themeInfo(id).chrome;
   }

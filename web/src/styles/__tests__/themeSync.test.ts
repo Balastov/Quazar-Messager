@@ -31,6 +31,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("тема на экране", () => {
   it("follows the system, keeps the last theme of a branch and saves a random one once", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0); // случайная светлая — первая, «Пульсар»
     useAuthStore.setState({
       token: "t",
       user: { id: "me", username: "bob", theme: "dark_matter", theme_mode: "system", theme_light: null, theme_dark: "dark_matter" } as never,

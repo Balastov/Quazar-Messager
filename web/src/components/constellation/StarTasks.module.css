@@ -135,7 +135,7 @@
 }
 
 .bitrixStatus[data-state="sent"] .bitrixDot {
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
 }
 
 .bitrixStatus[data-state="failed"] .bitrixDot {

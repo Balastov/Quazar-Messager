@@ -130,6 +130,9 @@
 
   --qz-online: #10b981;
   --qz-online-rgb: 16, 185, 129;
+  /* Заливка зелёным мягче, как лаванда; зелёный текст остаётся насыщенным ради контраста. */
+  --qz-online-fill: #6fd8ad;
+  --qz-online-fill-rgb: 111, 216, 173;
   --qz-logo-ring: var(--qz-violet-text);
   --qz-logo-jet: #059669;
   --qz-danger: #dc2626;

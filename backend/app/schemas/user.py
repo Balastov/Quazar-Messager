@@ -61,10 +61,10 @@ class UserLogin(BaseModel):
         return normalize_phone(v)
 
 
-# Темы оформления по веткам. Тёмные: «Квазар» (базовая), «Тёмная материя» (спокойная).
-# Светлые: «Пульсар». Новую тему добавить в свою ветку и в web/src/styles/themes.ts.
-DarkTheme = Literal["quazar", "dark_matter"]
-LightTheme = Literal["pulsar"]
+# Темы оформления по веткам. Тёмные: «Квазар» (базовая), «Тёмная материя», «Туманность», «Марс»,
+# «Чёрная дыра (OLED)». Светлые: «Пульсар», «Венера», «Ледяная комета», «Солнечный ветер», «Аврора». Новую тему добавить в свою ветку и в web/src/styles/themes.ts.
+DarkTheme = Literal["quazar", "dark_matter", "nebula", "mars", "black_hole"]
+LightTheme = Literal["pulsar", "venus", "ice_comet", "solar_wind", "aurora"]
 Theme = Literal[DarkTheme, LightTheme]
 # light/dark — всегда эта ветка; system — как оформление системы на устройстве.
 ThemeMode = Literal["light", "dark", "system"]

@@ -214,7 +214,7 @@ export default function AppearanceSection() {
         <div className={s.wallpaperRow}>
           <div
             className={s.wallpaperPreview}
-            style={{ backgroundImage: `url(${JSON.stringify(personalWallpaper ?? "/bg-desktop.jpg")})` }}
+            style={{ backgroundImage: `url(${JSON.stringify(personalWallpaper ?? "/bg-desktop-soft.jpg")})` }}
             aria-hidden
           />
           <div className={s.meta}>

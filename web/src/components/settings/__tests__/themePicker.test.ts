@@ -47,9 +47,9 @@ describe("Настройки → Оформление → Тема", () => {
     const modes = [...host.querySelectorAll('[aria-label="Оформление"] [role="radio"]')].map((r) => r.textContent);
     expect(modes).toEqual(["Светлая", "Тёмная", "Как в системе"]);
     expect(radio("Оформление", "Тёмная").getAttribute("aria-checked")).toBe("true");
-    const names = (g: string) => [...host.querySelectorAll(`[aria-label="${g}"] [role="radio"]`)].map((r) => r.textContent?.match(/Квазар|Тёмная материя|Пульсар/)?.[0]);
-    expect(names("Светлые темы")).toEqual(["Пульсар"]);
-    expect(names("Тёмные темы")).toEqual(["Квазар", "Тёмная материя"]);
+    const names = (g: string) => [...host.querySelectorAll(`[aria-label="${g}"] [role="radio"]`)].map((r) => r.querySelector('[class*="themeName"]')?.textContent);
+    expect(names("Светлые темы")).toEqual(["Пульсар", "Венера", "Ледяная комета", "Солнечный ветер", "Аврора"]);
+    expect(names("Тёмные темы")).toEqual(["Квазар", "Тёмная материя", "Туманность", "Марс", "Чёрная дыра (OLED)"]);
     expect(radio("Тёмные темы", "Квазар").getAttribute("aria-checked")).toBe("true");
     expect(radio("Светлые темы", "Пульсар").getAttribute("aria-checked")).toBe("false"); // в светлой ещё не выбирали
   });

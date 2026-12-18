@@ -1,5 +1,7 @@
 """Профиль другого человека: GET /users/{id} — те же поля, что в поиске."""
 
+import unittest
+
 from app.api import users as api
 from app.models.user import User
 from app.schemas.user import UserOut
@@ -120,3 +122,20 @@ class TestThemeBranches(StarsTestBase):
         for bad in ({"theme_light": "quazar"}, {"theme_dark": "pulsar"}, {"theme_mode": "auto"}):
             with self.assertRaises(ValidationError):
                 UpdateProfile(**bad)
+
+
+class TestThemeLists(unittest.TestCase):
+    """Без базы: в каждой ветке по пять тем, чужая ветка не принимается."""
+
+    def test_five_themes_per_branch(self):
+        from pydantic import ValidationError
+
+        from app.schemas.user import DARK_THEMES, LIGHT_THEMES, UpdateProfile
+
+        self.assertEqual(LIGHT_THEMES, {"pulsar", "venus", "ice_comet", "solar_wind", "aurora"})
+        self.assertEqual(DARK_THEMES, {"quazar", "dark_matter", "nebula", "mars", "black_hole"})
+        self.assertEqual(UpdateProfile(theme_light="aurora", theme_dark="black_hole").theme_dark, "black_hole")
+        with self.assertRaises(ValidationError):
+            UpdateProfile(theme_light="nebula")
+        # Колонки theme* — String(16).
+        self.assertTrue(all(len(t) <= 16 for t in LIGHT_THEMES | DARK_THEMES))

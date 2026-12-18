@@ -116,7 +116,7 @@
   color-scheme: dark;
 }
 
-:global(:root[data-theme="pulsar"]) .date {
+:global(:root[data-qz-branch="light"]) .date {
   color-scheme: light;
 }
 .bitrixStatus {

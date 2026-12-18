@@ -79,10 +79,10 @@ STORAGE_REASONS = {
     "lost": "Браузер стёр сохранённый вход, другие данные сайта остались",
     "empty": "Данных сайта в браузере нет: новое устройство или браузер стёр всё",
 }
-# ИИ-агенты (app/core/agents.py): подключение по коду из промпта и отключение.
+# AI-агенты (app/core/agents.py): подключение по коду из промпта и отключение.
 AGENT_REASONS = {
-    "connected": "Подключён ИИ-агент по коду из промпта",
-    "revoked": "ИИ-агент отключён",
+    "connected": "Подключён AI-агент по коду из промпта",
+    "revoked": "AI-агент отключён",
 }
 LABELS = {"login": LOGIN_METHODS, "rejected": REJECT_REASONS, "logout": LOGOUT_REASONS,
           "revoked": REVOKE_REASONS, "login_failed": LOGIN_FAILED_REASONS, "storage": STORAGE_REASONS,

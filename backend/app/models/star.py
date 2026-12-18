@@ -206,7 +206,7 @@ class StarMessage(Base):
         ForeignKey("star_webhooks.id", ondelete="SET NULL", use_alter=True), nullable=True
     )
     bot_name: Mapped[str | None] = mapped_column(String(48), nullable=True)
-    # Написал ИИ-агент от имени отправителя (app/core/agents.py): как он назвался.
+    # Написал AI-агент от имени отправителя (app/core/agents.py): как он назвался.
     agent_name: Mapped[str | None] = mapped_column(String(48), nullable=True)
     bot_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
     # Сообщение бота Звезды (Bot API): кто его написал — править и удалять может только он.

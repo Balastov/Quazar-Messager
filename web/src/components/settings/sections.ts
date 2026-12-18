@@ -18,7 +18,7 @@ export const SETTINGS_SECTIONS: SectionInfo[] = [
   { id: "calls", title: "Звонки", subtitle: "Шумоподавление, микрофон, динамики и горячие клавиши", Icon: Phone },
   { id: "privacy", title: "Конфиденциальность", subtitle: "Номер телефона, превью ссылок, контакты", Icon: EyeOff },
   { id: "security", title: "Безопасность", subtitle: "Вход по Face ID, устройства", Icon: ShieldCheck },
-  { id: "agents", title: "ИИ-агенты", subtitle: "Claude, ChatGPT: брони, задачи, итоги встреч", Icon: Bot },
+  { id: "agents", title: "AI-агенты", subtitle: "Claude, ChatGPT: брони, задачи, итоги встреч", Icon: Bot },
   { id: "learning", title: "Обучение", subtitle: "Подсказки: где что находится и как работает", Icon: GraduationCap },
   { id: "about", title: "О приложении", subtitle: "Версия, приложения, обратная связь", Icon: Info },
 ];

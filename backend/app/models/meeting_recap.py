@@ -38,7 +38,7 @@ class RoomMeetingRecap(RecapContent, Base):
 
 
 class RecapDraft(Base):
-    """Черновик итогов от ИИ по расшифровке записи. Не публикуется сам — человек проверяет и сохраняет."""
+    """Черновик итогов от AI по расшифровке записи. Не публикуется сам — человек проверяет и сохраняет."""
     __tablename__ = "recap_drafts"
 
     recording_id: Mapped[str] = mapped_column(ForeignKey("room_recordings.id", ondelete="CASCADE"), primary_key=True)

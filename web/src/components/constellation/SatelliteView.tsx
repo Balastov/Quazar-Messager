@@ -1081,7 +1081,7 @@ export function SatelliteMessage({
           {msg.kind !== "bot" && msg.sender?.is_premium && <PremiumBadge size={13} />}
           {msg.kind === "bot" && <span className={w.botBadge}>{msg.bot_kind === "workflow" ? "сценарий" : "бот"}</span>}
           {msg.agent_name && (
-            <span className={w.botBadge} title="Написал ИИ-агент от имени участника">через ИИ-агента «{msg.agent_name}»</span>
+            <span className={w.botBadge} title="Написал AI-агент от имени участника">через AI-агента «{msg.agent_name}»</span>
           )}
           {external && (
             <span className={w.botBadge} title="Участник другой Звезды общего Спутника">

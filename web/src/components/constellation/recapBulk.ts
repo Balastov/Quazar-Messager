@@ -42,7 +42,7 @@ export const DUE_PRESETS: DuePreset[] = [
   { label: "без срока", value: () => null },
 ];
 
-/** Пустые сроки (новое поручение, черновик ИИ без срока) получают срок по умолчанию. */
+/** Пустые сроки (новое поручение, черновик AI без срока) получают срок по умолчанию. */
 export function withDefaultDue(actions: RecapAction[], now = new Date()): RecapAction[] {
   const due = defaultDue(now);
   return actions.map((action) => action.due_on || action.task_id ? action : { ...action, due_on: due });

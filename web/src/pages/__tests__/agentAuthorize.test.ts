@@ -6,7 +6,7 @@ const challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 const base = `response_type=code&client_id=c1&redirect_uri=${encodeURIComponent("https://chatgpt.com/cb")}` +
   `&code_challenge=${challenge}&code_challenge_method=S256`;
 
-describe("страница «Разрешить» для ИИ-коннектора", () => {
+describe("страница «Разрешить» для AI-коннектора", () => {
   it("берёт из адреса приложение, адрес возврата, state и PKCE", () => {
     expect(readConnectorRequest(`?${base}&state=xyz&scope=rooms`)).toEqual({
       client_id: "c1", redirect_uri: "https://chatgpt.com/cb", state: "xyz", code_challenge: challenge,

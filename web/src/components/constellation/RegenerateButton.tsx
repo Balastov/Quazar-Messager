@@ -10,7 +10,7 @@ export const REGENERATE_CHOICES: { mode: RegenerateMode; label: string }[] = [
   { mode: "concise", label: "Меньше деталей" },
 ];
 
-/** Кнопка под ответом ИИ: открывает меню «Перегенерировать / Больше деталей / Меньше деталей». */
+/** Кнопка под ответом AI: открывает меню «Перегенерировать / Больше деталей / Меньше деталей». */
 export default function RegenerateButton({ className, disabled, onPick }: {
   className: string;
   disabled?: boolean;

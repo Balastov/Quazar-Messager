@@ -45,7 +45,7 @@ it("fills empty recap with the ready draft once and says it must be checked", as
 it("waits while the draft is being prepared, then applies it", async () => {
   vi.mocked(meetingRecapsApi.aiDraft).mockResolvedValueOnce({ ...idle, status: "running", source: "mixed" });
   await render();
-  expect(host.textContent).toContain("ИИ готовит черновик итогов по общей расшифровке");
+  expect(host.textContent).toContain("AI готовит черновик итогов по общей расшифровке");
   expect(onApply).not.toHaveBeenCalled();
   vi.mocked(meetingRecapsApi.aiDraft).mockResolvedValue({ ...idle, status: "ready", source: "mixed", draft });
   await act(async () => vi.advanceTimersByTimeAsync(3000));
@@ -58,10 +58,10 @@ it("never replaces saved recap silently: offers a button with a confirmation", a
   vi.stubGlobal("confirm", confirm);
   await render({ autoApply: false, replaceWarning: "Текущие тема, решения и поручения будут заменены." });
   expect(onApply).not.toHaveBeenCalled();
-  await click("Подставить черновик ИИ");
+  await click("Подставить черновик AI");
   expect(confirm).toHaveBeenCalledWith(expect.stringContaining("будут заменены"));
   expect(onApply).not.toHaveBeenCalled();
-  await click("Подставить черновик ИИ");
+  await click("Подставить черновик AI");
   expect(onApply).toHaveBeenCalledWith(draft);
 });
 
@@ -69,26 +69,26 @@ it("asks for consent before sending the transcript to Cloudflare", async () => {
   vi.mocked(meetingRecapsApi.aiDraft).mockResolvedValue({ ...idle });
   vi.mocked(meetingRecapsApi.requestAiDraft).mockResolvedValue({ ...idle, status: "queued", source: "mixed" });
   await render();
-  await click("Черновик от ИИ");
+  await click("Черновик от AI");
   expect(host.textContent).toContain("Cloudflare");
   expect(host.textContent).toContain("ничего не публикует");
   await click("Отмена");
   expect(meetingRecapsApi.requestAiDraft).not.toHaveBeenCalled();
-  await click("Черновик от ИИ");
+  await click("Черновик от AI");
   vi.mocked(meetingRecapsApi.aiDraft).mockResolvedValue({ ...idle, status: "queued", source: "mixed" });
   await click("Отправить и подготовить");
   expect(meetingRecapsApi.requestAiDraft).toHaveBeenCalledWith("star", "rec");
-  expect(host.textContent).toContain("ИИ готовит черновик");
+  expect(host.textContent).toContain("AI готовит черновик");
 });
 
 it("keeps the previous draft after a failed retry and never auto-applies a failed one", async () => {
   vi.mocked(meetingRecapsApi.aiDraft).mockResolvedValue({ ...idle, status: "failed", source: "mixed", draft,
-    error: "ИИ не смог подготовить черновик. Попробуйте позже" });
+    error: "AI не смог подготовить черновик. Попробуйте позже" });
   await render();
   expect(onApply).not.toHaveBeenCalled();
-  expect(host.textContent).toContain("ИИ не смог подготовить черновик");
-  expect(host.textContent).toContain("Остался прежний черновик от ИИ.");
-  await click("Подставить черновик ИИ");
+  expect(host.textContent).toContain("AI не смог подготовить черновик");
+  expect(host.textContent).toContain("Остался прежний черновик от AI.");
+  await click("Подставить черновик AI");
   expect(onApply).toHaveBeenCalledWith(draft);
   expect(host.textContent).toContain("Подготовить черновик заново");
 });

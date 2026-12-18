@@ -55,7 +55,7 @@ async def enabled(db: AsyncSession) -> bool:
 
 def transcription_unavailable_reason() -> str | None:
     if not transcription.configured():
-        return "Распознавание речи не настроено (Чёрная дыра → Настройки сервера → ИИ)."
+        return "Распознавание речи не настроено (Чёрная дыра → Настройки сервера → AI)."
     script = Path(settings.RECORDING_TRACKS_TOOLS) / "prepare.py"
     if not script.is_file() or not shutil.which("ffmpeg") or any(find_spec(module) is None for module in ("numpy", "onnxruntime")):
         return "На сервере не установлены инструменты подготовки звука."
@@ -439,7 +439,7 @@ async def _process(factory: async_sessionmaker, recording_id: str) -> None:
         job.error = error
         await db.commit()
         if not error:
-            # Расшифровка по участникам точнее общей — по ней ИИ готовит черновик итогов.
+            # Расшифровка по участникам точнее общей — по ней AI готовит черновик итогов.
             from app.core import recap_drafts
             await recap_drafts.enqueue(db, recording_id, job.requested_by, "speakers")
 

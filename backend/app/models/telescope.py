@@ -52,7 +52,7 @@ class TelescopeSignInLock(Base):
 
 
 class TelescopeWaitPhrase(Base):
-    """Справочник фраз, которые Телескоп показывает, пока ИИ готовит ответ («Чёрная дыра»)."""
+    """Справочник фраз, которые Телескоп показывает, пока AI готовит ответ («Чёрная дыра»)."""
 
     __tablename__ = "telescope_wait_phrases"
 

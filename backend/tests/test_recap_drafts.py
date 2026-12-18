@@ -1,4 +1,4 @@
-"""Черновик итогов встречи от ИИ: разбор ответа модели, очередь, права и лимиты."""
+"""Черновик итогов встречи от AI: разбор ответа модели, очередь, права и лимиты."""
 import json
 import unittest
 from datetime import date, datetime, timezone
@@ -207,7 +207,7 @@ class RecapDraftsTest(StarsTestBase):
             return httpx.Response(500, text="secret upstream details")
         await drafts.process(self.Session, self.rec_id, transport=httpx.MockTransport(fail))
         view = await self.call(recaps.get_ai_draft, *self.args, user="alice")
-        self.assertEqual(view.error, "ИИ не смог подготовить черновик. Попробуйте позже")
+        self.assertEqual(view.error, "AI не смог подготовить черновик. Попробуйте позже")
         with self.assertRaises(HTTPException):
             with mock.patch.object(settings, "CLOUDFLARE_RECAP_MODEL", "@cf/evil/model"):
                 await drafts.ask_model("s", "u")

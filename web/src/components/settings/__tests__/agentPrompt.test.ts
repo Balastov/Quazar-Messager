@@ -3,7 +3,7 @@ import type { AuditEntry } from "../../../api/stars";
 import { auditText } from "../../constellation/audit";
 import { agentPrompt, timeLeft } from "../agentPrompt";
 
-describe("подключение ИИ-агента", () => {
+describe("подключение AI-агента", () => {
   it("промпт: адрес API, код, обмен на ключ с явным разрешением и «запомни»", () => {
     const text = agentPrompt("https://quazar-msg.ru/", "QZA-ABCD-EFGH-JKMN-PQRS");
     expect(text).toContain("POST https://quazar-msg.ru/api/agent/v1/exchange");
@@ -31,8 +31,8 @@ describe("подключение ИИ-агента", () => {
       target_id: null, details, created_at: "2026-12-02T12:00:00Z",
     });
     expect(auditText(entry("agent_action", { what: "booking", title: "Планёрка", agent: "Claude" })))
-      .toBe("Алексей забронировал(а) комнату «Планёрка» — через ИИ-агента «Claude»");
-    expect(auditText(entry("transfer", { agent: "Claude" }))).toMatch(/через ИИ-агента «Claude»$/);
+      .toBe("Алексей забронировал(а) комнату «Планёрка» — через AI-агента «Claude»");
+    expect(auditText(entry("transfer", { agent: "Claude" }))).toMatch(/через AI-агента «Claude»$/);
     expect(auditText(entry("transfer", {}))).not.toMatch(/агент/);
   });
 });

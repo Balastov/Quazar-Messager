@@ -804,7 +804,7 @@ async def test_news(version: str, body: NewsEditBody, me: Super, db: Db):
     await db.commit()
 
 
-# Справочник фраз ожидания Телескопа: пока ИИ готовит ответ, они сменяют друг друга в случайном порядке.
+# Справочник фраз ожидания Телескопа: пока AI готовит ответ, они сменяют друг друга в случайном порядке.
 
 class WaitPhraseIn(BaseModel):
     text: str = Field(max_length=300)

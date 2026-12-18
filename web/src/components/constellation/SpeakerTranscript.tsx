@@ -70,7 +70,7 @@ export default function SpeakerTranscript({ starId, recordingId }: { starId: str
     {value?.can_start && (status === "idle" || status === "failed") && (consent ? <>
       <p className={r.hint}>
         Квазар отправит в Cloudflare фрагменты речи из записанных микрофонов.
-        На обработку расходуется общий лимит расшифровки. По готовому тексту ИИ (тоже в Cloudflare)
+        На обработку расходуется общий лимит расшифровки. По готовому тексту AI (тоже в Cloudflare)
         подготовит черновик итогов встречи — его увидят только те, кто может править итоги.
       </p>
       <div className={r.actions}>

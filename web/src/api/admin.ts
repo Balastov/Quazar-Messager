@@ -33,7 +33,7 @@ export interface AiChoice {
   ready: boolean;
   options: AiModelOption[];
 }
-/** ИИ для расшифровки и итогов встреч (app/core/ai_providers.py). Ключ наружу — только «…a1b2». */
+/** AI для расшифровки и итогов встреч (app/core/ai_providers.py). Ключ наружу — только «…a1b2». */
 export interface AiSettings {
   /** server — настроено в панели; env — пока из переменных окружения сервера. */
   source: "server" | "env";
@@ -222,7 +222,7 @@ export interface AdminSession {
   notes: { at: string | null; text: string }[];
 }
 
-/** Фраза ожидания Телескопа: показывается, пока ИИ готовит ответ. */
+/** Фраза ожидания Телескопа: показывается, пока AI готовит ответ. */
 export type TelescopeWaitPhrase = { id: number; text: string };
 
 export const adminApi = {

@@ -22,6 +22,7 @@ from app.api import star_play as play
 from app.api import stars as api
 from app.core import voice
 from app.core.config import settings
+from app.models.board_sound import BoardSound
 from app.models.inbox import InboxNotification
 from app.models.star import StarChannel
 from app.schemas.star import CreateChannel, SendStarMessage, SetStarReaction, UpdateChannel
@@ -346,6 +347,9 @@ class StarGamingTest(StarsTestBase):
         self.assertFalse(os.path.exists(path))
 
     async def test_soundboard_plays_for_planet_listeners_only(self):
+        async with self.Session() as db:  # общий звук панели (в базе его кладёт миграция 0010)
+            db.add(BoardSound(id="tada", name="Тадам", emoji="🎉", description="Победа", url="/sounds/board/tada.wav"))
+            await db.commit()
         voice._add(self.star.id, self.planet.id, self.uid("alice"))
         voice._add(self.star.id, self.planet.id, self.uid("bob"))
         body = play.PlaySoundBody(sound="builtin:tada")
@@ -359,6 +363,20 @@ class StarGamingTest(StarsTestBase):
         await self.expect_error(429, play.play_sound, self.star.id, self.planet.id, body, user="alice")
         await self.expect_error(
             404, play.play_sound, self.star.id, self.planet.id, play.PlaySoundBody(sound="builtin:nope"), user="bob"
+        )
+
+        # Звук заменили в «Чёрной дыре» — играет новый файл с новой подписью.
+        async with self.Session() as db:
+            sound = await db.get(BoardSound, "tada")
+            sound.name, sound.url = "Ура", "/media/stars/board/x.ogg"
+            await db.commit()
+        listed = await self.call(play.list_board_sounds, self.star.id, user="bob")
+        self.assertEqual([(b.id, b.name, b.emoji, b.description) for b in listed], [("tada", "Ура", "🎉", "Победа")])
+        self.events.clear()
+        await self.call(play.play_sound, self.star.id, self.planet.id, play.PlaySoundBody(sound="builtin:tada"), user="bob")
+        self.assertEqual(
+            (self.events_of("star_sound")[0][1]["url"], self.events_of("star_sound")[0][1]["name"]),
+            ("/media/stars/board/x.ogg", "Ура"),
         )
 
         await self.call(

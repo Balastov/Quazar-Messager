@@ -64,3 +64,18 @@ def delete(url: str) -> None:
 def delete_star(star_id: str) -> None:
     if _SAFE_ID.match(star_id):
         shutil.rmtree(stars_media_dir() / star_id, ignore_errors=True)
+
+
+# Общие звуки панели созвона («Чёрная дыра»): MEDIA_ROOT/stars/board/<id>.<ext>. Папка «board» не совпадёт
+# с папкой Звезды — у тех имя из uuid.
+BOARD_URL_PREFIX = f"{URL_PREFIX}board/"
+BOARD_MAX_BYTES = 1024 * 1024
+
+
+def save_board_sound(file_id: str, data: bytes, ext: str) -> str:
+    if not _SAFE_ID.match(file_id):
+        raise ValueError("bad id")
+    directory = stars_media_dir() / "board"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"{file_id}{ext}").write_bytes(data)
+    return f"{BOARD_URL_PREFIX}{file_id}{ext}"

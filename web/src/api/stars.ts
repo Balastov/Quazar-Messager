@@ -312,6 +312,16 @@ export interface StarAsset {
   mime: string;
 }
 
+/** Общий звук панели созвона (ведётся в «Чёрной дыре»): кнопка шлёт «builtin:<id>». */
+export interface BoardSound {
+  id: string;
+  name: string;
+  emoji: string;
+  /** Подсказка при наведении: что это за звук. */
+  description: string;
+  url: string;
+}
+
 export interface AuditEntry {
   id: string;
   actor: StarUser | null;
@@ -1404,6 +1414,7 @@ export const starsApi = {
   temporaryPlanet: (starId: string, name?: string) =>
     http.post<StarChannel>(`${base(starId)}/planets/temporary`, { name: name ?? null }).then((r) => r.data),
   assets: (starId: string) => http.get<StarAsset[]>(`${base(starId)}/assets`).then((r) => r.data),
+  boardSounds: (starId: string) => http.get<BoardSound[]>(`${base(starId)}/board-sounds`).then((r) => r.data),
   uploadAsset: (starId: string, kind: AssetKind, name: string, file: File, emoji?: string) => {
     const form = new FormData();
     form.append("kind", kind);

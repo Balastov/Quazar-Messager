@@ -8,18 +8,19 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field, SecretStr, StrictBool
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import ai_providers, auth_log, news, premium, presence, recording_tracks, room_visits, session_history, support, voice
-from app.core import secret_box, stargazer_providers
+from app.core import secret_box, star_assets, stargazer_providers
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_superuser
 from app.models.auth_event import AuthEvent
+from app.models.board_sound import BoardSound
 from app.models.chat import Chat
 from app.models.message import Message
 from app.models.moderation import UserReport
@@ -853,3 +854,126 @@ async def delete_wait_phrase(phrase_id: int, me: Super, db: Db):
         raise HTTPException(404, "Фраза не найдена")
     await db.delete(row)
     await db.commit()
+
+
+# Звуки панели созвона (барабаны, гонг…): общие для всех Звёзд. У каждого — значок, подпись, описание и файл.
+
+# У этих звуков есть стандартный файл сайта (web/public/sounds/board/<id>.wav) — к нему можно вернуться.
+STANDARD_BOARD_FILES = frozenset({"tada", "rimshot", "gong", "fail"})
+MAX_BOARD_SOUNDS = 24
+
+
+class BoardSoundAdminOut(BaseModel):
+    id: str
+    name: str
+    emoji: str
+    description: str
+    url: str
+    # Файл заменён в «Чёрной дыре», а у звука есть стандартный — можно вернуть.
+    can_reset: bool
+
+
+class BoardSoundIn(BaseModel):
+    name: str = Field(max_length=32)
+    emoji: str = Field(max_length=16)
+    description: str = Field("", max_length=200)
+
+
+def _board_out(row: BoardSound) -> BoardSoundAdminOut:
+    return BoardSoundAdminOut(
+        id=row.id, name=row.name, emoji=row.emoji, description=row.description, url=row.url,
+        can_reset=row.id in STANDARD_BOARD_FILES and row.url != f"/sounds/board/{row.id}.wav",
+    )
+
+
+def _board_fields(body: BoardSoundIn) -> dict[str, str]:
+    name = " ".join(body.name.split())
+    emoji = body.emoji.strip()
+    if not name:
+        raise HTTPException(422, "Нужна подпись")
+    if not emoji:
+        raise HTTPException(422, "Нужен значок")
+    return {"name": name, "emoji": emoji, "description": " ".join(body.description.split())}
+
+
+async def _board_file(file: UploadFile) -> str:
+    data = await file.read(star_assets.BOARD_MAX_BYTES + 1)
+    if len(data) > star_assets.BOARD_MAX_BYTES:
+        raise HTTPException(413, f"Файл больше {star_assets.BOARD_MAX_BYTES // 1024} КБ")
+    detected = star_assets.detect_audio(data)
+    if not detected:
+        raise HTTPException(422, "Подойдёт звук OGG, MP3, WAV, WebM или M4A")
+    return star_assets.save_board_sound(str(uuid.uuid4()), data, detected[1])
+
+
+async def _board_row(db: AsyncSession, sound_id: str) -> BoardSound:
+    row = await db.get(BoardSound, sound_id)
+    if row is None:
+        raise HTTPException(404, "Звук не найден")
+    return row
+
+
+@router.get("/board-sounds", response_model=list[BoardSoundAdminOut])
+async def list_board_sounds(me: Super, db: Db):
+    rows = await db.scalars(select(BoardSound).order_by(BoardSound.position, BoardSound.name))
+    return [_board_out(row) for row in rows]
+
+
+@router.post("/board-sounds", response_model=BoardSoundAdminOut, status_code=status.HTTP_201_CREATED)
+async def add_board_sound(
+    me: Super,
+    db: Db,
+    name: Annotated[str, Form(max_length=32)],
+    emoji: Annotated[str, Form(max_length=16)],
+    file: Annotated[UploadFile, File()],
+    description: Annotated[str, Form(max_length=200)] = "",
+):
+    fields = _board_fields(BoardSoundIn(name=name, emoji=emoji, description=description))
+    if (await db.scalar(select(func.count()).select_from(BoardSound))) >= MAX_BOARD_SOUNDS:
+        raise HTTPException(409, f"Не больше {MAX_BOARD_SOUNDS} звуков")
+    last = await db.scalar(select(func.max(BoardSound.position)))
+    row = BoardSound(**fields, url=await _board_file(file), position=(last or 0) + 1)
+    db.add(row)
+    await db.commit()
+    return _board_out(row)
+
+
+@router.put("/board-sounds/{sound_id}", response_model=BoardSoundAdminOut)
+async def edit_board_sound(sound_id: str, body: BoardSoundIn, me: Super, db: Db):
+    row = await _board_row(db, sound_id)
+    for key, value in _board_fields(body).items():
+        setattr(row, key, value)
+    await db.commit()
+    return _board_out(row)
+
+
+@router.put("/board-sounds/{sound_id}/file", response_model=BoardSoundAdminOut)
+async def replace_board_file(sound_id: str, file: Annotated[UploadFile, File()], me: Super, db: Db):
+    row = await _board_row(db, sound_id)
+    old = row.url
+    row.url = await _board_file(file)
+    await db.commit()
+    star_assets.delete(old)
+    return _board_out(row)
+
+
+@router.delete("/board-sounds/{sound_id}/file", response_model=BoardSoundAdminOut)
+async def reset_board_file(sound_id: str, me: Super, db: Db):
+    """Вернуть стандартный файл (есть только у прежних четырёх звуков)."""
+    row = await _board_row(db, sound_id)
+    if row.id not in STANDARD_BOARD_FILES:
+        raise HTTPException(409, "У этого звука нет стандартного файла")
+    old = row.url
+    row.url = f"/sounds/board/{row.id}.wav"
+    await db.commit()
+    star_assets.delete(old)
+    return _board_out(row)
+
+
+@router.delete("/board-sounds/{sound_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_board_sound(sound_id: str, me: Super, db: Db):
+    row = await _board_row(db, sound_id)
+    url = row.url
+    await db.delete(row)
+    await db.commit()
+    star_assets.delete(url)

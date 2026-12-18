@@ -31,7 +31,12 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: 100%;
+  /* Прокрутка обрезает всё за краем списка, в том числе свечение при наведении (styles/glow.css).
+     Даём ему 8px запаса внутри списка и забираем их обратно отрицательным отступом. */
+  width: calc(100% + 16px);
+  margin: -8px;
+  padding: 8px;
+  box-sizing: border-box;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -54,6 +59,12 @@
   font-weight: 500;
   cursor: pointer;
   transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+
+/* Подсветка при наведении — контур, как у строк чатов (styles/glow.css): у пункта почти прозрачный
+   фон, свечению по форме не за что «зацепиться». */
+.item {
+  composes: qz-contour from global;
 }
 
 .item:hover {

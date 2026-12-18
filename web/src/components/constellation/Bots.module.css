@@ -37,6 +37,8 @@
 
 .primary:hover:not(:disabled) {
   filter: brightness(1.1);
+  /* ореол при наведении (styles/glow.css) задаёт свой filter — яркость передаём ему */
+  --qz-hover-filter: brightness(1.1);
   background: var(--qz-outgoing);
 }
 

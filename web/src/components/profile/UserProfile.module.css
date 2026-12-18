@@ -157,6 +157,8 @@
 .actionPrimary:hover:not(:disabled) {
   background: var(--qz-outgoing);
   filter: brightness(1.08);
+  /* ореол при наведении (styles/glow.css) задаёт свой filter — яркость передаём ему */
+  --qz-hover-filter: brightness(1.08);
 }
 
 /* «Позвать в Комнату …»: я в комнате этой Звезды, а он — нет. */

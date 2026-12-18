@@ -1,6 +1,6 @@
 /**
  * Шумоподавление: вариант (без обработки / RNNoise / GTCRN) и порог микрофона с ползунком.
- * В окне «Микрофон и динамик» (звонок, Комната) и в настройках звонков. Всё применяется сразу,
+ * В окне «Микрофон и динамик» (звонок, Комната) — свёрнутым разделом «Шумоподавление», и в настройках звонков. Всё применяется сразу,
  * в том числе к идущему разговору; во время разговора рядом с ползунком — уровень вашего микрофона.
  */
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
@@ -18,6 +18,7 @@ import {
   type GateMeter,
   type NoiseEngine,
 } from "../calls/noiseSuppression";
+import CollapsibleSection from "./CollapsibleSection";
 import settings from "./SettingsView.module.css";
 import s from "./NoiseControls.module.css";
 
@@ -86,14 +87,21 @@ function useLiveGateMeter(): GateMeter | null {
   return meter;
 }
 
-export default function NoiseControls({ enabled, toggle, live = false, divided = false }: {
+/** Итог свёрнутого раздела: «RNNoise · порог −45 дБ». */
+export function noiseSummary(mode: NoiseMode, gateDb: number | null): string {
+  if (mode === "off") return "выключено";
+  const title = MODES.find((m) => m.id === mode)?.title ?? mode;
+  return `${title} · ${gateDb === null ? "без порога" : `порог ${formatDb(gateDb)}`}`;
+}
+
+export default function NoiseControls({ enabled, toggle, live = false, collapsible = false }: {
   /** Шумоподавление включено (стор звонка или Планеты). */
   enabled: boolean;
   toggle: () => void | Promise<void>;
   /** Идёт разговор: показывать уровень своего микрофона у порога. */
   live?: boolean;
-  /** Отделить чертой от блока выше (окно «Микрофон и динамик»). */
-  divided?: boolean;
+  /** Свёрнутым разделом «Шумоподавление» (окно «Микрофон и динамик»). */
+  collapsible?: boolean;
 }) {
   const engine = useNoiseEngine();
   const { gateDb, level } = useMicGate();
@@ -109,10 +117,10 @@ export default function NoiseControls({ enabled, toggle, live = false, divided =
     if (!enabled) void toggle();
   };
 
-  return (
-    <div className={divided ? `${s.root} ${s.divided}` : s.root}>
+  const content = (
+    <div className={s.root}>
       <div className={s.group} role="radiogroup" aria-label="Шумоподавление">
-        <span className={settings.toggleLabel}>Шумоподавление</span>
+        {!collapsible && <span className={settings.toggleLabel}>Шумоподавление</span>}
         {MODES.map((item) => {
           const checked = item.id === mode;
           return (
@@ -122,7 +130,7 @@ export default function NoiseControls({ enabled, toggle, live = false, divided =
               <span className={s.text}>
                 <span className={s.name}>
                   {item.title}
-                  {item.id === "gtcrn" && <span className={s.badge}>по умолчанию</span>}
+                  {item.id === "rnnoise" && <span className={s.badge}>по умолчанию</span>}
                 </span>
                 <span className={s.hint}>
                   {item.hint}
@@ -142,6 +150,12 @@ export default function NoiseControls({ enabled, toggle, live = false, divided =
 
       <GateControls enabled={enabled} gateDb={gateDb} level={level} live={live} />
     </div>
+  );
+  if (!collapsible) return content;
+  return (
+    <CollapsibleSection id="call-noise" title="Шумоподавление" summary={noiseSummary(mode, enabled ? gateDb : null)}>
+      {content}
+    </CollapsibleSection>
   );
 }
 

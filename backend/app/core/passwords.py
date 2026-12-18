@@ -20,11 +20,7 @@ def assign_password(user, password: str) -> None:
 
 
 async def close_sessions(user_id: str) -> None:
-    for ws in list(manager.user_connections.get(user_id, [])):
-        try:
-            await ws.close(code=4001)
-        except Exception:
-            pass
+    await manager.close_user(user_id, 4001)
 
 
 async def complete_recoveries(db, user, admin=None, *, phone_verified=False):

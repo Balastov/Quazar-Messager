@@ -1,8 +1,9 @@
 """Кто сейчас на какой Планете.
 
 Источник правды — LiveKit: его вебхуки (participant_joined / participant_left / room_finished)
-обновляют реестр в памяти, а при старте бэкенда реестр восстанавливается запросом к LiveKit.
-Бэкенд работает одним процессом, поэтому реестра в памяти достаточно.
+обновляют реестр, а при старте бэкенда реестр сверяется с LiveKit.
+Реестр общий для копий backend (app/core/cluster.py): читается из памяти без await, а меняется
+только через _planets.edit() — под блокировкой Планеты, с рассылкой правки другим копиям.
 
 Показ экрана: на игровой Планете его ведёт не больше одного человека, в Комнате рабочей Звезды —
 до двух одновременно. Токен разрешает публиковать только микрофон; право на экран бэкенд выдаёт
@@ -21,12 +22,12 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 
 from sqlalchemy import select
 
-from app.core import doors, floors, livekit, room_visits
+from app.core import cluster, doors, floors, livekit, room_visits
 from app.core import stars as roles
 from app.core.database import AsyncSessionLocal
 from app.models.star import Star, StarChannel, StarMember
@@ -154,9 +155,39 @@ class Planet:
     active_since: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
-# channel_id -> Planet
-_planets: dict[str, Planet] = {}
-# Реестр восстановлен из LiveKit после запуска: до этого сверять с ним историю посещений нельзя.
+_DATES = ("joined_at", "recording_since", "recording_paused_at")
+
+
+def _dump_planet(planet: Planet) -> dict:
+    return {
+        "star_id": planet.star_id,
+        "listen_only": planet.listen_only,
+        "host_id": planet.host_id,
+        "active_since": planet.active_since.isoformat(),
+        "participants": {
+            uid: {k: (v.isoformat() if k in _DATES and v else v) for k, v in asdict(p).items()}
+            for uid, p in planet.participants.items()
+        },
+    }
+
+
+def _load_planet(data: dict) -> Planet:
+    people = {}
+    for uid, raw in (data.get("participants") or {}).items():
+        raw = {k: (datetime.fromisoformat(v) if k in _DATES and v else v) for k, v in raw.items()}
+        people[uid] = VoiceParticipant(**raw)
+    return Planet(
+        star_id=data["star_id"],
+        listen_only=bool(data.get("listen_only")),
+        participants=people,
+        host_id=data.get("host_id"),
+        active_since=datetime.fromisoformat(data["active_since"]),
+    )
+
+
+# channel_id -> Planet (общее для копий backend)
+_planets: cluster.Replicated[Planet] = cluster.Replicated("planets", dump=_dump_planet, load=_load_planet)
+# Реестр сверен с LiveKit после запуска: до этого сверять с ним историю посещений нельзя.
 restored = False
 
 
@@ -321,14 +352,14 @@ def _metadata(raw) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _add(
-    star_id: str, channel_id: str, user_id: str, listen_only: bool = False, name: str | None = None, metadata=None
-) -> None:
-    planet = _planets.setdefault(channel_id, Planet(star_id=star_id, listen_only=listen_only))
+def _add_to(
+    planet: Planet | None, star_id: str, user_id: str, listen_only: bool = False, name: str | None = None, metadata=None
+) -> Planet:
+    planet = planet or Planet(star_id=star_id, listen_only=listen_only)
     participant = planet.participants.setdefault(user_id, VoiceParticipant(user_id=user_id))
     if is_guest(user_id):
         participant.guest_name = (name or "Гость")[:60]
-        return
+        return planet
     meta = _metadata(metadata)
     participant.name = (name or "")[:80] or None
     avatar = meta.get("avatar_url")
@@ -337,27 +368,68 @@ def _add(
     # Главным может быть только участник Звезды — не гость и не посетитель по ссылке.
     if not participant.visitor and planet.host_id not in planet.participants:
         planet.host_id = user_id
+    return planet
+
+
+def _remove_from(planet: Planet, user_id: str) -> bool:
+    if user_id not in planet.participants:
+        return False
+    del planet.participants[user_id]
+    if planet.participants and planet.host_id == user_id:
+        members = sorted(
+            (p for p in planet.participants.values() if not is_guest(p.user_id) and not p.visitor),
+            key=lambda p: p.joined_at,
+        )
+        planet.host_id = members[0].user_id if members else None
+    return True
+
+
+def _add(
+    star_id: str, channel_id: str, user_id: str, listen_only: bool = False, name: str | None = None, metadata=None
+) -> None:
+    """Только в памяти этой копии (тесты); бэкенд меняет реестр через _join."""
+    _planets.local[channel_id] = _add_to(_planets.get(channel_id), star_id, user_id, listen_only, name, metadata)
 
 
 def _remove(channel_id: str, user_id: str) -> bool:
+    """Только в памяти этой копии (тесты); бэкенд меняет реестр через _leave."""
     planet = _planets.get(channel_id)
-    if not planet or user_id not in planet.participants:
+    if not planet or not _remove_from(planet, user_id):
         return False
-    del planet.participants[user_id]
     if not planet.participants:
-        _planets.pop(channel_id, None)
-    elif planet.host_id == user_id:
-        members = [p.user_id for p in participants(channel_id) if not is_guest(p.user_id) and not p.visitor]
-        planet.host_id = members[0] if members else None
+        _planets.local.pop(channel_id, None)
+    return True
+
+
+async def _join(
+    star_id: str, channel_id: str, user_id: str, listen_only: bool = False, name: str | None = None, metadata=None
+) -> bool:
+    """Вошёл в комнату. True — комната была пустой (с него началась активность)."""
+    async with _planets.edit(channel_id) as box:
+        started = box.value is None or not box.value.participants
+        box.value = _add_to(box.value, star_id, user_id, listen_only, name, metadata)
+    return started
+
+
+async def _leave(channel_id: str, user_id: str) -> bool:
+    async with _planets.edit(channel_id) as box:
+        planet = box.value
+        if not planet or not _remove_from(planet, user_id):
+            box.keep()
+            return False
+        if not planet.participants:
+            box.value = None
     return True
 
 
 async def set_host(star_id: str, channel_id: str, user_id: str) -> bool:
     """Передать звание главного другому присутствующему (не гостю)."""
-    planet = _planets.get(channel_id)
-    if not planet or user_id not in planet.participants or is_guest(user_id) or planet.participants[user_id].visitor:
-        return False
-    planet.host_id = user_id
+    async with _planets.edit(channel_id) as box:
+        planet = box.value
+        if not planet or user_id not in planet.participants or is_guest(user_id) or planet.participants[user_id].visitor:
+            box.keep()
+            return False
+        planet.host_id = user_id
     await broadcast(star_id, channel_id)
     return True
 
@@ -376,7 +448,7 @@ async def _after_leave(star_id: str, channel_id: str, user_id: str | None) -> No
 async def _publish_departure(star_id: str, channel_id: str, user_id: str) -> None:
     participant = _participant(channel_id, user_id)
     recording = bool(participant and participant.recording)
-    if not _remove(channel_id, user_id):
+    if not await _leave(channel_id, user_id):
         return
     if recording:
         # У остальных индикатор исчезнет только после остановки захвата.
@@ -402,14 +474,22 @@ def is_screen_sharer(channel_id: str, user_id: str | None) -> bool:
 
 async def set_recording(star_id: str, channel_id: str, user_id: str, on: bool) -> bool:
     """«Идёт запись» у этого человека в комнате. False — его нет внутри или ничего не поменялось."""
-    participant = _participant(channel_id, user_id)
-    if not participant or participant.recording == on:
-        if not participant and not on:
+    missing = False
+    async with _planets.edit(channel_id) as box:
+        participant = box.value.participants.get(user_id) if box.value else None
+        if not participant or participant.recording == on:
+            box.keep()
+            missing = not participant
+            changed = False
+        else:
+            participant.recording = on
+            participant.recording_since = datetime.now(timezone.utc) if on else None
+            participant.recording_paused_at, participant.recording_paused_ms = None, 0
+            changed = True
+    if not changed:
+        if missing and not on:
             await _remember_start(channel_id)  # включивший уже вышел — снять отметку у гостей
         return False
-    participant.recording = on
-    participant.recording_since = datetime.now(timezone.utc) if on else None
-    participant.recording_paused_at, participant.recording_paused_ms = None, 0
     await broadcast(star_id, channel_id)
     await _remember_start(channel_id)
     return True
@@ -419,15 +499,18 @@ async def set_recording_pause(star_id: str, channel_id: str, user_id: str, since
                               paused_at: datetime | None, paused_ms: int) -> None:
     """Запись этого человека на паузе (paused_at) или снова пишется: все в комнате видят «Запись на паузе»,
     а время записи не идёт. since — начало записи (после перезапуска бэкенда — из базы)."""
-    participant = _participant(channel_id, user_id)
-    if not participant or not participant.recording:
-        return
-    before = (participant.recording_since, participant.recording_paused_at, participant.recording_paused_ms)
-    if since is not None:
-        participant.recording_since = since
-    participant.recording_paused_at, participant.recording_paused_ms = paused_at, paused_ms
-    if (participant.recording_since, paused_at, paused_ms) == before:
-        return
+    async with _planets.edit(channel_id) as box:
+        participant = box.value.participants.get(user_id) if box.value else None
+        if not participant or not participant.recording:
+            box.keep()
+            return
+        before = (participant.recording_since, participant.recording_paused_at, participant.recording_paused_ms)
+        if since is not None:
+            participant.recording_since = since
+        participant.recording_paused_at, participant.recording_paused_ms = paused_at, paused_ms
+        if (participant.recording_since, paused_at, paused_ms) == before:
+            box.keep()
+            return
     await broadcast(star_id, channel_id)
     await _remember_start(channel_id)
 
@@ -448,16 +531,20 @@ async def _apply_permissions(channel_id: str, participant: VoiceParticipant) -> 
 
 async def set_listen_only(star_id: str, channel_id: str, listen_only: bool) -> None:
     """Режим Планеты поменяли — права на микрофон у всех, кто внутри, меняются сразу."""
-    planet = _planets.get(channel_id)
-    if not planet:
-        return
-    planet.listen_only = listen_only
-    had_cameras = bool(cameras(channel_id))
-    for participant in list(planet.participants.values()):
+    async with _planets.edit(channel_id) as box:
+        planet = box.value
+        if not planet:
+            box.keep()
+            return
+        planet.listen_only = listen_only
+        had_cameras = any(p.camera for p in planet.participants.values())
         if listen_only:
-            # Камеры гаснут вместе с микрофонами; место освобождаем.
-            participant.camera = False
-            participant.camera_track_sid = None
+            for participant in planet.participants.values():
+                # Камеры гаснут вместе с микрофонами; место освобождаем.
+                participant.camera = False
+                participant.camera_track_sid = None
+        people = list(planet.participants.values())
+    for participant in people:
         try:
             await _apply_permissions(channel_id, participant)
         except livekit.LiveKitError as exc:
@@ -468,147 +555,159 @@ async def set_listen_only(star_id: str, channel_id: str, listen_only: bool) -> N
 
 async def set_server_muted(star_id: str, channel_id: str, user_id: str, muted: bool) -> bool:
     """Модератор выключил или вернул микрофон. Показ экрана это не трогает."""
-    participant = _participant(channel_id, user_id)
-    if not participant:
-        return False
-    previous = participant.server_muted
-    participant.server_muted = muted
-    try:
-        await _apply_permissions(channel_id, participant)
-    except livekit.LiveKitError:
-        participant.server_muted = previous
-        raise
+    async with _planets.edit(channel_id) as box:
+        participant = box.value.participants.get(user_id) if box.value else None
+        if not participant:
+            box.keep()
+            return False
+        previous = participant.server_muted
+        participant.server_muted = muted
+        try:
+            await _apply_permissions(channel_id, participant)
+        except livekit.LiveKitError:
+            participant.server_muted = previous
+            raise
     await broadcast(star_id, channel_id)
     return True
 
 
 async def start_screen(star_id: str, channel_id: str, user_id: str, limit: int = 1) -> bool:
     """Занять слот показа экрана. False — участника нет на Планете; ScreenBusy — слоты заняты."""
-    participant = _participant(channel_id, user_id)
-    if not participant:
-        return False
-    if participant.screen_sharing:
-        return True
-    current = screen_sharers(channel_id)
-    if len(current) >= limit:
-        raise ScreenBusy([p.user_id for p in current])
-    # Слот занимаем до первого await: два одновременных запроса не пройдут оба.
-    participant.screen_sharing = True
-    participant.screen_track_sid = None
-    try:
-        await _apply_permissions(channel_id, participant)
-    except livekit.LiveKitError:
-        participant.screen_sharing = False
-        raise
+    async with _planets.edit(channel_id) as box:
+        participant = box.value.participants.get(user_id) if box.value else None
+        if not participant:
+            box.keep()
+            return False
+        if participant.screen_sharing:
+            box.keep()
+            return True
+        current = screen_sharers(channel_id)
+        if len(current) >= limit:
+            raise ScreenBusy([p.user_id for p in current])
+        # Слот занят под блокировкой Планеты: два одновременных запроса не пройдут оба.
+        participant.screen_sharing = True
+        participant.screen_track_sid = None
+        try:
+            await _apply_permissions(channel_id, participant)
+        except livekit.LiveKitError:
+            participant.screen_sharing = False
+            raise
     await broadcast(star_id, channel_id)
     return True
 
 
 async def stop_screen(star_id: str, channel_id: str, user_id: str) -> bool:
     """Закончить показ: отзываем право — LiveKit сам снимает трек экрана у всех."""
-    participant = _participant(channel_id, user_id)
-    if not participant or not participant.screen_sharing:
-        return False
-    participant.screen_sharing = False
-    participant.screen_track_sid = None
-    try:
-        await _apply_permissions(channel_id, participant)
-    except livekit.LiveKitError as exc:
-        # Клиенты всё равно показывают только того, у кого есть слот; ушедший трек
-        # освободится вместе с участником.
-        logger.warning("revoke screen of %s on %s failed: %s", user_id, channel_id, exc)
+    async with _planets.edit(channel_id) as box:
+        participant = box.value.participants.get(user_id) if box.value else None
+        if not participant or not participant.screen_sharing:
+            box.keep()
+            return False
+        participant.screen_sharing = False
+        participant.screen_track_sid = None
+        try:
+            await _apply_permissions(channel_id, participant)
+        except livekit.LiveKitError as exc:
+            # Клиенты всё равно показывают только того, у кого есть слот; ушедший трек
+            # освободится вместе с участником.
+            logger.warning("revoke screen of %s on %s failed: %s", user_id, channel_id, exc)
     await broadcast(star_id, channel_id)
     return True
 
 
 async def start_camera(star_id: str, channel_id: str, user_id: str) -> bool:
     """Занять место камеры. False — человека нет в комнате; CameraBusy — мест нет."""
-    planet = _planets.get(channel_id)
-    participant = planet.participants.get(user_id) if planet else None
-    if not participant:
-        return False
-    if participant.camera_blocked or planet.listen_only:
-        raise CameraBlocked()
-    if participant.camera:
-        return True
-    if len(cameras(channel_id)) >= MAX_CAMERAS:
-        raise CameraBusy()
-    # Место занимаем до первого await: два одновременных запроса не пройдут оба.
-    participant.camera = True
-    participant.camera_track_sid = None
-    try:
-        await _apply_permissions(channel_id, participant)
-    except livekit.LiveKitError:
-        participant.camera = False
-        raise
+    async with _planets.edit(channel_id) as box:
+        planet = box.value
+        participant = planet.participants.get(user_id) if planet else None
+        if not participant:
+            box.keep()
+            return False
+        if participant.camera_blocked or planet.listen_only:
+            raise CameraBlocked()
+        if participant.camera:
+            box.keep()
+            return True
+        if len(cameras(channel_id)) >= MAX_CAMERAS:
+            raise CameraBusy()
+        # Место занято под блокировкой Планеты: два одновременных запроса не пройдут оба.
+        participant.camera = True
+        participant.camera_track_sid = None
+        try:
+            await _apply_permissions(channel_id, participant)
+        except livekit.LiveKitError:
+            participant.camera = False
+            raise
     await broadcast(star_id, channel_id)
     return True
 
 
 async def stop_camera(star_id: str, channel_id: str, user_id: str) -> bool:
     """Выключить камеру: отзываем право — LiveKit сам снимает трек у всех."""
-    participant = _participant(channel_id, user_id)
-    if not participant or not participant.camera:
-        return False
-    participant.camera = False
-    participant.camera_track_sid = None
-    try:
-        await _apply_permissions(channel_id, participant)
-    except livekit.LiveKitError as exc:
-        logger.warning("revoke camera of %s on %s failed: %s", user_id, channel_id, exc)
+    async with _planets.edit(channel_id) as box:
+        participant = box.value.participants.get(user_id) if box.value else None
+        if not participant or not participant.camera:
+            box.keep()
+            return False
+        participant.camera = False
+        participant.camera_track_sid = None
+        try:
+            await _apply_permissions(channel_id, participant)
+        except livekit.LiveKitError as exc:
+            logger.warning("revoke camera of %s on %s failed: %s", user_id, channel_id, exc)
     await broadcast(star_id, channel_id)
     return True
 
 
 async def set_camera_blocked(star_id: str, channel_id: str, user_id: str, blocked: bool) -> bool:
     """Модератор выключил камеру и не даёт включить её снова — или разрешил."""
-    participant = _participant(channel_id, user_id)
-    if not participant:
-        return False
-    previous = (participant.camera_blocked, participant.camera, participant.camera_track_sid)
-    participant.camera_blocked = blocked
-    if blocked:
-        participant.camera = False
-        participant.camera_track_sid = None
-    try:
-        await _apply_permissions(channel_id, participant)
-    except livekit.LiveKitError:
-        participant.camera_blocked, participant.camera, participant.camera_track_sid = previous
-        raise
+    async with _planets.edit(channel_id) as box:
+        participant = box.value.participants.get(user_id) if box.value else None
+        if not participant:
+            box.keep()
+            return False
+        previous = (participant.camera_blocked, participant.camera, participant.camera_track_sid)
+        participant.camera_blocked = blocked
+        if blocked:
+            participant.camera = False
+            participant.camera_track_sid = None
+        try:
+            await _apply_permissions(channel_id, participant)
+        except livekit.LiveKitError:
+            participant.camera_blocked, participant.camera, participant.camera_track_sid = previous
+            raise
     await broadcast(star_id, channel_id)
     return True
 
 
-async def _on_camera_track(kind: str, channel_id: str, identity: str, track: dict) -> None:
-    planet = _planets.get(channel_id)
-    participant = planet.participants.get(identity) if planet else None
-    if not participant or not participant.camera:
-        return
-    sid = track.get("sid")
-    if kind == "track_published":
-        participant.camera_track_sid = sid
-    elif sid and sid == participant.camera_track_sid:
-        # Камеру сняли с публикации, а клиент не успел сказать бэкенду (закрыли вкладку и т.п.).
-        await stop_camera(planet.star_id, channel_id, identity)
+async def _track_sid(channel_id: str, identity: str, attr: str, flag: str, kind: str, sid) -> bool:
+    """Запомнить sid опубликованного трека; True — трек снят с публикации (нужно освободить место)."""
+    async with _planets.edit(channel_id) as box:
+        participant = box.value.participants.get(identity) if box.value else None
+        if not participant or not getattr(participant, flag):
+            box.keep()
+            return False
+        if kind == "track_published":
+            setattr(participant, attr, sid)
+            return False
+        box.keep()
+        return bool(sid) and sid == getattr(participant, attr)
 
 
 async def _on_track(kind: str, channel_id: str, identity: str, track: dict) -> None:
     source = livekit.track_source(track.get("source"))
-    if source == livekit.SOURCE_CAMERA:
-        await _on_camera_track(kind, channel_id, identity, track)
-        return
-    if source != livekit.SOURCE_SCREEN_SHARE:
-        return
     planet = _planets.get(channel_id)
-    participant = planet.participants.get(identity) if planet else None
-    if not participant or not participant.screen_sharing:
+    if not planet:
         return
     sid = track.get("sid")
-    if kind == "track_published":
-        participant.screen_track_sid = sid
-    elif sid and sid == participant.screen_track_sid:
-        # Нажали «Остановить показ» в браузере, а клиент не успел сказать бэкенду.
-        await stop_screen(planet.star_id, channel_id, identity)
+    if source == livekit.SOURCE_CAMERA:
+        if await _track_sid(channel_id, identity, "camera_track_sid", "camera", kind, sid):
+            # Камеру сняли с публикации, а клиент не успел сказать бэкенду (закрыли вкладку и т.п.).
+            await stop_camera(planet.star_id, channel_id, identity)
+    elif source == livekit.SOURCE_SCREEN_SHARE:
+        if await _track_sid(channel_id, identity, "screen_track_sid", "screen_sharing", kind, sid):
+            # Нажали «Остановить показ» в браузере, а клиент не успел сказать бэкенду.
+            await stop_screen(planet.star_id, channel_id, identity)
 
 
 async def _planet_info(channel_id: str) -> tuple[str, bool] | None:
@@ -631,7 +730,11 @@ async def handle_webhook(event: dict) -> None:
         return
 
     if kind == "room_finished":
-        planet = _planets.pop(channel_id, None)
+        async with _planets.edit(channel_id) as box:
+            planet = box.value
+            if planet is None:
+                box.keep()
+            box.value = None
         # Комната опустела, а чей-то выход так и не пришёл.
         await _visit_closed(channel_id, None, "lost")
         if planet:
@@ -651,14 +754,14 @@ async def handle_webhook(event: dict) -> None:
         if not info:
             return
         star_id, listen_only = info
-        started = planet is None
         participant = event.get("participant") or {}
-        _add(star_id, channel_id, identity, listen_only, participant.get("name"), participant.get("metadata"))
-        doors.consume_pass(identity, channel_id)
-        if listen_only:
+        started = await _join(star_id, channel_id, identity, listen_only, participant.get("name"), participant.get("metadata"))
+        await doors.consume_pass(identity, channel_id)
+        joined = _participant(channel_id, identity)
+        if listen_only and joined:
             # Токен выдали до того, как Планету сделали «Только слушать», — забираем микрофон.
             try:
-                await _apply_permissions(channel_id, _planets[channel_id].participants[identity])
+                await _apply_permissions(channel_id, joined)
             except livekit.LiveKitError as exc:
                 logger.warning("listen-only %s on %s failed: %s", identity, channel_id, exc)
         await _visit_opened(star_id, channel_id, identity)
@@ -739,7 +842,11 @@ async def evict_user(star_id: str, user_id: str) -> None:
 
 async def close_planet(star_id: str, channel_id: str) -> None:
     """Планету удалили — закрываем комнату для всех."""
-    had_people = _planets.pop(channel_id, None) is not None
+    async with _planets.edit(channel_id) as box:
+        had_people = box.value is not None
+        if not had_people:
+            box.keep()
+        box.value = None
     await _visit_closed(channel_id, None, "room_closed")
     if livekit.configured():
         try:
@@ -751,14 +858,16 @@ async def close_planet(star_id: str, channel_id: str) -> None:
 
 
 async def resync() -> None:
-    """После перезапуска бэкенда восстанавливает реестр из LiveKit."""
+    """Сверить реестр с LiveKit: после перезапуска (одной копией) или запуска фоновой копии.
+    Кто есть в LiveKit, а у нас нет, — добавляем; кого в LiveKit нет — убираем. Наши отметки
+    (главный, запись, выключенный модератором микрофон) у оставшихся сохраняются."""
     global restored
     if not livekit.configured():
         restored = True
         return
     try:
-        rooms = await livekit.room_service.list_rooms()
-        for room in rooms:
+        seen: set[str] = set()
+        for room in await livekit.room_service.list_rooms():
             channel_id = channel_from_room(room.get("name"))
             if not channel_id:
                 continue
@@ -766,36 +875,42 @@ async def resync() -> None:
             if not info:
                 continue
             star_id, listen_only = info
-            for p in await livekit.room_service.list_participants(room["name"]):
-                identity = p.get("identity")
-                if not identity or identity.startswith(livekit.TRACK_RECORDER_PREFIX):
-                    continue
-                _add(star_id, channel_id, identity, listen_only, p.get("name"), p.get("metadata"))
-                joined = _from_epoch(livekit.field(p, "joined_at"))
-                if joined:
-                    _planets[channel_id].participants[identity].joined_at = joined
-                screen = next(
-                    (
-                        t
-                        for t in p.get("tracks") or []
-                        if livekit.track_source(t.get("source")) == livekit.SOURCE_SCREEN_SHARE
-                    ),
-                    None,
-                )
-                if screen and len(screen_sharers(channel_id)) < MAX_SCREENS:
-                    restored = _planets[channel_id].participants[identity]
-                    restored.screen_sharing = True
-                    restored.screen_track_sid = screen.get("sid")
-                camera = next(
-                    (t for t in p.get("tracks") or [] if livekit.track_source(t.get("source")) == livekit.SOURCE_CAMERA),
-                    None,
-                )
-                if camera and len(cameras(channel_id)) < MAX_CAMERAS:
-                    restored = _planets[channel_id].participants[identity]
-                    restored.camera = True
-                    restored.camera_track_sid = camera.get("sid")
-            if channel_id in _planets:
-                _planets[channel_id].active_since = _restored_start(room, _planets[channel_id])
+            people = [
+                p for p in await livekit.room_service.list_participants(room["name"])
+                if p.get("identity") and not p["identity"].startswith(livekit.TRACK_RECORDER_PREFIX)
+            ]
+            async with _planets.edit(channel_id) as box:
+                planet = box.value
+                known = set(planet.participants) if planet else set()
+                for gone in known - {p["identity"] for p in people}:
+                    _remove_from(planet, gone)
+                for p in people:
+                    identity = p["identity"]
+                    if identity in known:
+                        continue
+                    planet = _add_to(planet, star_id, identity, listen_only, p.get("name"), p.get("metadata"))
+                    person = planet.participants[identity]
+                    joined = _from_epoch(livekit.field(p, "joined_at"))
+                    if joined:
+                        person.joined_at = joined
+                    tracks = p.get("tracks") or []
+                    screen = next((tr for tr in tracks if livekit.track_source(tr.get("source")) == livekit.SOURCE_SCREEN_SHARE), None)
+                    if screen and sum(x.screen_sharing for x in planet.participants.values()) < MAX_SCREENS:
+                        person.screen_sharing = True
+                        person.screen_track_sid = screen.get("sid")
+                    camera = next((tr for tr in tracks if livekit.track_source(tr.get("source")) == livekit.SOURCE_CAMERA), None)
+                    if camera and sum(x.camera for x in planet.participants.values()) < MAX_CAMERAS:
+                        person.camera = True
+                        person.camera_track_sid = camera.get("sid")
+                if planet is None or not planet.participants:
+                    box.value = None
+                else:
+                    if not known:
+                        planet.active_since = _restored_start(room, planet)
+                    box.value = planet
+                    seen.add(channel_id)
+        for channel_id in [c for c in _planets.keys() if c not in seen]:
+            await _planets.delete(channel_id)  # комнаты уже нет в LiveKit
         logger.info("voice presence restored: %d planets", len(_planets))
         # Кто вышел, пока бэкенд не работал, — визит закрываем; кто вошёл — открываем.
         async with session_factory() as db:
@@ -808,5 +923,5 @@ async def resync() -> None:
 def reset() -> None:
     """Для тестов."""
     global restored
-    _planets.clear()
+    _planets.clear_local()
     restored = False

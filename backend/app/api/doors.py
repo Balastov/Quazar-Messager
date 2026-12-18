@@ -179,7 +179,7 @@ async def _notify(
             if uid in resting:
                 continue
             # «Не беспокоить» — без push (в открытом приложении стук всё равно виден).
-            if not manager.user_connections.get(uid) and not await presence.do_not_disturb(uid):
+            if not await manager.is_connected(uid) and not await presence.do_not_disturb(uid):
                 await send_push_to_user(uid, {"type": "star_door", **push})
 
 
@@ -269,7 +269,7 @@ async def invite_to_planet(star_id: str, channel_id: str, body: InviteBody, curr
     if body.user_id in inside:
         raise HTTPException(status_code=409, detail="Этот участник уже в комнате")
 
-    doors.grant_pass(body.user_id, channel_id, ttl=doors.INVITE_TTL_SEC)
+    await doors.grant_pass(body.user_id, channel_id, ttl=doors.INVITE_TTL_SEC)
     await _notify(
         [body.user_id],
         {
@@ -313,7 +313,7 @@ async def knock_on_planet(star_id: str, channel_id: str, current_user: CurrentUs
     if current_user.id in {p.user_id for p in voice.participants(channel_id)}:
         raise HTTPException(status_code=400, detail=words["inside"])
 
-    knock, created = doors.knock(star_id, channel_id, current_user.id)
+    knock, created = await doors.knock(star_id, channel_id, current_user.id)
     if created:
         audience = await _knock_audience(db, star, channel)
         await _notify(
@@ -356,7 +356,8 @@ async def cancel_knock(star_id: str, knock_id: str, current_user: CurrentUser, d
     knock = doors.get(knock_id)
     if not knock or knock.star_id != star_id or knock.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Стук не найден")
-    doors.remove(knock_id)
+    if not await doors.remove(knock_id):
+        raise HTTPException(status_code=404, detail="Стук не найден")
     await _close_knock(db, star, knock)
 
 
@@ -382,9 +383,11 @@ async def answer_knock(star_id: str, knock_id: str, body: AnswerBody, current_us
     }
     push = {"star_id": star_id, "channel_id": channel.id, "knock_id": knock.id, "door": body.action}
 
+    # Двое ответили одновременно (может быть, в разных копиях backend) — действует первый ответ.
+    if body.action != "wait" and not await doors.remove(knock_id):
+        raise HTTPException(status_code=404, detail="На этот стук уже ответили или он устарел")
     if body.action == "admit":
-        doors.remove(knock_id)
-        doors.grant_pass(knock.user_id, channel.id)
+        await doors.grant_pass(knock.user_id, channel.id)
         await _notify(
             [knock.user_id], answer,
             push={**push, "title": "Вас впустили", "body": f"в «{channel.name}» · {star.name}"},
@@ -392,7 +395,8 @@ async def answer_knock(star_id: str, knock_id: str, body: AnswerBody, current_us
         await _close_knock(db, star, knock)
     elif body.action == "wait":
         lobby = await ensure_lobby(db, star)
-        doors.send_to_waiting(knock_id, lobby.id)
+        if not await doors.send_to_waiting(knock_id, lobby.id):
+            raise HTTPException(status_code=404, detail="На этот стук уже ответили или он устарел")
         await _notify(
             [knock.user_id], {**answer, "lobby_channel_id": lobby.id},
             push={**push, "lobby_channel_id": lobby.id, "title": "Подождите в зале ожидания",
@@ -400,7 +404,6 @@ async def answer_knock(star_id: str, knock_id: str, body: AnswerBody, current_us
         )
         await _notify(await _knock_audience(db, star, channel), await _knock_event(db, knock, star, channel))
     else:
-        doors.remove(knock_id)
         await _notify(
             [knock.user_id], answer,
             push={**push, "title": "Вам отказали", "body": f"в «{channel.name}» · {star.name}"},
@@ -418,7 +421,7 @@ async def on_participant_left(db: AsyncSession, star_id: str, channel_id: str, u
         return
     # Ушёл из зала ожидания — ожидание снимается.
     if user_id:
-        for knock in doors.left_lobby(star_id, channel_id, user_id):
+        for knock in await doors.left_lobby(star_id, channel_id, user_id):
             await _close_knock(db, star, knock)
     await on_room_changed(db, star, channel_id)
 
@@ -441,7 +444,8 @@ async def on_room_changed(db: AsyncSession, star: Star, channel_id: str) -> None
         return
     # Пустая комната «По приглашениям» открыта всем — ждать больше некого.
     for knock in knocks:
-        doors.remove(knock.id)
+        if not await doors.remove(knock.id):
+            continue
         await _notify(
             [knock.user_id],
             {

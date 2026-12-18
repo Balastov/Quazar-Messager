@@ -255,6 +255,9 @@ Internet → system nginx :80/:443
 
 Docker **не** занимает 80/443. Конфиг: `deploy/host-nginx/`.
 
+На `:8002` — балансировщик `api` перед двумя копиями backend; фоновые задачи — в копии `worker`.
+Выкладка перезапускает их по очереди, без простоя: см. [SCALING.md](SCALING.md).
+
 ---
 
 ## Файлы на отдельном диске (HDD)
@@ -416,8 +419,8 @@ bash deploy/scripts/remote-deploy.sh
 ## Полезные команды
 
 ```bash
-# Логи API
-docker compose -f docker-compose.prod.yml --env-file .env.prod logs -f backend
+# Логи API (обе копии) и фоновых задач
+docker compose -f docker-compose.prod.yml --env-file .env.prod logs -f backend backend-2 worker
 
 # Логи nginx
 docker compose -f docker-compose.prod.yml --env-file .env.prod logs -f nginx

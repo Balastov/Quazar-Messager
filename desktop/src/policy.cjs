@@ -47,8 +47,10 @@ function authUrl(value) {
   try {
     const u = new URL(value);
     if (u.username || u.password || u.protocol !== 'https:') return null;
-    if (u.origin === SERVER_ORIGIN && u.pathname === '/api/auth/yandex/start' && u.searchParams.get('client') === 'desktop' && /^[\w-]{43}$/.test(u.searchParams.get('challenge') ?? '')) return u.href;
+    if (u.origin === SERVER_ORIGIN && /^\/api\/auth\/(yandex|bitrix24)\/start$/.test(u.pathname) && u.searchParams.get('client') === 'desktop' && /^[\w-]{43}$/.test(u.searchParams.get('challenge') ?? '')) return u.href;
     if (u.origin === 'https://oauth.yandex.ru' && u.pathname === '/authorize') return u.href;
+    // Привязка и подтверждение через Битрикс24: сразу на портал компании (облачный *.bitrix24.*).
+    if (!u.port && /^[a-z0-9-]+\.bitrix24\.[a-z]{2,6}$/.test(u.hostname) && u.pathname === '/oauth/authorize/') return u.href;
     // Вход ключом доступа: WebAuthn работает только на quazar-msg.ru, поэтому — в системном браузере.
     if (u.origin === SERVER_ORIGIN && u.pathname === '/passkey-desktop' && !u.hash && [...u.searchParams.keys()].sort().join() === 'box,challenge'
       && /^[\w-]{43}$/.test(u.searchParams.get('challenge') ?? '') && /^[\w-]{43}$/.test(u.searchParams.get('box') ?? '')) return u.href;
@@ -66,9 +68,10 @@ function authReturn(value) {
       if ([...params.keys()].join() !== 'code' || !/^[\w-]{16,64}$/.test(code)) return null;
       return '#' + new URLSearchParams({ passkey: code }).toString();
     }
-    if (u.pathname !== '/yandex') return null;
+    if (u.pathname !== '/yandex' && u.pathname !== '/bitrix24') return null;
     if (![...params.keys()].length || [...params].some(([key, val]) => !['code', 'error', 'linked', 'reauth'].includes(key) || val.length > 256)) return null;
-    return '#' + params.toString();
+    // Яндекс — как раньше; Битрикс24 помечаем, чтобы страница открыла /auth/bitrix24.
+    return (u.pathname === '/bitrix24' ? '#bitrix24&' : '#') + params.toString();
   } catch { return null; }
 }
 function isUpdateLaunch(value) {

@@ -1167,7 +1167,7 @@
   border-radius: 999px;
   background:
     linear-gradient(90deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0.35)) 50% 50% / 2px 100% no-repeat,
-    linear-gradient(90deg, var(--qz-accent), var(--qz-online)) 0 / var(--fill, 50%) 100% no-repeat,
+    linear-gradient(90deg, rgba(var(--qz-online-rgb), 0.72), var(--qz-online)) 0 / var(--fill, 50%) 100% no-repeat,
     rgba(255, 255, 255, 0.1);
   /* Тихо — фиолетовая, громко — доходит до зелёного. */
   background:
@@ -1192,7 +1192,7 @@
 .peerVolumeSlider::-moz-range-progress {
   height: 5px;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--qz-accent), var(--qz-online));
+  background: linear-gradient(90deg, rgba(var(--qz-online-rgb), 0.72), var(--qz-online));
 }
 
 /* Капля: белое стекло с зелёным свечением. */

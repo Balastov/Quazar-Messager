@@ -30,6 +30,8 @@ LOGIN_METHODS = {
     "register": "Регистрация",
     "yandex": "Яндекс ID",
     "yandex_register": "Регистрация через Яндекс ID",
+    "bitrix24": "Битрикс24",
+    "bitrix24_register": "Регистрация через Битрикс24",
     "phone_call": "Звонок на телефон",
     "phone_verified": "Подтвердил телефон (новый токен)",
     "login_code": "Код в чате с другого устройства",

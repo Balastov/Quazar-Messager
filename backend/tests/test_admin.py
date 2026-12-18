@@ -244,13 +244,13 @@ class AdminTest(StarsTestBase):
         self.assertEqual((out.first_name, out.last_name), ("Капитан", "Квазар"))
 
     async def test_user_list_reports_presence(self):
-        presence._announced[self.uid("alice")] = presence.AWAY
-        presence._announced[self.uid("bob")] = presence.ONLINE
+        presence._people.local[self.uid("alice")] = {"status": presence.AWAY}
+        presence._people.local[self.uid("bob")] = {"status": presence.ONLINE}
         try:
             listed = {u.username: u.presence for u in await self.sup(admin.list_users, q="", filter="all", offset=0, limit=50)}
         finally:
-            presence._announced.pop(self.uid("alice"), None)
-            presence._announced.pop(self.uid("bob"), None)
+            presence._people.local.pop(self.uid("alice"), None)
+            presence._people.local.pop(self.uid("bob"), None)
         self.assertEqual((listed["alice"], listed["bob"], listed["owner"]), ("away", "online", "offline"))
 
     async def test_reports(self):

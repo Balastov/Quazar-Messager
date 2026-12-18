@@ -1,8 +1,9 @@
 /**
- * Подтверждение через Яндекс ID для аккаунтов без пароля: перед тем как задать пароль или
+ * Подтверждение через привязанный Яндекс ID или Битрикс24 для аккаунтов без пароля: перед тем как задать пароль или
  * сменить ключи шифрования. Код живёт в sessionStorage, пока человек ходит в Яндекс и обратно.
  */
 import { authApi } from "../api/auth";
+import type { OAuthProvider } from "./providers";
 import { openYandex } from "./desktopYandex";
 import { desktopYandexVerifier, forgetDesktopYandex } from "./desktopYandex";
 
@@ -29,7 +30,7 @@ export function clearReauth(): void {
   sessionStorage.removeItem(PURPOSE_KEY);
 }
 
-export async function startReauth(purpose: ReauthPurpose): Promise<void> {
+export async function startReauth(purpose: ReauthPurpose, provider: OAuthProvider = "yandex"): Promise<void> {
   sessionStorage.setItem(PURPOSE_KEY, purpose);
-  await openYandex((await authApi.yandexReauth()).url);
+  await openYandex((await authApi.oauthReauth(provider)).url);
 }

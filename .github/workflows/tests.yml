@@ -3,15 +3,23 @@ name: Tests
 # Тесты бэкенда (на настоящей PostgreSQL 16) и сайта (tsc + vitest).
 # Запускаются на каждый PR и пуш в dev, а деплой (deploy.yml) вызывает их сам
 # и выкатывает прод только после зелёного прогона.
+# Тесты бэкенда пропускаются, если с последнего проверенного коммита менялись только сайт,
+# документы и клиенты (.github/scripts/backend-changed.sh). Тесты сайта идут всегда.
 on:
   pull_request:
   push:
     branches: [dev]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      base:
+        description: С каким коммитом сравнивать (у деплоя — последний выкаченный); «all» — гонять всё
+        type: string
+        default: all
 
 permissions:
   contents: read
+  actions: read   # найти последний зелёный прогон, с которым сравнивать
 
 concurrency:
   # При вызове из деплоя github.workflow — имя деплоя, поэтому группы не пересекаются с PR.
@@ -19,8 +27,30 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Нужны ли тесты бэкенда
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ inputs.base }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BRANCH: ${{ github.ref_name }}
+          WORKFLOW: tests.yml
+        run: bash .github/scripts/backend-changed.sh
+
   backend:
     name: Backend (shard ${{ matrix.shard }}/4)
+    needs: [changes]
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -36,6 +66,11 @@ jobs:
           POSTGRES_DB: quazar_test
         ports: ['5432:5432']
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      # Две копии backend (tests/test_cluster.py) делят состояние через Redis.
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -50,6 +85,7 @@ jobs:
       - name: Run backend tests
         env:
           TEST_DATABASE_URL: postgresql+asyncpg://quazar:quazar-test@127.0.0.1:5432/quazar_test
+          TEST_REDIS_URL: redis://127.0.0.1:6379/0
           VAPID_PUBLIC_KEY: ''
           VAPID_PRIVATE_KEY: ''
           SHARD: ${{ matrix.shard }}

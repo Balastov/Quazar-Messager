@@ -1,4 +1,7 @@
-"""Вход и регистрация через Яндекс ID, привязка к аккаунту, пароль для таких аккаунтов.
+"""Вход и регистрация через Яндекс ID и Битрикс24, привязка к аккаунту, пароль для таких аккаунтов.
+
+Провайдеры устроены одинаково (yandex — app/core/yandex.py, bitrix24 — app/core/bitrix24.py),
+у каждого свои адреса /auth/<провайдер>/…; ниже — на примере Яндекса.
 
 Путь: /auth/yandex/start → Яндекс → /auth/yandex/callback → клиент получает одноразовый код
 в адресе (#code=…) и меняет его на сессию (/auth/yandex/exchange). Новичку вместо сессии
@@ -10,7 +13,8 @@
 
 Телефон новичка обязателен (защита от ботов). Номер из Яндекс ID Яндекс подтвердил кодом при
 привязке — если новичок оставил именно его, повторно звонком не проверяем. Другой номер или
-Яндекс номер не отдал — обычная проверка звонком / кодом в Telegram.
+Яндекс номер не отдал — обычная проверка звонком / кодом в Telegram. Номер из Битрикс24 никто
+кодом не подтверждал (его вписывают руками) — он только подставляется, проверка как обычно.
 """
 
 import re
@@ -26,7 +30,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import telegram_gateway, yandex, zvonok
+from app.core import bitrix24, telegram_gateway, yandex, zvonok
+from app.core.oauth_common import Profile, ProviderError
 from app.core.phone_verification import consume as consume_phone_verification
 from app.core.account_proof import AccountProof, require_account_proof
 from app.core.accounts import TAKEN, email_taken, phone_taken, username_taken
@@ -52,22 +57,25 @@ STATE_TTL = timedelta(minutes=10)
 REGISTER_TTL = timedelta(minutes=30)
 # Подтверждение через Яндекс (аккаунт без пароля задаёт пароль) годится столько.
 REAUTH_TTL = timedelta(minutes=5)
-MOBILE_RETURN = "quazar://auth/yandex"
-DESKTOP_RETURN = "quazar-desktop://auth/yandex"
+MOBILE_RETURN = "quazar://auth/{provider}"
+DESKTOP_RETURN = "quazar-desktop://auth/{provider}"
+Provider = Literal["yandex", "bitrix24"]
+PROVIDERS = {"yandex": yandex, "bitrix24": bitrix24}
+TITLES = {"yandex": "Яндекс", "bitrix24": "Битрикс24"}
 
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _require_enabled() -> None:
-    if not yandex.enabled():
-        raise HTTPException(status_code=404, detail="Вход через Яндекс не настроен")
+def _require_enabled(provider: Provider) -> None:
+    if not PROVIDERS[provider].enabled():
+        raise HTTPException(status_code=404, detail=f"Вход через {TITLES[provider]} не настроен")
 
 
-def _return_url(client: str, **fragment: str) -> str:
-    base = {"mobile": MOBILE_RETURN, "desktop": DESKTOP_RETURN}.get(client, f"{settings.PUBLIC_URL.rstrip('/')}/auth/yandex")
-    return f"{base}#{urlencode(fragment)}"
+def _return_url(client: str, provider: str, **fragment: str) -> str:
+    base = {"mobile": MOBILE_RETURN, "desktop": DESKTOP_RETURN}.get(client, f"{settings.PUBLIC_URL.rstrip('/')}/auth/{{provider}}")
+    return f"{base.format(provider=provider)}#{urlencode(fragment)}"
 
 
 _CHALLENGE = re.compile(r"^[A-Za-z0-9_-]{43}$")
@@ -90,12 +98,12 @@ def _check_client(flow: OAuthFlow, verifier: str | None) -> None:
 
 
 async def _new_flow(
-    db: AsyncSession, mode: str, client: str, user_id: str | None = None, challenge: str | None = None
+    db: AsyncSession, provider: Provider, mode: str, client: str, user_id: str | None = None, challenge: str | None = None
 ) -> OAuthFlow:
     await db.execute(delete(OAuthFlow).where(OAuthFlow.expires_at < _now()))
     flow = OAuthFlow(
         state=secrets.token_urlsafe(32),
-        provider="yandex",
+        provider=provider,
         verifier=yandex.new_verifier(),
         mode=mode,
         client=client,
@@ -110,6 +118,7 @@ async def _new_flow(
 
 class ProvidersOut(BaseModel):
     yandex: bool
+    bitrix24: bool = False
     phone_verification: bool
     # Номера не на +7 подтверждаются кодом в Telegram; false — пока звонком (Gateway не настроен).
     telegram_codes: bool = False
@@ -118,7 +127,18 @@ class ProvidersOut(BaseModel):
 @router.get("/providers", response_model=ProvidersOut)
 async def providers():
     """Какие внешние входы включены — клиент показывает кнопки только для них."""
-    return ProvidersOut(yandex=yandex.enabled(), phone_verification=zvonok.required(), telegram_codes=telegram_gateway.configured())
+    return _providers()
+
+
+def _providers() -> ProvidersOut:
+    return ProvidersOut(yandex=yandex.enabled(), bitrix24=bitrix24.enabled(), phone_verification=zvonok.required(),
+                        telegram_codes=telegram_gateway.configured())
+
+
+async def _start(provider: Provider, db: AsyncSession, client: str, challenge: str | None):
+    _require_enabled(provider)
+    flow = await _new_flow(db, provider, "login", client, challenge=challenge)
+    return RedirectResponse(PROVIDERS[provider].authorize_url(flow.state, flow.verifier), status_code=status.HTTP_302_FOUND)
 
 
 @router.get("/yandex/start")
@@ -128,9 +148,17 @@ async def yandex_start(
     challenge: str | None = Query(None, max_length=64),
 ):
     """Начать вход: уводим в Яндекс. Мобильное приложение передаёт challenge (см. OAuthFlow)."""
-    _require_enabled()
-    flow = await _new_flow(db, "login", client, challenge=challenge)
-    return RedirectResponse(yandex.authorize_url(flow.state, flow.verifier), status_code=status.HTTP_302_FOUND)
+    return await _start("yandex", db, client, challenge)
+
+
+@router.get("/bitrix24/start")
+async def bitrix24_start(
+    db: Db,
+    client: Literal["web", "mobile", "desktop"] = "web",
+    challenge: str | None = Query(None, max_length=64),
+):
+    """Начать вход через Битрикс24 компании: уводим на портал."""
+    return await _start("bitrix24", db, client, challenge)
 
 
 class LinkStartOut(BaseModel):
@@ -141,12 +169,24 @@ class LinkStartOut(BaseModel):
 async def yandex_link_start(current_user: CurrentUser, db: Db, body: AccountProof, client: Literal["web", "mobile", "desktop"] = "web",
                             challenge: str | None = None):
     """Привязать Яндекс к своему аккаунту: адрес, куда перейти (переход — без заголовка авторизации)."""
-    _require_enabled()
+    return await _link_start("yandex", current_user, db, body, client, challenge)
+
+
+@router.post("/bitrix24/link", response_model=LinkStartOut)
+async def bitrix24_link_start(current_user: CurrentUser, db: Db, body: AccountProof, client: Literal["web", "mobile", "desktop"] = "web",
+                              challenge: str | None = None):
+    """Привязать Битрикс24 к своему аккаунту."""
+    return await _link_start("bitrix24", current_user, db, body, client, challenge)
+
+
+async def _link_start(provider: Provider, current_user: User, db: AsyncSession, body: AccountProof, client: str,
+                      challenge: str | None) -> LinkStartOut:
+    _require_enabled(provider)
     if not current_user.phone_verified_at:
         raise HTTPException(status_code=403, detail="Сначала подтвердите телефон аккаунта")
     await require_account_proof(db, current_user, body)
-    flow = await _new_flow(db, "link_v2", client, current_user.id, challenge=challenge)
-    return LinkStartOut(url=yandex.authorize_url(flow.state, flow.verifier))
+    flow = await _new_flow(db, provider, "link_v2", client, current_user.id, challenge=challenge)
+    return LinkStartOut(url=PROVIDERS[provider].authorize_url(flow.state, flow.verifier))
 
 
 @router.get("/yandex/callback")
@@ -157,48 +197,66 @@ async def yandex_callback(
     error: str = Query("", max_length=128),
 ):
     """Яндекс вернул человека. Сессию в адрес не кладём — только одноразовый код."""
+    return await _callback("yandex", db, state, code, error)
+
+
+@router.get("/bitrix24/callback")
+async def bitrix24_callback(
+    db: Db,
+    state: str = Query("", max_length=128),
+    code: str = Query("", max_length=512),
+    error: str = Query("", max_length=128),
+):
+    """Портал Битрикс24 вернул человека (к коду Б24 добавляет domain, member_id и т.п. — не нужны)."""
+    return await _callback("bitrix24", db, state, code, error)
+
+
+async def _callback(provider: Provider, db: AsyncSession, state: str, code: str, error: str):
+    def back(client: str, **fragment: str) -> RedirectResponse:
+        return RedirectResponse(_return_url(client, provider, **fragment), status_code=status.HTTP_302_FOUND)
+
     flow = await db.get(OAuthFlow, state) if state else None
-    if not flow or flow.handoff or flow.expires_at < _now():
-        return RedirectResponse(_return_url("web", error="expired"), status_code=status.HTTP_302_FOUND)
+    if not flow or flow.handoff or flow.expires_at < _now() or flow.provider != provider:
+        return back("web", error="expired")
     client = flow.client
     if flow.mode == "link":
         # Заявки старой версии были созданы без нового подтверждения личности.
         await db.delete(flow)
         await db.commit()
-        return RedirectResponse(_return_url(client, error="expired"), status_code=status.HTTP_302_FOUND)
+        return back(client, error="expired")
     if error or not code:
         await db.delete(flow)
         await db.commit()
-        return RedirectResponse(_return_url(client, error="denied"), status_code=status.HTTP_302_FOUND)
+        return back(client, error="denied")
     try:
-        profile = await yandex.fetch_profile(await yandex.exchange_code(code, flow.verifier))
-    except yandex.YandexError:
+        profile = await PROVIDERS[provider].profile_from_code(code, flow.verifier)
+    except ProviderError as exc:
         await db.delete(flow)
         await db.commit()
-        return RedirectResponse(_return_url(client, error="yandex"), status_code=status.HTTP_302_FOUND)
+        return back(client, error=exc.code or provider)
 
     identity = (
         await db.execute(
-            select(UserIdentity).where(UserIdentity.provider == "yandex", UserIdentity.subject == profile.id)
+            select(UserIdentity).where(UserIdentity.provider == provider, UserIdentity.subject == profile.id)
         )
     ).scalar_one_or_none()
 
     if flow.mode == "reauth":
-        # Подтвердить можно только тем Яндексом, что привязан к этому аккаунту.
+        # Подтвердить можно только тем входом, что привязан к этому аккаунту.
         if not identity or identity.user_id != flow.user_id:
             await db.delete(flow)
             await db.commit()
-            return RedirectResponse(_return_url(client, error="mismatch"), status_code=status.HTTP_302_FOUND)
+            return back(client, error="mismatch")
         flow.handoff = secrets.token_urlsafe(32)
         flow.expires_at = _now() + REAUTH_TTL
         await db.commit()
-        return RedirectResponse(_return_url(client, reauth=flow.handoff), status_code=status.HTTP_302_FOUND)
+        return back(client, reauth=flow.handoff)
 
     if flow.mode == "link_v2":
         result = await _link(db, flow, identity, profile)
         await db.delete(flow)
         await db.commit()
-        return RedirectResponse(_return_url(client, linked=result), status_code=status.HTTP_302_FOUND)
+        return back(client, linked=result)
 
     flow.handoff = secrets.token_urlsafe(32)
     if identity:
@@ -208,10 +266,10 @@ async def yandex_callback(
         flow.profile = profile.__dict__
         flow.expires_at = _now() + REGISTER_TTL
     await db.commit()
-    return RedirectResponse(_return_url(client, code=flow.handoff), status_code=status.HTTP_302_FOUND)
+    return back(client, code=flow.handoff)
 
 
-async def _link(db: AsyncSession, flow: OAuthFlow, identity: UserIdentity | None, profile: yandex.Profile) -> str:
+async def _link(db: AsyncSession, flow: OAuthFlow, identity: UserIdentity | None, profile: Profile) -> str:
     user = (await db.execute(select(User).where(User.id == flow.user_id).with_for_update()
         .execution_options(populate_existing=True))).scalar_one_or_none()
     if not user or not user.phone_verified_at or user.blocked_at or not user.is_active:
@@ -220,13 +278,13 @@ async def _link(db: AsyncSession, flow: OAuthFlow, identity: UserIdentity | None
         return "ok" if identity.user_id == flow.user_id else "taken"
     existing = (
         await db.execute(
-            select(UserIdentity).where(UserIdentity.user_id == flow.user_id, UserIdentity.provider == "yandex")
+            select(UserIdentity).where(UserIdentity.user_id == flow.user_id, UserIdentity.provider == flow.provider)
         )
     ).scalar_one_or_none()
     if existing:
         return "other"
     db.add(
-        UserIdentity(user_id=flow.user_id, provider="yandex", subject=profile.id, email=profile.email, login=profile.login)
+        UserIdentity(user_id=flow.user_id, provider=flow.provider, subject=profile.id, email=profile.email, login=profile.login)
     )
     return "ok"
 
@@ -236,9 +294,20 @@ async def yandex_reauth_start(current_user: CurrentUser, db: Db, client: Literal
                               challenge: str | None = None):
     """Подтвердить себя через Яндекс — для аккаунтов без пароля перед важными действиями
     (задать пароль): одной украденной сессии для них мало."""
-    _require_enabled()
-    flow = await _new_flow(db, "reauth", client, current_user.id, challenge=challenge)
-    return LinkStartOut(url=yandex.authorize_url(flow.state, flow.verifier))
+    return await _reauth_start("yandex", current_user, db, client, challenge)
+
+
+@router.post("/bitrix24/reauth", response_model=LinkStartOut)
+async def bitrix24_reauth_start(current_user: CurrentUser, db: Db, client: Literal["web", "mobile", "desktop"] = "web",
+                                challenge: str | None = None):
+    """Подтвердить себя через привязанный Битрикс24."""
+    return await _reauth_start("bitrix24", current_user, db, client, challenge)
+
+
+async def _reauth_start(provider: Provider, current_user: User, db: AsyncSession, client: str, challenge: str | None) -> LinkStartOut:
+    _require_enabled(provider)
+    flow = await _new_flow(db, provider, "reauth", client, current_user.id, challenge=challenge)
+    return LinkStartOut(url=PROVIDERS[provider].authorize_url(flow.state, flow.verifier))
 
 
 async def consume_reauth(db: AsyncSession, user_id: str, code: str | None) -> bool:
@@ -286,9 +355,10 @@ class ExchangeOut(BaseModel):
     profile: SuggestedProfile | None = None
 
 
-async def _flow_by_handoff(db: AsyncSession, code: str) -> OAuthFlow:
+async def _flow_by_handoff(db: AsyncSession, provider: Provider, code: str) -> OAuthFlow:
     flow = (
-        await db.execute(select(OAuthFlow).where(OAuthFlow.handoff == code, OAuthFlow.mode == "login"))
+        await db.execute(select(OAuthFlow).where(OAuthFlow.handoff == code, OAuthFlow.mode == "login",
+                                                 OAuthFlow.provider == provider))
     ).scalar_one_or_none()
     if not flow or flow.expires_at < _now():
         raise HTTPException(status_code=410, detail="Время входа истекло — начните заново")
@@ -299,7 +369,7 @@ _LOGIN_JUNK = re.compile(r"[^a-z0-9_]+")
 
 
 async def _suggest_username(db: AsyncSession, login: str | None) -> str | None:
-    """Ник из логина Яндекса: латиница, цифры, «_»; занят — с цифрой в конце; не годится — None."""
+    """Ник из логина у провайдера: латиница, цифры, «_»; занят — с цифрой в конце; не годится — None."""
     if not login:
         return None
     base = _LOGIN_JUNK.sub("_", login.lower()).strip("_")[:28]
@@ -322,15 +392,31 @@ def _clean(fn, value: str | None, *args) -> str | None:
         return None
 
 
-def _yandex_phone(profile: dict) -> str | None:
-    """Номер из Яндекс ID в нашем формате. Яндекс отдаёт только привязанный (подтверждённый кодом)
-    номер и только с правом «Номер телефона» (login:default_phone) в настройках приложения."""
+def _provider_phone(profile: dict) -> str | None:
+    """Номер у провайдера в нашем формате (подставить новичку)."""
     return _clean(normalize_phone, profile.get("phone"))
+
+
+def _confirmed_phone(flow: OAuthFlow) -> str | None:
+    """Номер, который провайдер подтвердил кодом, — звонок не нужен. Так только у Яндекс ID: он отдаёт
+    лишь привязанный номер и только с правом «Номер телефона» (login:default_phone). Заявки,
+    начатые до появления флажка phone_confirmed, — от Яндекса."""
+    p = flow.profile or {}
+    return _provider_phone(p) if p.get("phone_confirmed", flow.provider == "yandex") else None
 
 
 @router.post("/yandex/exchange", response_model=ExchangeOut)
 async def yandex_exchange(body: ExchangeBody, db: Db):
-    flow = await _flow_by_handoff(db, body.code)
+    return await _exchange("yandex", body, db)
+
+
+@router.post("/bitrix24/exchange", response_model=ExchangeOut)
+async def bitrix24_exchange(body: ExchangeBody, db: Db):
+    return await _exchange("bitrix24", body, db)
+
+
+async def _exchange(provider: Provider, body: ExchangeBody, db: AsyncSession) -> ExchangeOut:
+    flow = await _flow_by_handoff(db, provider, body.code)
     _check_client(flow, body.verifier)
     if flow.user_id:
         user = await db.get(User, flow.user_id)
@@ -340,9 +426,9 @@ async def yandex_exchange(body: ExchangeBody, db: Db):
             raise HTTPException(status_code=410, detail="Аккаунт не найден")
         if user.blocked_at:
             raise HTTPException(status_code=403, detail="Аккаунт заблокирован администрацией")
-        return ExchangeOut(status="login", access_token=create_access_token(user.id, method="yandex"))
+        return ExchangeOut(status="login", access_token=create_access_token(user.id, method=provider))
     p = flow.profile or {}
-    phone = _yandex_phone(p)
+    phone = _provider_phone(p)
     taken = bool(phone and await phone_taken(db, phone))
     email = _clean(normalize_email, p.get("email"))
     return ExchangeOut(
@@ -350,7 +436,7 @@ async def yandex_exchange(body: ExchangeBody, db: Db):
         profile=SuggestedProfile(
             username=await _suggest_username(db, p.get("login")),
             phone=None if taken else phone,
-            phone_confirmed=bool(phone) and not taken,
+            phone_confirmed=bool(phone) and not taken and phone == _confirmed_phone(flow),
             phone_taken=taken,
             email=email if email and not await email_taken(db, email) else None,
             first_name=_clean(normalize_person_name, p.get("first_name"), NAME_LABELS["first_name"]),
@@ -389,7 +475,17 @@ class CompleteBody(BaseModel):
 @router.post("/yandex/complete", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def yandex_complete(body: CompleteBody, db: Db):
     """Новичок выбрал ник и телефон — создаём аккаунт без пароля, с привязанным Яндексом."""
-    flow = await _flow_by_handoff(db, body.code)
+    return await _complete("yandex", body, db)
+
+
+@router.post("/bitrix24/complete", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+async def bitrix24_complete(body: CompleteBody, db: Db):
+    """Сотрудник впервые вошёл через Битрикс24 — аккаунт без пароля, с привязанным Б24."""
+    return await _complete("bitrix24", body, db)
+
+
+async def _complete(provider: Provider, body: CompleteBody, db: AsyncSession) -> TokenResponse:
+    flow = await _flow_by_handoff(db, provider, body.code)
     _check_client(flow, body.verifier)
     if flow.user_id or not flow.profile:
         raise HTTPException(status_code=410, detail="Время входа истекло — начните заново")
@@ -398,7 +494,7 @@ async def yandex_complete(body: CompleteBody, db: Db):
         raise HTTPException(status_code=400, detail=TAKEN["phone"])
     if await username_taken(db, body.username):
         raise HTTPException(status_code=400, detail=TAKEN["username"])
-    if body.phone == _yandex_phone(p):
+    if body.phone == _confirmed_phone(flow):
         # Номер подтвердил Яндекс — берём его из ответа Яндекса на сервере, не со слов клиента.
         verified_at = _now()
     else:
@@ -422,21 +518,21 @@ async def yandex_complete(body: CompleteBody, db: Db):
         await db.flush()
         db.add(
             UserIdentity(
-                user_id=user.id, provider="yandex", subject=p["id"], email=p.get("email"), login=p.get("login")
+                user_id=user.id, provider=provider, subject=p["id"], email=p.get("email"), login=p.get("login")
             )
         )
         await db.delete(flow)
         await db.commit()
     except IntegrityError:
         await db.rollback()
-        raise HTTPException(status_code=400, detail="Номер, никнейм или этот Яндекс уже заняты") from None
+        raise HTTPException(status_code=400, detail=f"Номер, никнейм или этот {TITLES[provider]} уже заняты") from None
     if p.get("avatar_id"):
-        data = await yandex.fetch_avatar(p["avatar_id"])
+        data = await PROVIDERS[provider].fetch_avatar(p["avatar_id"])
         detected = detect_image(data) if data else None
         if detected:
             user.avatar_url = save_avatar(user.id, data, detected[1])
             await db.commit()
-    return TokenResponse(access_token=create_access_token(user.id, method="yandex_register"))
+    return TokenResponse(access_token=create_access_token(user.id, method=f"{provider}_register"))
 
 
 # --- Мои входы и пароль -------------------------------------------------------------
@@ -470,7 +566,7 @@ async def my_sign_in(current_user: CurrentUser, db: Db):
             IdentityOut(provider=i.provider, email=i.email, login=i.login, created_at=i.created_at)
             for i in rows.scalars()
         ],
-        providers=ProvidersOut(yandex=yandex.enabled(), phone_verification=zvonok.required(), telegram_codes=telegram_gateway.configured()),
+        providers=_providers(),
     )
 
 
@@ -522,7 +618,7 @@ async def set_password(body: PasswordBody, current_user: CurrentUser, db: Db):
         if not verify_password(body.current_password or "", user.password_hash):
             raise HTTPException(status_code=400, detail="Неверный текущий пароль")
     elif not await consume_reauth(db, user.id, body.reauth_code):
-        raise HTTPException(status_code=403, detail="Подтвердите, что это вы, через Яндекс ID")
+        raise HTTPException(status_code=403, detail="Подтвердите, что это вы, через привязанный Яндекс ID или Битрикс24")
     passwords.assign_password(user, body.new_password)
     tickets = await passwords.complete_recoveries(db, user)
     await db.commit()

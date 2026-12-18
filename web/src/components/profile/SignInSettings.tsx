@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { authApi, type SignInMethods } from "../../api/auth";
+import { OAUTH_PROVIDERS, PROVIDER_TITLES, type OAuthProvider } from "../../auth/providers";
 import { apiErrorText } from "../../utils/profile";
 import { clearReauth, reauthCode, startReauth } from "../../auth/reauth";
 import { openYandex } from "../../auth/desktopYandex";
@@ -10,7 +11,7 @@ import AccountProofInput from "./AccountProofInput";
 import type { AccountProof } from "../../crypto/keys";
 import s from "../SettingsView.module.css";
 
-/** «Вход в аккаунт»: пароль (задать или сменить) и Яндекс ID (привязать или отвязать). */
+/** «Вход в аккаунт»: пароль (задать или сменить), Яндекс ID и Битрикс24 (привязать или отвязать). */
 export default function SignInSettings() {
   const phoneVerified = useAuthStore(st => !!st.user?.phone_verified_at);
   const [methods, setMethods] = useState<SignInMethods | null>(null);
@@ -47,8 +48,8 @@ export default function SignInSettings() {
 
   if (!methods) return null;
   if (phoneVerified || methods.phone_verified_at) return <VerifiedSignIn methods={methods} reload={reload} />;
-  const yandexId = methods.identities.find((i) => i.provider === "yandex");
-  const showYandex = methods.providers.yandex || !!yandexId;
+  const external = OAUTH_PROVIDERS.filter(p => methods.providers[p] || methods.identities.some(i => i.provider === p));
+  const reauthWith = OAUTH_PROVIDERS.find(p => methods.identities.some(i => i.provider === p)) ?? "yandex";
 
   return (
     <>
@@ -125,14 +126,14 @@ export default function SignInSettings() {
               methods.has_password || reauth
                 ? setEditing(true)
                 : // Без пароля — сначала подтвердить себя через Яндекс: одной сессии мало.
-                  void run(() => startReauth("settings"))
+                  void run(() => startReauth("settings", reauthWith))
             }
           >
             {methods.has_password ? "Изменить пароль" : "Задать пароль"}
           </button>
         </div>
       )}
-      {showYandex && <p className={s.hint}>Яндекс ID: {yandexId ? "привязан" : "не привязан"}. Подтвердите телефон, чтобы управлять привязкой.</p>}
+      {external.map(p => <p key={p} className={s.hint}>{PROVIDER_TITLES[p]}: {methods.identities.some(i => i.provider === p) ? "привязан" : "не привязан"}. Подтвердите телефон, чтобы управлять привязкой.</p>)}
       {status && <p className={s.hint}>✓ {status}</p>}
       {error && <p className={s.hint} role="alert" style={{ color: "var(--qz-danger)" }}>{error}</p>}
     </>
@@ -141,33 +142,42 @@ export default function SignInSettings() {
 
 function VerifiedSignIn({ methods, reload }: { methods: SignInMethods; reload: () => Promise<unknown> }) {
   const byTelegram = usePhoneMethod(useAuthStore(st => st.user?.phone ?? "")) === "telegram";
+  const linkedTitles = OAUTH_PROVIDERS.filter(p => methods.identities.some(i => i.provider === p)).map(p => PROVIDER_TITLES[p]);
+  const shown = OAUTH_PROVIDERS.filter(p => methods.providers[p] || methods.identities.some(i => i.provider === p));
+  return <>
+    <h3 className={s.sectionTitle}>Вход в аккаунт</h3>
+    <p className={s.hint}>Телефон подтверждён. Входите {byTelegram ? "кодом из Telegram" : "звонком"}{linkedTitles.length ? ` или через ${linkedTitles.join(" или ")}` : ""}.</p>
+    {shown.map(provider => <ProviderLink key={provider} provider={provider} methods={methods} reload={reload} />)}
+  </>;
+}
+
+/** Привязать или отвязать один внешний вход — после свежего подтверждения (звонок или другой вход). */
+function ProviderLink({ provider, methods, reload }: { provider: OAuthProvider; methods: SignInMethods; reload: () => Promise<unknown> }) {
   const [action, setAction] = useState<"link" | "unlink" | null>(null);
   const [proof, setProof] = useState<AccountProof | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const linked = methods.identities.find(identity => identity.provider === "yandex");
+  const linked = methods.identities.find(identity => identity.provider === provider);
+  const title = PROVIDER_TITLES[provider];
   const run = async () => {
     if (!proof || !action) return;
     setBusy(true); setError(null);
     const body = "phoneProof" in proof ? {phone_proof: proof.phoneProof} : "reauthCode" in proof ? {reauth_code: proof.reauthCode} : {password: proof.password};
     try {
-      if (action === "link") await openYandex((await authApi.yandexLink(body)).url);
-      else { await authApi.unlink("yandex", body); await reload(); setAction(null); setProof(null); }
+      if (action === "link") await openYandex((await authApi.oauthLink(provider, body)).url);
+      else { await authApi.unlink(provider, body); await reload(); setAction(null); setProof(null); }
       clearReauth();
     } catch (err) { setError(apiErrorText(err)); }
     finally { setBusy(false); }
   };
+  const label = linked?.login || linked?.email;
   return <>
-    <h3 className={s.sectionTitle}>Вход в аккаунт</h3>
-    <p className={s.hint}>Телефон подтверждён. Входите {byTelegram ? "кодом из Telegram" : "звонком"}{linked ? " или через привязанный Яндекс ID" : ""}.</p>
-    {(methods.providers.yandex || linked) && <>
-      <p className={s.hint}>Яндекс ID: {linked ? `привязан${linked.login ? ` (${linked.login})` : ""}` : "не привязан"}</p>
-      {action ? <div className={s.rowBtns}>
-        <AccountProofInput purpose="settings" onChange={setProof} disabled={busy} inputClassName={s.input} buttonClassName={s.secondary} hintClassName={s.hint} />
-        <button type="button" className={s.primary} disabled={busy || !proof} onClick={() => void run()}>{action === "link" ? "Привязать Яндекс ID" : "Отвязать Яндекс ID"}</button>
-        <button type="button" className={s.secondary} disabled={busy} onClick={() => { setAction(null); setProof(null); }}>Отмена</button>
-      </div> : <button type="button" className={s.secondary} onClick={() => { setAction(linked ? "unlink" : "link"); setProof(null); }}>{linked ? "Отвязать Яндекс ID" : "Привязать Яндекс ID"}</button>}
-    </>}
+    <p className={s.hint}>{title}: {linked ? `привязан${label ? ` (${label})` : ""}` : "не привязан"}</p>
+    {action ? <div className={s.rowBtns}>
+      <AccountProofInput purpose="settings" onChange={setProof} disabled={busy} inputClassName={s.input} buttonClassName={s.secondary} hintClassName={s.hint} />
+      <button type="button" className={s.primary} disabled={busy || !proof} onClick={() => void run()}>{action === "link" ? `Привязать ${title}` : `Отвязать ${title}`}</button>
+      <button type="button" className={s.secondary} disabled={busy} onClick={() => { setAction(null); setProof(null); }}>Отмена</button>
+    </div> : <button type="button" className={s.secondary} onClick={() => { setAction(linked ? "unlink" : "link"); setProof(null); }}>{linked ? `Отвязать ${title}` : `Привязать ${title}`}</button>}
     {error && <p className={s.statusErr} role="alert">{error}</p>}
   </>;
 }

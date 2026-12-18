@@ -7,7 +7,7 @@ import secrets
 import logging
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from pydantic import BaseModel, Field, StringConstraints
@@ -610,7 +610,7 @@ async def _remove_member(db: AsyncSession, star_id: str, user_id: str, reason: s
     await db.commit()
     await _broadcast(db, star_id, {"type": "star_member_removed", "user_id": user_id, "reason": reason})
     await manager.send_to_user(user_id, {"type": "star_removed", "star_id": star_id, "reason": reason})
-    doors.forget_user(star_id, user_id)
+    await doors.forget_user(star_id, user_id)
     await voice.evict_user(star_id, user_id)
 
 
@@ -1469,6 +1469,36 @@ async def ask_stargazer(star_id: str, body: StargazerQuestion, current_user: Cur
     result = await stargazer.ask(db, star, member, body.question, body.tz, history)
     item = await stargazer.remember(db, star_id, current_user.id, body.question, result)
     # Другие устройства и вкладки подтянут новый ответ.
+    await manager.send_to_user(current_user.id, {"type": "stargazer_history", "star_id": star_id, "id": item.id})
+    return {**result, "id": item.id, "created_at": item.created_at.isoformat()}
+
+
+class StargazerRegenerate(BaseModel):
+    mode: Literal["retry", "details", "concise"] = "retry"
+    tz: Annotated[str, StringConstraints(max_length=64)] | None = None
+
+
+@router.post("/{star_id}/stargazer/{exchange_id}/regenerate")
+async def regenerate_stargazer(star_id: str, exchange_id: str, body: StargazerRegenerate,
+                               current_user: CurrentUser, db: Db, response: Response):
+    """Заново ответить на свой вопрос из истории: просто ещё раз, подробнее или короче."""
+    star, member = await _stargazer_member(db, star_id, current_user.id, response)
+    assert_can_post(star, member)
+    item = await db.get(StargazerExchange, exchange_id)
+    if not item or item.star_id != star_id or item.user_id != current_user.id:
+        raise HTTPException(404, "Ответ не найден — обновите историю")
+    question, previous, created_at = item.question, item.answer, item.created_at
+    earlier = [entry for entry in await stargazer.history(db, star_id, current_user.id)
+               if (entry.created_at, entry.id) < (created_at, exchange_id)][-3:]
+    history = [{"question": entry.question[:500], "answer": entry.answer[:800]} for entry in earlier]
+    prompt = stargazer.REWRITE_PROMPTS[body.mode]
+    result = await stargazer.ask(db, star, member, question, body.tz, history,
+                                 rewrite=(previous, prompt) if prompt else None)
+    # Пока модель думала, запись могли стереть («Очистить историю» на другом устройстве).
+    item = await db.get(StargazerExchange, exchange_id)
+    if not item:
+        raise HTTPException(404, "История очищена — задайте вопрос заново")
+    await stargazer.replace_answer(db, item, result)
     await manager.send_to_user(current_user.id, {"type": "stargazer_history", "star_id": star_id, "id": item.id})
     return {**result, "id": item.id, "created_at": item.created_at.isoformat()}
 

@@ -33,6 +33,7 @@ from app.models.star_task import StarTask
 from app.models.pin import ChatPin, StarPin
 from app.models.star import (
     ScheduledStarMessage,
+    StarMessageReminder,
     Star,
     StarBan,
     StarChannel,
@@ -110,6 +111,7 @@ __all__ = [
     "StarFloorAccess",
     "StarMessage",
     "ScheduledStarMessage",
+    "StarMessageReminder",
     "StarMessageReaction",
     "StarTag",
     "StarMemberTag",

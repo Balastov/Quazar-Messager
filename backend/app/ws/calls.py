@@ -28,6 +28,10 @@ Protocol (extensible):
 
   Reconnect: when the device an active call runs on disconnects, the call waits
   CALL_RECONNECT_GRACE_SEC for call_resume from a new connection before hanging up.
+
+  Several backend copies (app/core/cluster.py): calls live in a shared table, a device is
+  referenced by its connection id (hub.conn_id), changes go through the table's lock.
+  Timers run in the copy that started them; if that copy dies, the cluster sweeper fires them.
 """
 
 from __future__ import annotations
@@ -38,7 +42,7 @@ import hmac
 import logging
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
@@ -52,7 +56,8 @@ from app.core.push import send_app_push_to_user, send_push_to_user, user_has_pus
 from app.models.call import Call
 from app.models.chat import Chat, ChatMember
 from app.models.user import User
-from app.ws.hub import manager
+from app.core import cluster
+from app.ws.hub import conn_id, manager
 
 
 @dataclass
@@ -63,29 +68,42 @@ class ActiveCall:
     callee_id: str
     media: str  # audio | video | audio_video
     status: str = "ringing"  # ringing | active
-    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
-    timeout_task: asyncio.Task | None = field(default=None, repr=False)
-    # WebSocket the call runs on for each side (None — not bound yet: any device).
-    caller_ws: Any = field(default=None, repr=False, compare=False)
-    callee_ws: Any = field(default=None, repr=False, compare=False)
+    created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    # Connection (hub.conn_id) the call runs on for each side (None — not bound yet: any device).
+    caller_conn: str | None = None
+    callee_conn: str | None = None
     caller_device: str | None = None
     callee_device: str | None = None
-    # user_id → task that hangs up unless the user comes back in time.
-    reconnect_tasks: dict[str, asyncio.Task] = field(default_factory=dict, repr=False, compare=False)
+    # Unix time the ringing ends (timeout) — the sweeper's fallback if the copy with the timer dies.
+    ring_until: float | None = None
+    # user_id → Unix time the call hangs up unless the user comes back.
+    reconnect_until: dict[str, float] = field(default_factory=dict)
 
 
-# call_id → ActiveCall
-_active: dict[str, ActiveCall] = {}
-# user_id → call_id (at most one active/ringing call per user for MVP)
-_user_call: dict[str, str] = {}
+# call_id → ActiveCall (shared by all backend copies)
+_calls: cluster.Replicated[ActiveCall] = cluster.Replicated(
+    "calls", dump=asdict, load=lambda d: ActiveCall(**d)
+)
+_active = _calls.local
+# Timers of this copy: call_id → ring timeout, (call_id, user_id) → reconnect timeout.
+_ring_tasks: dict[str, asyncio.Task] = {}
+_reconnect_tasks: dict[tuple[str, str], asyncio.Task] = {}
 
 
 def get_active_call(call_id: str) -> ActiveCall | None:
-    return _active.get(call_id)
+    return _calls.get(call_id)
+
+
+def _call_of(user_id: str) -> ActiveCall | None:
+    """At most one active/ringing call per user (MVP)."""
+    for call in _calls.values():
+        if user_id in (call.caller_id, call.callee_id):
+            return call
+    return None
 
 
 def user_busy(user_id: str) -> bool:
-    return user_id in _user_call
+    return _call_of(user_id) is not None
 
 
 def _media_from_payload(data: dict) -> str:
@@ -101,34 +119,26 @@ def _media_from_payload(data: dict) -> str:
     return "audio"
 
 
-def _cancel_timeout(call: ActiveCall) -> None:
-    task = call.timeout_task
-    call.timeout_task = None
-    if task and not task.done():
+def _cancel_local(call_id: str) -> None:
+    """Stop this copy's timers of a call that is over."""
+    try:
+        current = asyncio.current_task()
+    except RuntimeError:  # reset() outside a loop (tests)
+        current = None
+    task = _ring_tasks.pop(call_id, None)
+    if task and task is not current and not task.done():
         task.cancel()
-
-
-def _register(call: ActiveCall) -> None:
-    _active[call.id] = call
-    _user_call[call.caller_id] = call.id
-    _user_call[call.callee_id] = call.id
-
-
-def _unregister(call_id: str) -> ActiveCall | None:
-    call = _active.pop(call_id, None)
-    if not call:
-        return None
-    _cancel_timeout(call)
-    current = asyncio.current_task()
-    for task in call.reconnect_tasks.values():
+    for k in [k for k in _reconnect_tasks if k[0] == call_id]:
+        task = _reconnect_tasks.pop(k)
         if task is not current and not task.done():
             task.cancel()
-    call.reconnect_tasks.clear()
-    if _user_call.get(call.caller_id) == call_id:
-        _user_call.pop(call.caller_id, None)
-    if _user_call.get(call.callee_id) == call_id:
-        _user_call.pop(call.callee_id, None)
-    return call
+
+
+def reset() -> None:
+    """For tests."""
+    for call_id in list(_calls.keys()) + list(_ring_tasks):
+        _cancel_local(call_id)
+    _calls.clear_local()
 
 
 def _peer_id(call: ActiveCall, user_id: str) -> str | None:
@@ -139,11 +149,11 @@ def _peer_id(call: ActiveCall, user_id: str) -> str | None:
     return None
 
 
-def _bound_ws(call: ActiveCall, user_id: str) -> Any:
+def _bound_conn(call: ActiveCall, user_id: str) -> str | None:
     if user_id == call.caller_id:
-        return call.caller_ws
+        return call.caller_conn
     if user_id == call.callee_id:
-        return call.callee_ws
+        return call.callee_conn
     return None
 
 
@@ -162,31 +172,31 @@ def _bound_device(call: ActiveCall, user_id: str) -> str | None:
 
 def _from_other_device(call: ActiveCall, user_id: str, ws: Any) -> bool:
     """The event came from a participant's device that is not the one the call runs on."""
-    bound = _bound_ws(call, user_id)
-    return ws is not None and bound is not None and bound is not ws
+    bound = _bound_conn(call, user_id)
+    return ws is not None and bound is not None and bound != conn_id(ws)
 
 
 async def _send_to_call_device(call: ActiveCall, user_id: str, event: dict) -> None:
-    bound = _bound_ws(call, user_id)
+    bound = _bound_conn(call, user_id)
     if bound is None:
         await manager.send_to_user(user_id, event)
-    elif bound in manager.user_connections.get(user_id, []):
-        await manager.send(bound, event)
-    # Otherwise the device is reconnecting: it renegotiates after call_resume.
+    else:
+        # Whichever copy holds that connection delivers; a device that is reconnecting
+        # renegotiates after call_resume.
+        await manager.send_to_conn(user_id, bound, event)
 
 
-def _bind(call: ActiveCall, user_id: str, ws: Any) -> None:
+def _bind(call: ActiveCall, user_id: str, cid: str | None) -> None:
     if user_id == call.caller_id:
-        call.caller_ws = ws
+        call.caller_conn = cid
     elif user_id == call.callee_id:
-        call.callee_ws = ws
+        call.callee_conn = cid
 
 
 def ws_in_active_call(user_id: str, ws: Any) -> bool:
     """This connection carries an active call (heartbeat silence there means the device is gone)."""
-    call_id = _user_call.get(user_id)
-    call = get_active_call(call_id) if call_id else None
-    return bool(call and call.status == "active" and _bound_ws(call, user_id) is ws)
+    call = _call_of(user_id)
+    return bool(call and call.status == "active" and _bound_conn(call, user_id) == conn_id(ws))
 
 
 def _invite_payload(call: ActiveCall) -> dict:
@@ -264,12 +274,17 @@ async def _ring_timeout(call_id: str) -> None:
         await asyncio.sleep(max(10, int(settings.CALL_RING_TIMEOUT_SEC)))
     except asyncio.CancelledError:
         return
+    await _expire_ring(call_id)
 
-    call = get_active_call(call_id)
-    if not call or call.status != "ringing":
-        return
 
-    _unregister(call_id)
+async def _expire_ring(call_id: str) -> None:
+    async with _calls.edit(call_id) as box:
+        call = box.value
+        if not call or call.status != "ringing":
+            box.keep()
+            return
+        box.value = None
+    _cancel_local(call_id)
     await _persist_status(call_id, "missed", ended=True)
     event = {
         "type": "call_hangup",
@@ -309,9 +324,15 @@ async def decline_from_push(call_id: str, token: str) -> bool:
     return True
 
 
+def _ring_seconds() -> int:
+    return max(10, int(settings.CALL_RING_TIMEOUT_SEC))
+
+
 def _schedule_timeout(call: ActiveCall) -> None:
-    _cancel_timeout(call)
-    call.timeout_task = asyncio.create_task(_ring_timeout(call.id))
+    old = _ring_tasks.pop(call.id, None)
+    if old and not old.done():
+        old.cancel()
+    _ring_tasks[call.id] = asyncio.create_task(_ring_timeout(call.id))
 
 
 async def handle_call_event(data: dict, user_id: str, ws: Any = None) -> None:
@@ -337,10 +358,7 @@ async def handle_call_event(data: dict, user_id: str, ws: Any = None) -> None:
 
 async def deliver_pending_invites(user_id: str) -> None:
     """Re-send ringing invite when callee reconnects (e.g. opened from push)."""
-    call_id = _user_call.get(user_id)
-    if not call_id:
-        return
-    call = get_active_call(call_id)
+    call = _call_of(user_id)
     if not call or call.callee_id != user_id or call.status != "ringing":
         return
     await manager.send_to_user(user_id, _invite_payload(call))
@@ -386,7 +404,30 @@ async def _handle_invite(data: dict, caller_id: str, ws: Any = None) -> None:
         )
         return
 
-    if user_busy(callee_id):
+    online = await manager.is_connected(callee_id)
+    has_push = await user_has_push(callee_id)
+    busy = False
+    # Проверка «занят» и запись звонка — под одной блокировкой: два звонка одному человеку
+    # из разных копий backend не пройдут оба.
+    async with cluster.lock("call-invite"):
+        if user_busy(caller_id):
+            await manager.send_to_user(caller_id, {"type": "call_error", "error": "already_in_call"})
+            return
+        if user_busy(callee_id):
+            busy = True
+        elif online or has_push:
+            call = ActiveCall(
+                id=call_id,
+                chat_id=chat_id,
+                caller_id=caller_id,
+                callee_id=callee_id,
+                media=media,
+                caller_conn=conn_id(ws) if ws is not None else None,
+                caller_device=_device_id(data),
+                ring_until=time.time() + _ring_seconds(),
+            )
+            await _calls.put(call.id, call)
+    if busy:
         await _persist_busy_record(call_id, chat_id, caller_id, callee_id, media)
         await manager.send_to_user(
             caller_id,
@@ -398,9 +439,6 @@ async def _handle_invite(data: dict, caller_id: str, ws: Any = None) -> None:
             },
         )
         return
-
-    online = bool(manager.user_connections.get(callee_id))
-    has_push = await user_has_push(callee_id)
     if not online and not has_push:
         await _persist_missed(call_id, chat_id, caller_id, callee_id, media)
         await manager.send_to_user(
@@ -415,16 +453,6 @@ async def _handle_invite(data: dict, caller_id: str, ws: Any = None) -> None:
         )
         return
 
-    call = ActiveCall(
-        id=call_id,
-        chat_id=chat_id,
-        caller_id=caller_id,
-        callee_id=callee_id,
-        media=media,
-        caller_ws=ws,
-        caller_device=_device_id(data),
-    )
-    _register(call)
     await _persist_create(call)
     _schedule_timeout(call)
 
@@ -443,7 +471,7 @@ async def _handle_invite(data: dict, caller_id: str, ws: Any = None) -> None:
             "caller_name": caller_name,
             "media": payload["media"],
             # Приложение для Android: экран звонка гаснет сам к этому сроку и умеет «Отклонить» без входа.
-            "ends_at_ms": int((time.time() + max(10, int(settings.CALL_RING_TIMEOUT_SEC))) * 1000),
+            "ends_at_ms": int((call.ring_until or time.time() + _ring_seconds()) * 1000),
             "decline_token": decline_token(call.id, callee_id),
         },
     )
@@ -500,17 +528,25 @@ async def _handle_accept(data: dict, user_id: str, ws: Any = None) -> None:
     call_id = data.get("call_id")
     if not isinstance(call_id, str):
         return
-    call = get_active_call(call_id)
-    if not call or call.callee_id != user_id or call.status != "ringing":
+    async with _calls.edit(call_id) as box:
+        call = box.value
+        if not call or call.callee_id != user_id or call.status != "ringing":
+            box.keep()
+            call = None
+        else:
+            call.status = "active"
+            call.ring_until = None
+            call.callee_conn = conn_id(ws) if ws is not None else None
+            call.callee_device = _device_id(data)
+    if call is None:
         await manager.send_to_user(
             user_id, {"type": "call_error", "error": "invalid_accept", "call_id": call_id}
         )
         return
 
-    _cancel_timeout(call)
-    call.status = "active"
-    call.callee_ws = ws
-    call.callee_device = _device_id(data)
+    task = _ring_tasks.pop(call_id, None)
+    if task and not task.done():
+        task.cancel()
     await _persist_status(call_id, "active", answered=True)
     event = {
         "type": "call_accept",
@@ -531,9 +567,7 @@ async def _handle_accept(data: dict, user_id: str, ws: Any = None) -> None:
         "ended_by": user_id,
         "reason": "answered_elsewhere",
     }
-    for other in list(manager.user_connections.get(call.callee_id, [])):
-        if other is not ws:
-            await manager.send(other, elsewhere)
+    await manager.send_to_user(call.callee_id, elsewhere, exclude_conn=conn_id(ws))
     await _ring_over(call)
 
 
@@ -541,11 +575,14 @@ async def _handle_reject(data: dict, user_id: str, ws: Any = None) -> None:
     call_id = data.get("call_id")
     if not isinstance(call_id, str):
         return
-    call = get_active_call(call_id)
-    if not call or call.callee_id != user_id or _from_other_device(call, user_id, ws):
-        return
+    async with _calls.edit(call_id) as box:
+        call = box.value
+        if not call or call.callee_id != user_id or _from_other_device(call, user_id, ws):
+            box.keep()
+            return
+        box.value = None
+    _cancel_local(call_id)
     reason = data.get("reason") if isinstance(data.get("reason"), str) else "rejected"
-    _unregister(call_id)
     await _persist_status(call_id, "rejected", ended=True)
     event = {
         "type": "call_reject",
@@ -563,14 +600,15 @@ async def _handle_hangup(data: dict, user_id: str, ws: Any = None) -> None:
     call_id = data.get("call_id")
     if not isinstance(call_id, str):
         return
-    call = get_active_call(call_id)
-    if not call or user_id not in (call.caller_id, call.callee_id):
-        return
-    if _from_other_device(call, user_id, ws):
-        return
+    async with _calls.edit(call_id) as box:
+        call = box.value
+        if not call or user_id not in (call.caller_id, call.callee_id) or _from_other_device(call, user_id, ws):
+            box.keep()
+            return
+        box.value = None
+    _cancel_local(call_id)
 
     was_ringing = call.status == "ringing"
-    _unregister(call_id)
     final_status = "missed" if was_ringing and user_id == call.caller_id else "ended"
     if was_ringing and user_id == call.callee_id:
         final_status = "rejected"
@@ -646,45 +684,57 @@ async def _reconnect_timeout(call_id: str, user_id: str) -> None:
         await asyncio.sleep(_reconnect_grace())
     except asyncio.CancelledError:
         return
+    _reconnect_tasks.pop((call_id, user_id), None)
+    await _reconnect_expired(call_id, user_id)
+
+
+async def _reconnect_expired(call_id: str, user_id: str) -> None:
     call = get_active_call(call_id)
-    if not call or call.reconnect_tasks.pop(user_id, None) is None:
-        return
-    await _handle_hangup(
-        {"call_id": call_id, "reason": "disconnect"}, user_id, _bound_ws(call, user_id)
-    )
+    if not call or user_id not in call.reconnect_until:
+        return  # came back in time (call_resume) or the call is over
+    # From the bound device: ws=None passes the "other device" check.
+    await _handle_hangup({"call_id": call_id, "reason": "disconnect"}, user_id, None)
 
 
 async def _handle_resume(data: dict, user_id: str, ws: Any = None) -> None:
     call_id = data.get("call_id")
     if not isinstance(call_id, str):
         return
-    call = get_active_call(call_id)
     failed = {"type": "call_resume_failed", "call_id": call_id}
-    if not call or user_id not in (call.caller_id, call.callee_id) or ws is None:
+    me = conn_id(ws) if ws is not None else None
+    outcome = "failed"
+    stale = None
+    bound = None
+    async with _calls.edit(call_id) as box:
+        call = box.value
+        if not call or user_id not in (call.caller_id, call.callee_id) or ws is None:
+            box.keep()
+        else:
+            bound = _bound_conn(call, user_id)
+            if bound is not None and bound != me and await manager.has_conn(user_id, bound):
+                device = _device_id(data)
+                if device is None or device != _bound_device(call, user_id):
+                    box.keep()  # The call is alive on another device of this user.
+                else:
+                    stale = bound  # same device, its old connection just has not timed out yet
+                    outcome = "resumed"
+            else:
+                outcome = "resumed"
+            if outcome == "resumed":
+                _bind(call, user_id, me)
+                call.reconnect_until.pop(user_id, None)
+    if outcome == "failed":
         if ws is not None:
             await manager.send(ws, failed)
         return
-    bound = _bound_ws(call, user_id)
-    stale = None
-    if bound is not None and bound is not ws and bound in manager.user_connections.get(user_id, []):
-        device = _device_id(data)
-        if device is None or device != _bound_device(call, user_id):
-            # The call is alive on another device of this user.
-            await manager.send(ws, failed)
-            return
-        stale = bound  # same device, its old connection just has not timed out yet
 
-    _bind(call, user_id, ws)
     if stale is not None:
-        try:
-            await stale.close()
-        except Exception:
-            pass
-    task = call.reconnect_tasks.pop(user_id, None)
+        await manager.close_user(user_id, 1000, conn=stale)
+    task = _reconnect_tasks.pop((call_id, user_id), None)
     if task is not None:
         task.cancel()
     await manager.send(ws, {"type": "call_resumed", "call_id": call_id})
-    if bound is not ws:
+    if bound != me:
         # The peer renegotiates the media path towards the new connection.
         peer = _peer_id(call, user_id)
         if peer:
@@ -693,30 +743,56 @@ async def _handle_resume(data: dict, user_id: str, ws: Any = None) -> None:
             )
 
 
-async def on_user_offline(user_id: str, ws: Any = None) -> None:
+async def on_user_offline(user_id: str, ws: Any = None, *, lost: bool = False) -> None:
     """When the device an active call runs on disconnects, give it CALL_RECONNECT_GRACE_SEC to
     come back (call_resume) before hanging up; keep ringing so push can wake the callee.
     Closing another device of the same user does not touch the call."""
-    call_id = _user_call.get(user_id)
-    if not call_id:
-        return
-    call = get_active_call(call_id)
+    call = _call_of(user_id)
     if not call or call.status == "ringing":
         return
-    bound = _bound_ws(call, user_id)
-    if bound is not None and ws is not None:
-        if bound is not ws:
+    bound = _bound_conn(call, user_id)
+    if lost:
+        pass  # the connection the call runs on is gone with its backend copy
+    elif bound is not None and ws is not None:
+        if bound != conn_id(ws):
             return
-    elif manager.user_connections.get(user_id):
+    elif await manager.is_connected(user_id):
         return
-    if user_id in call.reconnect_tasks:
-        return
-    call.reconnect_tasks[user_id] = asyncio.create_task(_reconnect_timeout(call_id, user_id))
+    async with _calls.edit(call.id) as box:
+        fresh = box.value
+        if not fresh or fresh.status == "ringing" or user_id in fresh.reconnect_until:
+            box.keep()
+            return
+        fresh.reconnect_until[user_id] = time.time() + _reconnect_grace()
+        call = fresh
+    _reconnect_tasks[(call.id, user_id)] = asyncio.create_task(_reconnect_timeout(call.id, user_id))
     peer = _peer_id(call, user_id)
     if peer:
         await _send_to_call_device(
-            call, peer, {"type": "call_reconnecting", "call_id": call_id, "user_id": user_id}
+            call, peer, {"type": "call_reconnecting", "call_id": call.id, "user_id": user_id}
         )
+
+
+@cluster.sweeper
+async def _sweep() -> None:
+    """Timers of a copy that died: ringing past its time, devices that never came back."""
+    now = time.time()
+    for call in _calls.values():
+        if call.status == "ringing" and call.ring_until and now > call.ring_until + 3 and call.id not in _ring_tasks:
+            await _expire_ring(call.id)
+            continue
+        for uid, until in list(call.reconnect_until.items()):
+            if now > until + 3 and (call.id, uid) not in _reconnect_tasks:
+                await _reconnect_expired(call.id, uid)
+                break
+        else:
+            if call.status != "active":
+                continue
+            # The copy holding a participant's connection stopped: treat it as a dropped device.
+            for uid in (call.caller_id, call.callee_id):
+                bound = _bound_conn(call, uid)
+                if uid not in call.reconnect_until and bound and not await manager.has_conn(uid, bound):
+                    await on_user_offline(uid, None, lost=True)
 
 
 async def list_history_for_user(db: AsyncSession, user_id: str, limit: int = 50) -> list[Call]:

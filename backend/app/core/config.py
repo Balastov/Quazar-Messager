@@ -6,6 +6,28 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = "postgresql+asyncpg://quazar:quazar@localhost:5432/quazar"
     REDIS_URL: str = "redis://localhost:6379"
+    # Пул соединений с базой одной копии backend (app/core/database.py).
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 10
+    # Подождать свободное соединение с базой при всплеске, прежде чем отдать ошибку.
+    DB_POOL_TIMEOUT_SEC: float = 30
+    # Соединений с Redis на копию (шина, реестр соединений, блокировки); сверх — ждут очереди.
+    REDIS_MAX_CONNECTIONS: int = 200
+    # Как часто открытый сокет перепроверяет сессию в базе (закрытие при выходе — сразу, по шине).
+    WS_RECHECK_SEC: float = 30
+    # Сколько сокетов одной копии проходят вход (проверка сессии, сводка «кто в сети») одновременно.
+    WS_CONNECT_CONCURRENCY: int = 8
+    # Больше ждущих входа — сразу отказ (1013), приложение повторит с паузой.
+    WS_CONNECT_QUEUE: int = 100
+    # Общее состояние нескольких копий backend (app/core/cluster.py): адрес Redis, например
+    # redis://redis:6379/0. Пусто — одна копия, всё в памяти процесса (разработка и тесты).
+    SHARED_STATE_URL: str = ""
+    # Роль копии: all — всё сразу (одна копия); api — только запросы и соединения;
+    # worker — только фоновые задачи (расписание, расшифровка, задачи Б24, сверка голоса).
+    QUAZAR_ROLE: str = "all"
+    # Как часто копия отмечается живой и убирает общее; через сколько молчащая копия считается упавшей.
+    CLUSTER_BEAT_SEC: float = 5.0
+    CLUSTER_ALIVE_TTL_SEC: int = 15
 
     JWT_SECRET: str = "change-me-in-production"
     JWT_ALGORITHM: str = "HS256"
@@ -90,6 +112,12 @@ class Settings(BaseSettings):
     # {PUBLIC_URL}/api/auth/yandex/callback.
     YANDEX_CLIENT_ID: str = ""
     YANDEX_CLIENT_SECRET: str = ""
+    # Вход через облачный Битрикс24 компании (локальное приложение портала, docs/BITRIX24-LOGIN.md).
+    # Пусто — кнопки нет. Портал без https:// (company.bitrix24.ru); путь обработчика приложения —
+    # {PUBLIC_URL}/api/auth/bitrix24/callback.
+    BITRIX24_PORTAL: str = ""
+    BITRIX24_CLIENT_ID: str = ""
+    BITRIX24_CLIENT_SECRET: str = ""
     # Публичный адрес сайта — для адресов возврата после внешнего входа.
     PUBLIC_URL: str = "https://quazar-msg.ru"
     # Ключи доступа (WebAuthn). Пусто — домен и origin берутся из PUBLIC_URL. Дополнительные origin —

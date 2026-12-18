@@ -251,7 +251,7 @@ describe("только говорящие, размер, монитор, зан�
     act(() => Simulate.change(select("Размер оверлея"), { target: { value: "1.5" } } as never));
     act(() => Simulate.change(host.querySelector('input[type="range"]')!, { target: { value: "45" } } as never));
     expect(useOverlayPrefs.getState()).toMatchObject({ display: 7, scale: 1.5, opacity: 45 });
-    expect(host.textContent).toContain("Фон: 45%");
+    expect(host.textContent).toContain("Фон45%");
     expect(host.textContent).not.toContain("занята другой программой");
     act(() => keys(["mic", "evil"]));
     expect(host.textContent).toContain("Ctrl+Shift+M занята другой программой");

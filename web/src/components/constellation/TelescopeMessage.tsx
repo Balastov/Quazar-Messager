@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy, FileText, Sparkles } from "lucide-react";
-import type { TelescopeChat } from "../../api/telescope";
+import type { RegenerateMode, TelescopeChat } from "../../api/telescope";
+import RegenerateButton from "./RegenerateButton";
 import FormattedText, { type RenderLeaf } from "../messages/FormattedText";
 import LinkifiedText from "../LinkifiedText";
 import FileCard from "../messages/FileCard";
@@ -50,7 +51,7 @@ function CopyAnswer({ text }: { text: string }) {
   );
 }
 
-export default function TelescopeMessage({ message, modelName, phrases = [], generating, onDownload }: {
+export default function TelescopeMessage({ message, modelName, phrases = [], generating, onDownload, onRegenerate }: {
   message: Message;
   /** Фразы ожидания из справочника «Чёрной дыры»: сменяют друг друга, пока ответ готовится. */
   phrases?: readonly string[];
@@ -59,6 +60,8 @@ export default function TelescopeMessage({ message, modelName, phrases = [], gen
   /** Это последний ответ, и OWUI его ещё пишет. */
   generating: boolean;
   onDownload: (resultId: string, name: string) => Promise<void>;
+  /** Есть только у последнего готового ответа: меню «Перегенерировать / Больше деталей / Меньше деталей». */
+  onRegenerate?: (mode: RegenerateMode) => void;
 }) {
   if (message.role === "user") {
     return (
@@ -100,7 +103,12 @@ export default function TelescopeMessage({ message, modelName, phrases = [], gen
             ))}
           </div>
         )}
-        {!generating && !empty && <div className={t.answerActions}><CopyAnswer text={message.text} /></div>}
+        {!generating && (!empty || onRegenerate) && (
+          <div className={t.answerActions}>
+            {!empty && <CopyAnswer text={message.text} />}
+            {onRegenerate && <RegenerateButton className={t.answerAction} onPick={onRegenerate} />}
+          </div>
+        )}
       </div>
     </article>
   );

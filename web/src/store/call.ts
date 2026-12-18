@@ -280,11 +280,14 @@ function startRing() {
   stopRingtone = startCallRingtone();
 }
 
+/** Сколько висит итог звонка («Перезвонить», «Написать»), если его не закрыли. */
+const ENDED_SUMMARY_MS = 6000;
+
 function scheduleClear() {
   if (endClearTimer) clearTimeout(endClearTimer);
   endClearTimer = setTimeout(() => {
     useCallStore.getState().clearEnded();
-  }, 2500);
+  }, ENDED_SUMMARY_MS);
 }
 
 async function ensurePeer(media: CallMedia): Promise<CallPeer> {

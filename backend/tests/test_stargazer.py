@@ -303,6 +303,35 @@ class StargazerHistoryTest(StargazerFactsTest):
             await self.call(stars.clear_stargazer_history, self.star.id, user="alice", response=Response())
             self.assertEqual(await self.call(stars.stargazer_history, self.star.id, user="alice", response=Response()), [])
 
+    async def test_regenerate_rewrites_the_answer_in_place(self):
+        plan = json.dumps({"steps": [{"tool": "recordings"}]})
+        first, _ = await self.ask("alice", "Какие записи встреч были?", plan)
+        second, _ = await self.ask("alice", "А участники?", plan)
+        answers = mock.AsyncMock(side_effect=[plan, "Подробный ответ", plan, "Ещё раз"])
+        with TemporaryDirectory() as media, mock.patch.multiple(
+            settings, MEDIA_ROOT=media, MEDIA_MARKER="", STARGAZER_STAR_ID=self.star.id,
+            STARGAZER_USER_IDS=",".join(self.users[n].id for n in ("alice", "admin")), STARGAZER_PROVIDER="cloudflare",
+        ), mock.patch.object(stargazer_providers, "routed_completion", answers):
+            result = await self.call(stars.regenerate_stargazer, self.star.id, first["id"],
+                                     stars.StargazerRegenerate(mode="details"), user="alice", response=Response())
+            self.assertEqual((result["id"], result["answer"]), (first["id"], "Подробный ответ"))
+            # Модель видит свой прежний ответ и просьбу переписать его подробнее.
+            messages = answers.call_args_list[1].args[1]
+            self.assertEqual(messages[-2], {"role": "assistant", "content": "Ответ модели"})
+            self.assertIn("подробнее", messages[-1]["content"])
+            # Для первого вопроса более ранних нет — второй в контекст не попадает.
+            planned = json.loads(answers.call_args_list[0].args[1][1]["content"])
+            self.assertEqual(planned["history"], [])
+
+            await self.call(stars.regenerate_stargazer, self.star.id, second["id"],
+                            stars.StargazerRegenerate(), user="alice", response=Response())
+            self.assertEqual(len(answers.call_args_list[3].args[1]), 2)
+            history = await self.call(stars.stargazer_history, self.star.id, user="alice", response=Response())
+            self.assertEqual([(h["id"], h["result"]["answer"]) for h in history],
+                             [(first["id"], "Подробный ответ"), (second["id"], "Ещё раз")])
+            await self.expect_error(404, stars.regenerate_stargazer, self.star.id, first["id"],
+                                    stars.StargazerRegenerate(), user="admin", response=Response())
+
     async def test_history_is_capped_and_dropped_on_leave(self):
         async with self.Session() as db:
             for index in range(stargazer.MAX_HISTORY + 3):

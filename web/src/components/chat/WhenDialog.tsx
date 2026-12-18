@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { formatWhen, toLocalInput, whenPresets } from "../../chat/when";
+import { formatAhead, toLocalInput, whenPresets } from "../../chat/when";
 import ChatDialog from "./ChatDialog";
 import c from "../constellation/Constellation.module.css";
 import s from "./Chat.module.css";
@@ -47,7 +47,7 @@ export default function WhenDialog({ title, hint, onPick, onClose }: Props) {
         {presets.map((p) => (
           <button key={p.label} type="button" className={s.option} disabled={busy} onClick={() => void pick(p.at)}>
             {p.label}
-            <span className={s.optionHint}>{formatWhen(p.at)}</span>
+            <span className={s.optionHint}>{formatAhead(p.at)}</span>
           </button>
         ))}
       </div>

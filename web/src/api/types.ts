@@ -1,4 +1,4 @@
-import type { ThemeId } from "../styles/themes";
+import type { ThemeId, ThemeMode } from "../styles/themes";
 import type { StarEvent, WorkSchedule } from "./stars";
 import type { RoomActivityEvent } from "./roomActivities";
 import type { Pinned } from "./pinned";
@@ -197,8 +197,13 @@ export interface User {
   email?: string | null;
   /** Только у себя: можно ли найти по номеру; null — ещё не выбирал (спросим окном). */
   phone_discoverable?: boolean | null;
-  /** Только у себя: тема оформления (одна на аккаунт). */
+  /** Только у себя: последняя показанная тема (её же читают клиенты без веток тем). */
   theme?: ThemeId;
+  /** Только у себя: светлая / тёмная / как в системе. */
+  theme_mode?: ThemeMode;
+  /** Только у себя: последняя тема в светлой и тёмной ветке; null — ещё не выбирали. */
+  theme_light?: ThemeId | null;
+  theme_dark?: ThemeId | null;
   phone_verified_at?: string | null;
   /** Нет пароля (аккаунт через Яндекс ID) — важные действия подтверждаются через Яндекс. */
   has_password?: boolean;

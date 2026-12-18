@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
@@ -61,8 +61,19 @@ class UserLogin(BaseModel):
         return normalize_phone(v)
 
 
-# Темы оформления: «Квазар» (базовая), «Тёмная материя» (спокойная тёмная), «Пульсар» (светлая).
-Theme = Literal["quazar", "dark_matter", "pulsar"]
+# Темы оформления по веткам. Тёмные: «Квазар» (базовая), «Тёмная материя» (спокойная).
+# Светлые: «Пульсар». Новую тему добавить в свою ветку и в web/src/styles/themes.ts.
+DarkTheme = Literal["quazar", "dark_matter"]
+LightTheme = Literal["pulsar"]
+Theme = Literal[DarkTheme, LightTheme]
+# light/dark — всегда эта ветка; system — как оформление системы на устройстве.
+ThemeMode = Literal["light", "dark", "system"]
+LIGHT_THEMES: frozenset[str] = frozenset(get_args(LightTheme))
+DARK_THEMES: frozenset[str] = frozenset(get_args(DarkTheme))
+
+
+def theme_branch(theme: str) -> str:
+    return "light" if theme in LIGHT_THEMES else "dark"
 
 
 class UpdateProfile(BaseModel):
@@ -74,6 +85,9 @@ class UpdateProfile(BaseModel):
     last_name: str | None = None
     phone_discoverable: bool | None = None
     theme: Theme | None = None
+    theme_mode: ThemeMode | None = None
+    theme_light: LightTheme | None = None
+    theme_dark: DarkTheme | None = None
 
     @field_validator("username")
     @classmethod
@@ -142,3 +156,6 @@ class MeOut(UserOut):
     # None — ещё не выбирал: клиент покажет окно с выбором.
     phone_discoverable: bool | None = None
     theme: Theme = "quazar"
+    theme_mode: ThemeMode = "system"
+    theme_light: LightTheme | None = None
+    theme_dark: DarkTheme | None = None

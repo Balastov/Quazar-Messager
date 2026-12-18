@@ -12,8 +12,7 @@ import { isPresenting } from "./notifications/presenting";
 import { useUiStore } from "./store/ui";
 import { applyGlassTransparency } from "./styles/glass";
 import { applyTextSize } from "./styles/textSize";
-import { applyTheme, cachedTheme, parseTheme } from "./styles/themes";
-import { useAuthStore } from "./store/auth";
+import { startThemeSync } from "./styles/themeSync";
 import { startSessionBackup, takeSnapshot } from "./auth/sessionBackup";
 import "./index.css";
 import { migrateGateOn, migrateNoisePrefs } from "./calls/noiseSuppression";
@@ -37,17 +36,8 @@ migrateNoisePrefs();
 // Кнопку шумодава убрали из панели разговора — разово включаем шумоподавление и порог микрофона.
 migrateGateOn();
 
-// Тема — до первой отрисовки: с прошлого запуска, потом — из профиля (одна на аккаунт).
-applyTheme(cachedTheme());
-let shownTheme = useAuthStore.getState().user?.theme;
-if (shownTheme) applyTheme(parseTheme(shownTheme));
-useAuthStore.subscribe((st) => {
-  const theme = st.user?.theme;
-  if (theme && theme !== shownTheme) {
-    shownTheme = theme;
-    applyTheme(parseTheme(theme));
-  }
-});
+// Тема — до первой отрисовки: с прошлого запуска, потом — из профиля и оформления системы.
+startThemeSync();
 
 applyGlassTransparency(useUiStore.getState().glassTransparency);
 applyTextSize(useUiStore.getState().textSize);

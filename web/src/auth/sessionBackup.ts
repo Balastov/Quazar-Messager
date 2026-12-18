@@ -17,7 +17,7 @@ const STORE = "kv";
 const KEY = "auth";
 
 /** Записи zustand и темы, которые приложение пишет само при запуске, — по ним не судим о пропаже. */
-const STARTUP_KEYS = new Set(["quazar-auth", "quazar-ui", "quazar-unread", "quazar-theme"]);
+const STARTUP_KEYS = new Set(["quazar-auth", "quazar-ui", "quazar-unread", "quazar-theme", "quazar-theme-prefs"]);
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {

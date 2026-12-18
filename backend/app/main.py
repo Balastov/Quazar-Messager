@@ -13,7 +13,7 @@ from sqlalchemy import text
 from app.core.avatars import avatars_dir
 from app.core.backgrounds import backgrounds_dir
 from app.core.star_assets import stars_media_dir
-from app.core import ai_providers, attachments, bitrix_tasks, migrations, news, recap_drafts, recording_tracks, recording_transcription, scheduler, support, telescope, voice
+from app.core import ai_providers, attachments, cluster, bitrix_tasks, migrations, news, recap_drafts, recording_tracks, recording_transcription, scheduler, support, telescope, voice
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, engine
 from app.models import Attachment, Call, PushSubscription, Star  # noqa: F401
@@ -122,7 +122,7 @@ async def lifespan(app: FastAPI):
     async with AsyncSessionLocal() as db:
         await support.bot_user(db)
         await news.bot_user(db)
-        # Какие ИИ-провайдеры выбраны в панели (иначе — CLOUDFLARE_* из окружения).
+        # Какие AI-провайдеры выбраны в панели (иначе — CLOUDFLARE_* из окружения).
         await ai_providers.load(db)
         # Телескоп: учётки OWUI из настроек закрепляются за id пользователей (не за именами).
         try:
@@ -130,37 +130,47 @@ async def lifespan(app: FastAPI):
         except Exception:  # noqa: BLE001 — пилот не должен мешать старту мессенджера
             await db.rollback()
             logging.getLogger(__name__).exception("Телескоп: не удалось закрепить учётки OWUI")
-    # Кто сейчас на Планетах — восстанавливаем из LiveKit после перезапуска (в фоне).
-    app.state.voice_resync = asyncio.create_task(voice.resync())
-    # Неотправленные картинки и файлы удалённых чатов — раз в час.
-    app.state.attachments_sweep = asyncio.create_task(
-        attachments.sweep_forever(AsyncSessionLocal)
-    )
-    # Отложенные сообщения, напоминания, исчезающие сообщения — раз в 5 секунд.
-    app.state.scheduler = asyncio.create_task(scheduler.run_forever(AsyncSessionLocal))
-    app.state.recording_transcription = asyncio.create_task(recording_transcription.run_forever(AsyncSessionLocal))
-    app.state.recording_tracks = asyncio.create_task(recording_tracks.run_forever(AsyncSessionLocal))
-    app.state.recap_drafts = asyncio.create_task(recap_drafts.run_forever(AsyncSessionLocal))
-    app.state.bitrix_tasks = asyncio.create_task(bitrix_tasks.run_forever(AsyncSessionLocal))
+    # Несколько копий backend: общее состояние и шина через Redis (без SHARED_STATE_URL — одна копия).
+    await cluster.start()
+    app.state.background = []
+    if cluster.runs_background():
+        # Фоновые задачи — в одной копии (роль all или worker), иначе они бы шли дважды.
+        background = {
+            # Кто сейчас на Планетах — сверяем с LiveKit после запуска.
+            "voice_resync": voice.resync(),
+            # Неотправленные картинки и файлы удалённых чатов — раз в час.
+            "attachments_sweep": attachments.sweep_forever(AsyncSessionLocal),
+            # Отложенные сообщения, напоминания, исчезающие сообщения — раз в 5 секунд.
+            "scheduler": scheduler.run_forever(AsyncSessionLocal),
+            "recording_transcription": recording_transcription.run_forever(AsyncSessionLocal),
+            "recording_tracks": recording_tracks.run_forever(AsyncSessionLocal),
+            "recap_drafts": recap_drafts.run_forever(AsyncSessionLocal),
+            "bitrix_tasks": bitrix_tasks.run_forever(AsyncSessionLocal),
+        }
+        for name, job in background.items():
+            task = asyncio.create_task(job, name=name)
+            setattr(app.state, name, task)
+            app.state.background.append(task)
+    else:
+        # Сверку с LiveKit делает фоновая копия; здесь реестр уже общий.
+        voice.restored = True
     yield
-    app.state.bitrix_tasks.cancel()
-    app.state.recap_drafts.cancel()
-    app.state.recording_tracks.cancel()
-    try:
-        await app.state.recording_tracks
-    except asyncio.CancelledError:
-        pass
+    # Сначала задачи, которые пишут на диск и в базу: дожидаемся их отмены.
+    for task in app.state.background:
+        task.cancel()
+    if app.state.background:
+        await asyncio.wait(app.state.background, timeout=15)
     await recording_tracks.close_captures()
-    app.state.recording_transcription.cancel()
-    try:
-        await app.state.recording_transcription
-    except asyncio.CancelledError:
-        pass
-    app.state.attachments_sweep.cancel()
-    app.state.scheduler.cancel()
+    await cluster.stop()
 
 
 app = FastAPI(title="Quazar API", version="0.1.0", lifespan=lifespan)
+
+
+@app.get("/healthz", include_in_schema=False)
+async def healthz() -> dict:
+    """Копия готова принимать запросы (для проверки при выкладке по очереди)."""
+    return {"ok": True, "role": cluster.role()}
 
 _cors_origins = settings.cors_origins_list
 app.add_middleware(

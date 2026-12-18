@@ -12,6 +12,7 @@ import PremiumGrantDialog, { premiumLabel } from "./PremiumGrantDialog";
 import News from "./News";
 import ServerSettings from "./ServerSettings";
 import TelescopePhrases from "./TelescopePhrases";
+import BoardSounds from "./BoardSounds";
 import { AuthLogDialog, AuthSummaryView } from "./AuthLog";
 import { stamp } from "./stamp";
 import {
@@ -20,7 +21,7 @@ import {
 } from "./userList";
 import s from "./BlackHole.module.css";
 
-type Section = "users" | "stars" | "reports" | "tickets" | "news" | "auth" | "phrases" | "settings";
+type Section = "users" | "stars" | "reports" | "tickets" | "news" | "auth" | "phrases" | "sounds" | "settings";
 
 const REASON: Record<string, string> = { spam: "Спам", abuse: "Оскорбления", fraud: "Мошенничество", other: "Другое" };
 
@@ -79,6 +80,7 @@ export default function BlackHoleView() {
             ["news", `Новости${stats?.news_drafts ? ` · ${stats.news_drafts}` : ""}`, !!stats?.news_drafts],
             ["auth", "Входы", false],
             ["phrases", "Фразы Телескопа", false],
+            ["sounds", "Звуки созвона", false],
             ["settings", "Настройки сервера", false],
           ] as const
         ).map(([id, label, fresh]) => (
@@ -96,6 +98,7 @@ export default function BlackHoleView() {
         {section === "news" && <News onChange={reloadStats} />}
         {section === "auth" && <AuthSummaryView />}
         {section === "phrases" && <TelescopePhrases />}
+        {section === "sounds" && <BoardSounds />}
         {section === "settings" && <ServerSettings />}
       </div>
     </div>

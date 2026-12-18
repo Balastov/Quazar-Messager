@@ -1,5 +1,5 @@
 /*
- * Звездочёт — разговор с ИИ о данных Звезды, в одном стиле с Телескопом.
+ * Звездочёт — разговор с AI о данных Звезды, в одном стиле с Телескопом.
  * Зелёный (--qz-success-text / --qz-online) — знак Звездочёта и «живое» (думает, «в комнате»),
  * фиолетовый — действия (отправить, открыть итоги).
  */
@@ -205,7 +205,7 @@
   padding: 9px 14px;
   border-radius: 18px 18px 6px 18px;
   background: var(--qz-outgoing);
-  color: #fff;
+  color: var(--qz-on-outgoing);
   line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -248,7 +248,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
   box-shadow: 0 0 8px rgba(52, 211, 153, 0.55);
   animation: livePulse 1.4s ease-in-out infinite;
 }
@@ -535,6 +535,35 @@
 
 .sources small {
   color: var(--qz-text-dim);
+}
+
+/* Действия под ответом, как в Телескопе: служебные иконки приглушённым зелёным. */
+.answerActions {
+  display: flex;
+  gap: 2px;
+  margin-left: -6px;
+}
+
+.answerAction {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(var(--qz-success-text-rgb), 0.72);
+  cursor: pointer;
+}
+
+.answerAction:hover:not(:disabled) {
+  background: rgba(var(--qz-ink), 0.07);
+  color: var(--qz-success-text);
+}
+
+.answerAction:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 /* Поле вопроса закреплено внизу, как в Телескопе. */

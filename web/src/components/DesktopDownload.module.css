@@ -20,7 +20,7 @@
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 14px; }
 .primary, .secondary, .quiet { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 7px 13px;
   border: 1px solid var(--qz-border); border-radius: 10px; color: var(--qz-text); background: var(--qz-bg-soft); font: inherit; font-size: calc(13px * var(--qz-text-scale)); text-decoration: none; cursor: pointer; }
-.primary { color: var(--qz-bg); background: var(--qz-online); border-color: var(--qz-online); font-weight: 600; }
+.primary { color: #06281c; background: var(--qz-online-fill); border-color: var(--qz-online-fill); font-weight: 600; }
 .quiet { border-color: transparent; background: transparent; color: var(--qz-text-muted); }
 .checkbox { display: flex; align-items: center; gap: 8px; font-size: calc(12px * var(--qz-text-scale)); color: var(--qz-text-muted); cursor: pointer; }
 .checkbox input { width: 16px; height: 16px; flex-shrink: 0; accent-color: var(--qz-online); }

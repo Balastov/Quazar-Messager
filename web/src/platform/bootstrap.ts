@@ -17,9 +17,12 @@ export function startDesktop() {
   busy(); useCallStore.subscribe(busy); useVoiceStore.subscribe(busy);
   startOverlay(bridge);
   startGames(bridge);
-  // Возврат из браузера: Яндекс ID или ключ доступа (#passkey=код, см. auth/desktopPasskey.ts).
-  const authReturn = (fragment: string) =>
-    window.location.assign(fragment.startsWith("#passkey=") ? `/auth/passkey${fragment}` : `/auth/yandex${fragment}`);
+  // Возврат из браузера: Яндекс ID, Битрикс24 (#bitrix24&…) или ключ доступа (#passkey=код, см. auth/desktopPasskey.ts).
+  const authReturn = (fragment: string) => {
+    if (fragment.startsWith("#passkey=")) window.location.assign(`/auth/passkey${fragment}`);
+    else if (fragment.startsWith("#bitrix24&")) window.location.assign(`/auth/bitrix24#${fragment.slice("#bitrix24&".length)}`);
+    else window.location.assign(`/auth/yandex${fragment}`);
+  };
   bridge.onAuthReturn(authReturn);
   void bridge.takeAuthReturn().then(fragment => { if (fragment) authReturn(fragment); }).catch(() => {});
   bridge.onOpenLink?.(path => { openAppLink(path); });

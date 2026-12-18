@@ -31,7 +31,12 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: 100%;
+  /* Прокрутка обрезает всё за краем списка, в том числе свечение при наведении (styles/glow.css).
+     Даём ему 8px запаса внутри списка и забираем их обратно отрицательным отступом. */
+  width: calc(100% + 16px);
+  margin: -8px;
+  padding: 8px;
+  box-sizing: border-box;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -56,6 +61,12 @@
   transition: background 0.15s, color 0.15s, box-shadow 0.15s;
 }
 
+/* Подсветка при наведении — контур, как у строк чатов (styles/glow.css): у пункта почти прозрачный
+   фон, свечению по форме не за что «зацепиться». */
+.item {
+  composes: qz-contour from global;
+}
+
 .item:hover {
   color: var(--qz-text);
   background: var(--qz-bg-soft);
@@ -63,7 +74,7 @@
 
 .itemActive {
   color: var(--qz-on-accent);
-  background: linear-gradient(160deg, rgba(var(--qz-accent-text-rgb), 0.95), rgba(var(--qz-accent-2-rgb), 0.9));
+  background: linear-gradient(160deg, rgba(var(--qz-fill-from-rgb), 0.95), rgba(var(--qz-fill-to-rgb), 0.9));
   box-shadow: var(--qz-accent-glow);
 }
 
@@ -176,7 +187,7 @@
 
 .bottomItemActive {
   color: var(--qz-on-accent);
-  background: linear-gradient(160deg, rgba(var(--qz-accent-text-rgb), 0.95), rgba(var(--qz-accent-2-rgb), 0.9));
+  background: linear-gradient(160deg, rgba(var(--qz-fill-from-rgb), 0.95), rgba(var(--qz-fill-to-rgb), 0.9));
   box-shadow: var(--qz-accent-glow);
 }
 
@@ -204,7 +215,7 @@
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
   color: #06281c;
   font-size: calc(10px * var(--qz-text-scale));
   font-weight: 700;
@@ -222,6 +233,6 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
   box-shadow: 0 0 6px color-mix(in srgb, var(--qz-online) 70%, transparent);
 }

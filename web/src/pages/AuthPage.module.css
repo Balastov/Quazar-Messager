@@ -65,7 +65,7 @@
 
 .primary,
 .submit {
-  background: linear-gradient(135deg, var(--qz-accent-text) 0%, var(--qz-accent) 45%, var(--qz-accent-2) 100%);
+  background: linear-gradient(135deg, var(--qz-fill-from) 0%, var(--qz-fill-mid) 45%, var(--qz-fill-to) 100%);
   color: var(--qz-on-accent);
   border: none;
   box-shadow: var(--qz-accent-glow);
@@ -321,4 +321,20 @@
   font-size: calc(15px * var(--qz-text-scale));
   font-weight: 700;
   line-height: 1;
+}
+
+/* Битрикс24 компании: метка «Б24» в фирменном голубом. */
+.bitrixMark {
+  width: auto;
+  min-width: 24px;
+  padding: 0 6px;
+  border-radius: 12px;
+  background: #2fc6f6;
+  color: #fff;
+  font-size: calc(11px * var(--qz-text-scale));
+  letter-spacing: 0.02em;
+}
+
+.formCard .yandex + .yandex {
+  margin-top: 10px;
 }

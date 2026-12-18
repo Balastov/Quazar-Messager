@@ -74,11 +74,7 @@ async def deliver(check_id: str, secret: str) -> None:
         if check.transport == "push":
             error = "subscription_missing" if not sub or sub.user_id != user.id or not sub.enabled else await send_probe(sub, payload)
         else:
-            targets = [ws for ws in manager.user_connections.get(user.id, []) if getattr(ws, "_quazar_session_id", None) == session.id]
-            sent = False
-            for ws in targets:
-                try: await ws.send_text(json.dumps(payload)); sent = True
-                except Exception: pass
+            sent = await manager.send_to_session(user.id, session.id, payload)
             error = None if sent else "desktop_offline"
         await db.execute(update(ConnectionCheck).where(ConnectionCheck.id == check.id, ConnectionCheck.state != "displayed")
             .values(state="failed" if error else "sent", error_code=error))

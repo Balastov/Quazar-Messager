@@ -15,10 +15,10 @@ const AGENT_ACTIONS: Record<string, string> = {
   recap: "подвёл(а) итоги встречи",
 };
 
-/** Строка журнала; действие через ИИ-агента — с подписью «через ИИ-агента «Имя»». */
+/** Строка журнала; действие через AI-агента — с подписью «через AI-агента «Имя»». */
 export function auditText(e: AuditEntry, nameOf: typeof displayName = displayName): string {
   const d = e.details as Record<string, unknown>;
-  const agent = typeof d.agent === "string" ? ` — через ИИ-агента «${d.agent}»` : "";
+  const agent = typeof d.agent === "string" ? ` — через AI-агента «${d.agent}»` : "";
   if (e.action === "agent_action") {
     const who = nameOf(e.actor) ?? "Кто-то";
     const what = AGENT_ACTIONS[String(d.what)] ?? String(d.what);

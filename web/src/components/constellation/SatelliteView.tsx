@@ -19,13 +19,14 @@ import Sticker from "../Sticker";
 import StarText, { onlyEmoji } from "./StarText";
 import PollCard from "./PollCard";
 import RecordingCard from "./RecordingCard";
+import RecapMessage from "./RecapMessage";
 import LfgCard from "./LfgCard";
 import PollDialog from "./PollDialog";
 import LfgDialog from "./LfgDialog";
 import RulesCard from "./RulesCard";
 import StarPicker from "./StarPicker";
 import { memberColor } from "./MyTags";
-import { formatWhen } from "../../chat/when";
+import { formatAhead, formatWhen } from "../../chat/when";
 import g from "./Gaming.module.css";
 import w from "./Work.module.css";
 import AcksDialog from "./AcksDialog";
@@ -81,6 +82,8 @@ import { useStarDisplayName } from "./StarProfiles";
 import type { LinkPreview } from "../../chat/linkPreview";
 import { notifyInfo } from "../../notifications/notify";
 import WhenDialog from "../chat/WhenDialog";
+import { ReminderDialog, reminderActions } from "../chat/MessageReminder";
+import { reminderFor, useReminders } from "../../store/reminders";
 import StarScheduledBar from "./StarScheduledBar";
 import StarFilesView from "./StarFilesView";
 import NotesView from "./NotesView";
@@ -379,6 +382,9 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
     );
   };
 
+  const reminders = useReminders();
+  const [remindFor, setRemindFor] = useState<StarMessage | null>(null);
+
   const menuActions = (msg: StarMessage): MenuAction[] => {
     const actions: MenuAction[] = [];
     if (!announcement || isAdmin) actions.push({ label: "Ответить", hint: altClickHint(), onClick: () => startReply(msg) });
@@ -397,6 +403,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
     }
     if (msg.kind !== "system") actions.push({ label: "Кто прочитал", onClick: () => setReadersOf(msg) });
     if (msg.sender?.id === myId && editable(msg)) actions.push({ label: "Изменить", onClick: () => startEdit(msg) });
+    if (msg.kind !== "system") actions.push(...reminderActions(reminderFor(reminders, msg.id), () => setRemindFor(msg), setError));
     actions.push({
       label: "Копировать текст",
       onClick: () => void navigator.clipboard?.writeText(msg.text).catch(() => {}),
@@ -859,12 +866,19 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
                 composerPreview.reset();
                 resetTypingThrottle(satelliteTypingKey(draft.channelId));
               }
-              notifyInfo({ title: "Отложено", body: `Отправится ${formatWhen(at)}` });
+              notifyInfo({ title: "Отложено", body: `Отправится ${formatAhead(at)}` });
             } catch (err) {
               throw new Error(apiError(err, "Не удалось отложить сообщение"));
             }
           }}
           onClose={() => setScheduledDraft(null)}
+        />
+      )}
+      {remindFor && (
+        <ReminderDialog
+          target={{ kind: "star", starId: remindFor.star_id, channelId: remindFor.channel_id, messageId: remindFor.id }}
+          existing={reminderFor(reminders, remindFor.id)}
+          onClose={() => setRemindFor(null)}
         />
       )}
       {plusMenu && (
@@ -1034,6 +1048,13 @@ export function SatelliteMessage({
       <Sticker url={stickerFileUrl(packSticker)} emoji={packSticker.emoji} size={140} mode="loop" />
     ) : sticker ? (
       <span className={s.messageTime}>Стикер недоступен</span>
+    ) : msg.kind === "meeting_recap" && msg.recap ? (
+      <>
+        <div className={s.messageText}>
+          <StarText text={msg.text} emoji={emoji} linkClassName={s.messageLink} mention={mention} />
+        </div>
+        <RecapMessage message={msg} detail={detail} />
+      </>
     ) : (
       <div className={`${s.messageText} ${onlyEmoji(msg.text, emoji) ? g.bigEmoji : ""}`}>
         <StarText text={msg.text} emoji={emoji} linkClassName={s.messageLink} mention={mention} />
@@ -1068,7 +1089,7 @@ export function SatelliteMessage({
           {msg.kind !== "bot" && msg.sender?.is_premium && <PremiumBadge size={13} />}
           {msg.kind === "bot" && <span className={w.botBadge}>{msg.bot_kind === "workflow" ? "сценарий" : "бот"}</span>}
           {msg.agent_name && (
-            <span className={w.botBadge} title="Написал ИИ-агент от имени участника">через ИИ-агента «{msg.agent_name}»</span>
+            <span className={w.botBadge} title="Написал AI-агент от имени участника">через AI-агента «{msg.agent_name}»</span>
           )}
           {external && (
             <span className={w.botBadge} title="Участник другой Звезды общего Спутника">

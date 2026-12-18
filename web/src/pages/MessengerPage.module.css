@@ -82,3 +82,35 @@
     padding-right: var(--qz-safe-right);
   }
 }
+
+/* Личный звонок с перепиской рядом (CallOverlay, view "chat"): звонок занимает всё слева,
+   мессенджер ужимается до колонки с чатом справа — без меню и списка чатов. */
+.callBeside {
+  --qz-call-chat-w: 420px;
+  padding-left: calc(100% - var(--qz-call-chat-w));
+}
+
+.callBeside > aside,
+.callBeside .listPane {
+  display: none;
+}
+
+.callBeside .chatPane > :not(:first-child) {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .callMini {
+    --qz-call-strip: calc(62px + var(--qz-safe-top));
+    padding-top: var(--qz-call-strip);
+  }
+
+  .callMini .mobileChat {
+    top: var(--qz-call-strip);
+  }
+
+  /* Вырез экрана уже под полоской звонка — внутри мессенджера отступ сверху не нужен. */
+  .callMini > :not([data-qz-dark]) {
+    --qz-safe-top: 0px;
+  }
+}

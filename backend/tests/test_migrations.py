@@ -22,13 +22,15 @@ DATABASE_URL = os.environ.get(
 )
 SCHEMA = "quazar_test"
 # Таблицы, которых не было в базе прежнего старта (их создают ревизии после 0001).
-AFTER_BASELINE = ["telescope_accounts", "telescope_signin_locks", "telescope_wait_phrases"]
+AFTER_BASELINE = ["telescope_accounts", "telescope_signin_locks", "telescope_wait_phrases", "board_sounds"]
 
 
 def _diff(sync_conn):
     ctx = MigrationContext.configure(sync_conn, opts={"compare_type": True})
     return [d for d in compare_metadata(ctx, Base.metadata)
-            if not (d[0] == "remove_index" and d[1].name in {"ux_users_username_lower", "ux_users_email_lower"})]
+            if not (d[0] == "remove_index" and d[1].name in {"ux_users_username_lower", "ux_users_email_lower",
+                                                          # Поиск (ревизия 0009): выражения и pg_trgm — только в миграции.
+                                                          "ix_star_messages_text_fts", "ix_star_messages_text_trgm"})]
 
 
 class MigrationsTest(unittest.IsolatedAsyncioTestCase):
@@ -75,6 +77,15 @@ class MigrationsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(phrases[0], "I'll be back")
         self.assertIn("Я не понимаю, как ты это делаешь. Я бы не выдержала", phrases)
         self.assertFalse(any("Бэймакс" in phrase or "«" in phrase for phrase in phrases))
+        # Звуки панели созвона — прежние четыре, с теми же id и стандартными файлами.
+        async with self.engine.connect() as conn:
+            sounds = (await conn.execute(text("SELECT id, name, url FROM board_sounds ORDER BY position"))).all()
+        self.assertEqual([tuple(row) for row in sounds], [
+            ("tada", "Тадам", "/sounds/board/tada.wav"),
+            ("rimshot", "Ба-дум-тсс", "/sounds/board/rimshot.wav"),
+            ("gong", "Гонг", "/sounds/board/gong.wav"),
+            ("fail", "Провал", "/sounds/board/fail.wav"),
+        ])
 
     async def test_database_from_the_previous_startup_is_upgraded_in_place(self):
         """Прод до Alembic: таблицы есть, alembic_version нет, часть поздних колонок не добавлена."""

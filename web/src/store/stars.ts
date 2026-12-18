@@ -19,6 +19,7 @@ import {
   type MyStarRole,
   type StarRole,
   type StarAsset,
+  type BoardSound,
   type StarBooking,
   type BookingRequest,
   type CancelScope,
@@ -136,6 +137,8 @@ interface StarsState {
   hasMore: Record<string, boolean>;
   /** Стикеры, эмодзи и звуки Звёзд (грузятся при открытии Звезды). */
   assets: Record<string, StarAsset[]>;
+  /** Общие звуки панели созвона («Чёрная дыра»), одни на все Звёзды; null — ещё не грузили. */
+  boardSounds: BoardSound[] | null;
   loadingMessages: boolean;
   unread: Record<string, Unread>;
   /** Чат комнаты не открылся: почему (обычно — в закрытую комнату вам не войти). */
@@ -234,6 +237,7 @@ interface StarsState {
   react: (message: StarMessage, emoji: string | null) => Promise<void>;
   acceptRules: (starId: string) => Promise<void>;
   loadAssets: (starId: string) => Promise<void>;
+  loadBoardSounds: (starId: string) => Promise<void>;
   vote: (message: StarMessage, options: number[]) => Promise<void>;
   lfgAction: (message: StarMessage, action: "join" | "leave" | "start" | "cancel") => Promise<void>;
   createStar: (name: string, kind: StarKind) => Promise<void>;
@@ -303,6 +307,7 @@ const initialState = {
   scheduled: {} as Record<string, ScheduledStarMessage[]>,
   hasMore: {} as Record<string, boolean>,
   assets: {} as Record<string, StarAsset[]>,
+  boardSounds: null as BoardSound[] | null,
   loadingMessages: false,
   unread: {} as Record<string, Unread>,
   roomChatError: {} as Record<string, string>,
@@ -574,6 +579,9 @@ export const useStarsStore = create<StarsState>((set, get) => {
       }
       case "star_message": {
         const { message } = event;
+        if (message.kind === "recording" && message.recording?.locked) {
+          unlockRecording(starId, message.channel_id, message.id, message.recording.id);
+        }
         const me = myId();
         const mentioned = mentionsMe(message, me);
         const directMention = !!me && (!!message.mention_all || !!message.mentions?.includes(me));
@@ -690,9 +698,14 @@ export const useStarsStore = create<StarsState>((set, get) => {
         );
         break;
       case "star_recording":
+        // В общем событии нет «могу ли я закрыть встречу» — оставляем то, что знали.
         patchMessages(event.channel_id, (list) =>
-          list.map((m) => (m.id === event.message_id ? { ...m, recording: event.recording } : m))
+          list.map((m) => (m.id === event.message_id
+            ? { ...m, recording: { ...event.recording, can_hide: event.recording.can_hide ?? m.recording?.can_hide } }
+            : m))
         );
+        // Закрытая встреча приходит всем заглушкой: участник дозапрашивает свою карточку.
+        if (event.recording.locked) unlockRecording(starId, event.channel_id, event.message_id, event.recording.id);
         break;
       case "star_message_edited":
         patchMessages(event.channel_id, (list) =>
@@ -846,6 +859,14 @@ export const useStarsStore = create<StarsState>((set, get) => {
       if (s.thread?.channelId === channelId) patch.thread = { ...s.thread, messages: fn(s.thread.messages) };
       return patch;
     });
+  }
+
+  /** Закрытая встреча пришла заглушкой: если я её участник, сервер отдаст полную карточку (иначе 404 — молчим). */
+  function unlockRecording(starId: string, channelId: string, messageId: string, recordingId: string) {
+    void starsApi.recording(starId, recordingId).then((recording) => {
+      if (recording.locked) return;
+      patchMessages(channelId, (list) => list.map((m) => (m.id === messageId ? { ...m, recording } : m)));
+    }).catch(() => undefined);
   }
 
   /** Канал сейчас на экране и читается (для чата комнаты — пока открыта его панель). */
@@ -1394,6 +1415,10 @@ export const useStarsStore = create<StarsState>((set, get) => {
     loadAssets: async (starId) => {
       const assets = await starsApi.assets(starId);
       set((s) => ({ assets: { ...s.assets, [starId]: assets } }));
+    },
+
+    loadBoardSounds: async (starId) => {
+      set({ boardSounds: await starsApi.boardSounds(starId) });
     },
 
     vote: async (message, options) => {

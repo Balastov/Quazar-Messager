@@ -24,6 +24,8 @@ import w from "./Work.module.css";
 import { displayName } from "../../utils/profile";
 import { canCreateFromMessage } from "./StarTaskDialog";
 import StarReadersDialog from "./StarReadersDialog";
+import { ReminderDialog, reminderActions } from "../chat/MessageReminder";
+import { reminderFor, useReminders } from "../../store/reminders";
 
 const NO_ASSETS: StarAsset[] = [];
 
@@ -58,6 +60,8 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ msg: StarMessage; x: number; y: number } | null>(null);
   const [readersOf, setReadersOf] = useState<StarMessage | null>(null);
+  const [remindFor, setRemindFor] = useState<StarMessage | null>(null);
+  const reminders = useReminders();
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const composerHandle = useRef<ComposerHandle>(null);
@@ -146,6 +150,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
       });
     }
     if (msg.kind !== "system") list.push({ label: "Кто прочитал", onClick: () => setReadersOf(msg) });
+    if (msg.kind !== "system") list.push(...reminderActions(reminderFor(reminders, msg.id), () => setRemindFor(msg), setError));
     list.push({ label: "Копировать текст", onClick: () => void navigator.clipboard?.writeText(msg.text).catch(() => {}) });
     if (canDelete(msg)) {
       list.push({
@@ -359,6 +364,13 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
         />
       )}
       {readersOf && <StarReadersDialog message={readersOf} onClose={() => setReadersOf(null)} />}
+      {remindFor && (
+        <ReminderDialog
+          target={{ kind: "star", starId: remindFor.star_id, channelId: remindFor.channel_id, messageId: remindFor.id }}
+          existing={reminderFor(reminders, remindFor.id)}
+          onClose={() => setRemindFor(null)}
+        />
+      )}
     </div>
   );
 }

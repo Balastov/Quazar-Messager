@@ -4,13 +4,15 @@ import { isAxiosError } from "axios";
 import { meetingRecapsApi, type MeetingRecap, type MeetingRecapDraft, type RecapAction } from "../../api/meetingRecaps";
 import type { TaskStatus } from "../../api/starTasks";
 import { socket } from "../../ws/socket";
-import type { StarDetail } from "../../api/stars";
+import { starsApi, type StarChannel, type StarDetail } from "../../api/stars";
 import { useStarsStore } from "../../store/stars";
 import Dialog from "./Dialog";
 import { apiError } from "./rules";
 import { useStarDisplayName } from "./StarProfiles";
 import { TASK_STATUS, taskDate } from "./StarTasksView";
 import RecapAiDraft from "./RecapAiDraft";
+import RecapBulkBar from "./RecapBulkBar";
+import { DUE_PRESETS, defaultDue, withDefaultDue } from "./recapBulk";
 import s from "./Constellation.module.css";
 import r from "./MeetingRecapDialog.module.css";
 
@@ -48,6 +50,7 @@ export default function MeetingRecapDialog(props: Props) {
 
   return createPortal(view
     ? <RecapEditor {...props} initial={view.recap} canEdit={view.can_edit} defaultTitle={view.default_title}
+      initialHidden={view.hidden} canHide={view.can_hide} meetingRoomId={view.room_id}
       initialStatuses={view.task_statuses} meetingStart={view.starts_at} meetingEnd={view.ends_at} onReload={refresh} />
     : <Dialog title="Итоги встречи" onClose={onClose}>
       {error ? <>
@@ -59,9 +62,12 @@ export default function MeetingRecapDialog(props: Props) {
 
 function RecapEditor({
   detail, recapId, roomId, initial, initialStatuses, defaultTitle, meetingStart, meetingEnd,
-  canEdit, onClose, onReload,
+  canEdit, initialHidden, canHide, meetingRoomId, onClose, onReload,
 }: Props & {
   initial: MeetingRecap | null;
+  initialHidden: boolean;
+  canHide: boolean;
+  meetingRoomId: string | null;
   initialStatuses: Record<string, TaskStatus>;
   defaultTitle: string;
   meetingStart: string | null;
@@ -100,13 +106,27 @@ function RecapEditor({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(saved, defaultTitle));
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const togglePicked = (id: string) => setPicked((current) => {
+    const next = new Set(current);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+  // Закрытая встреча. У итогов комнаты без записи меняется вместе с «Сохранить итоги», у записи — сразу.
+  const [hidden, setHidden] = useState(initialHidden);
+  const [savedHidden, setSavedHidden] = useState(initialHidden);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(saved, defaultTitle)) || (!!roomId && hidden !== savedHidden);
   const ready = !!draft.title.trim() && draft.actions.every((action) => !!action.title.trim());
   const canPublishText = !!draft.decisions.trim() || !!draft.actions.length;
   const hasPublication = !!saved?.published_message_id;
-  const channels = detail.channels.filter((channel) => channel.kind === "satellite" && (
-    !channel.announcement || ((detail.my_role === "owner" || detail.my_role === "admin") && !channel.shared_from)
-  ));
+  const meetingRoom = detail.channels.find((channel) => channel.id === meetingRoomId && channel.kind === "planet");
+  const channels = [
+    // Спутник Комнаты, где прошла встреча, — первым.
+    ...(meetingRoom ? [meetingRoom] : []),
+    ...detail.channels.filter((channel) => channel.kind === "satellite" && (
+      !channel.announcement || ((detail.my_role === "owner" || detail.my_role === "admin") && !channel.shared_from)
+    )),
+  ];
   const selected = channels.find((channel) => channel.id === channelId);
   const publishedChannel = detail.channels.find((channel) => channel.id === saved?.published_channel_id);
   const synced = hasPublication && !dirty && saved?.published_version === saved?.version;
@@ -116,7 +136,8 @@ function RecapEditor({
     ? "Поручения, по которым уже созданы задачи, уйдут из итогов, а сами задачи останутся."
     : "Текущие тема, решения и поручения будут заменены.";
   const applyAiDraft = (ai: MeetingRecapDraft) => {
-    setDraft({ title: ai.title, decisions: ai.decisions, actions: ai.actions.map((action) => ({ ...action, task_id: null })) });
+    setDraft({ title: ai.title, decisions: ai.decisions, actions: withDefaultDue(ai.actions.map((action) => ({ ...action, task_id: null }))) });
+    setPicked(new Set());
     setNotice(null);
     setError(null);
   };
@@ -130,8 +151,9 @@ function RecapEditor({
 
   const persist = async () => {
     if (saved && !dirty) return saved;
-    const updated = await meetingRecapsApi.save(detail.id, recapId, draft, saved?.version ?? 0, roomId);
+    const updated = await meetingRecapsApi.save(detail.id, recapId, draft, saved?.version ?? 0, roomId, hidden);
     accept(updated);
+    setSavedHidden(hidden);
     return updated;
   };
 
@@ -157,12 +179,16 @@ function RecapEditor({
 
   const addAction = () => setDraft((current) => ({
     ...current,
-    actions: [...current.actions, { id: crypto.randomUUID(), title: "", assignee_id: null, due_on: null, task_id: null }],
+    actions: [...current.actions, { id: crypto.randomUUID(), title: "", assignee_id: null, due_on: defaultDue(), task_id: null }],
   }));
 
   const removeAction = (id: string) => setDraft((current) => ({
     ...current, actions: current.actions.filter((action) => action.id !== id),
   }));
+  useEffect(() => {
+    const live = new Set(draft.actions.filter((action) => !action.task_id).map((action) => action.id));
+    setPicked((current) => [...current].every((id) => live.has(id)) ? current : new Set([...current].filter((id) => live.has(id))));
+  }, [draft.actions]);
 
   const save = () => run(async () => {
     await persist();
@@ -175,11 +201,41 @@ function RecapEditor({
     setNotice("Поручение добавлено в задачи");
   }, "Не удалось создать задачу");
 
+  const createTasks = (ids: string[]) => run(async () => {
+    let current = await persist();
+    let created = 0;
+    try {
+      for (const id of ids) {
+        if (current.actions.find((action) => action.id === id)?.task_id) continue;
+        current = await meetingRecapsApi.createTask(detail.id, recapId, id, current.version, roomId);
+        accept(current);
+        created += 1;
+      }
+    } finally {
+      if (created) setPicked(new Set());
+    }
+    setNotice(`Создано задач: ${created}`);
+  }, "Не удалось создать все задачи");
+
   const publish = () => run(async () => {
     const current = await persist();
     accept(await meetingRecapsApi.publish(detail.id, recapId, channelId, current.version, roomId));
     setNotice(hasPublication ? "Публикация обновлена" : "Итоги опубликованы");
   }, "Не удалось опубликовать итоги");
+
+  const toggleHidden = (next: boolean) => {
+    if (roomId) {
+      setHidden(next);
+      return;
+    }
+    if (!next && !window.confirm("Открыть встречу? Запись, расшифровку и итоги снова увидят все, кто видит чат комнаты.")) return;
+    void run(async () => {
+      const recording = await starsApi.setRecordingHidden(detail.id, recapId, next);
+      setHidden(!!recording.hidden);
+      setSavedHidden(!!recording.hidden);
+      setNotice(recording.hidden ? "Встреча закрыта" : "Встреча открыта для всех");
+    }, next ? "Не удалось закрыть встречу" : "Не удалось открыть встречу");
+  };
 
   const openTask = (taskId: string) => {
     if (!canLeave()) return;
@@ -203,6 +259,15 @@ function RecapEditor({
         {new Date(meetingStart).toLocaleString("ru-RU", { dateStyle: "medium", timeStyle: "short" })}
         {" – "}{new Date(meetingEnd).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}
       </p>}
+      {(canHide || (canEdit && roomId)) ? <label className={r.privacy}>
+        <input type="checkbox" checked={hidden} disabled={busy} onChange={(event) => toggleHidden(event.target.checked)} />
+        <span>
+          <strong>🔒 Закрытая встреча</strong>
+          <span className={s.hint}>{roomId
+            ? "Итоги увидят только автор, организатор и участники брони, владелец Звезды и администратор Квазара."
+            : "Запись, расшифровку и итоги увидят только участники записи, владелец Звезды и администратор Квазара."}</span>
+        </span>
+      </label> : hidden && <p className={s.hint}>🔒 Закрытая встреча: итоги видят только её участники.</p>}
       {canEdit && !roomId && <RecapAiDraft starId={detail.id} recordingId={recapId} autoApply={!saved && !dirty}
         replaceWarning={replaceWarning} disabled={busy} onApply={applyAiDraft} />}
       {!canEdit && !saved ? <p className={s.hint}>Итоги встречи пока не сохранены.</p> : (
@@ -232,14 +297,24 @@ function RecapEditor({
               </button>}
             </div>
             {canEdit && draft.actions.length > 0 && <p className={s.hint}>Созданные задачи видны участникам рабочей Звезды.</p>}
+            {canEdit && draft.actions.length > 1 && <RecapBulkBar actions={draft.actions} members={detail.members} nameOf={nameOf}
+              selected={picked} busy={busy} canCreate={ready} onSelectAll={(ids) => setPicked(new Set(ids))}
+              onApply={(actions) => { setDraft((current) => ({ ...current, actions })); setNotice(null); }}
+              onCreateTasks={(ids) => void createTasks(ids)} />}
             {draft.actions.map((action, index) => {
               const person = detail.members.find((member) => member.user.id === action.assignee_id);
               return <div key={action.id} className={r.action}>
                 {canEdit ? <>
+                  <div className={r.actionTitle}>
+                  {draft.actions.length > 1 && <input type="checkbox" className={r.pick} aria-label={`Выбрать поручение ${index + 1}`}
+                    checked={picked.has(action.id)} disabled={busy || !!action.task_id}
+                    title={action.task_id ? "По поручению уже создана задача" : undefined}
+                    onChange={() => togglePicked(action.id)} />}
                   <label className={s.label}>{`Поручение ${index + 1}`}
                     <input className={s.input} value={action.title} maxLength={160} disabled={busy}
                       placeholder="Что нужно сделать?" onChange={(event) => setAction(action.id, { title: event.target.value })} />
                   </label>
+                  </div>
                   <div className={r.fields}>
                     <label className={s.label}>Исполнитель
                       <select className={s.input} aria-label={`Исполнитель поручения ${index + 1}`}
@@ -255,6 +330,15 @@ function RecapEditor({
                         value={action.due_on ?? ""} disabled={busy}
                         onChange={(event) => setAction(action.id, { due_on: event.target.value || null })} />
                     </label>
+                  </div>
+                  <div className={r.presets} role="group" aria-label={`Быстрый срок поручения ${index + 1}`}>
+                    {DUE_PRESETS.map((preset) => {
+                      const value = preset.value();
+                      return <button type="button" key={preset.label} className={r.preset} disabled={busy}
+                        aria-pressed={action.due_on === value} onClick={() => setAction(action.id, { due_on: value })}>
+                        {preset.label}
+                      </button>;
+                    })}
                   </div>
                 </> : <>
                   <strong>{action.title}</strong>
@@ -284,19 +368,23 @@ function RecapEditor({
               <select className={s.input} aria-label="Спутник для публикации" value={channelId} disabled={busy || hasPublication}
                 onChange={(event) => setChannelId(event.target.value)}>
                 <option value="">Выберите Спутник</option>
-                {publishedChannel && !selected && <option value={publishedChannel.id}>{publishedChannel.name}</option>}
+                {publishedChannel && !selected && <option value={publishedChannel.id}>{channelLabel(publishedChannel)}</option>}
                 {channels.map((channel) => <option value={channel.id} key={channel.id}>
-                  #{channel.name}{channel.shared_from || channel.shared_with?.length ? " · общий" : ""}
+                  {channelLabel(channel)}{channel.shared_from || channel.shared_with?.length ? " · общий" : ""}
                 </option>)}
               </select>
             </label>}
             {canEdit && selected && <p className={s.hint}>
-              {selected.shared_from || selected.shared_with?.length
-                ? "Текст увидят участники подключённых Звёзд. Запись и расшифровка останутся в Комнате."
-                : "В Спутнике появится текст итогов. Запись и расшифровка останутся в Комнате."}
+              {hidden
+                ? "Встреча закрыта: в сообщении будет только «Итоги закрытой встречи», сами итоги откроют её участники."
+                : selected.kind === "planet"
+                  ? "Итоги появятся в Спутнике Комнаты — их увидят те, кто может в неё войти."
+                  : selected.shared_from || selected.shared_with?.length
+                    ? "Текст увидят участники подключённых Звёзд. Запись и расшифровка останутся в Комнате."
+                    : "В Спутнике появится текст итогов. Запись и расшифровка останутся в Комнате."}
             </p>}
             {hasPublication && publishedChannel && <button type="button" className={s.secondary} disabled={busy}
-              onClick={openPublication}>К публикации в #{publishedChannel.name}</button>}
+              onClick={openPublication}>К публикации: {channelLabel(publishedChannel)}</button>}
           </section>}
 
           {error && <div className={s.error} role="alert">{error}{" "}
@@ -313,4 +401,8 @@ function RecapEditor({
       )}
     </Dialog>
   );
+}
+
+function channelLabel(channel: StarChannel): string {
+  return channel.kind === "planet" ? `Спутник Комнаты «${channel.name}»` : `#${channel.name}`;
 }

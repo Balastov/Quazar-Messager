@@ -1,4 +1,4 @@
-"""Черновик итогов встречи от ИИ по готовой расшифровке записи (Cloudflare Workers AI).
+"""Черновик итогов встречи от AI по готовой расшифровке записи (Cloudflare Workers AI).
 
 Расшифровку уже отправляли в Cloudflare с согласия того, кто её запросил; черновик готовится
 от его имени тем же аккаунтом. Черновик ничего не публикует и не создаёт задач — его видит
@@ -139,7 +139,7 @@ async def ask_model(system: str, user: str, *, transport: httpx.AsyncBaseTranspo
         return await provider.complete(system, user, transport=transport)
     except HTTPException as exc:
         if exc.status_code == 502:
-            raise HTTPException(502, "ИИ не смог подготовить черновик. Попробуйте позже") from None
+            raise HTTPException(502, "AI не смог подготовить черновик. Попробуйте позже") from None
         raise
 
 
@@ -154,7 +154,7 @@ async def generate(transcript: str, members: list[tuple[StarMember, User]], meet
             return clean(first_json_object(raw), ids, meeting_day, default_title)
         except (ValueError, json.JSONDecodeError):
             continue
-    raise HTTPException(502, "ИИ ответил не по формату. Попробуйте ещё раз")
+    raise HTTPException(502, "AI ответил не по формату. Попробуйте ещё раз")
 
 
 # --- Очередь ----------------------------------------------------------------------------------

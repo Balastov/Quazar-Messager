@@ -206,7 +206,7 @@ class StarMessage(Base):
         ForeignKey("star_webhooks.id", ondelete="SET NULL", use_alter=True), nullable=True
     )
     bot_name: Mapped[str | None] = mapped_column(String(48), nullable=True)
-    # Написал ИИ-агент от имени отправителя (app/core/agents.py): как он назвался.
+    # Написал AI-агент от имени отправителя (app/core/agents.py): как он назвался.
     agent_name: Mapped[str | None] = mapped_column(String(48), nullable=True)
     bot_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
     # Сообщение бота Звезды (Bot API): кто его написал — править и удалять может только он.
@@ -243,6 +243,30 @@ class ScheduledStarMessage(Base):
     ack_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     link_preview: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     send_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class StarMessageReminder(Base):
+    """«Напомни мне об этом сообщении» в Спутнике или чате комнаты: одно на человека и сообщение.
+
+    star_id — Звезда, из которой поставили (для общего Спутника — своя, а не хозяйская).
+    """
+
+    __tablename__ = "star_message_reminders"
+    __table_args__ = (UniqueConstraint("user_id", "message_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    star_id: Mapped[str] = mapped_column(ForeignKey("stars.id", ondelete="CASCADE"), nullable=False)
+    channel_id: Mapped[str] = mapped_column(
+        ForeignKey("star_channels.id", ondelete="CASCADE"), nullable=False
+    )
+    message_id: Mapped[str] = mapped_column(
+        ForeignKey("star_messages.id", ondelete="CASCADE"), nullable=False
+    )
+    remind_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

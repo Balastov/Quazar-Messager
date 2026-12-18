@@ -86,5 +86,11 @@ class PinsSearchTest(StarsTestBase):
         self.assertEqual(await find("смета офис"), ["Смета на ремонт офиса"])
         self.assertEqual(await find("100%_"), ["100%_скидка"])  # % и _ — буквально
         self.assertEqual(await find("0%"), ["100%_скидка"])
+        # Русская морфология: другая форма слова находит сообщение.
+        self.assertEqual(await find("сметы"), ["в смете ошибка", "Смета на ремонт офиса"])
+        self.assertEqual(await find("ремонта офисов"), ["Смета на ремонт офиса"])
+        self.assertEqual(await find("вторника"), ["Релиз во вторник"])
+        # Стоп-слово само по себе не сужает поиск.
+        self.assertEqual(await find("смета и"), ["в смете ошибка", "Смета на ремонт офиса"])
         await self.expect_error(404, search.search_messages, self.star.id, user="carol", q="смета",
                                 channel_id=None, before=None, limit=30)

@@ -240,7 +240,7 @@ async def finish(db: AsyncSession, rec: RoomRecording, reason: str) -> None:
         return
 
     message = StarMessage(star_id=rec.star_id, channel_id=rec.channel_id, sender_id=rec.started_by,
-                          text=await _message_text(db, rec), kind="recording", ref_id=rec.id)
+                          text=await message_text(db, rec), kind="recording", ref_id=rec.id)
     db.add(message)
     await db.flush()
     for f in files:
@@ -253,8 +253,12 @@ async def finish(db: AsyncSession, rec: RoomRecording, reason: str) -> None:
     await _broadcast(db, rec.star_id, {"type": "star_message", "message": out.model_dump(mode="json")})
 
 
-async def _message_text(db: AsyncSession, rec: RoomRecording) -> str:
-    """«Запись встречи», а по брони — с темой и номером части («… (часть 2)»)."""
+async def message_text(db: AsyncSession, rec: RoomRecording) -> str:
+    """«Запись встречи», а по брони — с темой и номером части («… (часть 2)»). У закрытой — без темы."""
+    from app.core.meeting_privacy import HIDDEN_RECORDING_TEXT
+
+    if rec.hidden:
+        return HIDDEN_RECORDING_TEXT
     if not rec.booking_id:
         return "Запись встречи"
     from app.core import auto_record
@@ -319,6 +323,15 @@ async def _drop_files(db: AsyncSession, rec: RoomRecording) -> None:
             await db.delete(file)
         star_files.delete_file(fid)
     rec.status = "expired"
+
+
+async def can_manage(db: AsyncSession, rec: RoomRecording, user_id: str) -> bool:
+    """Удалять файлы и заново расшифровывать запись может включивший её или модератор."""
+    if rec.started_by == user_id:
+        return True
+    member = await db.scalar(select(StarMember).where(StarMember.star_id == rec.star_id,
+                                                      StarMember.user_id == user_id))
+    return bool(member and rules.is_staff(member.role))
 
 
 async def delete_files(db: AsyncSession, rec: RoomRecording, user_id: str) -> None:

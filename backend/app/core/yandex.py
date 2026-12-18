@@ -9,12 +9,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import secrets
-from dataclasses import dataclass
 from urllib.parse import urlencode
 
 import httpx
 
 from app.core.config import settings
+from app.core.oauth_common import Profile, ProviderError
 
 AUTHORIZE_URL = "https://oauth.yandex.ru/authorize"
 TOKEN_URL = "https://oauth.yandex.ru/token"
@@ -27,19 +27,9 @@ MAX_AVATAR = 3 * 1024 * 1024
 transport: httpx.AsyncBaseTransport | None = None
 
 
-class YandexError(Exception):
+class YandexError(ProviderError):
     """Яндекс не ответил или ответил не так, как ждали — показать «не получилось войти»."""
 
-
-@dataclass
-class Profile:
-    id: str
-    login: str | None
-    email: str | None
-    first_name: str | None
-    last_name: str | None
-    phone: str | None
-    avatar_id: str | None
 
 
 def enabled() -> bool:
@@ -123,8 +113,14 @@ async def fetch_profile(access_token: str) -> Profile:
         first_name=_str(data.get("first_name")),
         last_name=_str(data.get("last_name")),
         phone=_str(phone.get("number")) if isinstance(phone, dict) else None,
+        # Яндекс отдаёт только номер, привязанный по SMS-коду.
+        phone_confirmed=True,
         avatar_id=None if data.get("is_avatar_empty") else _str(data.get("default_avatar_id")),
     )
+
+
+async def profile_from_code(code: str, verifier: str) -> Profile:
+    return await fetch_profile(await exchange_code(code, verifier))
 
 
 async def fetch_avatar(avatar_id: str) -> bytes | None:

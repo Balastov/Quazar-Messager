@@ -104,7 +104,7 @@
 }
 
 .primary {
-  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
+  background: linear-gradient(135deg, var(--qz-fill-from), var(--qz-fill-to));
   color: var(--qz-on-accent);
   box-shadow: var(--qz-accent-glow);
 }
@@ -166,8 +166,10 @@
   transition: transform 0.2s;
 }
 
+/* Включённый переключатель — фирменным зелёным. */
 .toggle input:checked + .toggleUi {
-  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
+  background: linear-gradient(135deg, var(--qz-online-fill), rgba(var(--qz-online-fill-rgb), 0.72));
+  box-shadow: 0 0 12px rgba(var(--qz-online-rgb), 0.35);
 }
 
 .toggle input:checked + .toggleUi::after {
@@ -223,7 +225,7 @@
 .sliderValue {
   font-size: calc(13px * var(--qz-text-scale));
   font-weight: 600;
-  color: var(--qz-violet-text);
+  color: var(--qz-online);
   font-variant-numeric: tabular-nums;
 }
 
@@ -240,7 +242,7 @@
   height: 6px;
   border-radius: 999px;
   background:
-    linear-gradient(90deg, var(--qz-accent-text), var(--qz-accent-2)) 0 / var(--fill, 50%) 100% no-repeat,
+    linear-gradient(90deg, rgba(var(--qz-online-fill-rgb), 0.72), var(--qz-online-fill)) 0 / var(--fill, 50%) 100% no-repeat,
     rgba(255, 255, 255, 0.1);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
@@ -254,10 +256,10 @@
 .slider::-moz-range-progress {
   height: 6px;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--qz-accent-text), var(--qz-accent-2));
+  background: linear-gradient(90deg, rgba(var(--qz-online-fill-rgb), 0.72), var(--qz-online-fill));
 }
 
-/* Ползунок — маленькая стеклянная капля. */
+/* Ползунок — маленькая стеклянная капля фирменного зелёного. */
 .slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 26px;
@@ -265,8 +267,8 @@
   margin-top: -10px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.55);
-  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.95), rgba(var(--qz-lilac-2-rgb), 0.75) 60%, rgba(var(--qz-violet-text-rgb), 0.7));
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), 0 0 16px rgba(var(--qz-accent-rgb), 0.45);
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.95), rgba(var(--qz-success-pale-rgb), 0.85) 60%, rgba(var(--qz-online-rgb), 0.8));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), 0 0 16px rgba(var(--qz-online-rgb), 0.5);
 }
 
 .slider::-moz-range-thumb {
@@ -274,12 +276,12 @@
   height: 24px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.55);
-  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.95), rgba(var(--qz-lilac-2-rgb), 0.75) 60%, rgba(var(--qz-violet-text-rgb), 0.7));
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), 0 0 16px rgba(var(--qz-accent-rgb), 0.45);
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.95), rgba(var(--qz-success-pale-rgb), 0.85) 60%, rgba(var(--qz-online-rgb), 0.8));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), 0 0 16px rgba(var(--qz-online-rgb), 0.5);
 }
 
 .slider:focus-visible {
-  outline: 2px solid var(--qz-accent);
+  outline: 2px solid var(--qz-online);
   outline-offset: 4px;
   border-radius: 999px;
 }
@@ -414,7 +416,67 @@
   font-size: 20px;
 }
 
-/* «Тема»: три плитки с мини-превью переписки в цветах темы. */
+/* «Тема»: режим «Светлая / Тёмная / Как в системе», под ним ветки с плитками тем. */
+.modeRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 10px 0 2px;
+  padding: 4px;
+  border: 1px solid var(--qz-border);
+  border-radius: 14px;
+  background: rgba(var(--qz-ink), 0.03);
+}
+
+.modeOption {
+  min-width: 0;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--qz-text-muted);
+  font: inherit;
+  font-size: calc(14px * var(--qz-text-scale));
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.modeOption:hover {
+  color: var(--qz-text);
+}
+
+.modeOptionActive,
+.modeOptionActive:hover {
+  background: linear-gradient(135deg, var(--qz-fill-from), var(--qz-fill-to));
+  color: var(--qz-on-accent);
+  box-shadow: var(--qz-accent-glow);
+}
+
+.themeBranch {
+  margin-top: 14px;
+}
+
+.themeBranchHead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.themeBranchName {
+  font-size: calc(13px * var(--qz-text-scale));
+  font-weight: 600;
+  color: var(--qz-text-muted);
+}
+
+.themeBranchNow {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(var(--qz-ink), 0.06);
+  font-size: calc(11px * var(--qz-text-scale));
+  color: var(--qz-text-muted);
+}
+
+/* Плитки с мини-превью переписки в цветах темы. */
 .themeGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

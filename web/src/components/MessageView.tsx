@@ -74,8 +74,10 @@ import { TRAY_IMAGE, useShareStore } from "../platform/androidShare";
 import ScheduledBar from "./chat/ScheduledBar";
 import SavedAvatar from "./chat/SavedAvatar";
 import WhenDialog from "./chat/WhenDialog";
+import { ReminderDialog, reminderActions } from "./chat/MessageReminder";
+import { reminderFor, useReminders } from "../store/reminders";
 import c from "./chat/Chat.module.css";
-import { formatWhen } from "../chat/when";
+import { formatAhead } from "../chat/when";
 import { timeLeft, ttlLabel } from "../chat/ttl";
 import { useBlocksStore, useIsBlocked } from "../store/blocks";
 import { notifyInfo } from "../notifications/notify";
@@ -149,7 +151,6 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
     hideMessage,
     react,
     scheduleMessage,
-    setReminder,
     revealRequest,
     clearRevealRequest,
     e2eReady,
@@ -208,7 +209,10 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
   /** Окно «когда»: отложить отправку текста из поля или напомнить о сообщении. */
   const [whenFor, setWhenFor] = useState<{
     kind: "schedule"; chatId: string; text: string; draft: string; replyToId?: string;
-  } | { kind: "remind"; msg: Message } | null>(null);
+  } | null>(null);
+  /** «Напомнить…» на сообщении: о каком. */
+  const [remindFor, setRemindFor] = useState<Message | null>(null);
+  const reminders = useReminders();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const composerHandle = useRef<ComposerHandle>(null);
@@ -464,7 +468,7 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
     const preview = composerPreview.preview;
     resetTypingThrottle(chatTypingKey(activeChatId));
     try {
-      const cleared = await draft.send(() => sendMessage(activeChatId, preview ? encodeWithPreview(payload, preview) : payload, undefined, reply?.id));
+      const cleared = await draft.send(async () => { await sendMessage(activeChatId, preview ? encodeWithPreview(payload, preview) : payload, undefined, reply?.id); });
       if (cleared && useChatStore.getState().activeChatId === activeChatId && useAuthStore.getState().user?.id === currentUser?.id) {
         setReplyTo(current => current?.id === reply?.id ? null : current);
         composerPreview.reset();
@@ -690,7 +694,7 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
       });
     }
     if (!isUnreadable(msg.payload)) actions.push({ label: "Переслать…", onClick: () => setForwarding(msg) });
-    actions.push({ label: "Напомнить…", onClick: () => setWhenFor({ kind: "remind", msg }) });
+    actions.push(...reminderActions(reminderFor(reminders, msg.id), () => setRemindFor(msg), setSendError));
     if (canPin && activeChatId) {
       const pinned = pinnedIds.has(msg.id);
       actions.push({
@@ -1251,34 +1255,33 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
         />
       )}
 
-      {whenFor && activeChatId && (
+      {whenFor && (
         <WhenDialog
-          title={whenFor.kind === "schedule" ? "Отправить позже" : "Напомнить о сообщении"}
-          hint={
-            whenFor.kind === "schedule"
-              ? "Сообщение зашифруется сейчас и уйдёт само в выбранное время — даже если вы будете не в сети."
-              : "Придёт уведомление, а по нажатию откроется это сообщение."
-          }
+          title="Отправить позже"
+          hint="Сообщение зашифруется сейчас и уйдёт само в выбранное время — даже если вы будете не в сети."
           onPick={async (at) => {
             try {
-              if (whenFor.kind === "schedule") {
-                await scheduleMessage(whenFor.chatId, whenFor.text, at, whenFor.replyToId);
-                if (useChatStore.getState().activeChatId === whenFor.chatId) {
-                  setText((current) => current === whenFor.draft ? "" : current);
-                  setReplyTo((current) => current?.id === whenFor.replyToId ? null : current);
-                  resetTypingThrottle(chatTypingKey(whenFor.chatId));
-                }
-                notifyInfo({ title: "Отложено", body: `Отправится ${formatWhen(at)}` });
-              } else {
-                await setReminder(activeChatId, whenFor.msg.id, at);
-                notifyInfo({ title: "Напомним", body: formatWhen(at) });
+              await scheduleMessage(whenFor.chatId, whenFor.text, at, whenFor.replyToId);
+              if (useChatStore.getState().activeChatId === whenFor.chatId) {
+                setText((current) => current === whenFor.draft ? "" : current);
+                setReplyTo((current) => current?.id === whenFor.replyToId ? null : current);
+                resetTypingThrottle(chatTypingKey(whenFor.chatId));
               }
+              notifyInfo({ title: "Отложено", body: `Отправится ${formatAhead(at)}` });
             } catch (err) {
               if (err instanceof E2EError) throw err;
               throw new Error(apiError(err, "Не получилось — попробуйте ещё раз"));
             }
           }}
           onClose={() => setWhenFor(null)}
+        />
+      )}
+
+      {remindFor && (
+        <ReminderDialog
+          target={{ kind: "chat", chatId: remindFor.chat_id, messageId: remindFor.id }}
+          existing={reminderFor(reminders, remindFor.id)}
+          onClose={() => setRemindFor(null)}
         />
       )}
 

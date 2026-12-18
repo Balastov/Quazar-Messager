@@ -173,7 +173,7 @@
 }
 
 .dotOn {
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
 }
 
 /* «Отошёл»: жёлтая точка, как у аватара. */
@@ -359,7 +359,7 @@
 .ticketNew {
   padding: 1px 8px;
   border-radius: 999px;
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
   color: #06281c;
   font-size: calc(11px * var(--qz-text-scale));
   font-weight: 700;
@@ -401,6 +401,7 @@
 .msgUser {
   align-self: flex-start;
   background: var(--qz-outgoing);
+  color: var(--qz-on-outgoing);
 }
 
 .msgBot {
@@ -429,7 +430,7 @@
 
 .btnPrimary {
   border-color: transparent;
-  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
+  background: linear-gradient(135deg, var(--qz-fill-from), var(--qz-fill-to));
   color: var(--qz-on-accent);
   font-weight: 600;
 }
@@ -598,7 +599,7 @@
   }
 }
 
-/* ИИ-провайдеры: поля ключей — не во всю ширину панели. */
+/* AI-провайдеры: поля ключей — не во всю ширину панели. */
 .aiKeys {
   max-width: 560px;
 }
@@ -614,6 +615,30 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* Звуки созвона: значок слева, поля формы в одну строку с переносом. */
+.soundIcon {
+  font-size: calc(26px * var(--qz-text-scale));
+  line-height: 1;
+  width: 36px;
+  text-align: center;
+}
+
+.soundForm {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.soundForm .input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.soundForm .soundEmojiInput {
+  flex: 0 0 64px;
+  text-align: center;
 }
 
 /* Цвет ореола при наведении (styles/glow.css). */

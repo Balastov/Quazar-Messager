@@ -1,3 +1,4 @@
+from app.models.board_sound import BoardSound
 from app.models.chat import Chat, ChatMember
 from app.models.device import DevicePairing, DevicePairLimit, DeviceSession
 from app.models.passkey import Passkey, PasskeyChallenge, PasskeyHandoff
@@ -33,6 +34,7 @@ from app.models.star_task import StarTask
 from app.models.pin import ChatPin, StarPin
 from app.models.star import (
     ScheduledStarMessage,
+    StarMessageReminder,
     Star,
     StarBan,
     StarChannel,
@@ -62,6 +64,7 @@ from app.models.star import (
 )
 
 __all__ = [
+    "BoardSound",
     "ServerSettings",
     "KeyArchive",
     "Passkey",
@@ -110,6 +113,7 @@ __all__ = [
     "StarFloorAccess",
     "StarMessage",
     "ScheduledStarMessage",
+    "StarMessageReminder",
     "StarMessageReaction",
     "StarTag",
     "StarMemberTag",

@@ -1,4 +1,4 @@
-"""ИИ-агенты (Claude, ChatGPT, свой): подключение по промпту с одноразовым кодом.
+"""AI-агенты (Claude, ChatGPT, свой): подключение по промпту с одноразовым кодом.
 
 Человек в Настройках выбирает рабочие Звёзды и права и получает промпт с кодом QZA-… на 10 минут.
 Агент меняет код на ключ qza.<id>.<secret> (POST /agent/v1/exchange) и дальше действует от имени
@@ -6,7 +6,7 @@
 отзывается в Настройках сразу. «Выйти на других устройствах», смена пароля и блокировка аккаунта
 отключают и агентов.
 
-Код и ключ в базе — только SHA-256. Что сделал агент, видно: сообщения подписаны «через ИИ-агента»,
+Код и ключ в базе — только SHA-256. Что сделал агент, видно: сообщения подписаны «через AI-агента»,
 действия — в журнале Звезды, подключение — в «Активности» и журнале входов («Чёрная дыра»).
 Личные чаты, контакты, телефон и настройки аккаунта агенту недоступны вовсе.
 """
@@ -138,7 +138,7 @@ async def exchange(db: AsyncSession, code: str, name: str | None, ip: str) -> tu
         await db.rollback()
         _failed(ip)
         raise HTTPException(status_code=401, detail="Код не подходит: истёк, уже использован или набран с ошибкой. "
-                                                    "Попросите человека создать новый (Настройки → ИИ-агенты)")
+                                                    "Попросите человека создать новый (Настройки → AI-агенты)")
     user_id, scopes, star_ids = row
     user = await db.get(User, user_id)
     if not user or user.blocked_at:
@@ -151,7 +151,7 @@ async def exchange(db: AsyncSession, code: str, name: str | None, ip: str) -> tu
 async def issue(db: AsyncSession, user_id: str, name: str | None, scopes: list[str], star_ids: list[str],
                 client_id: str | None = None, via: str | None = None) -> tuple[AgentGrant, str, str | None]:
     """Новое подключение: ключ (и refresh-токен — для коннектора), запись в журнал входов и в «Активность»."""
-    label = " ".join((name or "").split())[:48] or "ИИ-агент"
+    label = " ".join((name or "").split())[:48] or "AI-агент"
     secret = secrets.token_urlsafe(32)
     refresh = secrets.token_urlsafe(32) if client_id else None
     grant = AgentGrant(user_id=user_id, name=label, token_hash=digest(secret), scopes=scopes, star_ids=star_ids,
@@ -163,8 +163,8 @@ async def issue(db: AsyncSession, user_id: str, name: str | None, scopes: list[s
     how = f" (коннектор, {via})" if via else ""
     await auth_log.record(db, "agent", user_id=user_id, reason="connected",
                           detail=f"«{label}»{how}, Звёзды: {', '.join(names) or '—'}; права: {', '.join(scopes)}")
-    await inbox.notify(db, [user_id], "agent_connected", f"Подключён ИИ-агент «{label}»",
-                       f"Звёзды: {', '.join(names) or '—'}. Не вы подключали? Отключите: Настройки → ИИ-агенты.",
+    await inbox.notify(db, [user_id], "agent_connected", f"Подключён AI-агент «{label}»",
+                       f"Звёзды: {', '.join(names) or '—'}. Не вы подключали? Отключите: Настройки → AI-агенты.",
                        {"grant_id": grant.id})
     return grant, f"{TOKEN_PREFIX}.{grant.id}.{secret}", f"{REFRESH_PREFIX}.{grant.id}.{refresh}" if refresh else None
 
@@ -179,7 +179,7 @@ def alive(grant: AgentGrant, user: User | None, moment: datetime) -> bool:
 async def authenticate(db: AsyncSession, authorization: str | None) -> tuple[AgentGrant, User]:
     """Заголовок Authorization: Bearer qza.<id>.<secret> → подключение и человек."""
     denied = HTTPException(status_code=401, detail="Ключ агента не действует. Попросите человека подключить вас заново "
-                                                   "(Настройки → ИИ-агенты)", headers={"WWW-Authenticate": "Bearer"})
+                                                   "(Настройки → AI-агенты)", headers={"WWW-Authenticate": "Bearer"})
     token = (authorization or "").removeprefix("Bearer ").strip()
     parts = token.split(".")
     if len(parts) != 3 or parts[0] != TOKEN_PREFIX:

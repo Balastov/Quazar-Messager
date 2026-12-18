@@ -1,6 +1,7 @@
 import { http } from "./client";
 import type { TokenResponse } from "./types";
 import { desktopYandexParams, desktopYandexVerifier } from "../auth/desktopYandex";
+import type { OAuthProvider } from "../auth/providers";
 
 export interface RegisterBody {
   username: string;
@@ -36,8 +37,18 @@ export interface SignInMethods {
   phone_verified_at?: string | null;
   password_login_allowed?: boolean;
   identities: { provider: string; email: string | null; login: string | null; created_at: string }[];
-  providers: { yandex: boolean };
+  providers: { yandex: boolean; bitrix24?: boolean };
 }
+
+type CompleteBody = {
+  code: string;
+  username: string;
+  phone: string;
+  phone_discoverable: boolean;
+  phone_verification_token?: string;
+  first_name?: string | null;
+  last_name?: string | null;
+};
 
 export interface CodeLoginStart {
   login_token: string;
@@ -48,23 +59,18 @@ export interface CodeLoginStart {
 
 export const authApi = {
   /** Какие внешние входы включены на сервере. */
-  providers: () => http.get<{ yandex: boolean; phone_verification?: boolean; telegram_codes?: boolean }>("/auth/providers").then((r) => r.data),
-  /** Адрес, с которого начинается вход через Яндекс (переход всей страницей). */
-  yandexStartUrl: "/api/auth/yandex/start",
-  yandexExchange: (code: string) =>
-    http.post<YandexExchange>("/auth/yandex/exchange", { code, verifier: desktopYandexVerifier() }).then((r) => r.data),
-  yandexComplete: (body: {
-    code: string;
-    username: string;
-    phone: string;
-    phone_discoverable: boolean;
-    phone_verification_token?: string;
-    first_name?: string | null;
-    last_name?: string | null;
-  }) => http.post<TokenResponse>("/auth/yandex/complete", { ...body, verifier: desktopYandexVerifier() }).then((r) => r.data),
-  yandexLink: async (proof: { phone_proof?: string; reauth_code?: string }) => http.post<{ url: string }>("/auth/yandex/link", proof, { params: await desktopYandexParams() }).then((r) => r.data),
-  /** Подтвердить себя через Яндекс (аккаунт без пароля перед тем, как задать пароль). */
-  yandexReauth: async () => http.post<{ url: string }>("/auth/yandex/reauth", undefined, { params: await desktopYandexParams() }).then((r) => r.data),
+  providers: () => http.get<{ yandex: boolean; bitrix24?: boolean; phone_verification?: boolean; telegram_codes?: boolean }>("/auth/providers").then((r) => r.data),
+  /** Адрес, с которого начинается вход через провайдера (переход всей страницей). */
+  oauthStartUrl: (provider: OAuthProvider) => `/api/auth/${provider}/start`,
+  oauthExchange: (provider: OAuthProvider, code: string) =>
+    http.post<YandexExchange>(`/auth/${provider}/exchange`, { code, verifier: desktopYandexVerifier() }).then((r) => r.data),
+  oauthComplete: (provider: OAuthProvider, body: CompleteBody) =>
+    http.post<TokenResponse>(`/auth/${provider}/complete`, { ...body, verifier: desktopYandexVerifier() }).then((r) => r.data),
+  oauthLink: async (provider: OAuthProvider, proof: { phone_proof?: string; reauth_code?: string }) =>
+    http.post<{ url: string }>(`/auth/${provider}/link`, proof, { params: await desktopYandexParams() }).then((r) => r.data),
+  /** Подтвердить себя через привязанный вход (аккаунт без пароля перед тем, как задать пароль). */
+  oauthReauth: async (provider: OAuthProvider) =>
+    http.post<{ url: string }>(`/auth/${provider}/reauth`, undefined, { params: await desktopYandexParams() }).then((r) => r.data),
   signInMethods: () => http.get<SignInMethods>("/users/me/sign-in").then((r) => r.data),
   unlink: (provider: string, proof: {password?: string; phone_proof?: string; reauth_code?: string}) => http.delete(`/users/me/identities/${provider}`, {data: proof}),
   /** Вход по коду: Quazar_Admin_bot присылает его на устройства, где уже вошли. */

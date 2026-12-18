@@ -24,7 +24,7 @@ export interface InboxItem {
   data: {
     star_id?: string; channel_id?: string; booking_id?: string; title?: string; starts_at?: string; ends_at?: string;
     chat_id?: string; message_id?: string; thread_id?: string | null; task_id?: string;
-    /** Подключён ИИ-агент — открыть Настройки → «ИИ-агенты». */
+    /** Подключён AI-агент — открыть Настройки → «AI-агенты». */
     grant_id?: string;
   };
   created_at: string;

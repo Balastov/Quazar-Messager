@@ -11,11 +11,37 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read   # найти последний удачный деплой
 
 jobs:
-  # Прод выкатывается только после зелёных тестов бэкенда и сайта (tests.yml).
+  # С чем сравнивать изменения: последний удачный деплой (его код уже прошёл тесты).
+  # Ручной запуск или если удачного деплоя не нашлось — гоняем все тесты.
+  base:
+    name: Последний выкаченный коммит
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.last.outputs.sha }}
+    steps:
+      - id: last
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=""
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?status=success&branch=main&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // empty' || true)
+          fi
+          echo "Last deployed: ${sha:-unknown}"
+          echo "sha=${sha:-all}" >> "$GITHUB_OUTPUT"
+
+  # Прод выкатывается только после зелёных тестов (tests.yml). Тесты бэкенда пропускаются,
+  # если с последнего удачного деплоя менялись только сайт и документы.
   tests:
+    needs: [base]
     uses: ./.github/workflows/tests.yml
+    with:
+      base: ${{ needs.base.outputs.sha }}
 
   deploy:
     name: Deploy to quazar-msg.ru

@@ -18,6 +18,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.chat import Chat, ChatMember
 from app.models.message import Message, MessageReminder, ScheduledMessage
+from app.models.star import Star, StarChannel, StarMessage, StarMessageReminder
 from app.models.user import User
 from app.schemas.message import MAX_PAYLOAD_LENGTH, NotificationTarget
 from app.ws.hub import manager
@@ -155,6 +156,10 @@ async def cancel_scheduled(chat_id: str, scheduled_id: str, current_user: Curren
 
 
 # --- Напоминания ---------------------------------------------------------------
+# Личные чаты (MessageReminder) и Спутники/чаты комнат (StarMessageReminder) — один список
+# «Мои напоминания». Текст личного сообщения сервер не знает (E2E), текст Спутника — знает.
+
+PREVIEW_LENGTH = 160
 
 
 class ReminderBody(BaseModel):
@@ -163,23 +168,77 @@ class ReminderBody(BaseModel):
     remind_at: datetime
 
 
-class ReminderOut(BaseModel):
-    id: str
-    chat_id: str
+class StarReminderBody(BaseModel):
+    star_id: str
+    channel_id: str
     message_id: str
     remind_at: datetime
 
-    model_config = {"from_attributes": True}
+
+class ReminderOut(BaseModel):
+    id: str
+    # chat — личный или групповой чат; star — Спутник или чат комнаты.
+    kind: str = "chat"
+    chat_id: str | None = None
+    star_id: str | None = None
+    channel_id: str | None = None
+    thread_id: str | None = None
+    message_id: str
+    remind_at: datetime
+    # Только для Спутников: начало текста, «#канал», имя Звезды.
+    preview: str | None = None
+    place: str | None = None
+    star_name: str | None = None
+
+
+def preview(text: str | None) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= PREVIEW_LENGTH else text[: PREVIEW_LENGTH - 1] + "…"
+
+
+def place_of(channel: StarChannel) -> str:
+    return f"#{channel.name}" if channel.kind == "satellite" else channel.name
+
+
+def _chat_out(row: MessageReminder) -> ReminderOut:
+    return ReminderOut(id=row.id, chat_id=row.chat_id, message_id=row.message_id, remind_at=row.remind_at)
+
+
+async def reminders_changed(user_id: str) -> None:
+    """Список напоминаний изменился — пусть все мои устройства перечитают."""
+    await manager.send_to_user(user_id, {"type": "reminders_changed"})
 
 
 @reminders_router.get("", response_model=list[ReminderOut])
 async def list_reminders(current_user: CurrentUser, db: Db):
-    rows = await db.execute(
-        select(MessageReminder)
-        .where(MessageReminder.user_id == current_user.id)
-        .order_by(MessageReminder.remind_at)
-    )
-    return list(rows.scalars().all())
+    chat_rows = (
+        await db.execute(select(MessageReminder).where(MessageReminder.user_id == current_user.id))
+    ).scalars().all()
+    star_rows = (
+        await db.execute(
+            select(StarMessageReminder, StarMessage, StarChannel, Star.name)
+            .join(StarMessage, StarMessage.id == StarMessageReminder.message_id)
+            .join(StarChannel, StarChannel.id == StarMessageReminder.channel_id)
+            .join(Star, Star.id == StarMessageReminder.star_id)
+            .where(StarMessageReminder.user_id == current_user.id)
+        )
+    ).all()
+    out = [_chat_out(row) for row in chat_rows] + [
+        ReminderOut(
+            id=row.id,
+            kind="star",
+            star_id=row.star_id,
+            channel_id=row.channel_id,
+            thread_id=message.thread_id,
+            message_id=row.message_id,
+            remind_at=row.remind_at,
+            preview=preview(message.text),
+            place=place_of(channel),
+            star_name=star_name,
+        )
+        for row, message, channel, star_name in star_rows
+    ]
+    return sorted(out, key=lambda r: (r.remind_at, r.id))
 
 
 @reminders_router.post("", response_model=ReminderOut, status_code=status.HTTP_201_CREATED)
@@ -210,17 +269,63 @@ async def set_reminder(body: ReminderBody, current_user: CurrentUser, db: Db):
             .returning(MessageReminder)
         )
     ).scalar_one()
+    out = _chat_out(row)
     await db.commit()
-    return row
+    await reminders_changed(current_user.id)
+    return out
+
+
+@reminders_router.post("/star", response_model=ReminderOut, status_code=status.HTTP_201_CREATED)
+async def set_star_reminder(body: StarReminderBody, current_user: CurrentUser, db: Db):
+    """Напомнить о сообщении Спутника или чата комнаты. Повторно — переставить время."""
+    from app.api.stars import _chat, _star_message
+
+    remind_at = _check_time(body.remind_at)
+    star, _, channel = await _chat(db, body.star_id, body.channel_id, current_user.id)
+    message = await _star_message(db, body.star_id, body.channel_id, body.message_id)
+    row = (
+        await db.execute(
+            insert(StarMessageReminder)
+            .values(
+                user_id=current_user.id,
+                star_id=body.star_id,
+                channel_id=body.channel_id,
+                message_id=body.message_id,
+                remind_at=remind_at,
+            )
+            .on_conflict_do_update(
+                index_elements=[StarMessageReminder.user_id, StarMessageReminder.message_id],
+                set_={"remind_at": remind_at, "star_id": body.star_id},
+            )
+            .returning(StarMessageReminder)
+        )
+    ).scalar_one()
+    out = ReminderOut(
+        id=row.id,
+        kind="star",
+        star_id=row.star_id,
+        channel_id=row.channel_id,
+        thread_id=message.thread_id,
+        message_id=row.message_id,
+        remind_at=row.remind_at,
+        preview=preview(message.text),
+        place=place_of(channel),
+        star_name=star.name,
+    )
+    await db.commit()
+    await reminders_changed(current_user.id)
+    return out
 
 
 @reminders_router.delete("/{reminder_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def cancel_reminder(reminder_id: str, current_user: CurrentUser, db: Db):
-    result = await db.execute(
-        delete(MessageReminder).where(
-            MessageReminder.id == reminder_id, MessageReminder.user_id == current_user.id
+    removed = 0
+    for model in (MessageReminder, StarMessageReminder):
+        result = await db.execute(
+            delete(model).where(model.id == reminder_id, model.user_id == current_user.id)
         )
-    )
+        removed += result.rowcount or 0
     await db.commit()
-    if not result.rowcount:
+    if not removed:
         raise HTTPException(status_code=404, detail="Напоминание не найдено")
+    await reminders_changed(current_user.id)

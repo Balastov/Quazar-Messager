@@ -671,7 +671,7 @@
 }
 
 .primary {
-  background: var(--qz-outgoing);
+  background: var(--qz-button-fill);
   color: var(--qz-on-accent);
 }
 
@@ -1167,7 +1167,7 @@
   border-radius: 999px;
   background:
     linear-gradient(90deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0.35)) 50% 50% / 2px 100% no-repeat,
-    linear-gradient(90deg, var(--qz-accent), var(--qz-online)) 0 / var(--fill, 50%) 100% no-repeat,
+    linear-gradient(90deg, rgba(var(--qz-online-fill-rgb), 0.72), var(--qz-online-fill)) 0 / var(--fill, 50%) 100% no-repeat,
     rgba(255, 255, 255, 0.1);
   /* Тихо — фиолетовая, громко — доходит до зелёного. */
   background:
@@ -1192,7 +1192,7 @@
 .peerVolumeSlider::-moz-range-progress {
   height: 5px;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--qz-accent), var(--qz-online));
+  background: linear-gradient(90deg, rgba(var(--qz-online-fill-rgb), 0.72), var(--qz-online-fill));
 }
 
 /* Капля: белое стекло с зелёным свечением. */
@@ -1658,9 +1658,11 @@
   border-top: 1px solid var(--qz-border);
 }
 
+/* Масштаб — внизу справа под картой: сверху кнопки теснили вкладки этажей. */
 .zoom {
   display: inline-flex;
   gap: 4px;
+  margin-left: auto;
 }
 
 /* --- Двери: приглашения и стук --- */
@@ -2139,7 +2141,7 @@
   height: 17px;
   padding: 0 4px;
   border-radius: 999px;
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
   color: #06281c;
   font-size: calc(10px * var(--qz-text-scale));
   font-weight: 700;
@@ -2437,7 +2439,7 @@
   height: 40px;
   border-radius: 10px;
   border: 1px solid var(--qz-border);
-  background: url("/bg-desktop.jpg") center / cover no-repeat;
+  background: url("/bg-desktop-soft.jpg") center / cover no-repeat;
 }
 
 /* Непрочитанное в Спутнике без уведомлений — серым. */

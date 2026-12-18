@@ -70,8 +70,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid var(--qz-online);
-  background: var(--qz-online);
+  border: 1px solid var(--qz-online-fill);
+  background: var(--qz-online-fill);
   color: #06281c;
   border-radius: var(--qz-radius-pill);
   padding: 7px 12px;
@@ -88,6 +88,8 @@
 .inviteBtn:hover,
 .inviteInline:hover {
   filter: brightness(1.08);
+  /* ореол при наведении (styles/glow.css) задаёт свой filter — яркость передаём ему */
+  --qz-hover-filter: brightness(1.08);
   box-shadow: 0 0 16px rgba(52, 211, 153, 0.55);
 }
 
@@ -175,7 +177,7 @@
 .chipActive {
   color: var(--qz-on-accent);
   border-color: transparent;
-  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
+  background: linear-gradient(135deg, var(--qz-fill-from), var(--qz-fill-to));
   box-shadow: var(--qz-accent-glow);
 }
 
@@ -296,7 +298,7 @@
   height: 22px;
   padding: 0 7px;
   border-radius: 999px;
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
   color: #06281c;
   font-size: calc(11px * var(--qz-text-scale));
   font-weight: 700;

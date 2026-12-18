@@ -168,7 +168,7 @@
 }
 
 .toggle input:checked + .toggleUi {
-  background: var(--qz-indigo);
+  background: linear-gradient(135deg, var(--qz-online-fill), rgba(var(--qz-online-fill-rgb), 0.72));
 }
 
 .toggle input:checked + .toggleUi::after {

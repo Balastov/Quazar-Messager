@@ -1,8 +1,8 @@
-"""ИИ-агенты: подключение по промпту (/agents, для человека) и API самого агента (/agent/v1).
+"""AI-агенты: подключение по промпту (/agents, для человека) и API самого агента (/agent/v1).
 
 Действия агента выполняют те же обработчики, что и действия человека в приложении, — с его правами
 в Звезде, доступом к этажам, тайм-аутами и рабочим временем. Сверху — права подключения
-(app/core/agents.py: SCOPES) и список Звёзд. Ответы короткие и понятные ИИ: /agent/v1/me сам
+(app/core/agents.py: SCOPES) и список Звёзд. Ответы короткие и понятные AI: /agent/v1/me сам
 объясняет, что можно и как.
 """
 import uuid
@@ -21,7 +21,7 @@ from app.api import star_tasks as tasks_api
 from app.api import star_work as work_api
 from app.api import stars as stars_api
 from app.api.doors import InviteBody, invite_to_planet
-from app.core import agents, auth_log, star_audit
+from app.core import agents, auth_log, meeting_privacy, star_audit
 from app.core import floors as floors_svc
 from app.core.config import settings
 from app.core.database import get_db
@@ -135,7 +135,7 @@ class Agent:
 
 async def current_agent(db: Db, authorization: Annotated[str | None, Header()] = None) -> Agent:
     grant, user = await agents.authenticate(db, authorization)
-    # Сообщения и журнал Звезды подпишут действие «через ИИ-агента».
+    # Сообщения и журнал Звезды подпишут действие «через AI-агента».
     agents.acting_agent.set(grant.name)
     return Agent(grant, user)
 
@@ -185,7 +185,7 @@ async def me(agent: AgentDep, db: Db):
         actions.append("GET /stars/{star_id}/channels/{channel_id}/messages?limit=30 — последние сообщения Спутника")
     if "post" in scopes:
         actions.append("POST /stars/{star_id}/channels/{channel_id}/messages {text} — написать в Спутник "
-                       "(подпись «через ИИ-агента» добавится сама)")
+                       "(подпись «через AI-агента» добавится сама)")
     if "tasks" in scopes:
         actions += ["GET /stars/{star_id}/tasks?mine=true&status=open|in_progress|done — задачи",
                     "POST /stars/{star_id}/tasks {title, assignee_id?, due_on? (YYYY-MM-DD), channel_id?} — создать",
@@ -352,7 +352,8 @@ async def meetings(star_id: str, agent: AgentDep, db: Db):
     star_row, me = await stars_api._load_membership(db, star_id, agent.user.id)
     view = await floors_svc.view_of(db, star_row, me)
     rooms = {c.id: c for c in (await db.execute(select(StarChannel).where(StarChannel.star_id == star_id))).scalars()}
-    rows = (await db.execute(select(RoomRecording).where(RoomRecording.star_id == star_id)
+    closed = await meeting_privacy.recording_filter(db, star_id, agent.user.id)
+    rows = (await db.execute(select(RoomRecording).where(RoomRecording.star_id == star_id, closed)
                              .order_by(RoomRecording.started_at.desc()).limit(50))).scalars()
     return [{"id": r.id, "room": rooms[r.channel_id].name, "label": r.label, "started_at": r.started_at,
              "ended_at": r.ended_at, "status": r.status}

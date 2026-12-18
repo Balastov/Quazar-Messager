@@ -108,3 +108,24 @@ it("paginates unread events even when the last visible item was read elsewhere",
   expect(api.list).toHaveBeenLastCalledWith(true, items[29]);
   expect(useInboxStore.getState().items).toContainEqual(item("older"));
 });
+
+it("a reminder about a satellite message pops up and its toast opens the message itself", async () => {
+  const reminder = {
+    id: "r1", kind: "reminder", title: "Напоминание о сообщении", body: "#общий: Сдать отчёт", created_at: "2026-12-16T09:00:00Z",
+    read_at: null, data: {star_id: "star", channel_id: "sat", message_id: "m1", thread_id: null},
+  };
+  emit({type: "inbox_new", notification: reminder, unread: 1});
+  expect(notifyInbox).toHaveBeenCalledWith({id: "r1", kind: "reminder", title: "Напоминание о сообщении", body: "#общий: Сдать отчёт", starId: "star", channelId: "sat"});
+  api.read.mockResolvedValue({unread: 0});
+  await useInboxStore.getState().openLink({notificationId: "r1", starId: "star", channelId: "sat"});
+  expect(jumpTo).toHaveBeenCalledWith({id: "m1", star_id: "star", channel_id: "sat", thread_id: null});
+  expect(openChannelLink).not.toHaveBeenCalled();
+});
+
+it("a reminder about a personal chat message is shown by the chat, not a second time here", () => {
+  emit({type: "inbox_new", notification: {
+    id: "r2", kind: "reminder", title: "Напоминание о сообщении", body: "", created_at: "2026-12-16T09:00:00Z",
+    read_at: null, data: {chat_id: "c", message_id: "m"},
+  }, unread: 1});
+  expect(notifyInbox).not.toHaveBeenCalled();
+});

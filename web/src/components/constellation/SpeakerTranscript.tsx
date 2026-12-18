@@ -11,6 +11,7 @@ export default function SpeakerTranscript({ starId, recordingId }: { starId: str
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [redo, setRedo] = useState(false);
   const life = useRef(0);
 
   const status = value?.status;
@@ -34,13 +35,16 @@ export default function SpeakerTranscript({ starId, recordingId }: { starId: str
     return () => { ++life.current; clearTimeout(timer); };
   }, [starId, recordingId, status]);
 
-  const start = async () => {
+  const start = async (again = false) => {
     const current = life.current;
     setBusy(true);
     setConsent(false);
+    setRedo(false);
     setError(null);
     try {
-      const response = await starsApi.transcribeSpeakers(starId, recordingId);
+      const response = again
+        ? await starsApi.retranscribeSpeakers(starId, recordingId)
+        : await starsApi.transcribeSpeakers(starId, recordingId);
       if (life.current === current) setValue(response);
     } catch (cause) {
       if (life.current === current) setError(apiError(cause, "Не удалось запустить расшифровку"));
@@ -70,7 +74,7 @@ export default function SpeakerTranscript({ starId, recordingId }: { starId: str
     {value?.can_start && (status === "idle" || status === "failed") && (consent ? <>
       <p className={r.hint}>
         Квазар отправит в Cloudflare фрагменты речи из записанных микрофонов.
-        На обработку расходуется общий лимит расшифровки. По готовому тексту ИИ (тоже в Cloudflare)
+        На обработку расходуется общий лимит расшифровки. По готовому тексту AI (тоже в Cloudflare)
         подготовит черновик итогов встречи — его увидят только те, кто может править итоги.
       </p>
       <div className={r.actions}>
@@ -89,6 +93,19 @@ export default function SpeakerTranscript({ starId, recordingId }: { starId: str
       </div>
       {expanded && <div className={r.transcriptText}>{value.text}</div>}
     </>}
+    {value?.can_redo && (status === "ready" || status === "failed") && (redo ? <>
+      <p className={r.hint}>
+        Речь из дорожек будет нарезана заново и ещё раз отправлена в Cloudflare, текущий диалог
+        заменится новым (скачайте его заранее, если нужен). Расходуется общий лимит расшифровки.
+        Черновик итогов подготовится заново по новому диалогу.
+      </p>
+      <div className={r.actions}>
+        <button type="button" className={r.primary} disabled={busy} onClick={() => void start(true)}>Заменить диалог</button>
+        <button type="button" className={r.secondary} onClick={() => setRedo(false)}>Отмена</button>
+      </div>
+    </> : <button type="button" className={r.secondary} disabled={busy} onClick={() => setRedo(true)}>
+      {busy ? "Запускаем…" : "Расшифровать заново"}
+    </button>)}
     {error && <span className={r.error} role="alert">{error}</span>}
   </section>;
 }

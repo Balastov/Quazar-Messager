@@ -46,8 +46,8 @@ class StarGroupsTest(StarsTestBase):
         self.addCleanup(patcher.stop)
         self.star = await self.star_with_roles(kind="work")
         self.sat = next(c for c in self.star.channels if c.kind == "satellite")
-        presence._announced.clear()
-        self.addCleanup(presence._announced.clear)
+        presence._people.clear_local()
+        self.addCleanup(presence._people.clear_local)
 
     def uid(self, name: str) -> str:
         return self.users[name].id
@@ -110,7 +110,7 @@ class StarGroupsTest(StarsTestBase):
         self.assertIsNone(out.handle)
 
     async def test_here_mentions_only_online_and_only_from_staff(self):
-        presence._announced.update({self.uid("bob"): presence.ONLINE, self.uid("admin"): presence.AWAY})
+        presence._people.local.update({self.uid("bob"): {"status": presence.ONLINE}, self.uid("admin"): {"status": presence.AWAY}})
         msg = await self.say("@here кто на месте?", user="mod")
         self.assertEqual(msg.mentions, [self.uid("bob")])
         self.assertFalse(msg.mention_all)

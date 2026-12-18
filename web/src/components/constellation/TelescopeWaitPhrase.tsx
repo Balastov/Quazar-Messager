@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { WAIT_PHRASE_INTERVAL_MS, phraseDeck } from "./telescopeWaitPhrases";
 import t from "./TelescopeView.module.css";
 
-/** Пока ИИ готовит ответ: фразы из справочника «Чёрной дыры» в случайном порядке, фирменным зелёным. */
+/** Пока AI готовит ответ: фразы из справочника «Чёрной дыры» в случайном порядке, фирменным зелёным. */
 export default function TelescopeWaitPhrase({ phrases }: { phrases: readonly string[] }) {
   const next = useMemo(() => phraseDeck(phrases), [phrases]);
   const [shown, setShown] = useState(() => ({ next, phrase: next() }));

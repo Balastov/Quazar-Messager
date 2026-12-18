@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import shutil
@@ -176,10 +177,30 @@ class RecordingTracksTest(StarsTestBase):
                 self.assertEqual((view.json()["status"], view.json()["text"]), ("ready", "Алиса [00:00:02]: Привет\n"))
                 async with self.Session() as db:
                     draft = await db.get(RecapDraft, rid)
-                # По расшифровке с именами ИИ готовит черновик итогов.
+                # По расшифровке с именами AI готовит черновик итогов.
                 self.assertEqual((draft.status, draft.source, draft.requested_by), ("queued", "speakers", self.users["owner"].id))
                 self.assertEqual(view.headers["Cache-Control"], "no-store")
+                self.assertTrue(view.json()["can_redo"])  # owner — модератор и выше
                 self.assertEqual((await client.get(url, headers=headers("bob"))).status_code, 403)
+                # Расшифровать заново: речь режется заново, прежние результаты и диалог заменяются.
+                self.assertEqual((await client.post(url + "/redo", headers=headers("owner"))).status_code, 422)
+                async with self.Session() as db:
+                    (await db.get(RecapDraft, rid)).status = "ready"
+                    await db.commit()
+                redone = await client.post(url + "/redo", headers=confirmed)
+                self.assertEqual((redone.status_code, redone.json()["status"], redone.json()["text"]), (202, "queued", ""))
+                self.assertFalse((recording_tracks.folder(rid) / "speech").exists())
+                self.assertFalse((recording_tracks.folder(rid) / "dialogue").exists())
+                self.assertTrue((recording_tracks.folder(rid) / "raw" / "manifest.json").exists())
+                self.assertEqual((await client.post(url + "/redo", headers=confirmed)).status_code, 409)
+                async with self.Session() as db:
+                    self.assertIsNone(await db.get(RecordingTrackChunk, (rid, "speech-1.wav")))
+                    self.assertIsNone(await db.get(RecapDraft, rid))
+                with mock.patch.object(transcription, "transcribe_segments",
+                                       return_value=[transcription.SpeechSegment(0, 1, "Здравствуйте")]):
+                    self.assertTrue(await recording_tracks.run_next(self.Session))
+                view = await client.get(url, headers=headers("owner"))
+                self.assertEqual((view.json()["status"], view.json()["text"]), ("ready", "Алиса [00:00:02]: Здравствуйте\n"))
                 async with self.Session() as db:
                     await recordings.sweep(db, datetime.now(timezone.utc) + timedelta(days=91))
                     self.assertIsNone(await db.get(RecordingTrackChunk, (rid, "speech-1.wav")))
@@ -242,24 +263,29 @@ class RecordingTracksTest(StarsTestBase):
                 await db.commit()
 
         await queue()
+        # По одному запросу за раз — порядок ответов мока совпадает с порядком кусков.
+        sequential = mock.patch.object(recording_tracks, "PARALLEL_REQUESTS", 1)
+        sequential.start()
+        self.addCleanup(sequential.stop)
         with mock.patch.object(transcription, "transcribe_segments", side_effect=[
             [transcription.SpeechSegment(0.2, 1.4, "Первая")], HTTPException(429, "Лимит Cloudflare исчерпан"),
+            [transcription.SpeechSegment(0, 1, "Вернулась")],
         ]) as calls:
             self.assertTrue(await recording_tracks.run_next(self.Session))
-            self.assertEqual(calls.await_count, 2)
+            self.assertEqual(calls.await_count, 3)
         async with self.Session() as db:
             job = await db.get(RecordingTracks, rid)
             self.assertEqual((job.status, job.error), ("failed", "Лимит Cloudflare исчерпан"))
         result_path = recording_tracks.folder(rid) / "dialogue" / "transcript.json"
         partial = json.loads(result_path.read_text())
-        self.assertEqual((partial["complete"], partial["processed_chunks"]), (False, 1))
+        self.assertEqual((partial["complete"], partial["processed_chunks"]), (False, 2))
 
         await queue()
         with mock.patch.object(transcription, "transcribe_segments", side_effect=[
-            [transcription.SpeechSegment(0, 1, "Перекрытие")], [transcription.SpeechSegment(0, 1, "Вернулась")],
+            [transcription.SpeechSegment(0, 1, "Перекрытие")],
         ]) as calls:
             self.assertTrue(await recording_tracks.run_next(self.Session))
-            self.assertEqual(calls.await_count, 2)
+            self.assertEqual(calls.await_count, 1)
         result = json.loads(result_path.read_text())
         self.assertTrue(result["complete"])
         self.assertEqual([item["start_us"] for item in result["segments"]], [200_000, 500_000, 15_000_000])
@@ -267,7 +293,37 @@ class RecordingTracksTest(StarsTestBase):
         self.assertEqual(result["segments"][-1]["participant_id"], "alice-after")
         async with self.Session() as db:
             usage = await db.scalar(select(TranscriptionUsage).where(TranscriptionUsage.bucket == f"user:{actor}"))
-            self.assertEqual((usage.requests, usage.seconds), (4, 8))
+            # Пачка кусков — один учётный запрос: 6 с в первый раз и 2 с при повторе.
+            self.assertEqual((usage.requests, usage.seconds), (2, 8))
+
+    async def test_chunks_are_recognized_in_parallel_batches(self):
+        rid = await self.make_recording()
+        speech = recording_tracks.folder(rid) / "speech"
+        speech.mkdir(parents=True)
+        self.write_speech(speech, *[("alice", "Алиса", f"p{n}", n * 3_000_000) for n in range(5)])
+        async with self.Session() as db:
+            job = await db.get(RecordingTracks, rid)
+            job.status, job.requested_by = "queued", self.users["alice"].id
+            await db.commit()
+        active = peak = 0
+
+        async def recognize(_audio):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            await asyncio.sleep(0.01)
+            active -= 1
+            return [transcription.SpeechSegment(0, 1, "Речь")]
+
+        with (mock.patch.object(recording_tracks, "BATCH_SECONDS", 4),
+              mock.patch.object(transcription, "transcribe_segments", side_effect=recognize)):
+            self.assertTrue(await recording_tracks.run_next(self.Session))
+        self.assertEqual(peak, 2)  # пачки по 4 с — по два куска в 2 с
+        async with self.Session() as db:
+            self.assertEqual((await db.get(RecordingTracks, rid)).status, "ready")
+            usage = await db.scalar(select(TranscriptionUsage).where(
+                TranscriptionUsage.bucket == f"user:{self.users['alice'].id}"))
+            self.assertEqual((usage.requests, usage.seconds), (3, 10))
 
     async def test_pause_and_resume_reach_the_track_recorder(self):
         class Stdin:

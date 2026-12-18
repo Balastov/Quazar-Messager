@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowLeft, ArrowUp, Loader2, MessageSquareText, RotateCcw } from "lucide-react";
 import { starsApi, type StarDetail, type StargazerSource } from "../../api/stars";
+import type { RegenerateMode } from "../../api/telescope";
+import RegenerateButton from "./RegenerateButton";
 import { useStarsStore } from "../../store/stars";
 import { socket } from "../../ws/socket";
 import FormattedText from "../messages/FormattedText";
@@ -36,6 +38,8 @@ export default function StargazerView({ detail, onBack }: { detail: StarDetail; 
   const [loading, setLoading] = useState(true);
   const [question, setQuestion] = useState("");
   const [pending, setPending] = useState(false);
+  /** Ответ, который Звездочёт сейчас переписывает: на его месте — ожидание. */
+  const [regenerating, setRegenerating] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
   const [recap, setRecap] = useState<{ id: string; roomId?: string } | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
@@ -87,6 +91,23 @@ export default function StargazerView({ detail, onBack }: { detail: StarDetail; 
     } finally {
       setPending(false);
       input.current?.focus();
+    }
+  };
+
+  // Новый вариант ответа на тот же вопрос; если не вышло — остаётся прежний.
+  const regenerate = async (item: StargazerExchange, mode: RegenerateMode) => {
+    if (pending || item.local || !item.result) return;
+    setProblem("");
+    setPending(true);
+    setRegenerating(item.id);
+    try {
+      const { id, created_at: _created, ...result } = await starsApi.regenerateStargazer(detail.id, item.id, mode, deviceTimeZone());
+      setItems((list) => list.map((entry) => (entry.id === id ? { ...entry, result } : entry)));
+    } catch (failure) {
+      setProblem(errorText(failure));
+    } finally {
+      setRegenerating(null);
+      setPending(false);
     }
   };
 
@@ -196,14 +217,14 @@ export default function StargazerView({ detail, onBack }: { detail: StarDetail; 
               <div className={v.answer}>
                 <span className={v.answerAvatar} aria-hidden><IconSovietStar size={16} /></span>
                 <div className={v.answerBody} aria-label="Ответ Звездочёта">
-                  {!item.result && !item.error && <Pending />}
+                  {((!item.result && !item.error) || regenerating === item.id) && <Pending />}
                   {item.error && (
                     <p className={v.error} role="alert">
                       {item.error}{" "}
                       <button type="button" className={v.linkButton} disabled={pending} onClick={() => retry(item)}>Повторить</button>
                     </p>
                   )}
-                  {item.result && (
+                  {item.result && regenerating !== item.id && (
                     <>
                       <div className={v.answerText}>
                         <FormattedText text={item.result.answer} leaf={telescopeLeaf} headings tables />
@@ -221,6 +242,12 @@ export default function StargazerView({ detail, onBack }: { detail: StarDetail; 
                             </li>
                           ))}
                         </ol>
+                      )}
+                      {!item.local && (
+                        <div className={v.answerActions}>
+                          <RegenerateButton className={v.answerAction} disabled={pending}
+                            onPick={(mode) => void regenerate(item, mode)} />
+                        </div>
                       )}
                     </>
                   )}

@@ -1,5 +1,5 @@
 /**
- * «Разрешить» для ИИ-коннектора: ChatGPT, Claude или другое приложение открывает
+ * «Разрешить» для AI-коннектора: ChatGPT, Claude или другое приложение открывает
  * /oauth/agent?response_type=code&client_id=…&redirect_uri=…&state=…&code_challenge=…&code_challenge_method=S256
  * (backend/app/core/agent_oauth.py).
  *
@@ -131,10 +131,10 @@ export default function AgentAuthorizePage() {
       Звёздах и только с выбранными правами. После ответа вы вернётесь на <b>{host}</b>.
     </p>
     <p className={s.hint}>Личные чаты, контакты, телефон и настройки аккаунта приложению недоступны. Его сообщения подписаны
-      «через ИИ-агента», действия видны в журнале Звезды. Отключить — Настройки → ИИ-агенты.</p>
+      «через AI-агента», действия видны в журнале Звезды. Отключить — Настройки → AI-агенты.</p>
     {stars === null && !error && <p className={s.hint}>Загружаем Звёзды…</p>}
     {stars && stars.length === 0 && <p className={s.lead}>
-      ИИ-агента можно пустить только в рабочие Звёзды, а вы пока не состоите ни в одной.
+      AI-агента можно пустить только в рабочие Звёзды, а вы пока не состоите ни в одной.
     </p>}
     {stars && stars.length > 0 && <>
       <fieldset className={a.group}>

@@ -20,6 +20,7 @@ from app.core.link_preview import Blocked
 from app.models.star import StarBot
 from app.schemas.star import BotButton, SendStarMessage
 from tests.stars_base import StarsTestBase
+from tests.waiting import eventually
 
 
 class TokenTest(unittest.TestCase):
@@ -124,6 +125,7 @@ class BotsTest(StarsTestBase):
     async def test_new_messages_reach_the_bot_signed(self):
         made = await self.create()
         await self.call(api.send_message, self.star.id, self.sat.id, SendStarMessage(text="привет, бот"), user="alice")
+        await eventually(lambda: self.requests)
         await self.settle()
         self.assertEqual(len(self.requests), 1)
         req = self.requests[0]

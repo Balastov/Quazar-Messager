@@ -47,7 +47,7 @@
   height: 20px;
   padding: 0 6px;
   border-radius: 999px;
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
   color: #06281c;
   font-size: calc(11px * var(--qz-text-scale));
   font-weight: 700;
@@ -221,7 +221,13 @@
   height: 9px;
   margin-top: 6px;
   border-radius: 50%;
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
   box-shadow: 0 0 8px rgba(52, 211, 153, 0.6);
   flex-shrink: 0;
+}
+
+.shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }

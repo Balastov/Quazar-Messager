@@ -426,6 +426,71 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.json()["messages"][-1]["text"], "Новый ответ")
 
+    def regenerating_owui(self, data, payloads):
+        async def fake_owui(path, **request):
+            if path == "/api/models":
+                return {"data": [{"id": "qwen-flash"}, {"id": "private-reasoner"}]}
+            if path == "/api/chat/completions":
+                payload = request["payload"]
+                payloads.append(payload)
+                history = data["chat"]["history"]
+                history["messages"][payload["id"]] = {
+                    "role": "assistant", "content": "Другой ответ", "parentId": payload["user_message"]["id"],
+                    "done": True, "model": payload["model"],
+                }
+                history["currentId"] = payload["id"]
+                return {}
+            self.assertEqual(path, "/api/v1/chats/chat-id")
+            return data
+        return fake_owui
+
+    async def test_regenerate_adds_a_sibling_answer_to_the_same_question(self):
+        data = conversation()
+        data["chat"]["history"]["messages"]["answer"]["model"] = "private-reasoner"
+        payloads = []
+        with patch.object(telescope, "call", self.regenerating_owui(data, payloads)):
+            result = await self.client.post(self.root + "/chats/chat-id/regenerate", json={"message_id": "answer"})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual([row["text"] for row in result.json()["messages"]], ["Первый вопрос", "Другой ответ"])
+        payload, = payloads
+        self.assertEqual(payload["user_message"]["id"], "question")
+        self.assertIsNone(payload["parent_id"])
+        self.assertEqual(payload["chat_id"], "chat-id")
+        self.assertEqual(payload["model"], "private-reasoner")
+        self.assertNotIn("regeneration_prompt", payload)
+        self.assertEqual(payload["messages"], [{"role": "user", "content": "Первый вопрос"}])
+        # Старый ответ остаётся в OWUI соседней веткой.
+        self.assertIn("answer", data["chat"]["history"]["messages"])
+
+    async def test_regenerate_with_more_or_less_detail_shows_the_old_answer_and_asks_to_rewrite(self):
+        for mode, word in (("details", "подробнее"), ("concise", "короче")):
+            data = conversation()
+            payloads = []
+            with patch.object(telescope, "call", self.regenerating_owui(data, payloads)):
+                result = await self.client.post(self.root + "/chats/chat-id/regenerate", json={
+                    "message_id": "answer", "mode": mode, "model_id": "qwen-flash",
+                })
+            self.assertEqual(result.status_code, 200)
+            payload, = payloads
+            self.assertIn(word, payload["regeneration_prompt"])
+            self.assertEqual(payload["regeneration_message_id"], "answer")
+            self.assertEqual(payload["model"], "qwen-flash")
+            self.assertEqual(payload["messages"][-1], {"role": "assistant", "content": "Первый ответ"})
+
+    async def test_regenerate_only_the_last_finished_answer(self):
+        data = conversation_with_question()
+        payloads = []
+        with patch.object(telescope, "call", self.regenerating_owui(data, payloads)):
+            asking = await self.client.post(self.root + "/chats/chat-id/regenerate", json={"message_id": "answer"})
+        with patch.object(telescope, "call", self.regenerating_owui(conversation(), payloads)):
+            stale = await self.client.post(self.root + "/chats/chat-id/regenerate", json={"message_id": "other"})
+            wrong_mode = await self.client.post(self.root + "/chats/chat-id/regenerate",
+                                                json={"message_id": "answer", "mode": "louder"})
+        self.assertEqual(asking.status_code, 409)
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(wrong_mode.status_code, 422)
+        self.assertEqual(payloads, [])
+
     async def test_send_uses_a_user_selected_model_only_if_it_is_still_available(self):
         data = conversation()
         chosen_models = []
@@ -629,11 +694,11 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         self.assertNotIn("secret", secret_box.open_sealed(sealed))
         api._sessions.pop(self.access.key)
         api.restore_session(self.access, sealed)
-        self.assertEqual(api.session_for(self.access).token, "private-token")
-        self.assertEqual(api.session_for(self.access).expires_at, deadline)
+        self.assertEqual((await api.session_for(self.access)).token, "private-token")
+        self.assertEqual((await api.session_for(self.access)).expires_at, deadline)
         expired = api.Access("star", "user", "device", self.access.account, time.time() - 1)
         with self.assertRaises(HTTPException):
-            api.session_for(expired)
+            await api.session_for(expired)
         api.restore_session(self.access, sealed)
         response = await self.client.delete(self.root + "/session")
         self.assertEqual(response.status_code, 204)
@@ -651,7 +716,7 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(self.device.telescope_session)
         self.assertIsNone(self.account_row.remembered_session)
-        self.assertEqual(api.session_for(self.access).expires_at, deadline)
+        self.assertEqual((await api.session_for(self.access)).expires_at, deadline)
 
     async def test_remembered_session_follows_the_account_but_not_other_people_or_upstream_expiry(self):
         payload = {"scope": ["star", "user", "account", "person@example.test", "https://owui.example.test"],
@@ -661,7 +726,7 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         phone = api.Access("star", "user", "phone", self.access.account)
         self.addCleanup(api._sessions.pop, phone.key, None)
         self.assertIsNotNone(api.restore_session(phone, secret_box.seal(json.dumps(payload))))
-        self.assertEqual(api.session_for(phone).token, "private-token")
+        self.assertEqual((await api.session_for(phone)).token, "private-token")
         stranger = api.Access("star", "someone-else", "phone", self.access.account)
         self.assertIsNone(api.restore_session(stranger, secret_box.seal(json.dumps(payload))))
         self.assertNotIn(stranger.key, api._sessions)
@@ -685,14 +750,14 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         self.assertIsNone(api.restore_session(api.Access("star", "user", "phone", self.access.account), legacy, legacy=True))
         await api.restore_remembered(self.access, self.device, datetime.now(timezone.utc), self.db)
         self.assertIsNone(self.device.telescope_session)
-        self.assertEqual(api.session_for(self.access).token, "private-token")
+        self.assertEqual((await api.session_for(self.access)).token, "private-token")
         moved = json.loads(secret_box.open_sealed(self.account_row.remembered_session))
         self.assertEqual(moved["scope"][2], "account")
         phone = api.Access("star", "user", "phone", self.access.account)
         self.addCleanup(api._sessions.pop, phone.key, None)
         phone_device = SimpleNamespace(telescope_session=None)
         await api.restore_remembered(phone, phone_device, None, self.db)
-        self.assertEqual(api.session_for(phone).token, "private-token")
+        self.assertEqual((await api.session_for(phone)).token, "private-token")
 
     async def test_sign_out_on_one_device_ends_the_login_on_all_devices(self):
         phone = api.Access("star", "user", "phone", self.access.account)
@@ -705,7 +770,7 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         self.assertIsNone(self.account_row.remembered_session)
         await api.restore_remembered(phone, SimpleNamespace(telescope_session=None), None, self.db)
         with self.assertRaises(HTTPException):
-            api.session_for(phone)
+            await api.session_for(phone)
 
     async def test_login_is_rate_limited_before_the_password_reaches_owui(self):
         self.rate_limit.side_effect = HTTPException(429, "Слишком много попыток. Повторите через минуту")
@@ -750,12 +815,12 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         self.assertLessEqual(session.deadline(), time.time() + telescope.IDLE_TTL + 1)
         # Пользуется Телескопом — срок сдвигается от последнего обращения.
         api._sessions[self.access.key] = api.replace(session, last_used=time.time() - telescope.IDLE_TTL + 60)
-        api.session_for(self.access)
+        await api.session_for(self.access)
         self.assertGreater(api._sessions[self.access.key].deadline(), time.time() + telescope.IDLE_TTL - 60)
         # Не пользовался 20 дней — вход заново.
         api._sessions[self.access.key] = api.replace(session, last_used=time.time() - telescope.IDLE_TTL - 1)
         with self.assertRaises(HTTPException) as error:
-            api.session_for(self.access)
+            await api.session_for(self.access)
         self.assertEqual(error.exception.status_code, 409)
 
     def sealed(self, **extra):
@@ -798,7 +863,7 @@ class TelescopeTest(IsolatedAsyncioTestCase):
         with patch.object(telescope, "account_for", AsyncMock(return_value=self.access.account)):
             dependency = api.check_access("star", user, request, SimpleNamespace(headers={}), self.db)
             access = await dependency.__anext__()
-        self.assertEqual(api.session_for(access).token, "private-token")
+        self.assertEqual((await api.session_for(access)).token, "private-token")
         with self.assertRaises(telescope.SessionRejected):
             await dependency.athrow(telescope.SessionRejected())
         self.assertIsNone(self.account_row.remembered_session)

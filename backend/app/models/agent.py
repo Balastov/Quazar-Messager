@@ -1,4 +1,4 @@
-"""ИИ-агенты: одноразовый код из промпта и выданный по нему ключ (app/core/agents.py);
+"""AI-агенты: одноразовый код из промпта и выданный по нему ключ (app/core/agents.py);
 приложения-коннекторы MCP (ChatGPT, Claude), подключающиеся по OAuth (app/core/agent_oauth.py)."""
 import uuid
 from datetime import datetime

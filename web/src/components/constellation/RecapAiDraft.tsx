@@ -7,7 +7,7 @@ import r from "./MeetingRecapDialog.module.css";
 const POLL_MS = 3000;
 
 /**
- * Черновик итогов от ИИ по расшифровке записи. Пока итоги пустые, готовый черновик сам
+ * Черновик итогов от AI по расшифровке записи. Пока итоги пустые, готовый черновик сам
  * подставляется в форму (autoApply); иначе — кнопка «Подставить», ничего не меняется молча.
  */
 export default function RecapAiDraft({ starId, recordingId, autoApply, replaceWarning, disabled, onApply }: {
@@ -73,7 +73,7 @@ export default function RecapAiDraft({ starId, recordingId, autoApply, replaceWa
 
   const apply = () => {
     if (!value.draft) return;
-    if (replaceWarning && !window.confirm(`Заменить поля черновиком ИИ? ${replaceWarning}`)) return;
+    if (replaceWarning && !window.confirm(`Заменить поля черновиком AI? ${replaceWarning}`)) return;
     applied.current = JSON.stringify(value.draft);
     onApply(value.draft);
   };
@@ -82,18 +82,18 @@ export default function RecapAiDraft({ starId, recordingId, autoApply, replaceWa
   const inForm = shownDraft !== null && applied.current === shownDraft;
   const sourceText = value.source === "speakers" ? "расшифровке по участникам" : "общей расшифровке";
 
-  return <section className={r.ai} aria-label="Черновик от ИИ">
-    {pending && <p className={s.hint} role="status">ИИ готовит черновик итогов по {sourceText}…</p>}
+  return <section className={r.ai} aria-label="Черновик от AI">
+    {pending && <p className={s.hint} role="status">AI готовит черновик итогов по {sourceText}…</p>}
     {inForm && <p className={s.hint} role="status">
-      Черновик подготовил ИИ по {sourceText}. Проверьте решения, исполнителей и сроки, потом сохраните.
+      Черновик подготовил AI по {sourceText}. Проверьте решения, исполнителей и сроки, потом сохраните.
     </p>}
     {shownDraft !== null && !inForm && <div className={r.buttons}>
-      <span className={s.hint}>{value.status === "failed" ? "Остался прежний черновик от ИИ." : "Есть черновик итогов от ИИ."}</span>
-      <button type="button" className={s.secondary} disabled={disabled} onClick={apply}>Подставить черновик ИИ</button>
+      <span className={s.hint}>{value.status === "failed" ? "Остался прежний черновик от AI." : "Есть черновик итогов от AI."}</span>
+      <button type="button" className={s.secondary} disabled={disabled} onClick={apply}>Подставить черновик AI</button>
     </div>}
     {value.status === "failed" && value.error && <div className={s.error} role="alert">{value.error}</div>}
     {!value.available && value.status === "idle" && <p className={s.hint}>
-      Расшифруйте запись — ИИ подготовит черновик итогов: решения и поручения с исполнителями.
+      Расшифруйте запись — AI подготовит черновик итогов: решения и поручения с исполнителями.
     </p>}
     {value.available && !pending && (consent ? <>
       <p className={s.hint}>Текст расшифровки будет отправлен в Cloudflare Workers AI. Cloudflare его не хранит,
@@ -105,7 +105,7 @@ export default function RecapAiDraft({ starId, recordingId, autoApply, replaceWa
       </div>
     </> : <div className={r.buttons}>
       <button type="button" className={s.secondary} disabled={disabled} onClick={() => setConsent(true)}>
-        {value.draft ? "Подготовить черновик заново" : "Черновик от ИИ"}</button>
+        {value.draft ? "Подготовить черновик заново" : "Черновик от AI"}</button>
     </div>)}
     {error && <div className={s.error} role="alert">{error}</div>}
   </section>;

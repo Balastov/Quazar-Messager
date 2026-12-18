@@ -1,6 +1,6 @@
 import { http } from "./client";
 
-/** ИИ-агенты: подключение по промпту с одноразовым кодом (backend/app/core/agents.py). */
+/** AI-агенты: подключение по промпту с одноразовым кодом (backend/app/core/agents.py). */
 export interface AgentScope { id: string; label: string; default: boolean; required: boolean }
 export interface AgentStar { id: string; name: string }
 export interface AgentGrant {

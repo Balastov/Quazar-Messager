@@ -113,3 +113,65 @@ class BitrixTasksTest(StarsTestBase):
         self.assertEqual(failed.bitrix_status, "failed")
         self.assertIsNone(failed.bitrix_url)
         self.assertEqual(failed.title, "Уточнить сроки")
+
+
+class ServerBitrixTasksTest(BitrixTasksTest):
+    """Общие правила из .env: проект, исполнитель и теги одинаковые для всех рабочих Звёзд."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        for name, value in {"BITRIX24_TASKS_WEBHOOK": WEBHOOK, "BITRIX24_TASKS_PROJECT_ID": 867,
+                            "BITRIX24_TASKS_RESPONSIBLE_ID": 5287,
+                            "BITRIX24_TASKS_TAGS": "Quazar, Поручение,Quazar"}.items():
+            patcher = mock.patch.object(bitrix_tasks.settings, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    async def deliver(self):
+        requests = []
+
+        def fake(request):
+            requests.append(request)
+            return httpx.Response(200, json={"result": {"task": {"id": "321"}}})
+
+        original_send = bitrix_tasks.send
+
+        async def send_with_fake_transport(delivery):
+            return await original_send(delivery, httpx.MockTransport(fake))
+
+        with mock.patch.object(bitrix_tasks, "_assert_public", new_callable=mock.AsyncMock), mock.patch.object(
+            bitrix_tasks, "send", side_effect=send_with_fake_transport,
+        ):
+            while await bitrix_tasks.run_once(self.Session):
+                pass
+        return requests
+
+    async def test_server_rules_without_star_settings(self):
+        task_id = await self.create_from_recap()
+        requests = await self.deliver()
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(str(requests[0].url), WEBHOOK + "tasks.task.add")
+        fields = json.loads(requests[0].content)["fields"]
+        self.assertEqual(fields["TITLE"], "Уточнить сроки")
+        self.assertEqual(fields["GROUP_ID"], 867)
+        self.assertEqual(fields["RESPONSIBLE_ID"], 5287)
+        self.assertEqual(fields["TAGS"], ["Quazar", "Поручение"])
+        self.assertTrue(fields["DEADLINE"].startswith("2027-01-03T23:59:59"))
+        sent = await self.call(star_tasks.get_task, self.star.id, task_id, user="alice")
+        self.assertEqual(sent.bitrix_status, "sent")
+        self.assertEqual(sent.bitrix_url, PORTAL + "/company/personal/user/5287/tasks/task/view/321/")
+
+    async def test_star_settings_win_and_still_get_tags(self):
+        await self.configure()
+        await self.create_from_recap()
+        fields = json.loads((await self.deliver())[0].content)["fields"]
+        self.assertEqual((fields["GROUP_ID"], fields["RESPONSIBLE_ID"]), (45, 17))
+        self.assertEqual(fields["TAGS"], ["Quazar", "Поручение"])
+
+    async def test_removed_webhook_cancels_queue_and_bad_url_is_ignored(self):
+        task_id = await self.create_from_recap()
+        with mock.patch.object(bitrix_tasks.settings, "BITRIX24_TASKS_WEBHOOK", ""):
+            self.assertEqual(await self.deliver(), [])
+        self.assertIsNone((await self.call(star_tasks.get_task, self.star.id, task_id, user="alice")).bitrix_status)
+        with mock.patch.object(bitrix_tasks.settings, "BITRIX24_TASKS_WEBHOOK", "https://evil.example.com/rest/1/abcdefgh/"):
+            self.assertIsNone(bitrix_tasks.server_config())

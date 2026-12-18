@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import AppVersion from "../AppVersion";
 import type { DesktopBridge, DesktopUpdate } from "../../platform/desktop";
 import { DesktopDownloadContext } from "../DesktopDownloadContext";
-import type { DownloadOS } from "../../platform/desktopDownloads";
+import { DESKTOP_INSTALLERS, type DownloadOS } from "../../platform/desktopDownloads";
 import { version } from "../../../package.json";
 import { DESKTOP_LAUNCH_URL, DESKTOP_LAUNCH_WAIT, navigateDesktop } from "../../platform/launchDesktop";
 import { DESKTOP_RELEASE_POLL_INTERVAL } from "../../platform/desktopReleases";
@@ -95,7 +95,7 @@ it("does not let a late initial snapshot hide a newer update event", async () =>
 
 const renderWeb = async (os: DownloadOS) => {
   delete window.quazarDesktop;
-  const context = { os, open: vi.fn(), downloaded: vi.fn() };
+  const context = { os, installers: DESKTOP_INSTALLERS, open: vi.fn(), downloaded: vi.fn() };
   await act(async () => root.render(createElement(DesktopDownloadContext.Provider, { value: context, children: createElement(AppVersion) })));
   return context;
 };

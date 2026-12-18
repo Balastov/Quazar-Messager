@@ -5,7 +5,7 @@ import wave
 from pathlib import Path
 from unittest.mock import patch
 
-from prepare import MAX_CHUNK, SAMPLE_BYTES, SAMPLE_RATE, WINDOW, chunks, prepare, speech_intervals
+from prepare import MAX_CHUNK, MAX_JOIN_GAP, joined, SAMPLE_BYTES, SAMPLE_RATE, WINDOW, chunks, prepare, speech_intervals
 
 
 class Detector:
@@ -24,6 +24,13 @@ class PreparationTest(unittest.TestCase):
         total = 2 * MAX_CHUNK + WINDOW
         intervals = speech_intervals([0.9] * ((total + WINDOW - 1) // WINDOW), total, 0.5)
         self.assertEqual(list(chunks(intervals)), [(0, MAX_CHUNK), (MAX_CHUNK, 2 * MAX_CHUNK), (2 * MAX_CHUNK, total)])
+
+    def test_close_phrases_are_joined_up_to_chunk_limit(self):
+        second = SAMPLE_RATE
+        phrases = [(0, second), (2 * second, 3 * second), (3 * second + MAX_JOIN_GAP + 1, 5 * second + MAX_JOIN_GAP)]
+        self.assertEqual(list(joined(phrases)), [(0, 3 * second), phrases[2]])
+        near = [(start, start + 10 * second) for start in (0, 11 * second, 22 * second)]
+        self.assertEqual(list(joined(near)), [(0, 21 * second), (22 * second, 32 * second)])
 
     def test_timeline_preserves_overlap_and_reconnect_offsets(self):
         manifest = self.recording()

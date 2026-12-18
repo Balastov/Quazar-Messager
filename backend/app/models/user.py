@@ -25,8 +25,14 @@ class User(Base):
     # Можно ли найти по номеру (поиск, телефонная книга) и видеть номер. None — ещё не выбрал:
     # клиент спросит при входе, а пока номер скрыт.
     phone_discoverable: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    # Тема оформления (одна на аккаунт): quazar, dark_matter, pulsar.
+    # Тема оформления (одна на аккаунт). Темы делятся на две ветки — светлую и тёмную;
+    # theme_mode: light, dark или system (как в системе). В каждой ветке запоминается последняя
+    # тема (None — ещё не выбирали: клиент возьмёт случайную и сохранит). theme — последняя
+    # показанная тема: её же читают клиенты до появления веток.
     theme: Mapped[str] = mapped_column(String(16), nullable=False, default="quazar", server_default="quazar")
+    theme_mode: Mapped[str] = mapped_column(String(8), nullable=False, default="system", server_default="system")
+    theme_light: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    theme_dark: Mapped[str | None] = mapped_column(String(16), nullable=True)
     # Нет (None) — аккаунт создан через внешний вход (Яндекс) и пароля пока не задали.
     password_hash: Mapped[str | None] = mapped_column(String(256), nullable=True)
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

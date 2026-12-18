@@ -32,7 +32,8 @@ MAX_SECONDS = int(recordings.MAX_DURATION.total_seconds())
 async def readable_recording(db: AsyncSession, star_id: str, recording_id: str, user_id: str) -> RoomRecording:
     from app.api.star_files import _readable_file
     rec = await db.get(RoomRecording, recording_id)
-    if not rec or rec.star_id != star_id:
+    from app.core import meeting_privacy
+    if not rec or rec.star_id != star_id or not await meeting_privacy.can_view_recording(db, rec, user_id):
         raise HTTPException(404, "Запись не найдена")
     # Точно те же ограничения комнат/этажей/гостей, что при скачивании звука.
     await _readable_file(db, star_id, rec.audio_file_id, user_id)
@@ -164,7 +165,7 @@ async def process(factory: async_sessionmaker, recording_id: str) -> None:
                     if start >= total:
                         job.status, job.error = "ready", None
                         await db.commit()
-                        # Расшифровка готова — следом ИИ готовит черновик итогов (от имени того же человека).
+                        # Расшифровка готова — следом AI готовит черновик итогов (от имени того же человека).
                         await recap_drafts.enqueue(db, recording_id, job.requested_by, "mixed")
                         return
                 seconds = min(CHUNK_SECONDS, total - start)

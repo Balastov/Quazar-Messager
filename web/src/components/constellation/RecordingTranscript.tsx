@@ -13,6 +13,7 @@ export default function RecordingTranscript({ starId, recordingId }: { starId: s
   const userId = useAuthStore((state) => state.user?.id);
   const [value, setValue] = useState<Transcript | null>(null);
   const [consent, setConsent] = useState(false);
+  const [redo, setRedo] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -21,7 +22,7 @@ export default function RecordingTranscript({ starId, recordingId }: { starId: s
 
   useEffect(() => {
     const current = ++revision.current;
-    setValue(null); setConsent(false); setBusy(false); setError(null); setExpanded(false);
+    setValue(null); setConsent(false); setRedo(false); setBusy(false); setError(null); setExpanded(false);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       try {
@@ -41,12 +42,14 @@ export default function RecordingTranscript({ starId, recordingId }: { starId: s
     return () => { revision.current++; clearTimeout(timer); reload.current = null; };
   }, [starId, recordingId, userId]);
 
-  const start = async () => {
+  const start = async (again = false) => {
     if (busy) return;
     const current = revision.current;
-    setBusy(true); setConsent(false); setError(null);
+    setBusy(true); setConsent(false); setRedo(false); setError(null);
     try {
-      const next = await starsApi.transcribeRecording(starId, recordingId);
+      const next = again
+        ? await starsApi.retranscribeRecording(starId, recordingId)
+        : await starsApi.transcribeRecording(starId, recordingId);
       if (revision.current === current) { setValue(next); reload.current?.(); }
     } catch (err) {
       if (revision.current === current) setError(apiError(err, "Не удалось начать расшифровку"));
@@ -95,13 +98,24 @@ export default function RecordingTranscript({ starId, recordingId }: { starId: s
     {value.enabled && !processing && value.status !== "ready" && (consent ? <>
       <div className={r.meta}>Звук встречи будет отправлен в Cloudflare. Текст сохранится рядом с записью
         и будет доступен тем, кто может открыть её звук. Расходуются минуты того, кто запускает обработку.
-        По готовому тексту ИИ (тоже в Cloudflare) подготовит черновик итогов встречи.</div>
+        По готовому тексту AI (тоже в Cloudflare) подготовит черновик итогов встречи.</div>
       <div className={r.actions}>
         <button type="button" className={r.primary} disabled={busy} onClick={() => void start()}>Отправить и расшифровать</button>
         <button type="button" className={r.secondary} onClick={() => setConsent(false)}>Отмена</button>
       </div>
     </> : <button type="button" className={r.secondary} disabled={busy} onClick={() => setConsent(true)}>
       {busy ? "Запускаем…" : value.status === "failed" ? "Продолжить расшифровку" : "Расшифровать встречу"}
+    </button>)}
+    {value.enabled && value.can_redo && !processing && (value.status === "ready" || value.status === "failed") && (redo ? <>
+      <div className={r.meta}>Звук встречи ещё раз уйдёт в Cloudflare, текущий текст заменится новым
+        (скачайте его заранее, если нужен). Расходуются минуты того, кто запускает обработку.
+        Черновик итогов подготовится заново по новому тексту.</div>
+      <div className={r.actions}>
+        <button type="button" className={r.primary} disabled={busy} onClick={() => void start(true)}>Заменить расшифровку</button>
+        <button type="button" className={r.secondary} onClick={() => setRedo(false)}>Отмена</button>
+      </div>
+    </> : <button type="button" className={r.secondary} disabled={busy} onClick={() => setRedo(true)}>
+      {busy ? "Запускаем…" : "Расшифровать заново"}
     </button>)}
     {error && <div className={r.error} role="alert">{error}</div>}
   </div>;

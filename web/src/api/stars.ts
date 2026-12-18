@@ -1,4 +1,5 @@
 import { http } from "./client";
+import type { RegenerateMode } from "./telescope";
 import { publicOrigin } from "../platform/desktop";
 import type { LinkPreview } from "../chat/linkPreview";
 
@@ -311,6 +312,16 @@ export interface StarAsset {
   mime: string;
 }
 
+/** Общий звук панели созвона (ведётся в «Чёрной дыре»): кнопка шлёт «builtin:<id>». */
+export interface BoardSound {
+  id: string;
+  name: string;
+  emoji: string;
+  /** Подсказка при наведении: что это за звук. */
+  description: string;
+  url: string;
+}
+
 export interface AuditEntry {
   id: string;
   actor: StarUser | null;
@@ -556,6 +567,19 @@ export interface StarRecording {
   /** Файлы удалили кнопкой «Удалить»: кто и когда (нет — удалились сами через 90 дней). */
   files_deleted_by?: string | null;
   files_deleted_at?: string | null;
+  /** Закрытая встреча: запись и итоги видят только участники, владелец Звезды и администратор Квазара. */
+  hidden?: boolean;
+  /** Мне отдали только заглушку закрытой встречи: без названия, участников и файлов. */
+  locked?: boolean;
+  /** Могу ли я закрыть или открыть встречу; null — общее событие, где это не считали. */
+  can_hide?: boolean | null;
+}
+
+/** Итоги встречи, опубликованные сообщением: id записи (у итогов комнаты без записи — ещё room_id). */
+export interface StarRecapRef {
+  id: string;
+  room_id: string | null;
+  hidden: boolean;
 }
 
 export interface RecordingTranscript {
@@ -565,6 +589,8 @@ export interface RecordingTranscript {
   processed_seconds: number;
   total_seconds: number;
   error: string | null;
+  /** Включивший запись или модератор: может расшифровать заново с заменой текста. */
+  can_redo: boolean;
 }
 
 export interface SpeakerTranscript {
@@ -573,6 +599,8 @@ export interface SpeakerTranscript {
   capture_warning: string | null;
   error: string | null;
   can_start: boolean;
+  /** Включивший запись или модератор: может расшифровать заново с заменой диалога. */
+  can_redo: boolean;
 }
 
 export interface VoicePresence {
@@ -683,7 +711,7 @@ export interface StarMessage {
   link_preview?: LinkPreview | null;
   /** Сообщение интеграции: имя вебхука и сервис (github, gitlab, jira, grafana, alertmanager, generic). */
   bot_name?: string | null;
-  /** Написал ИИ-агент от имени отправителя — как он назвался. */
+  /** Написал AI-агент от имени отправителя — как он назвался. */
   agent_name?: string | null;
   bot_kind?: string | null;
   /** Сообщение бота Звезды (Bot API) — кто его написал, и кнопки под ним. */
@@ -698,6 +726,8 @@ export interface StarMessage {
   lfg?: StarLfg | null;
   /** kind == "recording": запись встречи в комнате — видео (звук + показ экрана) и отдельно звук. */
   recording?: StarRecording | null;
+  /** kind === "meeting_recap": чьи это итоги — открыть их из сообщения. */
+  recap?: StarRecapRef | null;
   /** Ответ в ветке — id корня. У корня — сводка ветки. */
   thread_id?: string | null;
   thread_count?: number;
@@ -991,6 +1021,11 @@ export const starsApi = {
   askStargazer: (starId: string, question: string, tz?: string) =>
     http.post<StargazerResponse & { id: string; created_at: string }>(`/stars/${starId}/stargazer`, { question, tz })
       .then(({ data }) => data),
+  /** Заново ответить на вопрос из истории: ещё раз, подробнее или короче. Ответ заменяется на месте. */
+  regenerateStargazer: (starId: string, exchangeId: string, mode: RegenerateMode, tz?: string) =>
+    http.post<StargazerResponse & { id: string; created_at: string }>(
+      `/stars/${starId}/stargazer/${exchangeId}/regenerate`, { mode, tz },
+    ).then(({ data }) => data),
   stargazerHistory: (starId: string) =>
     http.get<StargazerHistoryItem[]>(`/stars/${starId}/stargazer/history`).then(({ data }) => data),
   clearStargazerHistory: (starId: string) => http.delete(`/stars/${starId}/stargazer/history`).then(() => undefined),
@@ -1167,15 +1202,29 @@ export const starsApi = {
   transcribeRecording: (starId: string, recordingId: string) =>
     http.post<RecordingTranscript>(`${base(starId)}/recordings/${recordingId}/transcription`, null,
       { headers: { "X-Transcription-Consent": "cloudflare" } }).then((r) => r.data),
+  /** Расшифровать заново: прежний текст заменяется новым. */
+  retranscribeRecording: (starId: string, recordingId: string) =>
+    http.post<RecordingTranscript>(`${base(starId)}/recordings/${recordingId}/transcription/redo`, null,
+      { headers: { "X-Transcription-Consent": "cloudflare" } }).then((r) => r.data),
   speakerTranscript: (starId: string, recordingId: string) =>
     http.get<SpeakerTranscript>(`${base(starId)}/recordings/${recordingId}/speaker-transcript`).then((r) => r.data),
   transcribeSpeakers: (starId: string, recordingId: string) =>
     http.post<SpeakerTranscript>(`${base(starId)}/recordings/${recordingId}/speaker-transcript`, null,
       { headers: { "X-Transcription-Consent": "cloudflare" } }).then((r) => r.data),
+  /** Расшифровать по участникам заново: речь режется заново, прежний диалог заменяется. */
+  retranscribeSpeakers: (starId: string, recordingId: string) =>
+    http.post<SpeakerTranscript>(`${base(starId)}/recordings/${recordingId}/speaker-transcript/redo`, null,
+      { headers: { "X-Transcription-Consent": "cloudflare" } }).then((r) => r.data),
   /** Остановить запись, которая идёт в комнате (модератор — чужую). */
   stopRoomRecording: (starId: string, channelId: string) =>
     http.post(`${base(starId)}/planets/${channelId}/recording/stop`),
   /** Поставить запись в комнате на паузу или продолжить (включивший или модератор). */
+  /** Карточка записи для меня: закрытая встреча — целиком, если я её участник (иначе 404). */
+  recording: (starId: string, recordingId: string) =>
+    http.get<StarRecording>(`${base(starId)}/recordings/${recordingId}`).then((r) => r.data),
+  /** Закрыть встречу (видят только участники, владелец Звезды и администратор Квазара) или открыть. */
+  setRecordingHidden: (starId: string, recordingId: string, hidden: boolean) =>
+    http.put<StarRecording>(`${base(starId)}/recordings/${recordingId}/hidden`, { hidden }).then((r) => r.data),
   /** Удалить видео, звук и расшифровки записи; сообщение «Запись встречи» и итоги остаются. */
   deleteRecordingFiles: (starId: string, recordingId: string) =>
     http.delete(`${base(starId)}/recordings/${recordingId}/files`),
@@ -1386,6 +1435,7 @@ export const starsApi = {
   temporaryPlanet: (starId: string, name?: string) =>
     http.post<StarChannel>(`${base(starId)}/planets/temporary`, { name: name ?? null }).then((r) => r.data),
   assets: (starId: string) => http.get<StarAsset[]>(`${base(starId)}/assets`).then((r) => r.data),
+  boardSounds: (starId: string) => http.get<BoardSound[]>(`${base(starId)}/board-sounds`).then((r) => r.data),
   uploadAsset: (starId: string, kind: AssetKind, name: string, file: File, emoji?: string) => {
     const form = new FormData();
     form.append("kind", kind);

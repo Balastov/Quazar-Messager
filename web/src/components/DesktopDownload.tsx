@@ -4,8 +4,8 @@ import { MonitorDown, Smartphone, X } from "lucide-react";
 import { desktop } from "../platform/desktop";
 import { androidShell, inAndroidApp } from "../platform/android";
 import { inIosApp } from "../platform/ios";
-import { ANDROID_OFFER_DELAY, ANDROID_PROMPT_KEY, ANDROID_RELEASE, androidApkUrl, androidPreference, DESKTOP_INSTALLERS,
-  DOWNLOAD_OFFER_DELAY, DOWNLOAD_PROMPT_KEY, detectDownloadOS, downloadPreference, parseDownloadPreference,
+import { ANDROID_OFFER_DELAY, ANDROID_PROMPT_KEY, androidApkUrl, androidPreference, BUILT_IN_DOWNLOADS,
+  DOWNLOAD_OFFER_DELAY, publishedDownloads, type DesktopInstallers, type Downloads, DOWNLOAD_PROMPT_KEY, detectDownloadOS, downloadPreference, parseDownloadPreference,
   type AndroidAnswer, type DownloadAnswer, type DownloadOS, type DownloadPreference } from "../platform/desktopDownloads";
 import { useAuthStore } from "../store/auth";
 import { useCallStore } from "../store/call";
@@ -13,6 +13,30 @@ import { useVoiceStore } from "../store/voice";
 import Dialog from "./constellation/Dialog";
 import { DesktopDownloadContext } from "./DesktopDownloadContext";
 import s from "./DesktopDownload.module.css";
+
+// Повторная проверка сервера обновлений, когда вкладку открыли снова (новые сборки — без выкладки сайта).
+export const DOWNLOADS_RECHECK_MS = 30 * 60_000;
+
+/** Ссылки на скачивание с сервера обновлений; пока он не ответил или если недоступен — встроенные. */
+export function usePublishedDownloads(enabled: boolean): Downloads {
+  const [downloads, setDownloads] = useState(BUILT_IN_DOWNLOADS);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true, checkedAt = -Infinity;
+    let controller: AbortController | undefined;
+    const check = () => {
+      if (document.visibilityState !== "visible" || Date.now() - checkedAt < DOWNLOADS_RECHECK_MS) return;
+      checkedAt = Date.now(); controller?.abort(); controller = new AbortController();
+      const timeout = setTimeout(() => controller?.abort(), 15_000);
+      publishedDownloads(controller.signal).then(value => { if (active) setDownloads(value); },
+        () => { /* Остаются прежние ссылки. */ }).finally(() => clearTimeout(timeout));
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => { active = false; controller?.abort(); document.removeEventListener("visibilitychange", check); };
+  }, [enabled]);
+  return downloads;
+}
 
 type Mode = { kind: "offer" | "choose" | "android"; automatic: boolean; started?: boolean } | null;
 
@@ -23,6 +47,8 @@ export function DesktopDownloads({ children }: { children: ReactNode }) {
   // Внутри приложения (для ПК или Android) скачивать уже нечего.
   const insideDesktop = !!desktop() || !!androidShell() || inAndroidApp() || inIosApp();
   const [os] = useState(() => detectDownloadOS(navigator));
+  const published = usePublishedDownloads(!insideDesktop);
+  const installers = published.installers, androidVersion = published.android?.version ?? null;
   const [mode, setMode] = useState<Mode>(null);
   const [never, setNever] = useState(false);
   const fallback = useRef<DownloadPreference | null>(null);
@@ -78,7 +104,7 @@ export function DesktopDownloads({ children }: { children: ReactNode }) {
     setMode(value === "download" ? { kind: "choose", automatic: true, started: true } : null);
   }, [never]);
   useEffect(() => {
-    if (insideDesktop || os !== "android" || !ANDROID_RELEASE || !token || busy || mode) return;
+    if (insideDesktop || os !== "android" || !androidVersion || !token || busy || mode) return;
     let timer: ReturnType<typeof setTimeout>;
     const check = () => {
       const preference = readAndroid();
@@ -96,7 +122,7 @@ export function DesktopDownloads({ children }: { children: ReactNode }) {
     open();
     document.addEventListener("visibilitychange", resume);
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", resume); };
-  }, [insideDesktop, os, token, busy, mode, readAndroid]);
+  }, [insideDesktop, os, token, busy, mode, readAndroid, androidVersion]);
 
   useEffect(() => {
     if (mode?.automatic && !mode.started && (busy || !token)) { setMode(null); setNever(false); }
@@ -104,7 +130,7 @@ export function DesktopDownloads({ children }: { children: ReactNode }) {
 
   const open = () => { setNever(read()?.never ?? false); setMode({ kind: "choose", automatic: false }); };
   const titleId = useId();
-  const context = insideDesktop ? null : { os, open, downloaded: () => answer("yes") };
+  const context = insideDesktop ? null : { os, installers, open, downloaded: () => answer("yes") };
   return <DesktopDownloadContext.Provider value={context}>{children}
     {!insideDesktop && mode?.kind === "offer" && createPortal(
       <aside className={s.offer} role="dialog" aria-labelledby={titleId}>
@@ -113,7 +139,7 @@ export function DesktopDownloads({ children }: { children: ReactNode }) {
         <h2 id={titleId}>Скачать десктоп версию?</h2>
         <p>Quazar в отдельном окне на вашем компьютере. {os === "windows" ? "Тестовая версия для Windows." : "Тестовая версия для macOS."}</p>
         <div className={s.actions}>
-          {os === "windows" ? <a className={s.primary} href={DESKTOP_INSTALLERS.windows.url} target="_blank" rel="noopener noreferrer" onClick={() => answer("yes")}>Да</a>
+          {os === "windows" ? <a className={s.primary} href={installers.windows.url} target="_blank" rel="noopener noreferrer" onClick={() => answer("yes")}>Да</a>
             : <button type="button" className={s.primary} onClick={() => setMode({ kind: "choose", automatic: true })}>Да</button>}
           <button type="button" className={s.secondary} onClick={() => answer("later")}>Позже</button>
           <button type="button" className={s.quiet} onClick={() => answer("no")}>Не хочу</button>
@@ -121,24 +147,24 @@ export function DesktopDownloads({ children }: { children: ReactNode }) {
         <label className={s.checkbox}><input type="checkbox" checked={never} onChange={event => setNever(event.target.checked)} />Больше не спрашивать</label>
         <p className={s.cooldown}>«Позже» — через неделю, «Не хочу» — через месяц.</p>
       </aside>, document.body)}
-    {!insideDesktop && mode?.kind === "android" && ANDROID_RELEASE && createPortal(
+    {!insideDesktop && mode?.kind === "android" && androidVersion && createPortal(
       <aside className={s.offer} role="dialog" aria-labelledby={titleId}>
         <button type="button" className={s.close} aria-label="Напомнить о приложении позже" onClick={() => answerAndroid("later")}><X size={16} /></button>
         <Smartphone size={26} className={s.symbol} aria-hidden />
         <h2 id={titleId}>Приложение Quazar для Android</h2>
         <p>Уведомления о сообщениях и звонках, даже когда Quazar закрыт. Ставится с сайта и обновляется само.</p>
         <div className={s.actions}>
-          <a className={s.primary} href={androidApkUrl(ANDROID_RELEASE)} download onClick={() => answerAndroid("download")}>Скачать</a>
+          <a className={s.primary} href={androidApkUrl({ version: androidVersion })} download onClick={() => answerAndroid("download")}>Скачать</a>
           <button type="button" className={s.secondary} onClick={() => answerAndroid("later")}>Не сейчас</button>
         </div>
         <label className={s.checkbox}><input type="checkbox" checked={never} onChange={event => setNever(event.target.checked)} />Больше не показывать</label>
         <p className={s.cooldown}>«Не сейчас» — напомним при следующем открытии, но не раньше чем через 2 дня.</p>
       </aside>, document.body)}
     {!insideDesktop && mode?.kind === "choose" && createPortal(
-      os === "android" && ANDROID_RELEASE ? <AndroidDownload version={ANDROID_RELEASE.version} started={!!mode.started}
+      os === "android" && androidVersion ? <AndroidDownload version={androidVersion} started={!!mode.started}
         onDownload={() => mode.started || answer("yes")} onClose={() => setMode(null)} />
         : os === "mobile" || os === "android" ? <MobileDownloadNotice onClose={() => setMode(null)} />
-        : <DownloadChoices os={os} never={never} onNever={setNever} onDownload={() => answer("yes")} onClose={() => answer("later")} />,
+        : <DownloadChoices os={os} installers={installers} never={never} onNever={setNever} onDownload={() => answer("yes")} onClose={() => answer("later")} />,
       document.body)}
   </DesktopDownloadContext.Provider>;
 }
@@ -173,8 +199,8 @@ function AndroidDownload({ version, started = false, onDownload, onClose }: {
   </Dialog>;
 }
 
-function DownloadChoices({ os, never, onNever, onDownload, onClose }: {
-  os: DownloadOS; never: boolean; onNever(value: boolean): void; onDownload(): void; onClose(): void;
+function DownloadChoices({ os, installers: all, never, onNever, onDownload, onClose }: {
+  os: DownloadOS; installers: DesktopInstallers; never: boolean; onNever(value: boolean): void; onDownload(): void; onClose(): void;
 }) {
   const content = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -191,7 +217,7 @@ function DownloadChoices({ os, never, onNever, onDownload, onClose }: {
     dialog?.addEventListener("keydown", trap);
     return () => { dialog?.removeEventListener("keydown", trap); if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
   }, []);
-  const installers = os === "mac" ? [DESKTOP_INSTALLERS.macArm, DESKTOP_INSTALLERS.macIntel] : Object.values(DESKTOP_INSTALLERS);
+  const installers = os === "mac" ? [all.macArm, all.macIntel] : Object.values(all);
   return <Dialog title="Скачать десктоп версию" onClose={onClose}>
     <div className={s.choices} ref={content}>
       <p>{os === "mac" ? "Выберите процессор вашего Mac. Его можно посмотреть в меню Apple → «Об этом Mac»."
@@ -199,7 +225,7 @@ function DownloadChoices({ os, never, onNever, onDownload, onClose }: {
       {installers.map(installer => <a key={installer.url} className={s.installer} href={installer.url} target="_blank" rel="noopener noreferrer" onClick={onDownload}>
         <MonitorDown size={20} aria-hidden /><span>{installer.name}</span><span aria-hidden>↓</span>
       </a>)}
-      <p className={s.hint}>Скачивание без регистрации и входа в GitHub.</p>
+      <p className={s.hint}>Скачивание без регистрации.</p>
       <label className={s.checkbox}><input type="checkbox" checked={never} onChange={event => onNever(event.target.checked)} />Больше не спрашивать</label>
     </div>
   </Dialog>;

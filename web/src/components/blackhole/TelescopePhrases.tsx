@@ -5,7 +5,7 @@ import s from "./BlackHole.module.css";
 
 const MAX_LENGTH = 300;
 
-/** Справочник фраз, которые Телескоп показывает зелёным, пока ИИ готовит ответ. */
+/** Справочник фраз, которые Телескоп показывает зелёным, пока AI готовит ответ. */
 export default function TelescopePhrases() {
   const [phrases, setPhrases] = useState<TelescopeWaitPhrase[] | null>(null);
   const [draft, setDraft] = useState("");
@@ -69,9 +69,9 @@ export default function TelescopePhrases() {
 
   return (
     <section aria-labelledby="telescope-phrases-title">
-      <h3 id="telescope-phrases-title" className={s.name}>Фразы ожидания ответа ИИ · {phrases.length}</h3>
+      <h3 id="telescope-phrases-title" className={s.name}>Фразы ожидания ответа AI · {phrases.length}</h3>
       <p className={s.hint}>
-        Пока ИИ в Телескопе готовит ответ, эти фразы появляются фирменным зелёным в случайном порядке и сменяются каждые 10 секунд.
+        Пока AI в Телескопе готовит ответ, эти фразы появляются фирменным зелёным в случайном порядке и сменяются каждые 10 секунд.
       </p>
       <form className={s.toolbar} onSubmit={add}>
         <input className={s.input} value={draft} maxLength={MAX_LENGTH} disabled={busy}
@@ -80,7 +80,7 @@ export default function TelescopePhrases() {
       </form>
       {error && <p className={s.error} role="alert">{error}</p>}
       {phrases.length === 0 ? (
-        <p className={s.empty}>Фраз нет: пока ИИ отвечает, в Телескопе будут только точки.</p>
+        <p className={s.empty}>Фраз нет: пока AI отвечает, в Телескопе будут только точки.</p>
       ) : (
         <ol className={`${s.list} ${s.phraseList}`} aria-label="Фразы ожидания">
           {phrases.map((phrase) => (

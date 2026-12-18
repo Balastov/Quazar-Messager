@@ -77,8 +77,9 @@ function RoomRecapList({ detail, room, onChoose, onClose }: {
       <section className={r.actions}>
         <h4 className={r.sectionTitle}>Сохранённые итоги</h4>
         {page.items.length === 0 && <p className={s.hint}>В этой Комнате пока нет итогов без записи.</p>}
-        {page.items.map((item) => <button key={item.id} className={r.listItem} type="button" onClick={() => onChoose(item.id)}>
-          <strong>{item.title}</strong>
+        {page.items.map((item) => <button key={item.id} className={r.listItem} type="button" disabled={item.locked}
+          title={item.locked ? "Закрытые итоги видят только участники встречи" : undefined} onClick={() => onChoose(item.id)}>
+          <strong>{item.hidden ? "🔒 " : ""}{item.title}</strong>
           <span>{meetingTime(item.starts_at ?? item.created_at, item.ends_at)}</span>
         </button>)}
         {page.has_more && <button className={s.secondary} type="button" disabled={loadingMore} onClick={() => void loadMore()}>Показать ещё</button>}

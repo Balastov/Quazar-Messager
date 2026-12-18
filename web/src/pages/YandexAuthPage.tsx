@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { authApi, type YandexProfile } from "../api/auth";
+import { PROVIDER_TITLES, type OAuthProvider } from "../auth/providers";
 import { useAuthStore } from "../store/auth";
 import { useUiStore } from "../store/ui";
 import { saveReauthCode } from "../auth/reauth";
@@ -17,18 +18,37 @@ import { pathAfterLogin } from "../auth/returnAfterLogin";
 import { markFreshSignup } from "../auth/freshLogin";
 
 
-const ERRORS: Record<string, string> = {
-  mismatch: "Подтвердить можно только тем Яндекс ID, что привязан к аккаунту.",
-  denied: "Вход через Яндекс отменён.",
-  expired: "Время входа истекло — попробуйте ещё раз.",
-  yandex: "Яндекс не ответил — попробуйте ещё раз через минуту.",
-};
-
-const LINKED: Record<string, string> = {
-  unavailable: "Привязка недоступна. Войдите в аккаунт и подтвердите телефон.",
-  ok: "Яндекс ID привязан — теперь можно входить через него.",
-  taken: "Этот Яндекс ID уже привязан к другому аккаунту Quazar.",
-  other: "К аккаунту уже привязан другой Яндекс ID — сначала отвяжите его в настройках.",
+/** Тексты возврата для каждого провайдера: в родительном/винительном падеже где нужно. */
+const TEXTS: Record<OAuthProvider, { errors: Record<string, string>; linked: Record<string, string> }> = {
+  yandex: {
+    errors: {
+      mismatch: "Подтвердить можно только тем Яндекс ID, что привязан к аккаунту.",
+      denied: "Вход через Яндекс отменён.",
+      expired: "Время входа истекло — попробуйте ещё раз.",
+      yandex: "Яндекс не ответил — попробуйте ещё раз через минуту.",
+    },
+    linked: {
+      unavailable: "Привязка недоступна. Войдите в аккаунт и подтвердите телефон.",
+      ok: "Яндекс ID привязан — теперь можно входить через него.",
+      taken: "Этот Яндекс ID уже привязан к другому аккаунту Quazar.",
+      other: "К аккаунту уже привязан другой Яндекс ID — сначала отвяжите его в настройках.",
+    },
+  },
+  bitrix24: {
+    errors: {
+      mismatch: "Подтвердить можно только той учётной записью Битрикс24, что привязана к аккаунту.",
+      denied: "Вход через Битрикс24 отменён.",
+      expired: "Время входа истекло — попробуйте ещё раз.",
+      bitrix24: "Битрикс24 не ответил — попробуйте ещё раз через минуту.",
+      not_employee: "Через Битрикс24 входят только сотрудники компании. Если вы сотрудник, попросите администратора портала проверить вашу учётную запись.",
+    },
+    linked: {
+      unavailable: "Привязка недоступна. Войдите в аккаунт и подтвердите телефон.",
+      ok: "Битрикс24 привязан — теперь можно входить через него.",
+      taken: "Эта учётная запись Битрикс24 уже привязана к другому аккаунту Quazar.",
+      other: "К аккаунту уже привязана другая учётная запись Битрикс24 — сначала отвяжите её в настройках.",
+    },
+  },
 };
 
 /** Параметры после «#» — их кладёт сервер, возвращая человека из Яндекса. */
@@ -39,8 +59,10 @@ function readFragment(): Record<string, string> {
 // Код одноразовый: StrictMode в разработке вызывает эффект дважды — меняем его один раз.
 let exchanged: string | null = null;
 
-/** Возврат из Яндекса: вход, шаг «Почти готово» для новичка, итог привязки или ошибка. */
-export default function YandexAuthPage() {
+/** Возврат из Яндекса или Битрикс24: вход, шаг «Почти готово» для новичка, итог привязки или ошибка. */
+export default function YandexAuthPage({ provider = "yandex" }: { provider?: OAuthProvider }) {
+  const { errors: ERRORS, linked: LINKED } = TEXTS[provider];
+  const title = PROVIDER_TITLES[provider];
   const navigate = useNavigate();
   const token = useAuthStore((st) => st.token);
   const setToken = useAuthStore((st) => st.setToken);
@@ -57,7 +79,7 @@ export default function YandexAuthPage() {
     started.current = true;
     exchanged = code;
     authApi
-      .yandexExchange(code)
+      .oauthExchange(provider, code)
       .then(async (res) => {
         if (res.status === "login") {
           forgetDesktopYandex();
@@ -68,7 +90,7 @@ export default function YandexAuthPage() {
         }
       })
       .catch((err) => setError(apiErrorText(err)));
-  }, [fragment.code, navigate, setToken]);
+  }, [fragment.code, navigate, provider, setToken]);
 
   if (fragment.reauth) {
     const purpose = saveReauthCode(fragment.reauth);
@@ -91,7 +113,7 @@ export default function YandexAuthPage() {
 
   if (fragment.linked) {
     return (
-      <Shell title="Яндекс ID">
+      <Shell title={title}>
         <p className={s.lead}>{LINKED[fragment.linked] ?? LINKED.taken}</p>
         <button type="button" className={s.submit} onClick={() => navigate("/", { replace: true })}>
           {token ? "Продолжить" : "Ко входу"}
@@ -114,12 +136,12 @@ export default function YandexAuthPage() {
   if (!profile) {
     return (
       <Shell title="Входим…">
-        <p className={s.lead}>Получаем данные из Яндекса.</p>
+        <p className={s.lead}>Получаем данные из {provider === "yandex" ? "Яндекса" : "Битрикс24"}.</p>
       </Shell>
     );
   }
 
-  return <AlmostDone code={fragment.code!} profile={profile} />;
+  return <AlmostDone provider={provider} code={fragment.code!} profile={profile} />;
 }
 
 function Shell({ title, children }: { title: string; children: React.ReactNode }) {
@@ -135,8 +157,9 @@ function Shell({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-/** Новичок: ник и телефон (обязательны в Quazar), остальное подставлено из Яндекса. */
-function AlmostDone({ code, profile }: { code: string; profile: YandexProfile }) {
+/** Новичок: ник и телефон (обязательны в Quazar), остальное подставлено от провайдера. */
+function AlmostDone({ provider, code, profile }: { provider: OAuthProvider; code: string; profile: YandexProfile }) {
+  const title = PROVIDER_TITLES[provider];
   const navigate = useNavigate();
   const setToken = useAuthStore((st) => st.setToken);
   const [username, setUsername] = useState(profile.username ?? "");
@@ -161,7 +184,7 @@ function AlmostDone({ code, profile }: { code: string; profile: YandexProfile })
     if (loading || usernameCheck.state !== "ok") return;
     setLoading(true);
     try {
-      const data = await authApi.yandexComplete({
+      const data = await authApi.oauthComplete(provider, {
         code,
         username: username.trim().replace(/^@/, ""),
         phone: toE164(phone)!,
@@ -183,19 +206,19 @@ function AlmostDone({ code, profile }: { code: string; profile: YandexProfile })
   };
 
   if (!phoneOk) return <Shell title="Подтвердите телефон">
-    <p className={s.lead}>Вы вошли через Яндекс ID. Подтвердите телефон, чтобы создать аккаунт Quazar без пароля.</p>
-    {profile.phone_taken && <p className={s.hint}>Номер из вашего Яндекс ID уже есть в Quazar. Если это ваш аккаунт, войдите в него
-      по телефону и привяжите Яндекс ID в настройках.</p>}
+    <p className={s.lead}>Вы вошли через {title}. Подтвердите телефон, чтобы создать аккаунт Quazar без пароля.</p>
+    {profile.phone_taken && <p className={s.hint}>Номер из вашего профиля {title} уже есть в Quazar. Если это ваш аккаунт, войдите в него
+      по телефону и привяжите {title} в настройках.</p>}
     <input className={s.input} type="tel" inputMode="tel" value={phone} onChange={e => setPhone(formatPhoneInput(e.target.value))}
       placeholder="+7 (999) 000-00-00" autoComplete="tel" />
     <PhoneCountryHint phone={phone} className={s.hint} />
     {isCompletePhone(phone) && <PhoneVerification centered phone={toE164(phone)!} onVerified={setPhoneProof} />}
     {error && <p className={s.error}>{error}</p>}
-    {!profile.phone_taken && <p className={s.hint}>Уже есть аккаунт? Войдите в него и привяжите Яндекс ID в настройках.</p>}
+    {!profile.phone_taken && <p className={s.hint}>Уже есть аккаунт? Войдите в него и привяжите {title} в настройках.</p>}
   </Shell>;
   return (
     <Shell title="Настройте профиль">
-      {profile.email && <p className={s.lead}>К аккаунту Quazar привяжется почта {profile.email} из Яндекс ID.</p>}
+      {profile.email && <p className={s.lead}>К аккаунту Quazar привяжется почта {profile.email} из {title}.</p>}
       <form className={s.form} onSubmit={(e) => void submit(e)}>
         <RegistrationNickname value={username} onChange={setUsername} check={usernameCheck} autoFocus={!profile.username} />
         <input
@@ -232,7 +255,7 @@ function AlmostDone({ code, profile }: { code: string; profile: YandexProfile })
         >
           {loading ? "..." : "Готово"}
         </button>
-        <p className={s.hint}>Уже есть аккаунт Quazar? Войдите в него по паролю и привяжите Яндекс в настройках.</p>
+        <p className={s.hint}>Уже есть аккаунт Quazar? Войдите в него и привяжите {title} в настройках.</p>
       </form>
     </Shell>
   );

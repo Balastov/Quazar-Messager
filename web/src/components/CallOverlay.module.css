@@ -1,61 +1,614 @@
+/* Личный звонок — «Двойная звезда». Зелёный — живое (голос, связь, «принять»),
+   фиолетовый — включённое действие, красный — только «Завершить». */
+
 .root {
+  --qz-call-warn: 251, 191, 36;
   position: fixed;
   inset: 0;
   z-index: 80;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: calc(16px + var(--qz-safe-top)) 16px calc(16px + var(--qz-safe-bottom));
-  background: rgba(4, 3, 12, 0.72);
+  color: var(--qz-text);
+  background:
+    radial-gradient(1200px 520px at 50% 118%, rgba(var(--qz-accent-rgb), 0.24), transparent 62%),
+    radial-gradient(640px 320px at 82% -8%, rgba(46, 229, 157, 0.08), transparent 62%),
+    rgba(7, 6, 15, 0.94);
   backdrop-filter: blur(18px);
 }
 
-.screenAudioControls { width: min(760px, 100%); max-height: 160px; overflow-y: auto; pointer-events: auto; }
+/* Редкие звёзды на фоне — один слой, без анимации. */
+.root::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(1px 1px at 12% 22%, rgba(255, 255, 255, 0.5), transparent),
+    radial-gradient(1px 1px at 34% 70%, rgba(255, 255, 255, 0.4), transparent),
+    radial-gradient(1.5px 1.5px at 72% 18%, rgba(255, 255, 255, 0.65), transparent),
+    radial-gradient(1px 1px at 88% 60%, rgba(255, 255, 255, 0.35), transparent),
+    radial-gradient(1px 1px at 55% 42%, rgba(255, 255, 255, 0.3), transparent),
+    radial-gradient(1px 1px at 22% 88%, rgba(255, 255, 255, 0.4), transparent),
+    radial-gradient(1.5px 1.5px at 64% 84%, rgba(255, 255, 255, 0.45), transparent),
+    radial-gradient(1px 1px at 6% 50%, rgba(255, 255, 255, 0.35), transparent);
+}
 
-.card {
+/* Переписка рядом: звонок занимает всё, кроме правой колонки с чатом (MessengerPage.callBeside). */
+.rootBeside {
+  right: var(--qz-call-chat-w, 420px);
+  border-right: 1px solid var(--qz-border);
+}
+
+/* Свёрнут: фон не затемняем, мессенджер под капсулой работает как обычно. */
+.rootMini {
+  background: none;
+  backdrop-filter: none;
+  pointer-events: none;
+}
+
+.rootMini::before {
+  display: none;
+}
+
+.rootMini > * {
+  pointer-events: auto;
+}
+
+/* «На весь экран» (видео): во весь монитор или во всю страницу, где браузер не умеет. */
+.rootFull {
+  background: #000;
+}
+
+.rootFull::before {
+  display: none;
+}
+
+.stage {
   position: relative;
-  width: min(380px, 100%);
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 0 16px;
+}
+
+/* ---------- верх и низ ---------- */
+
+.topBar {
+  position: absolute;
+  top: calc(18px + var(--qz-safe-top));
+  left: 20px;
+  right: 20px;
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  transition: opacity 0.25s ease;
+}
+
+.topActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.bottomBar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(24px + var(--qz-safe-bottom));
+  z-index: 3;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 12px;
-  padding: 36px 28px 28px;
-  border-radius: var(--qz-radius-lg);
-  background:
-    radial-gradient(circle at 50% 0%, rgba(var(--qz-accent-rgb), 0.28), transparent 55%),
-    rgba(14, 10, 28, 0.95);
-  border: 1px solid var(--qz-border);
-  box-shadow: var(--qz-shadow);
-  overflow: hidden;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
 }
 
-.pulse {
+.bottomBar > * {
+  pointer-events: auto;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: var(--qz-radius-pill);
+  background: rgba(var(--qz-ink), 0.06);
+  border: 1px solid var(--qz-border);
+  color: var(--qz-text-muted);
+  font-size: calc(13px * var(--qz-text-scale));
+  white-space: nowrap;
+}
+
+button.chip {
+  cursor: pointer;
+  background: rgba(10, 8, 20, 0.55);
+}
+
+button.chip:hover {
+  color: var(--qz-text);
+}
+
+.liveDot,
+.waitDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.liveDot {
+  background: var(--qz-online-fill);
+  box-shadow: 0 0 8px var(--qz-online);
+}
+
+.waitDot {
+  background: var(--qz-accent);
+  animation: qzBlink 1.2s ease-in-out infinite;
+}
+
+.clock {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: var(--qz-text);
+}
+
+/* ---------- двойная звезда ---------- */
+
+.binary {
+  position: relative;
+  width: min(560px, 92vw);
+  height: 300px;
+  flex-shrink: 0;
+}
+
+.orbit {
   position: absolute;
-  top: 48px;
-  width: 120px;
-  height: 120px;
+  left: 50%;
+  top: 50%;
+  width: 92%;
+  height: 50%;
+  transform: translate(-50%, -50%) rotate(-8deg);
   border-radius: 50%;
   border: 1px solid rgba(var(--qz-accent-rgb), 0.35);
+  transition: border-color 0.3s ease;
+}
+
+.binaryLost .orbit {
+  border-style: dashed;
+  border-color: rgba(var(--qz-call-warn), 0.55);
+}
+
+.star {
+  --size: 150px;
+  position: absolute;
+  transform: translate(-50%, calc(var(--size) / -2));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  animation: qzFloat 7s ease-in-out infinite alternate;
+}
+
+.starPeer {
+  left: 26%;
+  top: 50%;
+}
+
+.starMe {
+  --size: 96px;
+  left: 80%;
+  top: 44%;
+  animation-delay: -3.5s;
+}
+
+.starBody {
+  --qz-level: 0;
+  position: relative;
+  width: var(--size);
+  height: var(--size);
+}
+
+.star .starAvatar {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  font-size: calc(var(--size) * 0.32);
+  object-fit: cover;
+}
+
+.corona {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 3px rgba(var(--qz-accent-rgb), 0.28),
+    0 0 30px 6px rgba(var(--qz-accent-rgb), 0.16);
+  transition: box-shadow 0.08s linear;
+}
+
+/* Говорит: зелёная корона, толщина и свечение — по громкости голоса (--qz-level 0…1). */
+.speaking .corona {
+  box-shadow:
+    0 0 0 calc(4px + var(--qz-level) * 6px) rgba(var(--qz-online-rgb), 0.6),
+    0 0 0 calc(10px + var(--qz-level) * 14px) rgba(var(--qz-online-rgb), 0.16),
+    0 0 calc(30px + var(--qz-level) * 50px) calc(6px + var(--qz-level) * 18px) rgba(var(--qz-online-rgb), 0.35);
+}
+
+/* Связь пропала: звезда гаснет до жёлтого. */
+.dim .starAvatar {
+  filter: saturate(0.3) brightness(0.7);
+}
+
+.dim .corona {
+  box-shadow: 0 0 0 3px rgba(var(--qz-call-warn), 0.45);
+}
+
+/* Ждём ответа: от звезды собеседника расходятся волны. */
+.binaryWaiting .starPeer .corona::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(var(--qz-accent-rgb), 0.5);
   animation: qzPulse 2.2s ease-out infinite;
+}
+
+.muteBadge {
+  position: absolute;
+  z-index: 2;
+  right: -2px;
+  bottom: 2px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #1b1530;
+  border: 2px solid var(--qz-bg);
+  color: #fda4af;
+}
+
+.starName {
+  font-weight: 650;
+  font-size: calc(17px * var(--qz-text-scale));
+  letter-spacing: -0.01em;
+  text-align: center;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.starMe .starName {
+  font-size: calc(14px * var(--qz-text-scale));
+}
+
+.starName small {
+  display: block;
+  min-height: 1.3em;
+  color: var(--qz-text-muted);
+  font-weight: 400;
+  font-size: calc(12px * var(--qz-text-scale));
+}
+
+.speaking .starName small {
+  color: var(--qz-success-text);
+}
+
+/* ---------- док ---------- */
+
+.dock {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 12px 14px 24px;
+  border-radius: 28px;
+  background: rgba(20, 15, 38, 0.78);
+  border: 1px solid var(--qz-border);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+
+.btn {
+  --qz-level: 0;
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: rgba(var(--qz-ink), 0.06);
+  border: 1px solid rgba(var(--qz-ink), 0.09);
+  color: #e9e4ff;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Док выгнут дугой, как горизонт планеты. */
+.dock .lift1 {
+  transform: translateY(-5px);
+}
+
+.dock .lift2 {
+  transform: translateY(-9px);
+}
+
+.lbl {
+  position: absolute;
+  bottom: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  color: var(--qz-text-dim);
+  white-space: nowrap;
   pointer-events: none;
 }
 
-@keyframes qzPulse {
-  0% {
-    transform: scale(0.85);
-    opacity: 0.7;
-  }
-  100% {
-    transform: scale(1.55);
-    opacity: 0;
-  }
+.btnOn {
+  background: rgba(var(--qz-accent-rgb), 0.28);
+  border-color: rgba(var(--qz-accent-rgb), 0.6);
+}
+
+/* Микрофон выключен — белая кнопка, видно издалека. */
+.btnOff {
+  background: #f4f1ff;
+  border-color: #f4f1ff;
+  color: #1a1530;
+}
+
+/* Показываю экран — «живое», зелёное. */
+.btnLive {
+  background: rgba(var(--qz-online-rgb), 0.22);
+  border-color: rgba(var(--qz-online-rgb), 0.6);
+}
+
+/* Меня слышно: зелёное кольцо вокруг микрофона по громкости. */
+.micBtn {
+  box-shadow: 0 0 0 calc(var(--qz-level) * 6px) rgba(var(--qz-online-rgb), 0.55);
+  transition: box-shadow 0.08s linear, background 0.15s ease;
+}
+
+.sep {
+  width: 1px;
+  height: 34px;
+  align-self: center;
+  background: var(--qz-border);
+}
+
+.end {
+  --qz-glow-rgb: 244, 63, 94;
+  width: 84px;
+  height: 52px;
+  border: none;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-left: 4px;
+  color: #fff;
+  cursor: pointer;
+  background: linear-gradient(135deg, #fb7185, #e11d48);
+  box-shadow: 0 0 0 6px rgba(244, 63, 94, 0.14), 0 0 26px rgba(244, 63, 94, 0.5);
+}
+
+.end svg {
+  transform: rotate(135deg);
+}
+
+/* ---------- входящий ---------- */
+
+.incoming {
+  position: relative;
+  width: min(420px, 100%);
+  min-height: min(640px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+}
+
+.comet {
+  position: relative;
+  width: 140px;
+  height: 140px;
+  margin-bottom: 14px;
+  animation: qzCometIn 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.tail {
+  position: absolute;
+  top: 40px;
+  right: 60%;
+  width: 220px;
+  height: 60px;
+  border-radius: 50%;
+  transform: rotate(-24deg);
+  transform-origin: right center;
+  background: linear-gradient(90deg, transparent, rgba(var(--qz-accent-rgb), 0.45));
+  filter: blur(10px);
+  animation: qzTail 0.9s ease-out both;
+}
+
+.rings i {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(var(--qz-accent-rgb), 0.45);
+  animation: qzPulse 2.4s ease-out infinite;
+}
+
+.rings i:nth-child(2) {
+  animation-delay: 0.8s;
+}
+
+.rings i:nth-child(3) {
+  animation-delay: 1.6s;
+}
+
+.comet .cometAvatar {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  font-size: 44px;
+  object-fit: cover;
+}
+
+.incomingName {
+  font-size: calc(24px * var(--qz-text-scale));
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  text-align: center;
+}
+
+.swipe {
+  --qz-lean: 0;
+  margin-top: 28px;
+  width: min(340px, 100%);
+  height: 76px;
+  padding: 0 8px;
+  border-radius: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(var(--qz-ink), 0.05);
+  border: 1px solid var(--qz-border);
+  touch-action: none;
+  user-select: none;
+}
+
+.swipeHint {
+  color: var(--qz-text-muted);
+  font-size: calc(12px * var(--qz-text-scale));
+  transform: translateX(calc(var(--qz-lean) * 24px));
+}
+
+.accept,
+.reject {
+  width: 60px;
+  height: 60px;
+  border: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.accept {
+  --qz-glow-rgb: var(--qz-online-rgb);
+  background: linear-gradient(135deg, #6ee7b7, #10b981);
+  box-shadow: 0 0 24px rgba(var(--qz-online-rgb), 0.55);
+  transform: scale(calc(1 + max(var(--qz-lean), 0) * 0.15));
+}
+
+.reject {
+  --qz-glow-rgb: var(--qz-danger-rgb);
+  background: linear-gradient(135deg, #fb7185, #e11d48);
+  transform: rotate(135deg) scale(calc(1 + max(calc(var(--qz-lean) * -1), 0) * 0.15));
+}
+
+.quick {
+  margin-top: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+
+.quickBtn {
+  padding: 8px 13px;
+  border-radius: var(--qz-radius-pill);
+  border: 1px solid var(--qz-border);
+  background: rgba(var(--qz-ink), 0.04);
+  color: var(--qz-violet-text);
+  font-size: calc(12.5px * var(--qz-text-scale));
+  cursor: pointer;
+}
+
+/* ---------- итог ---------- */
+
+.summary {
+  position: relative;
+  width: min(360px, calc(100% - 32px));
+  padding: 26px 24px 22px;
+  border-radius: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(var(--qz-accent-rgb), 0.22), transparent 60%),
+    rgba(14, 10, 28, 0.96);
+  border: 1px solid var(--qz-border);
+  box-shadow: var(--qz-shadow);
+}
+
+.summaryFloating {
+  position: fixed;
+  top: calc(12px + var(--qz-safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.summary .summaryAvatar {
+  width: 72px;
+  height: 72px;
+  font-size: 26px;
+  opacity: 0.85;
+  object-fit: cover;
+}
+
+.summaryActions {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.pill,
+.pillAccent {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 14px;
+  border: 1px solid var(--qz-border);
+  background: rgba(var(--qz-ink), 0.06);
+  color: var(--qz-text);
+  font-size: calc(13px * var(--qz-text-scale));
+  cursor: pointer;
+}
+
+.pillAccent {
+  background: rgba(var(--qz-accent-rgb), 0.3);
+  border-color: rgba(var(--qz-accent-rgb), 0.6);
 }
 
 .name {
-  margin-top: 8px;
-  font-size: calc(22px * var(--qz-text-scale));
+  font-size: calc(20px * var(--qz-text-scale));
   font-weight: 650;
   letter-spacing: -0.02em;
+  text-align: center;
 }
 
 .status {
@@ -79,7 +632,7 @@
 }
 
 .reconnectTitle {
-  color: #f5b14c;
+  color: rgb(var(--qz-call-warn));
   font-size: calc(14px * var(--qz-text-scale));
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -91,80 +644,181 @@
   line-height: 1.35;
 }
 
-.actions {
-  margin-top: 18px;
+/* ---------- капсула ---------- */
+
+.capsule {
+  position: fixed;
+  top: calc(10px + var(--qz-safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  max-width: calc(100vw - 16px);
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 18px;
-}
-
-.accept,
-.reject,
-.mute,
-.muteOn,
-.dismiss {
-  border: none;
-  cursor: pointer;
-  color: var(--qz-text-strong);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.accept,
-.reject {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-}
-
-.accept {
-  background: linear-gradient(135deg, var(--qz-online), #059669);
-  box-shadow: 0 8px 24px rgba(16, 185, 129, 0.35);
-}
-
-.reject {
-  background: linear-gradient(135deg, var(--qz-danger), #dc2626);
-  box-shadow: 0 8px 24px rgba(248, 113, 113, 0.3);
-  transform: rotate(135deg);
-}
-
-.mute,
-.muteOn {
-  min-width: 64px;
-  height: 44px;
-  padding: 0 14px;
+  gap: 8px;
+  padding: 6px 6px 6px 8px;
   border-radius: var(--qz-radius-pill);
-  font-size: calc(13px * var(--qz-text-scale));
-  background: rgba(var(--qz-ink), 0.08);
+  background: rgba(20, 15, 38, 0.94);
   border: 1px solid var(--qz-border);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(var(--qz-online-rgb), 0.15);
+  backdrop-filter: blur(14px);
+  cursor: grab;
+  touch-action: none;
 }
 
-.muteOn {
-  background: rgba(248, 113, 113, 0.18);
-  border-color: rgba(248, 113, 113, 0.45);
+.capsuleOpen {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 6px 0 0;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
 }
 
-.dismiss {
-  min-height: 44px;
-  padding: 0 18px;
-  border-radius: var(--qz-radius-pill);
-  background: var(--qz-accent-soft);
-  border: 1px solid var(--qz-border-strong);
+.capsule .capsuleAvatar {
+  width: 34px;
+  height: 34px;
+  font-size: 13px;
+  object-fit: cover;
+  box-shadow: 0 0 0 2px rgba(var(--qz-accent-rgb), 0.5);
+  transition: box-shadow 0.1s linear;
 }
+
+.capsuleSpeaking .capsuleAvatar {
+  box-shadow: 0 0 0 calc(2px + var(--qz-level, 0) * 4px) rgba(var(--qz-online-rgb), 0.7);
+}
+
+.capsuleText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.capsuleName {
+  font-weight: 600;
+  font-size: calc(13px * var(--qz-text-scale));
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.capsuleTime {
+  color: var(--qz-text-muted);
+  font-size: calc(11px * var(--qz-text-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+.wave {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 18px;
+}
+
+.wave i {
+  width: 3px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(var(--qz-online-rgb), 0.5);
+}
+
+.capsuleSpeaking .wave i {
+  background: var(--qz-online-fill);
+  animation: qzWave 0.9s ease-in-out infinite alternate;
+}
+
+.capsuleSpeaking .wave i:nth-child(2) { animation-delay: -0.3s; }
+.capsuleSpeaking .wave i:nth-child(3) { animation-delay: -0.6s; }
+.capsuleSpeaking .wave i:nth-child(4) { animation-delay: -0.15s; }
+.capsuleSpeaking .wave i:nth-child(5) { animation-delay: -0.45s; }
+
+.capsule .btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 13px;
+}
+
+.capsule .lbl {
+  display: none;
+}
+
+.capsule .end {
+  width: 50px;
+  height: 38px;
+  margin: 0;
+  border-radius: 13px;
+  box-shadow: none;
+}
+
+.capsule .end svg,
+.capsule .btn svg {
+  width: 19px;
+  height: 19px;
+}
+
+/* ---------- видео ---------- */
 
 .videoStage {
+  --qz-level: 0;
   position: relative;
-  width: min(920px, 100%);
-  height: min(720px, 100%);
-  max-height: calc(100dvh - 32px - var(--qz-safe-top) - var(--qz-safe-bottom));
-  border-radius: var(--qz-radius-lg);
+  width: 100%;
+  height: 100%;
   overflow: hidden;
-  background: #0a0814;
-  border: 1px solid var(--qz-border);
-  box-shadow: var(--qz-shadow);
+  background: #05040b;
+}
+
+/* Собеседник говорит — тонкая зелёная рамка по краю кадра. */
+.videoStage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 0 rgba(var(--qz-online-rgb), 0);
+  transition: box-shadow 0.15s ease;
+}
+
+.stageSpeaking::after {
+  box-shadow:
+    inset 0 0 0 3px rgba(var(--qz-online-rgb), 0.75),
+    inset 0 0 calc(30px + var(--qz-level) * 50px) rgba(var(--qz-online-rgb), 0.22);
+}
+
+.videoStage .topBar {
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: calc(16px + var(--qz-safe-top)) 20px 30px;
+  background: linear-gradient(rgba(0, 0, 0, 0.55), transparent);
+}
+
+.videoStage .bottomBar {
+  bottom: 0;
+  padding: 30px 0 calc(22px + var(--qz-safe-bottom));
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+}
+
+.videoStage .dock {
+  background: rgba(10, 8, 20, 0.62);
+}
+
+.chromeHidden {
+  cursor: none;
+}
+
+.chromeHidden .topBar,
+.chromeHidden .bottomBar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.chromeHidden .bottomBar > * {
+  pointer-events: none;
 }
 
 .remoteVideo {
@@ -174,116 +828,89 @@
   background: #000;
 }
 
+/* Экран собеседника — целиком, без обрезки. */
+.remoteScreen {
+  object-fit: contain;
+}
+
 .videoPlaceholder {
   width: 100%;
   height: 100%;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  background:
-    radial-gradient(circle at 50% 30%, rgba(var(--qz-accent-rgb), 0.28), transparent 55%),
-    #0a0814;
 }
 
-.localPip {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  width: min(132px, 28%);
-  aspect-ratio: 3 / 4;
-  border-radius: 14px;
-  overflow: hidden;
-  border: 1px solid var(--qz-border-strong);
-  background: rgba(0, 0, 0, 0.55);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+.who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
+
+.who .whoAvatar {
+  width: 36px;
+  height: 36px;
+  font-size: 13px;
+  object-fit: cover;
+}
+
+.whoName {
+  font-weight: 600;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+
+.whoStatus {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: calc(12px * var(--qz-text-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+.videoReconnect {
+  position: absolute;
+  left: 50%;
+  top: 38%;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: rgba(7, 6, 15, 0.82);
+  border: 1px solid rgba(var(--qz-call-warn), 0.4);
+}
+
+/* Своё видео — круглая «луна», прилипает к углам. */
+.moon {
+  position: absolute;
+  z-index: 2;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #11101c;
+  border: 3px solid rgba(var(--qz-accent-rgb), 0.7);
+  box-shadow: 0 0 0 8px rgba(var(--qz-accent-rgb), 0.14), 0 12px 40px rgba(0, 0, 0, 0.6);
+  cursor: grab;
+  touch-action: none;
+  transition: translate 0.2s ease;
+}
+
+.moonScreen {
+  width: 220px;
+  height: 138px;
+  border-radius: 18px;
+}
+
+.moon_tl { top: calc(84px + var(--qz-safe-top)); left: 24px; }
+.moon_tr { top: calc(84px + var(--qz-safe-top)); right: 24px; }
+.moon_bl { bottom: calc(130px + var(--qz-safe-bottom)); left: 24px; }
+.moon_br { bottom: calc(130px + var(--qz-safe-bottom)); right: 24px; }
 
 .localVideo {
   width: 100%;
   height: 100%;
   object-fit: cover;
   transform: scaleX(-1);
-}
-
-.localOff {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: calc(11px * var(--qz-text-scale));
-  color: var(--qz-text-muted);
-  text-align: center;
-  padding: 8px;
-}
-
-.videoChrome {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 18px 16px calc(16px + var(--qz-safe-bottom));
-  background: linear-gradient(transparent, rgba(4, 3, 12, 0.88) 40%);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  align-items: center;
-}
-
-.videoMeta {
-  text-align: center;
-}
-
-.videoMeta .name {
-  margin-top: 0;
-  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
-}
-
-.videoMeta .status {
-  color: rgba(244, 241, 255, 0.8);
-}
-
-.mute:disabled,
-.muteOn:disabled,
-.screenOn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-/* Я показываю экран. */
-.screenOn {
-  min-width: 64px;
-  height: 44px;
-  padding: 0 14px;
-  border: 1px solid rgba(52, 211, 153, 0.6);
-  border-radius: var(--qz-radius-pill);
-  background: rgba(52, 211, 153, 0.22);
-  color: var(--qz-text-strong);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-/* Экран собеседника — целиком, без обрезки; свой экран — без зеркала. */
-.remoteScreen {
-  object-fit: contain;
-}
-
-/* «На весь экран»: окно звонка во весь монитор (или во всю страницу, где браузер не умеет). */
-.rootFull {
-  padding: 0;
-  background: #000;
-}
-
-.rootFull .videoStage {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-  border-radius: 0;
-  border: none;
+  pointer-events: none;
 }
 
 .localScreen {
@@ -292,44 +919,215 @@
   background: #000;
 }
 
+.screenAudioControls {
+  width: min(760px, calc(100% - 32px));
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+/* ---------- анимации ---------- */
+
+@keyframes qzPulse {
+  0% { transform: scale(0.95); opacity: 0.7; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
+
+@keyframes qzFloat {
+  from { translate: 0 -4px; }
+  to { translate: 0 5px; }
+}
+
+@keyframes qzBlink {
+  50% { opacity: 0.35; }
+}
+
+@keyframes qzWave {
+  from { height: 4px; }
+  to { height: 17px; }
+}
+
+@keyframes qzCometIn {
+  from { opacity: 0; transform: translate(-90px, -70px) scale(0.6); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes qzTail {
+  from { opacity: 1; width: 320px; }
+  to { opacity: 0.7; width: 220px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .star,
+  .rings i,
+  .comet,
+  .tail,
+  .waitDot,
+  .capsuleSpeaking .wave i,
+  .binaryWaiting .starPeer .corona::after {
+    animation: none;
+  }
+}
+
+/* ---------- телефон ---------- */
+
 @media (max-width: 767px) {
-  .videoStage {
-    width: 100%;
-    height: 100%;
-    max-height: none;
-    border-radius: 0;
-    border: none;
+  .binary {
+    width: 300px;
+    height: 360px;
   }
 
-  .root {
-    padding: 0;
-    align-items: stretch;
+  .orbit {
+    width: 60%;
+    height: 92%;
+    transform: translate(-50%, -50%) rotate(10deg);
   }
 
-  /* Телефон: карточка — весь экран. Сверху — строка состояния и «островок» (в PWA на iPhone страница
-     под ними), снизу — полоска «домой»; содержимое — ближе к середине, как в звонилке. */
-  .card {
+  .star {
+    --size: 140px;
+  }
+
+  .starPeer {
+    left: 50%;
+    top: 26%;
+  }
+
+  .starMe {
+    --size: 64px;
+    left: 68%;
+    top: 78%;
+  }
+
+  .starMe .starName {
+    display: none;
+  }
+
+  .dock {
+    width: calc(100vw - 24px);
+    max-width: 480px;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 10px;
+    border-radius: 28px;
+  }
+
+  .dock .lift1,
+  .dock .lift2 {
+    transform: none;
+  }
+
+  .dock .lbl {
+    display: none;
+  }
+
+  .btn {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 36px;
+    max-width: 48px;
+    height: 48px;
+    border-radius: 16px;
+  }
+
+  .capsule .btn {
+    flex: none;
+  }
+
+  /* В видео наверху — только значки, текст подсказкой. */
+  .videoStage .chipText {
+    display: none;
+  }
+
+  .videoStage .topActions {
+    flex-wrap: nowrap;
+  }
+
+  .end {
+    flex-shrink: 0;
+    width: 60px;
+    height: 48px;
+    border-radius: 16px;
+    margin: 0;
+  }
+
+  .sep {
+    display: none;
+  }
+
+  .topBar .chip {
+    font-size: calc(12px * var(--qz-text-scale));
+  }
+
+  .moon {
+    width: 104px;
+    height: 104px;
+  }
+
+  .moonScreen {
+    width: 150px;
+    height: 94px;
+  }
+
+  .moon_bl,
+  .moon_br {
+    bottom: calc(110px + var(--qz-safe-bottom));
+  }
+
+  .moon_tl,
+  .moon_tr {
+    top: calc(76px + var(--qz-safe-top));
+  }
+
+  .incoming {
     width: 100%;
-    border: none;
-    border-radius: 0;
-    box-shadow: none;
+    min-height: 100%;
+    justify-content: flex-start;
     padding: calc(var(--qz-safe-top) + 14vh) 20px calc(28px + var(--qz-safe-bottom));
   }
 
-  .pulse {
-    top: calc(var(--qz-safe-top) + 14vh + 12px);
+  .swipe {
+    margin-top: auto;
   }
 
-  .localPip {
-    top: calc(14px + var(--qz-safe-top));
+  .topActions .chip {
+    padding: 6px 10px;
   }
 }
 
-/* Цвет ореола при наведении (styles/glow.css). */
-.accept {
-  --qz-glow-rgb: var(--qz-online-rgb);
+.summaryClose {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--qz-text-muted);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
 }
 
-.reject {
-  --qz-glow-rgb: var(--qz-danger-rgb);
+.summaryClose:hover {
+  color: var(--qz-text);
+  background: rgba(var(--qz-ink), 0.06);
+}
+
+/* Телефон: свёрнутый звонок — полоска сверху во всю ширину, мессенджер под ней (MessengerPage.callMini). */
+@media (max-width: 767px) {
+  .capsule {
+    left: 8px;
+    right: 8px;
+    transform: none;
+    max-width: none;
+    justify-content: space-between;
+  }
+
+  .capsuleOpen {
+    flex: 1;
+  }
+
+  .capsuleName {
+    max-width: none;
+  }
 }

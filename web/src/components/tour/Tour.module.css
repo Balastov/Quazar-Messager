@@ -100,7 +100,7 @@
   padding: 9px 20px;
   border: 1px solid var(--qz-online);
   border-radius: 999px;
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
   color: #06281c;
   font: inherit;
   font-size: calc(14px * var(--qz-text-scale));
@@ -123,6 +123,8 @@
 
 .ok:hover {
   filter: brightness(1.08);
+  /* ореол при наведении (styles/glow.css) задаёт свой filter — яркость передаём ему */
+  --qz-hover-filter: brightness(1.08);
 }
 
 .ok:focus-visible,

@@ -1,4 +1,4 @@
-"""ИИ-провайдеры: распознавание речи и языковая модель — что выбрано, с какими ключами, и сами вызовы.
+"""AI-провайдеры: распознавание речи и языковая модель — что выбрано, с какими ключами, и сами вызовы.
 
 Два интерфейса, у каждого провайдера — свой адаптер:
 - SpeechProvider.recognize(звук) — звук → текст; с timed=True ещё и фразы с таймкодами (для расшифровки
@@ -30,7 +30,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import secret_box
+from app.core import cluster, secret_box
 from app.core.config import settings
 from app.models.server_settings import ServerSettings
 
@@ -95,6 +95,20 @@ def stored() -> dict | None:
 def set_stored(value: dict | None) -> None:
     global _stored
     _stored = value
+
+
+async def saved(value: dict | None) -> None:
+    """Сохранили в панели: запомнить здесь и попросить другие копии backend перечитать."""
+    set_stored(value)
+    await cluster.publish("ai_providers")
+
+
+@cluster.on("ai_providers")
+async def _reload(_data: dict) -> None:
+    from app.core.database import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as db:
+        await load(db)
 
 
 def source() -> str:

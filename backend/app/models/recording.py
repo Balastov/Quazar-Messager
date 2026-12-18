@@ -7,7 +7,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, JSON, String, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, JSON, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -63,6 +63,9 @@ class RoomRecording(Base):
     # как после 90 дней; сообщение «Запись встречи» и итоги остаются.
     files_deleted_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     files_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Закрытая встреча: запись, расшифровки и итоги видят только участники записи, включивший её,
+    # владелец Звезды и администратор Квазара (app/core/meeting_privacy.py). Остальным — «Закрытая встреча».
+    hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
 
 
 class RecordingParticipant(Base):

@@ -179,7 +179,7 @@ export default function FormattedText({
   headings?: boolean;
   /** Чек-листы «- [ ]» / «- [x]» — для повестки встречи. */
   tasks?: boolean;
-  /** Таблицы и заголовки до «######» — для ответов ИИ в Телескопе (вместе с headings). */
+  /** Таблицы и заголовки до «######» — для ответов AI в Телескопе (вместе с headings). */
   tables?: boolean;
   onToggleTask?: ToggleTask;
 }) {

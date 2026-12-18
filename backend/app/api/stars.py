@@ -7,7 +7,7 @@ import secrets
 import logging
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from pydantic import BaseModel, Field, StringConstraints
@@ -610,7 +610,7 @@ async def _remove_member(db: AsyncSession, star_id: str, user_id: str, reason: s
     await db.commit()
     await _broadcast(db, star_id, {"type": "star_member_removed", "user_id": user_id, "reason": reason})
     await manager.send_to_user(user_id, {"type": "star_removed", "star_id": star_id, "reason": reason})
-    doors.forget_user(star_id, user_id)
+    await doors.forget_user(star_id, user_id)
     await voice.evict_user(star_id, user_id)
 
 
@@ -1473,6 +1473,36 @@ async def ask_stargazer(star_id: str, body: StargazerQuestion, current_user: Cur
     return {**result, "id": item.id, "created_at": item.created_at.isoformat()}
 
 
+class StargazerRegenerate(BaseModel):
+    mode: Literal["retry", "details", "concise"] = "retry"
+    tz: Annotated[str, StringConstraints(max_length=64)] | None = None
+
+
+@router.post("/{star_id}/stargazer/{exchange_id}/regenerate")
+async def regenerate_stargazer(star_id: str, exchange_id: str, body: StargazerRegenerate,
+                               current_user: CurrentUser, db: Db, response: Response):
+    """Заново ответить на свой вопрос из истории: просто ещё раз, подробнее или короче."""
+    star, member = await _stargazer_member(db, star_id, current_user.id, response)
+    assert_can_post(star, member)
+    item = await db.get(StargazerExchange, exchange_id)
+    if not item or item.star_id != star_id or item.user_id != current_user.id:
+        raise HTTPException(404, "Ответ не найден — обновите историю")
+    question, previous, created_at = item.question, item.answer, item.created_at
+    earlier = [entry for entry in await stargazer.history(db, star_id, current_user.id)
+               if (entry.created_at, entry.id) < (created_at, exchange_id)][-3:]
+    history = [{"question": entry.question[:500], "answer": entry.answer[:800]} for entry in earlier]
+    prompt = stargazer.REWRITE_PROMPTS[body.mode]
+    result = await stargazer.ask(db, star, member, question, body.tz, history,
+                                 rewrite=(previous, prompt) if prompt else None)
+    # Пока модель думала, запись могли стереть («Очистить историю» на другом устройстве).
+    item = await db.get(StargazerExchange, exchange_id)
+    if not item:
+        raise HTTPException(404, "История очищена — задайте вопрос заново")
+    await stargazer.replace_answer(db, item, result)
+    await manager.send_to_user(current_user.id, {"type": "stargazer_history", "star_id": star_id, "id": item.id})
+    return {**result, "id": item.id, "created_at": item.created_at.isoformat()}
+
+
 @router.get("/{star_id}/stargazer/history")
 async def stargazer_history(star_id: str, current_user: CurrentUser, db: Db, response: Response):
     await _stargazer_member(db, star_id, current_user.id, response)
@@ -1486,14 +1516,39 @@ async def clear_stargazer_history(star_id: str, current_user: CurrentUser, db: D
     await manager.send_to_user(current_user.id, {"type": "stargazer_history", "star_id": star_id, "id": None})
 
 
-async def _recordings_out(db: AsyncSession, ids: list[str]) -> dict[str, "RecordingOut"]:
-    """Записи встреч для сообщений kind == "recording": время, кто записал, файлы видео и звука."""
+async def _recordings_out(
+    db: AsyncSession, ids: list[str], viewer_id: str | None = None,
+) -> dict[str, "RecordingOut"]:
+    """Записи встреч для сообщений kind == "recording": время, кто записал, файлы видео и звука.
+    Закрытую встречу целиком получает только тот, кому она видна (viewer_id); без viewer_id — заглушка."""
+    from app.core import meeting_privacy
     from app.models.recording import RecordingParticipant, RecordingTracks, RoomRecording
     from app.schemas.star import RecordingOut, RecordingParticipantOut
 
     if not ids:
         return {}
     recs = (await db.execute(select(RoomRecording).where(RoomRecording.id.in_(ids)))).scalars().all()
+    closed = [r for r in recs if r.hidden]
+    if closed:
+        by_star = defaultdict(list)
+        for r in closed:
+            by_star[r.star_id].append(r.id)
+        open_to_me: set[str] = set()
+        if viewer_id:
+            for sid, rec_ids in by_star.items():
+                open_to_me |= await meeting_privacy.visible_recording_ids(db, sid, rec_ids, viewer_id)
+        stubs = {
+            r.id: RecordingOut(id=r.id, status=r.status, started_by=r.started_by, started_at=r.started_at,
+                               ended_at=r.ended_at, hidden=True, locked=True)
+            for r in closed if r.id not in open_to_me
+        }
+        if stubs:
+            recs = [r for r in recs if r.id not in stubs]
+            ids = [r.id for r in recs]
+            if not recs:
+                return stubs
+    else:
+        stubs = {}
     participants = defaultdict(list)
     for person in await db.scalars(select(RecordingParticipant).where(RecordingParticipant.recording_id.in_(ids))
                                    .order_by(RecordingParticipant.id)):
@@ -1510,9 +1565,32 @@ async def _recordings_out(db: AsyncSession, ids: list[str]) -> dict[str, "Record
                            title=r.title, participants=participants[r.id], metadata_version=r.metadata_version,
                            ended_at=r.ended_at, video=files.get(r.video_file_id), audio=files.get(r.audio_file_id),
                            has_speaker_tracks=r.id in speaker_tracks,
-                           files_deleted_by=r.files_deleted_by, files_deleted_at=r.files_deleted_at)
+                           files_deleted_by=r.files_deleted_by, files_deleted_at=r.files_deleted_at,
+                           hidden=r.hidden,
+                           can_hide=await meeting_privacy.can_hide_recording(db, r, viewer_id) if viewer_id else None)
         for r in recs
+    } | stubs
+
+
+async def _recap_refs(db: AsyncSession, message_ids: list[str]) -> dict[str, "RecapRefOut"]:
+    """Опубликованные итоги встреч по id их сообщений."""
+    from app.models.meeting_recap import MeetingRecap, RoomMeetingRecap
+    from app.models.recording import RoomRecording
+    from app.schemas.star import RecapRefOut
+
+    if not message_ids:
+        return {}
+    out = {
+        message_id: RecapRefOut(id=rec_id, hidden=hidden)
+        for message_id, rec_id, hidden in await db.execute(
+            select(MeetingRecap.published_message_id, MeetingRecap.recording_id, RoomRecording.hidden)
+            .join(RoomRecording, RoomRecording.id == MeetingRecap.recording_id)
+            .where(MeetingRecap.published_message_id.in_(message_ids))
+        )
     }
+    for recap in await db.scalars(select(RoomMeetingRecap).where(RoomMeetingRecap.published_message_id.in_(message_ids))):
+        out[recap.published_message_id] = RecapRefOut(id=recap.id, room_id=recap.room_id, hidden=recap.hidden)
+    return out
 
 
 async def _messages_out(
@@ -1558,7 +1636,8 @@ async def _messages_out(
     if file_ids:
         for f in (await db.execute(select(StarFile).where(StarFile.message_id.in_(file_ids)))).scalars():
             files[f.message_id] = StarFileOut.of(f)
-    recordings = await _recordings_out(db, [m.ref_id for m, _ in rows if m.kind == "recording" and m.ref_id])
+    recordings = await _recordings_out(db, [m.ref_id for m, _ in rows if m.kind == "recording" and m.ref_id], viewer_id)
+    recaps = await _recap_refs(db, [m.id for m, _ in rows if m.kind == "meeting_recap"])
     ack_ids = [m.id for m, _ in rows if m.ack_required]
     ack_counts: dict[str, int] = {}
     my_acks: set[str] = set()
@@ -1594,6 +1673,7 @@ async def _messages_out(
             poll=polls.get(m.ref_id) if m.kind == "poll" else None,
             lfg=lfgs.get(m.ref_id) if m.kind == "lfg" else None,
             recording=recordings.get(m.ref_id) if m.kind == "recording" else None,
+            recap=recaps.get(m.id),
             file=files.get(m.id),
             mentions=m.mentions or [],
             mention_all=m.mention_all,

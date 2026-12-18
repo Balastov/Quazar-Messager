@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, JSON, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -35,10 +35,12 @@ class RoomMeetingRecap(RecapContent, Base):
     starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    # Закрытые итоги: видят автор, организатор и участники брони, владелец Звезды и администратор Квазара.
+    hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
 
 
 class RecapDraft(Base):
-    """Черновик итогов от ИИ по расшифровке записи. Не публикуется сам — человек проверяет и сохраняет."""
+    """Черновик итогов от AI по расшифровке записи. Не публикуется сам — человек проверяет и сохраняет."""
     __tablename__ = "recap_drafts"
 
     recording_id: Mapped[str] = mapped_column(ForeignKey("room_recordings.id", ondelete="CASCADE"), primary_key=True)

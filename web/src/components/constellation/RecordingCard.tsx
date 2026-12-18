@@ -25,7 +25,10 @@ async function download(starId: string, file: StarFile) {
 /** Запись встречи в чате комнаты: посмотреть, скачать видео или только звук. */
 export default function RecordingCard({ message, detail }: { message: StarMessage; detail: StarDetail }) {
   const [saved, setSaved] = useState<StarRecording | null>(null);
-  const incoming = message.recording!;
+  // Свой ответ на «Закрыть встречу»: общее событие придёт заглушкой, пока полная карточка не догрузится.
+  const [own, setOwn] = useState<StarRecording | null>(null);
+  const shown = message.recording!;
+  const incoming = shown.locked && own?.id === shown.id && own.hidden && !own.locked ? own : shown;
   const rec = saved?.id === incoming.id && (saved.metadata_version ?? 0) > (incoming.metadata_version ?? 0)
     ? { ...incoming, title: saved.title, participants: saved.participants, metadata_version: saved.metadata_version } : incoming;
   const [video, setVideo] = useState<string | null>(null);
@@ -53,18 +56,41 @@ export default function RecordingCard({ message, detail }: { message: StarMessag
     }
   };
 
+  if (rec.locked) {
+    return (
+      <div className={r.card}>
+        <div className={r.title}>🔒 Закрытая встреча</div>
+        <div className={r.meta}>{recordingWhen(rec)}</div>
+        <div className={r.hint}>Запись, расшифровку и итоги видят только участники встречи.</div>
+      </div>
+    );
+  }
+
+  const setHidden = (hidden: boolean) => {
+    if (!hidden && !window.confirm("Открыть встречу? Запись, расшифровку и итоги снова увидят все, кто видит чат комнаты.")) return;
+    void run(async () => setOwn(await starsApi.setRecordingHidden(message.star_id, rec.id, hidden)),
+      hidden ? "Не получилось закрыть встречу" : "Не получилось открыть встречу");
+  };
+
   return (
     <div className={r.card}>
-      <div className={r.title}>{rec.title || "Запись встречи"}</div>
+      <div className={r.title}>{rec.hidden ? "🔒 " : ""}{rec.title || "Запись встречи"}</div>
       <div className={r.meta}>{recordingWhen(rec)}</div>
+      {rec.hidden && <div className={r.hint}>
+        Закрытая встреча: запись и итоги видят только участники, владелец Звезды и администратор Квазара.
+      </div>}
       {!!rec.participants?.length && <div className={r.attendees}>
         <span className={r.meta}>Участники: </span>
         {rec.participants.map((p) => (p.user_id
           ? displayName(detail.members.find((member) => member.user.id === p.user_id)?.user) ?? p.name
           : `${p.name} (гость)`)).join(", ")}
       </div>}
-      {canEditRecording(rec, myId, detail.my_role) && <div className={r.actions}>
-        <button type="button" className={r.secondary} onClick={() => setEditOpen(true)}>Изменить запись</button>
+      {(canEditRecording(rec, myId, detail.my_role) || rec.can_hide) && <div className={r.actions}>
+        {canEditRecording(rec, myId, detail.my_role) && <button type="button" className={r.secondary}
+          onClick={() => setEditOpen(true)}>Изменить запись</button>}
+        {rec.can_hide && <button type="button" className={r.secondary} disabled={busy}
+          title={rec.hidden ? undefined : "Запись, расшифровку и итоги увидят только участники, владелец Звезды и администратор Квазара"}
+          onClick={() => setHidden(!rec.hidden)}>{rec.hidden ? "Открыть для всех" : "🔒 Закрыть встречу"}</button>}
       </div>}
       {rec.status === "expired" ? (
         <div className={r.meta}>{filesGoneText(rec, nameOf)}</div>

@@ -258,6 +258,9 @@ class DevicePairingTest(PairingTestBase):
 
     async def test_code_attempts_are_rate_limited_and_low_order_curve_keys_are_invalid(self):
         with self.assertRaises(ValueError): pairing.validate_key(base64.b64encode(bytes(32)).decode())
+        # Лимит считается в минутном окне по часам: на границе минуты счётчик обнулился бы.
+        frozen = pairing.now()
+        patcher = mock.patch.object(pairing, "now", lambda: frozen); patcher.start(); self.addCleanup(patcher.stop)
         for _ in range(2):
             async with self.Session() as db: await pairing.rate_limit(db, "test", "client", limit=2)
         async with self.Session() as db:

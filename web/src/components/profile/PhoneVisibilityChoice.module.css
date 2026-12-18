@@ -42,7 +42,7 @@
   left: 4px;
   width: calc(50% - 4px);
   border-radius: var(--qz-radius-pill);
-  background: linear-gradient(135deg, var(--qz-accent-text) 0%, var(--qz-accent) 45%, var(--qz-accent-2) 100%);
+  background: linear-gradient(135deg, var(--qz-fill-from) 0%, var(--qz-fill-mid) 45%, var(--qz-fill-to) 100%);
   box-shadow: var(--qz-accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   opacity: 0;
   transform: scale(0.85);

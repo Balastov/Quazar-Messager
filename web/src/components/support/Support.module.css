@@ -88,7 +88,7 @@
 }
 
 .statusDone {
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
   color: #06281c;
 }
 
@@ -263,7 +263,7 @@
   border: none;
   border-radius: 999px;
   padding: 4px 12px;
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
   color: #06281c;
   font-size: calc(12px * var(--qz-text-scale));
   font-weight: 700;

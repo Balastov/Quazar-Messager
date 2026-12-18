@@ -17,7 +17,7 @@ from fastapi import HTTPException
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core import ai_providers, livekit, speaker_dialogue, star_files, transcription, voice
+from app.core import ai_providers, cluster, livekit, speaker_dialogue, star_files, transcription, voice
 from app.core.config import settings
 from app.models.recording import RecordingTrackChunk, RecordingTracks, RoomRecording
 from app.models.server_settings import ServerSettings
@@ -55,7 +55,7 @@ async def enabled(db: AsyncSession) -> bool:
 
 def transcription_unavailable_reason() -> str | None:
     if not transcription.configured():
-        return "Распознавание речи не настроено (Чёрная дыра → Настройки сервера → ИИ)."
+        return "Распознавание речи не настроено (Чёрная дыра → Настройки сервера → AI)."
     script = Path(settings.RECORDING_TRACKS_TOOLS) / "prepare.py"
     if not script.is_file() or not shutil.which("ffmpeg") or any(find_spec(module) is None for module in ("numpy", "onnxruntime")):
         return "На сервере не установлены инструменты подготовки звука."
@@ -170,7 +170,16 @@ def _read_json(path: Path) -> dict:
     return result
 
 
-async def _disconnect(recording_id: str) -> asyncio.subprocess.Process | None:
+class _Remote:
+    """Рекордер закрыли в другой копии backend: известен только код выхода."""
+
+    def __init__(self, returncode: int | None):
+        self.returncode = returncode
+
+
+async def _disconnect(recording_id: str) -> asyncio.subprocess.Process | _Remote | None:
+    if recording_id not in _captures and cluster.enabled():
+        return await _disconnect_remote(recording_id)
     proc = _captures.pop(recording_id, None)
     if monitor := _monitors.pop(recording_id, None):
         monitor.cancel()
@@ -181,9 +190,44 @@ async def _disconnect(recording_id: str) -> asyncio.subprocess.Process | None:
     return proc
 
 
+async def _disconnect_remote(recording_id: str) -> _Remote | None:
+    """Рекордер мог запустить другая копия backend (запись начали через неё): просим её закрыть
+    процесс и ждём ответа — файлы дорожек лежат в общем каталоге медиа."""
+    redis = cluster.client()
+    done = cluster.key("tracks-closed", recording_id)
+    await redis.delete(done)
+    await cluster.publish("track_capture", action="close", id=recording_id)
+    for _ in range(100):
+        value = await redis.get(done)
+        if value is not None:
+            return None if value == "none" else _Remote(int(value) if value.lstrip("-").isdigit() else None)
+        await asyncio.sleep(0.1)
+    log.warning("No backend copy closed track capture %s", recording_id)
+    return None
+
+
+@cluster.on("track_capture")
+async def _on_track_capture(data: dict) -> None:
+    recording_id = str(data.get("id"))
+    if recording_id not in _captures:
+        return
+    if data.get("action") in ("pause", "resume"):
+        await set_paused(recording_id, data["action"] == "pause")
+        return
+    proc = await _disconnect(recording_id)
+    limited = recording_id in _limited
+    _limited.discard(recording_id)
+    code = proc.returncode if proc is not None else None
+    await cluster.client().set(cluster.key("tracks-closed", recording_id),
+                               "limited" if limited else ("none" if proc is None else str(code)), ex=120)
+
+
 async def set_paused(recording_id: str, paused: bool) -> None:
     """Пауза записи: рекордер перестаёт сохранять звук дорожек, после «resume» — снова пишет
     (tools/track-recorder: строки «pause»/«resume» в stdin). Рекордера нет — ничего не делаем."""
+    if recording_id not in _captures:
+        await cluster.publish("track_capture", action="pause" if paused else "resume", id=recording_id)
+        return
     proc = _captures.get(recording_id)
     if proc is None or proc.stdin is None or proc.stdin.is_closing():
         return
@@ -204,6 +248,8 @@ async def stop_capture(db: AsyncSession, recording_id: str) -> None:
     proc = await _disconnect(recording_id)
     limited = recording_id in _limited
     _limited.discard(recording_id)
+    if isinstance(proc, _Remote) and proc.returncode is None and await _remote_limited(recording_id):
+        limited = True
     job = await db.get(RecordingTracks, recording_id)
     if not job or job.capture_status != "capturing":
         return
@@ -222,6 +268,11 @@ async def stop_capture(db: AsyncSession, recording_id: str) -> None:
         job.capture_error = "Отдельные дорожки встречи не сохранились."
 
 
+async def _remote_limited(recording_id: str) -> bool:
+    value = await cluster.client().get(cluster.key("tracks-closed", recording_id))
+    return value == "limited"
+
+
 async def close_captures() -> None:
     monitors = list(_monitors.values())
     processes = list(_captures.values())
@@ -232,6 +283,12 @@ async def close_captures() -> None:
     _monitors.clear()
     _captures.clear()
     _limited.clear()
+
+
+def remove_results(recording_id: str) -> None:
+    """Для повторной расшифровки: подготовленная речь и диалог удаляются, исходные дорожки остаются."""
+    for name in ("speech", "dialogue"):
+        shutil.rmtree(folder(recording_id) / name, ignore_errors=True)
 
 
 async def remove_files(recording_id: str) -> None:
@@ -245,6 +302,9 @@ async def readable(db: AsyncSession, star_id: str, recording_id: str, user_id: s
     if not rec or rec.star_id != star_id or rec.status != "finished" or not rec.message_id:
         raise HTTPException(404, "Запись не найдена")
     await _chat(db, star_id, rec.channel_id, user_id)
+    from app.core import meeting_privacy
+    if not await meeting_privacy.can_view_recording(db, rec, user_id):
+        raise HTTPException(404, "Запись не найдена")
     return rec
 
 
@@ -303,6 +363,36 @@ async def _prepare_speech(work: Path, speech: Path) -> None:
                 "--out", str(speech))
 
 
+# Куски речи уходят в распознавание пачками до 5 минут звука, по несколько запросов сразу.
+BATCH_SECONDS = 300
+PARALLEL_REQUESTS = 3
+
+
+def _batches(chunks: list[speaker_dialogue.SpeechChunk]) -> list[list[speaker_dialogue.SpeechChunk]]:
+    limit = BATCH_SECONDS * speaker_dialogue.SAMPLE_RATE
+    batches: list[list[speaker_dialogue.SpeechChunk]] = []
+    frames = 0
+    for chunk in chunks:
+        if not batches or frames + chunk.frames > limit:
+            batches.append([])
+            frames = 0
+        batches[-1].append(chunk)
+        frames += chunk.frames
+    return batches
+
+
+async def _recognize_chunk(factory: async_sessionmaker, recording_id: str,
+                           chunk: speaker_dialogue.SpeechChunk, gate: asyncio.Semaphore) -> None:
+    async with gate:
+        audio = await asyncio.to_thread(speaker_dialogue.read_audio, chunk)
+        recognized = await transcription.transcribe_segments(audio)
+        segments = speaker_dialogue.absolute_segments(chunk, recognized)
+        async with factory() as db:
+            await _authorized(db, recording_id)
+            db.add(RecordingTrackChunk(recording_id=recording_id, file=chunk.name, segments=segments))
+            await db.commit()
+
+
 async def _process(factory: async_sessionmaker, recording_id: str) -> None:
     work = folder(recording_id)
     speech = work / "speech"
@@ -319,21 +409,22 @@ async def _process(factory: async_sessionmaker, recording_id: str) -> None:
             previous = set(await db.scalars(select(RecordingTrackChunk.file).where(
                 RecordingTrackChunk.recording_id == recording_id,
             )))
-        for chunk in chunks:
-            if chunk.name in previous:
-                continue
-            audio = await asyncio.to_thread(speaker_dialogue.read_audio, chunk)
+        pending = [chunk for chunk in chunks if chunk.name not in previous]
+        for batch in _batches(pending):
             async with factory() as db:
                 job = await _authorized(db, recording_id)
+                # Лимит учитывает пачку как один запрос (как часть общей записи в 5 минут),
+                # иначе часовая встреча упиралась бы в дневной лимит запросов на пользователя.
                 # Округление вверх до секунды, как в существующей очереди встреч.
                 rate = speaker_dialogue.SAMPLE_RATE
-                await transcription.reserve_usage(db, job.requested_by, (chunk.frames + rate - 1) // rate)
-            recognized = await transcription.transcribe_segments(audio)
-            segments = speaker_dialogue.absolute_segments(chunk, recognized)
-            async with factory() as db:
-                await _authorized(db, recording_id)
-                db.add(RecordingTrackChunk(recording_id=recording_id, file=chunk.name, segments=segments))
-                await db.commit()
+                frames = sum(chunk.frames for chunk in batch)
+                await transcription.reserve_usage(db, job.requested_by, (frames + rate - 1) // rate)
+            gate = asyncio.Semaphore(PARALLEL_REQUESTS)
+            results = await asyncio.gather(*(_recognize_chunk(factory, recording_id, chunk, gate) for chunk in batch),
+                                           return_exceptions=True)
+            # Удачные куски уже сохранены; при повторе пойдут только оставшиеся.
+            if failure := next((result for result in results if isinstance(result, BaseException)), None):
+                raise failure
     except HTTPException as cause:
         error = str(cause.detail)[:300]
     except (OSError, RuntimeError, TimeoutError, ValueError, KeyError, TypeError, star_files.StorageFull):
@@ -357,7 +448,7 @@ async def _process(factory: async_sessionmaker, recording_id: str) -> None:
         job.error = error
         await db.commit()
         if not error:
-            # Расшифровка по участникам точнее общей — по ней ИИ готовит черновик итогов.
+            # Расшифровка по участникам точнее общей — по ней AI готовит черновик итогов.
             from app.core import recap_drafts
             await recap_drafts.enqueue(db, recording_id, job.requested_by, "speakers")
 

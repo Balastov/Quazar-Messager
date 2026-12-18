@@ -1,6 +1,8 @@
 import axios from "axios";
 import { http } from "./client";
 
+/** Меню «Перегенерировать», как в OWUI: ещё раз, больше деталей, меньше деталей. */
+export type RegenerateMode = "retry" | "details" | "concise";
 export type TelescopeSession = { connected: boolean; model: string };
 export type TelescopeModel = { id: string; name: string; owned_by?: string };
 /** linked — папку создали в Телескопе: её видно, даже пока в ней нет подключённых чатов. */
@@ -65,7 +67,7 @@ export const telescopeApi = {
     http.get<TelescopePage>(`${root(starId)}/chats`, {
       params: { page, browse, folder_id: browse ? folderId : undefined }, signal,
     }).then(({ data }) => data),
-  /** Фразы, которые сменяют друг друга, пока ИИ готовит ответ (справочник «Чёрной дыры»). */
+  /** Фразы, которые сменяют друг друга, пока AI готовит ответ (справочник «Чёрной дыры»). */
   phrases: (starId: string, signal?: AbortSignal) =>
     http.get<string[]>(`${root(starId)}/phrases`, { signal }).then(({ data }) => data),
   folders: (starId: string, signal?: AbortSignal) =>
@@ -94,6 +96,10 @@ export const telescopeApi = {
     http.post<TelescopeChat>(`${chat(starId, chatId)}/messages`, {
       parent_id: parentId, text, model_id: modelId, attachments,
     })
+      .then(({ data }) => data),
+  /** Новый вариант последнего ответа (как меню «Перегенерировать» в OWUI). */
+  regenerate: (starId: string, chatId: string, messageId: string, mode: RegenerateMode, modelId: string | undefined) =>
+    http.post<TelescopeChat>(`${chat(starId, chatId)}/regenerate`, { message_id: messageId, mode, model_id: modelId })
       .then(({ data }) => data),
   /** Новый чат: OWUI создаёт переписку по первому сообщению и сам придумывает название. */
   create: (starId: string, text: string, modelId: string | undefined, folderId: string | null) =>

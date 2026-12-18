@@ -222,7 +222,7 @@ TOOLS = [
     Tool("read_messages", "Сообщения Спутника", "Последние сообщения Спутника (канала); время каждого — в поле at.", "read", {"star_id": STAR, "channel_id": CHANNEL,
                                     "limit": {"type": "integer", "minimum": 1, "maximum": 100}},
          ["star_id", "channel_id"], _read, read_only=True),
-    Tool("post_message", "Написать в Спутник", "Сообщение в Спутник от имени человека; подпись «через ИИ-агента» "
+    Tool("post_message", "Написать в Спутник", "Сообщение в Спутник от имени человека; подпись «через AI-агента» "
          "добавится сама.", "post", {"star_id": STAR, "channel_id": CHANNEL,
                                     "text": {"type": "string", "maxLength": 4000}}, ["star_id", "channel_id", "text"], _post),
     Tool("list_tasks", "Задачи", "Задачи Звезды; mine=true — только назначенные человеку.", "tasks",

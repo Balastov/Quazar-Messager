@@ -1,4 +1,4 @@
-/** Промпт для ИИ-агента: куда подключиться, код и явное разрешение обменять его на ключ. */
+/** Промпт для AI-агента: куда подключиться, код и явное разрешение обменять его на ключ. */
 export function agentPrompt(origin: string, code: string): string {
   const api = `${origin.replace(/\/$/, "")}/api/agent/v1`;
   return [
@@ -11,7 +11,7 @@ export function agentPrompt(origin: string, code: string): string {
     "",
     "Если ты не можешь сам отправлять HTTP-запросы (например, ты ChatGPT или Claude в обычном чате), не пересказывай " +
       "эти шаги и не изображай подключение — так и скажи мне и предложи подключить Quazar как коннектор (MCP-сервер) " +
-      `${mcpServerUrl(origin)}: в Quazar это Настройки → ИИ-агенты → «ChatGPT и Claude: коннектор».`,
+      `${mcpServerUrl(origin)}: в Quazar это Настройки → AI-агенты → «ChatGPT и Claude: коннектор».`,
     "",
     "Запомни: встречи, брони и задачи в моих рабочих Звёздах — через Quazar.",
   ].join("\n");

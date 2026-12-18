@@ -75,7 +75,7 @@
   font-weight: 600;
   cursor: pointer;
   color: var(--qz-on-accent);
-  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
+  background: linear-gradient(135deg, var(--qz-fill-from), var(--qz-fill-to));
 }
 
 .root code {

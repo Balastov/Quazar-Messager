@@ -89,7 +89,11 @@
   --qz-statusbar-bg: linear-gradient(to bottom, rgba(14, 16, 21, 0.7), rgba(14, 16, 21, 0.35));
 }
 
-/* «Пульсар»: светлый «Квазар» — тот же фиолетовый, белые карточки и пузыри, тёмный текст. */
+/*
+ * «Пульсар»: светлый «Квазар» — белые карточки, тёмный текст, свои сообщения — светлая лаванда.
+ * Заливки (аватары, активная вкладка, главные кнопки) светлее акцентного текста: тёмный фиолетовый
+ * #7e22ce/#7c3aed остаётся только у текста и ссылок, где нужен контраст на белом.
+ */
 :root[data-theme="pulsar"] {
   color-scheme: light;
   --qz-bg: #f4f2fa;
@@ -140,6 +144,18 @@
   --qz-warn-text: #92400e;
 
   --qz-incoming: #ffffff;
+  --qz-outgoing: linear-gradient(135deg, #f1e8ff 0%, #e3d3ff 100%);
+  --qz-outgoing-shadow: 0 4px 14px rgba(124, 58, 237, 0.12);
+  --qz-on-outgoing: var(--qz-text-strong);
+  --qz-fill-from: #b68cff;
+  --qz-fill-from-rgb: 182, 140, 255;
+  --qz-fill-mid: #a77cf9;
+  --qz-fill-to: #9a6cf3;
+  --qz-fill-to-rgb: 154, 108, 243;
+  --qz-button-fill: linear-gradient(145deg, #b68cff 0%, #9a6cf3 100%);
+  --qz-own-play-bg: linear-gradient(135deg, #b68cff, #9a6cf3);
+  --qz-own-play-fg: #fff;
+  --qz-own-played: #9a6cf3;
 
   --qz-legacy-bg: #f6f4fb;
   --qz-legacy-surface: #ffffff;
@@ -175,7 +191,7 @@
     linear-gradient(180deg, #faf8ff 0%, #efebf8 100%);
   --qz-wallpaper-shade: linear-gradient(180deg, rgba(250, 248, 255, 0.55), rgba(244, 242, 250, 0.78));
   /* iOS-приложение и PWA: текст статус-бара всегда белый — под ним полоса цвета акцента. */
-  --qz-statusbar-bg: linear-gradient(to bottom, rgba(88, 28, 135, 0.92), rgba(88, 28, 135, 0.6));
+  --qz-statusbar-bg: linear-gradient(to bottom, rgba(138, 92, 232, 0.95), rgba(138, 92, 232, 0.7));
 }
 
 /*
@@ -202,4 +218,15 @@
   --qz-glass-bg-strong: var(--qz-glass-sheen), rgba(var(--qz-glass-tint), calc(0.45 + var(--qz-glass-a) * 0.5));
   --qz-glass-inner: rgba(var(--qz-glass-tint), calc(var(--qz-glass-a) * 0.7));
   --qz-glass-backdrop: rgba(var(--qz-glass-tint), calc(var(--qz-glass-a) * 0.45));
+}
+
+/* Светлый свой пузырь «Пульсара» в тёмном (звонок, просмотр) — возвращаем пузырь «Квазара». */
+:root[data-theme="pulsar"] [data-qz-dark] {
+  --qz-outgoing: linear-gradient(135deg, #9d4edd 0%, #7b2cbf 55%, #5a189a 100%);
+  --qz-outgoing-shadow: 0 8px 24px rgba(124, 58, 237, 0.28);
+  --qz-on-outgoing: #fff;
+  --qz-button-fill: var(--qz-outgoing);
+  --qz-own-play-bg: #fff;
+  --qz-own-play-fg: #7c3aed;
+  --qz-own-played: #fff;
 }

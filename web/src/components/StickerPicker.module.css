@@ -55,7 +55,7 @@
 .tabActive {
   color: var(--qz-on-accent);
   border-color: transparent;
-  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
+  background: linear-gradient(135deg, var(--qz-fill-from), var(--qz-fill-to));
 }
 
 .grid {

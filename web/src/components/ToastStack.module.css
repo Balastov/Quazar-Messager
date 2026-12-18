@@ -38,7 +38,7 @@
 .accent {
   width: 4px;
   flex-shrink: 0;
-  background: linear-gradient(180deg, var(--qz-accent-text), var(--qz-accent-2));
+  background: linear-gradient(180deg, var(--qz-fill-from), var(--qz-fill-to));
 }
 
 .content {

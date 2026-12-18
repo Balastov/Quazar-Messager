@@ -74,7 +74,7 @@
 
 .itemActive {
   color: var(--qz-on-accent);
-  background: linear-gradient(160deg, rgba(var(--qz-accent-text-rgb), 0.95), rgba(var(--qz-accent-2-rgb), 0.9));
+  background: linear-gradient(160deg, rgba(var(--qz-fill-from-rgb), 0.95), rgba(var(--qz-fill-to-rgb), 0.9));
   box-shadow: var(--qz-accent-glow);
 }
 
@@ -187,7 +187,7 @@
 
 .bottomItemActive {
   color: var(--qz-on-accent);
-  background: linear-gradient(160deg, rgba(var(--qz-accent-text-rgb), 0.95), rgba(var(--qz-accent-2-rgb), 0.9));
+  background: linear-gradient(160deg, rgba(var(--qz-fill-from-rgb), 0.95), rgba(var(--qz-fill-to-rgb), 0.9));
   box-shadow: var(--qz-accent-glow);
 }
 

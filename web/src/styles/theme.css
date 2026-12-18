@@ -21,6 +21,22 @@
   --qz-danger-rgb: 248, 113, 113;
   --qz-incoming: rgba(40, 34, 62, 0.88);
   --qz-outgoing: linear-gradient(135deg, #9d4edd 0%, #7b2cbf 55%, #5a189a 100%);
+  --qz-outgoing-shadow: 0 8px 24px rgba(var(--qz-accent-2-rgb), 0.28);
+  /* Текст на своём пузыре и на кнопках цвета пузыря: белый на тёмном пузыре, тёмный на светлом («Пульсар»). */
+  --qz-on-outgoing: var(--qz-on-accent);
+  /* Главные кнопки, которые красятся как свой пузырь (текст на них — --qz-on-accent). */
+  --qz-button-fill: var(--qz-outgoing);
+  /* Заливка акцентом: аватары, активная вкладка, кнопки «Чат», «Воспроизвести». Темы могут осветлить её,
+     не трогая акцентный текст (--qz-accent-text — ещё и цвет ссылок). */
+  --qz-fill-from: var(--qz-accent-text);
+  --qz-fill-from-rgb: var(--qz-accent-text-rgb);
+  --qz-fill-mid: var(--qz-accent);
+  --qz-fill-to: var(--qz-accent-2);
+  --qz-fill-to-rgb: var(--qz-accent-2-rgb);
+  /* Голосовое в своём пузыре: кнопка и прослушанная часть дорожки. */
+  --qz-own-play-bg: #fff;
+  --qz-own-play-fg: var(--qz-accent-2);
+  --qz-own-played: #fff;
   /*
    * Цвета, которые раньше стояли в компонентах буквами. В «Квазаре» каждая переменная равна ровно
    * прежнему цвету; темы (styles/themes.css) переопределяют их.

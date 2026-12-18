@@ -129,7 +129,7 @@
   padding: 6px 14px;
   border: none;
   border-radius: var(--qz-radius-pill);
-  background: var(--qz-outgoing);
+  background: var(--qz-button-fill);
   color: var(--qz-on-accent);
   font-size: calc(13px * var(--qz-text-scale));
   font-weight: 600;

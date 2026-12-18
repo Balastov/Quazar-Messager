@@ -23,7 +23,7 @@
 .own {
   border-color: rgba(255, 255, 255, 0.25);
   background: rgba(255, 255, 255, 0.12);
-  color: var(--qz-on-accent);
+  color: var(--qz-on-outgoing);
 }
 
 .icon {

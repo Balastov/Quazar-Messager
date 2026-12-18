@@ -31,7 +31,7 @@
 
 .primary {
   border-color: transparent;
-  background: var(--qz-outgoing);
+  background: var(--qz-button-fill);
   color: var(--qz-on-accent);
 }
 
@@ -39,7 +39,7 @@
   filter: brightness(1.1);
   /* ореол при наведении (styles/glow.css) задаёт свой filter — яркость передаём ему */
   --qz-hover-filter: brightness(1.1);
-  background: var(--qz-outgoing);
+  background: var(--qz-button-fill);
 }
 
 .danger {

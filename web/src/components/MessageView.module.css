@@ -285,7 +285,7 @@
   align-self: flex-end;
   background: var(--qz-outgoing);
   border-bottom-right-radius: 6px;
-  box-shadow: 0 8px 24px rgba(var(--qz-accent-2-rgb), 0.28);
+  box-shadow: var(--qz-outgoing-shadow);
 }
 
 .text {
@@ -494,7 +494,7 @@
 
 .micBtn,
 .sendBtn {
-  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
+  background: linear-gradient(135deg, var(--qz-fill-from), var(--qz-fill-to));
   color: var(--qz-on-accent);
   box-shadow: var(--qz-accent-glow);
 }

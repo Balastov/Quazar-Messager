@@ -201,7 +201,7 @@ describe("tour marks survive a lost request", () => {
   });
 });
 
-describe("обучение «ИИ-агенты»", async () => {
+describe("обучение «AI-агенты»", async () => {
   const { AGENTS_TOUR } = await import("../tours");
   const { useStarsStore } = await import("../../store/stars");
   const { default: agentsSource } = await import("../../components/settings/AgentsSection.tsx?raw");
@@ -215,7 +215,7 @@ describe("обучение «ИИ-агенты»", async () => {
     expect(SETTINGS_TOUR.steps.map((step) => step.target)).toContain("settings-agents");
   });
 
-  it("предлагается в разделе «ИИ-агенты» и только при рабочей Звезде", () => {
+  it("предлагается в разделе «AI-агенты» и только при рабочей Звезде", () => {
     const progress = { main: { state: "done" as const, at: "" } };
     useStarsStore.setState({ stars: [] });
     useUiStore.setState({ tab: "settings", settingsSection: "agents" });

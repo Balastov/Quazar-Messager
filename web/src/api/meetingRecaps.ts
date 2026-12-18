@@ -24,7 +24,7 @@ export interface MeetingRecap extends MeetingRecapDraft {
 
 export interface AiRecapDraft {
   enabled: boolean;
-  /** Есть готовая расшифровка, по которой ИИ может подготовить черновик. */
+  /** Есть готовая расшифровка, по которой AI может подготовить черновик. */
   available: boolean;
   status: "idle" | "queued" | "running" | "ready" | "failed";
   source: "speakers" | "mixed" | null;

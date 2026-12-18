@@ -202,7 +202,7 @@ describe("поле ввода", () => {
   });
 });
 
-describe("таблицы и заголовки ответов ИИ (tables)", () => {
+describe("таблицы и заголовки ответов AI (tables)", () => {
   it("таблица GFM с выравниванием и разметкой в ячейках", () => {
     const blocks = parseBlocks("Итог:\n| Шаг | **Время** |\n|:--|--:|\n| Дамп | `2 мин` |\n| Рестор |\nхвост", { tables: true });
     expect(blocks.map((b) => b.t)).toEqual(["para", "table", "para"]);
@@ -224,7 +224,7 @@ describe("таблицы и заголовки ответов ИИ (tables)", ()
     expect(parseBlocks("текст\n---", { tables: true, headings: true }).map((b) => b.t)).toEqual(["para", "rule"]);
   });
 
-  it("«####» в ответах ИИ — заголовок третьего уровня, в заметках — текст", () => {
+  it("«####» в ответах AI — заголовок третьего уровня, в заметках — текст", () => {
     const [deep] = parseBlocks("#### Шаг 4", { headings: true, tables: true });
     expect(deep).toMatchObject({ t: "heading", level: 3 });
     expect(parseBlocks("#### Шаг 4", { headings: true })[0].t).toBe("para");

@@ -11,7 +11,7 @@ const optionKey = (o: { provider: string; model: string }) => `${o.provider}|${o
 const secondsText = (value: number) => `${value.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} с`;
 
 /**
- * ИИ для расшифровки и итогов встреч: ключи провайдера и какая модель что делает.
+ * AI для расшифровки и итогов встреч: ключи провайдера и какая модель что делает.
  * Ключ после сохранения не показывается — только его хвост («…a1b2»).
  */
 export default function AiSettings({ initial }: { initial: AiSettingsValue }) {
@@ -46,7 +46,7 @@ export default function AiSettings({ initial }: { initial: AiSettingsValue }) {
       setToken("");
       setChecks({});
     } catch (err) {
-      setError(apiError(err, "Не удалось сохранить настройки ИИ"));
+      setError(apiError(err, "Не удалось сохранить настройки AI"));
     } finally {
       setSaving(false);
     }
@@ -91,7 +91,7 @@ export default function AiSettings({ initial }: { initial: AiSettingsValue }) {
 
   return (
     <section className={s.serverSetting} aria-labelledby="server-ai-title">
-      <h3 id="server-ai-title" className={s.name}>ИИ: расшифровка и итоги встреч</h3>
+      <h3 id="server-ai-title" className={s.name}>AI: расшифровка и итоги встреч</h3>
       <p className={s.hint}>
         {saved.source === "env"
           ? "Сейчас ключи берутся из переменных окружения сервера. Сохраните здесь — и дальше они меняются только в этой панели."

@@ -80,7 +80,7 @@ export default function TelescopeMessage({ message, modelName, phrases = [], gen
   const model = message.model ? modelName(message.model) : "модель не указана";
   const empty = !message.text.trim();
   return (
-    <article className={t.answer} aria-label={`Ответ ИИ (${model})`} aria-busy={generating || undefined}>
+    <article className={t.answer} aria-label={`Ответ AI (${model})`} aria-busy={generating || undefined}>
       <span className={t.answerAvatar} aria-hidden><Sparkles size={15} /></span>
       <div className={t.answerBody}>
         <div className={t.answerMeta}>

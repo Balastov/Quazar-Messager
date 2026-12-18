@@ -333,7 +333,7 @@ async def list_models(access: PilotAccess):
 
 @router.get("/phrases")
 async def wait_phrases(access: PilotAccess, db: Db) -> list[str]:
-    """Фразы, которые сменяют друг друга, пока ИИ готовит ответ (справочник «Чёрной дыры»)."""
+    """Фразы, которые сменяют друг друга, пока AI готовит ответ (справочник «Чёрной дыры»)."""
     return list(await db.scalars(select(TelescopeWaitPhrase.text).order_by(TelescopeWaitPhrase.id)))
 
 

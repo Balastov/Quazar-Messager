@@ -177,7 +177,7 @@ class RecordingTracksTest(StarsTestBase):
                 self.assertEqual((view.json()["status"], view.json()["text"]), ("ready", "Алиса [00:00:02]: Привет\n"))
                 async with self.Session() as db:
                     draft = await db.get(RecapDraft, rid)
-                # По расшифровке с именами ИИ готовит черновик итогов.
+                # По расшифровке с именами AI готовит черновик итогов.
                 self.assertEqual((draft.status, draft.source, draft.requested_by), ("queued", "speakers", self.users["owner"].id))
                 self.assertEqual(view.headers["Cache-Control"], "no-store")
                 self.assertEqual((await client.get(url, headers=headers("bob"))).status_code, 403)

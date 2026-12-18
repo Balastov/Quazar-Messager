@@ -164,7 +164,7 @@ async def process(factory: async_sessionmaker, recording_id: str) -> None:
                     if start >= total:
                         job.status, job.error = "ready", None
                         await db.commit()
-                        # Расшифровка готова — следом ИИ готовит черновик итогов (от имени того же человека).
+                        # Расшифровка готова — следом AI готовит черновик итогов (от имени того же человека).
                         await recap_drafts.enqueue(db, recording_id, job.requested_by, "mixed")
                         return
                 seconds = min(CHUNK_SECONDS, total - start)

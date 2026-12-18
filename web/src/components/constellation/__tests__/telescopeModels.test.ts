@@ -148,7 +148,7 @@ it("scrolls an opened chat to its newest message and focuses the composer", asyn
     expect(conversation.scrollTop).toBe(1200);
     expect(document.activeElement).toBe(host.querySelector("#telescope-message"));
     // Ответ подписан названием модели из OWUI, а не её id.
-    expect(host.querySelector(`[aria-label="Ответ ИИ (${models[0].name})"]`)).not.toBeNull();
+    expect(host.querySelector(`[aria-label="Ответ AI (${models[0].name})"]`)).not.toBeNull();
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -203,7 +203,7 @@ it("renders the answer markdown: tables, code and links", async () => {
     await act(async () => root.render(createElement(TelescopeView, { starId: "star" })));
     const chatButton = [...host.querySelectorAll("button")].find((button) => button.title.includes("Чат"));
     await act(async () => chatButton!.click());
-    const answer = host.querySelector('[aria-label^="Ответ ИИ"]')!;
+    const answer = host.querySelector('[aria-label^="Ответ AI"]')!;
     expect(answer.querySelector("h3, h4, h5")?.textContent).toBe("План");
     expect([...answer.querySelectorAll("th")].map((cell) => cell.textContent)).toEqual(["Шаг", "Время"]);
     expect(answer.querySelector("td + td")?.getAttribute("style")).toContain("right");

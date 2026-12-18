@@ -9,7 +9,7 @@ import s from "../SettingsView.module.css";
 import a from "./Agents.module.css";
 
 /**
- * «ИИ-агенты»: подключить Claude, ChatGPT или своего агента к рабочим Звёздам по промпту с кодом
+ * «AI-агенты»: подключить Claude, ChatGPT или своего агента к рабочим Звёздам по промпту с кодом
  * и отключить подключённых. Агент действует от вашего имени — только в выбранных Звёздах и с выбранными правами.
  */
 export default function AgentsSection() {
@@ -29,7 +29,7 @@ export default function AgentsSection() {
   const [connected, setConnected] = useState<string | null>(null);
 
   const reload = useCallback(() => agentsApi.list().then(setGrants).catch(() => undefined), []);
-  // Обучение «ИИ-агенты» предлагается, когда есть рабочая Звезда, — список Звёзд нужен уже здесь.
+  // Обучение «AI-агенты» предлагается, когда есть рабочая Звезда, — список Звёзд нужен уже здесь.
   useEffect(() => {
     if (!useStarsStore.getState().loaded) void useStarsStore.getState().load().catch(() => {});
   }, []);
@@ -219,7 +219,7 @@ export default function AgentsSection() {
           </div>
         ))}
         <p className={s.hint}>
-          Что агент сделал, видно в журнале Звезды; его сообщения подписаны «через ИИ-агента». «Выйти на других
+          Что агент сделал, видно в журнале Звезды; его сообщения подписаны «через AI-агента». «Выйти на других
           устройствах» и смена пароля отключают и агентов.
         </p>
       </section>

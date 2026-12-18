@@ -122,7 +122,7 @@ async def lifespan(app: FastAPI):
     async with AsyncSessionLocal() as db:
         await support.bot_user(db)
         await news.bot_user(db)
-        # Какие ИИ-провайдеры выбраны в панели (иначе — CLOUDFLARE_* из окружения).
+        # Какие AI-провайдеры выбраны в панели (иначе — CLOUDFLARE_* из окружения).
         await ai_providers.load(db)
         # Телескоп: учётки OWUI из настроек закрепляются за id пользователей (не за именами).
         try:

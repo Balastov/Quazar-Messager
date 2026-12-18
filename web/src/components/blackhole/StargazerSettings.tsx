@@ -51,7 +51,7 @@ export default function StargazerSettings({ initial }: { initial: Settings }) {
 
   return (
     <section className={s.serverSetting} aria-labelledby="server-stargazer-title">
-      <h3 id="server-stargazer-title" className={s.name}>ИИ: Звездочёт</h3>
+      <h3 id="server-stargazer-title" className={s.name}>AI: Звездочёт</h3>
       <div className={`${s.field} ${s.aiKeys}`}>
         <label className={s.field}>
           <span className={s.fieldLabel}>Провайдер для настройки</span>

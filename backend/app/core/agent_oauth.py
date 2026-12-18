@@ -1,11 +1,11 @@
-"""ИИ-агент как коннектор MCP (ChatGPT, Claude): вход по OAuth 2.1 вместо промпта с кодом.
+"""AI-агент как коннектор MCP (ChatGPT, Claude): вход по OAuth 2.1 вместо промпта с кодом.
 
 1. Приложение регистрируется само (RFC 7591, POST /mcp/oauth/register): имя и адреса возврата.
    Регистрация ничего не разрешает.
 2. Человек на странице /oauth/agent (веб) видит, какое приложение и куда вернёт, выбирает рабочие
    Звёзды и права — как при подключении по промпту — и нажимает «Разрешить» (POST /mcp/oauth/authorize).
 3. Приложение меняет код на ключ (POST /mcp/oauth/token, PKCE S256). Ключ — тот же qza.…, что и у
-   агента по промпту: подключение видно в Настройки → ИИ-агенты и отключается там же.
+   агента по промпту: подключение видно в Настройки → AI-агенты и отключается там же.
    Refresh-токен qzr.… меняет пару ключей; старая пара перестаёт действовать сразу.
 
 Код, ключ и refresh-токен в базе — только SHA-256.
@@ -143,7 +143,7 @@ async def register(db: AsyncSession, body: dict, ip: str) -> dict:
     raw_name = body.get("client_name")
     name = " ".join(raw_name.split())[:48] if isinstance(raw_name, str) else ""
     secret = secrets.token_urlsafe(32) if method != "none" else None
-    client = AgentClient(name=name or "ИИ-приложение", redirect_uris=list(dict.fromkeys(uris)), created_at=agents.now(),
+    client = AgentClient(name=name or "AI-приложение", redirect_uris=list(dict.fromkeys(uris)), created_at=agents.now(),
                          secret_hash=agents.digest(secret) if secret else None)
     db.add(client)
     await db.commit()
@@ -181,7 +181,7 @@ async def authorize(db: AsyncSession, user: User, client_id: str, redirect_uri: 
     """Человек нажал «Разрешить»: одноразовый код на 2 минуты и адрес, куда вернуть браузер."""
     client = await client_for(db, client_id, redirect_uri)
     if user.blocked_at or user.is_official:
-        raise HTTPException(status_code=403, detail="Этот аккаунт не может подключать ИИ-агентов")
+        raise HTTPException(status_code=403, detail="Этот аккаунт не может подключать AI-агентов")
     allowed = {s.id for s in await agents.work_stars(db, user.id)}
     chosen = [s for s in dict.fromkeys(star_ids) if s in allowed]
     if not chosen:

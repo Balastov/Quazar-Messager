@@ -1,4 +1,4 @@
-"""ИИ-агенты: код из промпта → ключ → действия от имени человека в выбранных Звёздах и с выбранными правами."""
+"""AI-агенты: код из промпта → ключ → действия от имени человека в выбранных Звёздах и с выбранными правами."""
 
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -64,7 +64,7 @@ class AgentsTest(StarsTestBase):
         # Подключение видно человеку: «Активность» и журнал входов.
         async with self.Session() as db:
             note = (await db.execute(select(InboxNotification).where(InboxNotification.user_id == self.users["alice"].id))).scalar_one()
-            self.assertEqual((note.kind, note.title), ("agent_connected", "Подключён ИИ-агент «Claude»"))
+            self.assertEqual((note.kind, note.title), ("agent_connected", "Подключён AI-агент «Claude»"))
             event = (await db.execute(select(AuthEvent).where(AuthEvent.event == "agent"))).scalar_one()
             self.assertEqual(event.reason, "connected")
 

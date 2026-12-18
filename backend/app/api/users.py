@@ -33,7 +33,7 @@ from app.core.security import verify_password
 from app.models.key_archive import KeyArchive
 from app.models.user import User
 from app.core.profile import name_violation
-from app.schemas.user import NAME_LABELS, MeOut, UpdateProfile, UserOut
+from app.schemas.user import NAME_LABELS, MeOut, UpdateProfile, UserOut, theme_branch
 from app.ws.hub import manager
 from app.core import presence
 
@@ -168,10 +168,7 @@ async def update_me(
         if body.phone_discoverable is None:
             raise HTTPException(status_code=422, detail="Выберите «Да» или «Нет»")
         current_user.phone_discoverable = body.phone_discoverable
-    if "theme" in fields:
-        if body.theme is None:
-            raise HTTPException(status_code=422, detail="Выберите тему")
-        current_user.theme = body.theme
+    _apply_theme_fields(current_user, body, fields)
 
     try:
         await db.commit()
@@ -181,8 +178,36 @@ async def update_me(
     await db.refresh(current_user)
 
     # Сменили только тему — это видно лишь своим устройствам, собеседникам слать нечего.
-    await _broadcast_user_updated(current_user, db, peers=fields != {"theme"})
+    await _broadcast_user_updated(current_user, db, peers=not fields <= THEME_FIELDS)
     return current_user
+
+
+THEME_FIELDS = frozenset({"theme", "theme_mode", "theme_light", "theme_dark"})
+
+
+def _apply_theme_fields(user: User, body: UpdateProfile, fields: set[str]) -> None:
+    """Режим (светлая / тёмная / как в системе) и последняя тема в каждой ветке.
+
+    theme — тема, которую устройство сейчас показывает. Её же шлют клиенты без веток: тогда тема
+    запоминается в своей ветке, а постоянный режим переключается на эту ветку, чтобы новые
+    клиенты показали то же самое.
+    """
+    for field in THEME_FIELDS & fields:
+        if getattr(body, field) is None:
+            raise HTTPException(status_code=422, detail="Выберите тему")
+    if "theme" in fields:
+        user.theme = body.theme
+        branch = theme_branch(body.theme)
+        if f"theme_{branch}" not in fields:
+            setattr(user, f"theme_{branch}", body.theme)
+        if "theme_mode" not in fields and user.theme_mode != "system":
+            user.theme_mode = branch
+    if "theme_mode" in fields:
+        user.theme_mode = body.theme_mode
+    if "theme_light" in fields:
+        user.theme_light = body.theme_light
+    if "theme_dark" in fields:
+        user.theme_dark = body.theme_dark
 
 
 async def _broadcast_user_updated(user: User, db: AsyncSession, peers: bool = True) -> None:

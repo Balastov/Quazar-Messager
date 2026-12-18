@@ -23,9 +23,10 @@ let root: Root;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  // Оформление системы — светлое.
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("light"), addEventListener() {}, removeEventListener() {} }));
   updateMe.mockReset();
-  useAuthStore.setState({ token: "t", user: { id: "me", username: "bob", theme: "quazar" } as never });
+  useAuthStore.setState({ token: "t", user: { id: "me", username: "bob", theme: "quazar", theme_mode: "dark", theme_light: null, theme_dark: "quazar" } as never });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -36,34 +37,58 @@ afterEach(async () => {
   host.remove();
 });
 
-const option = (name: string) =>
-  [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.includes(name))!;
+const radio = (group: string, name: string) =>
+  [...host.querySelectorAll<HTMLButtonElement>(`[aria-label="${group}"] [role="radio"]`)].find((b) => b.textContent?.includes(name))!;
+const user = () => useAuthStore.getState().user!;
 
 describe("Настройки → Оформление → Тема", () => {
-  it("shows three themes and marks the current one", async () => {
+  it("shows the mode switch and both branches with the last theme in each", async () => {
     await act(async () => root.render(createElement(AppearanceSection)));
-    const radios = [...host.querySelectorAll('[role="radio"]')];
-    expect(radios.map((r) => r.textContent?.match(/Квазар|Тёмная материя|Пульсар/)?.[0])).toEqual(["Квазар", "Тёмная материя", "Пульсар"]);
-    expect(option("Квазар").getAttribute("aria-checked")).toBe("true");
+    const modes = [...host.querySelectorAll('[aria-label="Оформление"] [role="radio"]')].map((r) => r.textContent);
+    expect(modes).toEqual(["Светлая", "Тёмная", "Как в системе"]);
+    expect(radio("Оформление", "Тёмная").getAttribute("aria-checked")).toBe("true");
+    const names = (g: string) => [...host.querySelectorAll(`[aria-label="${g}"] [role="radio"]`)].map((r) => r.textContent?.match(/Квазар|Тёмная материя|Пульсар/)?.[0]);
+    expect(names("Светлые темы")).toEqual(["Пульсар"]);
+    expect(names("Тёмные темы")).toEqual(["Квазар", "Тёмная материя"]);
+    expect(radio("Тёмные темы", "Квазар").getAttribute("aria-checked")).toBe("true");
+    expect(radio("Светлые темы", "Пульсар").getAttribute("aria-checked")).toBe("false"); // в светлой ещё не выбирали
   });
 
-  it("switches at once and saves it to the account", async () => {
+  it("switches the mode and saves it to the account", async () => {
     updateMe.mockResolvedValue({});
     await act(async () => root.render(createElement(AppearanceSection)));
-    await act(async () => option("Пульсар").click());
-    expect(useAuthStore.getState().user?.theme).toBe("pulsar");
-    expect(updateMe).toHaveBeenCalledWith({ theme: "pulsar" });
-    expect(option("Пульсар").getAttribute("aria-checked")).toBe("true");
+    await act(async () => radio("Оформление", "Как в системе").click());
+    expect(user().theme_mode).toBe("system");
+    expect(updateMe).toHaveBeenCalledWith({ theme_mode: "system" }); // в светлой ветке выбирать нечего — выберет случайную
+    expect(host.textContent).toContain("Сейчас в системе светлое оформление");
   });
 
-  it("goes back to the previous theme when the server refuses", async () => {
+  it("a theme of the other branch in a fixed mode switches the branch too", async () => {
+    updateMe.mockResolvedValue({});
+    await act(async () => root.render(createElement(AppearanceSection)));
+    await act(async () => radio("Светлые темы", "Пульсар").click());
+    expect(updateMe).toHaveBeenCalledWith({ theme_light: "pulsar", theme_mode: "light", theme: "pulsar" });
+    expect(user()).toMatchObject({ theme_mode: "light", theme_light: "pulsar", theme_dark: "quazar", theme: "pulsar" });
+    expect(radio("Оформление", "Светлая").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("in system mode a theme of the other branch is only remembered", async () => {
+    updateMe.mockResolvedValue({});
+    useAuthStore.setState({ user: { ...user(), theme: "pulsar", theme_mode: "system", theme_light: "pulsar" } });
+    await act(async () => root.render(createElement(AppearanceSection)));
+    await act(async () => radio("Тёмные темы", "Тёмная материя").click());
+    expect(updateMe).toHaveBeenCalledWith({ theme_dark: "dark_matter" });
+    expect(user()).toMatchObject({ theme_mode: "system", theme_dark: "dark_matter", theme: "pulsar" });
+  });
+
+  it("goes back to the previous choice when the server refuses", async () => {
     await act(async () => root.render(createElement(AppearanceSection)));
     let resolveFail!: (e: Error) => void;
     updateMe.mockReturnValue(new Promise((_, reject) => (resolveFail = reject)));
-    await act(async () => option("Тёмная материя").click());
-    expect(useAuthStore.getState().user?.theme).toBe("dark_matter"); // сразу, не дожидаясь сервера
+    await act(async () => radio("Тёмные темы", "Тёмная материя").click());
+    expect(user().theme_dark).toBe("dark_matter"); // сразу, не дожидаясь сервера
     await act(async () => resolveFail(new Error("Нет сети")));
-    expect(useAuthStore.getState().user?.theme).toBe("quazar");
+    expect(user()).toMatchObject({ theme: "quazar", theme_dark: "quazar", theme_mode: "dark" });
     expect(host.textContent).toContain("Нет сети");
   });
 });

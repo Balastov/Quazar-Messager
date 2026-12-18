@@ -72,3 +72,51 @@ class TestTheme(StarsTestBase):
             UpdateProfile(theme="neon")
         async with self.Session() as db:
             self.assertEqual((await db.get(User, alice)).theme, "pulsar")
+
+
+class TestThemeBranches(StarsTestBase):
+    """Светлая и тёмная ветки тем: режим и последняя тема в каждой ветке — на сервере."""
+
+    async def update(self, **body):
+        from app.schemas.user import MeOut, UpdateProfile
+
+        async with self.Session() as db:
+            user = await db.get(User, self.users["alice"].id)
+            return MeOut.model_validate(await api.update_me(UpdateProfile(**body), current_user=user, db=db))
+
+    async def test_new_user_follows_the_system_with_empty_branches(self):
+        from app.schemas.user import MeOut
+
+        async with self.Session() as db:
+            me = MeOut.model_validate(await db.get(User, self.users["alice"].id))
+        self.assertEqual((me.theme_mode, me.theme_light, me.theme_dark), ("system", None, None))
+
+    async def test_mode_and_branch_themes_are_saved_without_telling_peers(self):
+        from unittest import mock
+
+        bob = self.users["bob"].id
+        with mock.patch.object(api, "get_direct_chat_partner_ids", mock.AsyncMock(return_value=[bob])):
+            self.events.clear()
+            me = await self.update(theme_mode="dark", theme_dark="dark_matter", theme="dark_matter")
+            self.assertEqual((me.theme_mode, me.theme_dark, me.theme), ("dark", "dark_matter", "dark_matter"))
+            self.assertNotIn(bob, {uid for uid, _ in self.events})
+            me = await self.update(theme_light="pulsar")  # случайная светлая — запомнили, режим тот же
+            self.assertEqual((me.theme_mode, me.theme_light, me.theme_dark), ("dark", "pulsar", "dark_matter"))
+
+    async def test_theme_from_an_old_client_lands_in_its_branch(self):
+        me = await self.update(theme="pulsar")  # «как в системе» — режим не трогаем
+        self.assertEqual((me.theme_mode, me.theme_light), ("system", "pulsar"))
+        await self.update(theme_mode="dark")
+        me = await self.update(theme="pulsar")  # постоянный режим — переходим в ветку темы
+        self.assertEqual((me.theme_mode, me.theme_light, me.theme_dark), ("light", "pulsar", None))
+        me = await self.update(theme="quazar")
+        self.assertEqual((me.theme_mode, me.theme_light, me.theme_dark), ("dark", "pulsar", "quazar"))
+
+    async def test_a_theme_goes_only_to_its_own_branch(self):
+        from pydantic import ValidationError
+
+        from app.schemas.user import UpdateProfile
+
+        for bad in ({"theme_light": "quazar"}, {"theme_dark": "pulsar"}, {"theme_mode": "auto"}):
+            with self.assertRaises(ValidationError):
+                UpdateProfile(**bad)

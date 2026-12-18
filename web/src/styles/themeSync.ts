@@ -1,0 +1,79 @@
+/**
+ * Какая тема сейчас на экране: режим и темы веток из профиля (до входа — с прошлого запуска),
+ * а в режиме «Как в системе» — ещё и оформление системы, которое может смениться на ходу.
+ * Случайную тему ветки, где ещё не выбирали, сразу сохраняем в аккаунте.
+ */
+import { usersApi } from "../api/users";
+import { useAuthStore } from "../store/auth";
+import {
+  activeBranch,
+  applyTheme,
+  cachedPrefs,
+  cachedTheme,
+  cachePrefs,
+  prefsOf,
+  systemBranch,
+  themeForBranch,
+  watchSystemBranch,
+  type ThemeBranch,
+  type ThemeId,
+} from "./themes";
+
+let shown: ThemeId | null = null;
+let saving: string | null = null;
+
+export function refreshTheme(): void {
+  const user = useAuthStore.getState().user;
+  const prefs = user?.theme ? prefsOf(user) : cachedPrefs();
+  if (!prefs) {
+    // Первый запуск до входа: то, что показывали в прошлый раз (или «Квазар»).
+    show(cachedTheme());
+    return;
+  }
+  const branch = activeBranch(prefs.mode, systemBranch());
+  if (!user?.theme) {
+    // До входа случайную не выбираем — её некуда сохранить; первая тема ветки.
+    show(themeForBranch(prefs, branch, () => 0).id);
+    return;
+  }
+  cachePrefs(prefs);
+  const { id, picked } = themeForBranch(prefs, branch);
+  show(id);
+  if (picked) rememberPick(branch, id);
+}
+
+function show(id: ThemeId): void {
+  if (id === shown) return;
+  shown = id;
+  applyTheme(id);
+}
+
+/** Случайную тему ветки запоминаем, чтобы при следующем переключении была она же. */
+function rememberPick(branch: ThemeBranch, id: ThemeId): void {
+  const key = `${branch}:${id}`;
+  if (saving === key) return;
+  saving = key;
+  const field = branch === "light" ? "theme_light" : "theme_dark";
+  const auth = useAuthStore.getState();
+  if (auth.user) auth.setUser({ ...auth.user, [field]: id, theme: id });
+  usersApi
+    .updateMe({ [field]: id, theme: id })
+    .catch(() => {
+      // Не сохранилось (нет сети) — тема уже на экране; при следующем запуске выберем снова.
+    })
+    .finally(() => {
+      if (saving === key) saving = null;
+    });
+}
+
+/** Тема до первой отрисовки, потом — следим за профилем и за оформлением системы. */
+export function startThemeSync(win: Window = window): void {
+  refreshTheme();
+  let lastUser = useAuthStore.getState().user;
+  useAuthStore.subscribe((st) => {
+    if (st.user === lastUser) return;
+    lastUser = st.user;
+    refreshTheme();
+  });
+  watchSystemBranch(() => refreshTheme(), win);
+}

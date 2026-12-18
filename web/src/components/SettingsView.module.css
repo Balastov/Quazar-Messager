@@ -416,7 +416,67 @@
   font-size: 20px;
 }
 
-/* «Тема»: три плитки с мини-превью переписки в цветах темы. */
+/* «Тема»: режим «Светлая / Тёмная / Как в системе», под ним ветки с плитками тем. */
+.modeRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 10px 0 2px;
+  padding: 4px;
+  border: 1px solid var(--qz-border);
+  border-radius: 14px;
+  background: rgba(var(--qz-ink), 0.03);
+}
+
+.modeOption {
+  min-width: 0;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--qz-text-muted);
+  font: inherit;
+  font-size: calc(14px * var(--qz-text-scale));
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.modeOption:hover {
+  color: var(--qz-text);
+}
+
+.modeOptionActive,
+.modeOptionActive:hover {
+  background: linear-gradient(135deg, var(--qz-fill-from), var(--qz-fill-to));
+  color: var(--qz-on-accent);
+  box-shadow: var(--qz-accent-glow);
+}
+
+.themeBranch {
+  margin-top: 14px;
+}
+
+.themeBranchHead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.themeBranchName {
+  font-size: calc(13px * var(--qz-text-scale));
+  font-weight: 600;
+  color: var(--qz-text-muted);
+}
+
+.themeBranchNow {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(var(--qz-ink), 0.06);
+  font-size: calc(11px * var(--qz-text-scale));
+  color: var(--qz-text-muted);
+}
+
+/* Плитки с мини-превью переписки в цветах темы. */
 .themeGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

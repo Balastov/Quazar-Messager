@@ -1,13 +1,20 @@
 /**
- * Темы оформления — одна на аккаунт (users.theme), переключаются на всех устройствах сразу
- * (user_updated). Цвета — styles/theme.css («Квазар») и styles/themes.css (остальные).
- * Последняя тема запоминается на устройстве, чтобы до ответа сервера не мелькал «Квазар».
+ * Темы оформления делятся на две ветки — светлую и тёмную. Режим (светлая / тёмная / как в
+ * системе) и последняя тема в каждой ветке хранятся в аккаунте (users.theme_*), поэтому на всех
+ * устройствах одинаково (user_updated). В ветке, где тему ещё не выбирали, берётся случайная —
+ * один раз, дальше она запоминается. Цвета — styles/theme.css («Квазар») и styles/themes.css.
+ * Последние настройки запоминаются на устройстве, чтобы до ответа сервера не мелькал «Квазар».
+ * Новая тема: сюда, в themes.css и в ветку в backend/app/schemas/user.py.
  */
 
 export type ThemeId = "quazar" | "dark_matter" | "pulsar";
+export type ThemeBranch = "light" | "dark";
+/** light/dark — всегда эта ветка; system — как оформление системы на устройстве. */
+export type ThemeMode = ThemeBranch | "system";
 
 export interface ThemeInfo {
   id: ThemeId;
+  branch: ThemeBranch;
   name: string;
   hint: string;
   /** Для превью в настройках: фон, входящий и свой пузырь, текст. */
@@ -19,6 +26,7 @@ export interface ThemeInfo {
 export const THEMES: ThemeInfo[] = [
   {
     id: "quazar",
+    branch: "dark",
     name: "Квазар",
     hint: "Яркий космос — как всегда",
     preview: {
@@ -32,6 +40,7 @@ export const THEMES: ThemeInfo[] = [
   },
   {
     id: "dark_matter",
+    branch: "dark",
     name: "Тёмная материя",
     hint: "Спокойная тёмная — для работы весь день",
     preview: {
@@ -45,8 +54,9 @@ export const THEMES: ThemeInfo[] = [
   },
   {
     id: "pulsar",
+    branch: "light",
     name: "Пульсар",
-    hint: "Светлая",
+    hint: "Светлая с лавандой",
     preview: {
       background: "radial-gradient(circle at 20% 10%, #e9d5ff 0%, #f5f1fd 55%, #efebf8 100%)",
       incoming: "#ffffff",
@@ -60,6 +70,101 @@ export const THEMES: ThemeInfo[] = [
 
 export const DEFAULT_THEME: ThemeId = "quazar";
 const CACHE_KEY = "quazar-theme";
+const PREFS_KEY = "quazar-theme-prefs";
+
+export const BRANCHES: { id: ThemeBranch; name: string; label: string }[] = [
+  { id: "light", name: "Светлая", label: "Светлые темы" },
+  { id: "dark", name: "Тёмная", label: "Тёмные темы" },
+];
+
+export function themesOf(branch: ThemeBranch): ThemeInfo[] {
+  return THEMES.filter((t) => t.branch === branch);
+}
+
+/** Режим и последняя тема в каждой ветке (null — в ветке ещё ничего не выбирали). */
+export interface ThemePrefs {
+  mode: ThemeMode;
+  light: ThemeId | null;
+  dark: ThemeId | null;
+}
+
+function branchTheme(value: unknown, branch: ThemeBranch): ThemeId | null {
+  return THEMES.some((t) => t.id === value && t.branch === branch) ? (value as ThemeId) : null;
+}
+
+function parseMode(value: unknown): ThemeMode | null {
+  return value === "light" || value === "dark" || value === "system" ? value : null;
+}
+
+/**
+ * Настройки темы из профиля. Сервер до появления веток присылает только theme — тогда режим
+ * постоянный, по ветке этой темы, чтобы ничего не поменялось.
+ */
+export function prefsOf(user: { theme?: unknown; theme_mode?: unknown; theme_light?: unknown; theme_dark?: unknown }): ThemePrefs {
+  const mode = parseMode(user.theme_mode);
+  if (mode) {
+    return { mode, light: branchTheme(user.theme_light, "light"), dark: branchTheme(user.theme_dark, "dark") };
+  }
+  const theme = themeInfo(parseTheme(user.theme));
+  return { mode: theme.branch, light: branchTheme(theme.id, "light"), dark: branchTheme(theme.id, "dark") };
+}
+
+/** Светлое ли сейчас оформление системы. Не узнать — считаем тёмным, как привычный «Квазар». */
+export function systemBranch(win: Window = window): ThemeBranch {
+  try {
+    return win.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+}
+
+/** Оформление системы — и следить, если сменится (день/ночь на телефоне). */
+export function watchSystemBranch(onChange: (branch: ThemeBranch) => void, win: Window = window): () => void {
+  try {
+    const query = win.matchMedia?.("(prefers-color-scheme: light)");
+    if (!query?.addEventListener) return () => {};
+    const listener = () => onChange(systemBranch(win));
+    query.addEventListener("change", listener);
+    return () => query.removeEventListener("change", listener);
+  } catch {
+    // Старый WebView без matchMedia — «Как в системе» будет тёмной.
+    return () => {};
+  }
+}
+
+export function activeBranch(mode: ThemeMode, system: ThemeBranch): ThemeBranch {
+  return mode === "system" ? system : mode;
+}
+
+/**
+ * Тема ветки: последняя выбранная, а если в ветке ещё не выбирали — случайная (picked: её надо
+ * запомнить в аккаунте, чтобы она не менялась при каждом переключении).
+ */
+export function themeForBranch(prefs: ThemePrefs, branch: ThemeBranch, random: () => number = Math.random): { id: ThemeId; picked: boolean } {
+  const saved = prefs[branch];
+  if (saved) return { id: saved, picked: false };
+  const options = themesOf(branch);
+  const index = Math.min(options.length - 1, Math.floor(random() * options.length));
+  return { id: options[index].id, picked: true };
+}
+
+/** Настройки темы с прошлого запуска на этом устройстве. */
+export function cachedPrefs(): ThemePrefs | null {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    return raw ? prefsOf(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function cachePrefs(prefs: ThemePrefs): void {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ theme_mode: prefs.mode, theme_light: prefs.light, theme_dark: prefs.dark }));
+  } catch {
+    // Приватный режим — при следующем запуске настройки придут с сервера.
+  }
+}
 
 export function parseTheme(value: unknown): ThemeId {
   return THEMES.some((t) => t.id === value) ? (value as ThemeId) : DEFAULT_THEME;

@@ -1,7 +1,19 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usersApi } from "../../api/users";
 import { useAuthStore } from "../../store/auth";
-import { parseTheme, THEMES, type ThemeId } from "../../styles/themes";
+import type { User } from "../../api/types";
+import {
+  activeBranch,
+  BRANCHES,
+  prefsOf,
+  systemBranch,
+  themesOf,
+  watchSystemBranch,
+  type ThemeBranch,
+  type ThemeInfo,
+  type ThemeMode,
+  type ThemePrefs,
+} from "../../styles/themes";
 import { useUiStore } from "../../store/ui";
 import { useWallpaperStore } from "../../store/wallpaper";
 import { usePhoneLayout } from "../../navigation/usePhoneLayout";
@@ -24,52 +36,102 @@ export default function AppearanceSection() {
   const standardSize = defaultTextSize(usePhoneLayout());
   const textSize = textSizeChoice ?? standardSize;
   const textFill = ((textSize - TEXT_SIZE_MIN) / (TEXT_SIZE_MAX - TEXT_SIZE_MIN)) * 100;
-  const theme = parseTheme(useAuthStore((st) => st.user?.theme));
+  const user = useAuthStore((st) => st.user);
+  const prefs: ThemePrefs = user?.theme ? prefsOf(user) : { mode: "system", light: null, dark: null };
+  const system = useSystemBranch();
+  const active = activeBranch(prefs.mode, system);
 
-  /** Тема одна на аккаунт: включаем сразу, сохраняем на сервере; не вышло — возвращаем прежнюю. */
-  const pickTheme = (id: ThemeId) => {
+  /** Тема одна на аккаунт: включаем сразу, сохраняем на сервере; не вышло — возвращаем прежнее. */
+  const save = (patch: Pick<User, "theme" | "theme_mode" | "theme_light" | "theme_dark">) => {
     const auth = useAuthStore.getState();
-    if (!auth.user || id === theme) return;
-    const previous = auth.user.theme;
-    auth.setUser({ ...auth.user, theme: id });
+    if (!auth.user) return;
+    const { theme, theme_mode, theme_light, theme_dark } = auth.user;
+    auth.setUser({ ...auth.user, ...patch });
     void run(async () => {
       try {
-        await usersApi.updateMe({ theme: id });
+        await usersApi.updateMe(patch);
       } catch (err) {
-        const user = useAuthStore.getState().user;
-        if (user) useAuthStore.getState().setUser({ ...user, theme: previous });
+        const now = useAuthStore.getState().user;
+        if (now) useAuthStore.getState().setUser({ ...now, theme, theme_mode, theme_light, theme_dark });
         throw err;
       }
     });
+  };
+
+  const pickMode = (mode: ThemeMode) => {
+    if (mode === prefs.mode) return;
+    // Тема ветки, если её уже выбирали, — сразу и в theme (её читают клиенты без веток).
+    const shown = prefs[activeBranch(mode, system)];
+    save(shown ? { theme_mode: mode, theme: shown } : { theme_mode: mode });
+  };
+
+  /** Тема другой ветки при постоянном режиме — переключаемся и на ветку: человек хочет её видеть. */
+  const pickTheme = (t: ThemeInfo) => {
+    const mode = prefs.mode === "system" ? "system" : t.branch;
+    if (t.id === prefs[t.branch] && mode === prefs.mode) return;
+    const patch: Parameters<typeof save>[0] = { [t.branch === "light" ? "theme_light" : "theme_dark"]: t.id };
+    if (mode !== prefs.mode) patch.theme_mode = mode;
+    if (activeBranch(mode, system) === t.branch) patch.theme = t.id;
+    save(patch);
   };
 
   return (
     <>
       <section className={s.card}>
         <div className={s.toggleLabel}>Тема</div>
-        <div className={s.themeGrid} role="radiogroup" aria-label="Тема">
-          {THEMES.map((t) => (
+        <div className={s.modeRow} role="radiogroup" aria-label="Оформление">
+          {MODES.map((m) => (
             <button
-              key={t.id}
+              key={m.id}
               type="button"
               role="radio"
-              aria-checked={t.id === theme}
-              className={t.id === theme ? `${s.themeOption} ${s.themeOptionActive}` : s.themeOption}
-              onClick={() => pickTheme(t.id)}
+              aria-checked={m.id === prefs.mode}
+              className={m.id === prefs.mode ? `${s.modeOption} ${s.modeOptionActive}` : s.modeOption}
+              onClick={() => pickMode(m.id)}
             >
-              <span className={s.themePreview} style={{ background: t.preview.background }} aria-hidden>
-                <span className={s.themeBubbleIn} style={{ background: t.preview.incoming, color: t.preview.text }}>
-                  Привет!
-                </span>
-                <span className={s.themeBubbleOut} style={{ background: t.preview.outgoing, color: t.preview.ownText }}>
-                  Привет 👋
-                </span>
-              </span>
-              <span className={s.themeName}>{t.name}</span>
-              <span className={s.themeHint}>{t.hint}</span>
+              {m.name}
             </button>
           ))}
         </div>
+        <p className={s.hint}>
+          {prefs.mode === "system"
+            ? `Сейчас в системе ${system === "light" ? "светлое" : "тёмное"} оформление. В каждой ветке включается тема, которую вы выбрали в ней последней.`
+            : "В каждой ветке включается тема, которую вы выбрали в ней последней."}
+        </p>
+        {BRANCHES.map((b) => (
+          <div key={b.id} className={s.themeBranch}>
+            <div className={s.themeBranchHead}>
+              <span className={s.themeBranchName}>{b.label}</span>
+              {b.id === active && <span className={s.themeBranchNow}>сейчас</span>}
+            </div>
+            <div className={s.themeGrid} role="radiogroup" aria-label={b.label}>
+              {themesOf(b.id).map((t) => {
+                const checked = t.id === prefs[b.id];
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={checked}
+                    className={checked ? `${s.themeOption} ${s.themeOptionActive}` : s.themeOption}
+                    onClick={() => pickTheme(t)}
+                  >
+                    <span className={s.themePreview} style={{ background: t.preview.background }} aria-hidden>
+                      <span className={s.themeBubbleIn} style={{ background: t.preview.incoming, color: t.preview.text }}>
+                        Привет!
+                      </span>
+                      <span className={s.themeBubbleOut} style={{ background: t.preview.outgoing, color: t.preview.ownText }}>
+                        Привет 👋
+                      </span>
+                    </span>
+                    <span className={s.themeName}>{t.name}</span>
+                    <span className={s.themeHint}>{t.hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
         <p className={s.hint}>Одна на все ваши устройства.</p>
       </section>
 
@@ -203,4 +265,16 @@ export default function AppearanceSection() {
       {feedback}
     </>
   );
+}
+
+const MODES: { id: ThemeMode; name: string }[] = [
+  ...BRANCHES.map((b) => ({ id: b.id, name: b.name })),
+  { id: "system", name: "Как в системе" },
+];
+
+/** Оформление системы сейчас — с подпиской на смену (день/ночь). */
+function useSystemBranch(): ThemeBranch {
+  const [branch, setBranch] = useState<ThemeBranch>(() => systemBranch());
+  useEffect(() => watchSystemBranch(setBranch), []);
+  return branch;
 }

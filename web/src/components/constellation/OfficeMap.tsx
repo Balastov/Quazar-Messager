@@ -338,38 +338,6 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
             </button>
           )}
         </div>
-        <div className={s.zoom}>
-          <button
-            type="button"
-            className={`${s.secondary} ${s.small}`}
-            onClick={() => setZoomIndex((i) => Math.max(0, i - 1))}
-            disabled={zoomIndex === 0}
-            aria-label="Мельче"
-            title="Мельче"
-          >
-            −
-          </button>
-          <button
-            type="button"
-            className={`${s.secondary} ${s.small}`}
-            onClick={() => setZoomIndex(FIT_ZOOM)}
-            disabled={zoomIndex === FIT_ZOOM}
-            aria-label="Вписать в окно"
-            title="Вписать в окно — видно все Комнаты"
-          >
-            ⤢
-          </button>
-          <button
-            type="button"
-            className={`${s.secondary} ${s.small}`}
-            onClick={() => setZoomIndex((i) => Math.min(ZOOMS.length - 1, i + 1))}
-            disabled={zoomIndex === ZOOMS.length - 1}
-            aria-label="Крупнее"
-            title="Крупнее"
-          >
-            +
-          </button>
-        </div>
       </div>
 
       <div className={s.mapViewport} data-tour="office-map" ref={viewportRef}>
@@ -561,6 +529,38 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
               </button>
             </>
           )}
+          <div className={s.zoom} role="group" aria-label="Масштаб карты">
+            <button
+              type="button"
+              className={`${s.secondary} ${s.small}`}
+              onClick={() => setZoomIndex((i) => Math.max(0, i - 1))}
+              disabled={zoomIndex === 0}
+              aria-label="Мельче"
+              title="Мельче"
+            >
+              −
+            </button>
+            <button
+              type="button"
+              className={`${s.secondary} ${s.small}`}
+              onClick={() => setZoomIndex(FIT_ZOOM)}
+              disabled={zoomIndex === FIT_ZOOM}
+              aria-label="Вписать в окно"
+              title="Вписать в окно — видно все Комнаты"
+            >
+              ⤢
+            </button>
+            <button
+              type="button"
+              className={`${s.secondary} ${s.small}`}
+              onClick={() => setZoomIndex((i) => Math.min(ZOOMS.length - 1, i + 1))}
+              disabled={zoomIndex === ZOOMS.length - 1}
+              aria-label="Крупнее"
+              title="Крупнее"
+            >
+              +
+            </button>
+          </div>
         </div>
       </div>
       {/* В body: панели карты со «стеклом» создают свой слой и прятали бы окно под собой. */}

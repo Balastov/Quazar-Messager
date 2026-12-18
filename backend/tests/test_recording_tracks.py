@@ -180,7 +180,27 @@ class RecordingTracksTest(StarsTestBase):
                 # По расшифровке с именами ИИ готовит черновик итогов.
                 self.assertEqual((draft.status, draft.source, draft.requested_by), ("queued", "speakers", self.users["owner"].id))
                 self.assertEqual(view.headers["Cache-Control"], "no-store")
+                self.assertTrue(view.json()["can_redo"])  # owner — модератор и выше
                 self.assertEqual((await client.get(url, headers=headers("bob"))).status_code, 403)
+                # Расшифровать заново: речь режется заново, прежние результаты и диалог заменяются.
+                self.assertEqual((await client.post(url + "/redo", headers=headers("owner"))).status_code, 422)
+                async with self.Session() as db:
+                    (await db.get(RecapDraft, rid)).status = "ready"
+                    await db.commit()
+                redone = await client.post(url + "/redo", headers=confirmed)
+                self.assertEqual((redone.status_code, redone.json()["status"], redone.json()["text"]), (202, "queued", ""))
+                self.assertFalse((recording_tracks.folder(rid) / "speech").exists())
+                self.assertFalse((recording_tracks.folder(rid) / "dialogue").exists())
+                self.assertTrue((recording_tracks.folder(rid) / "raw" / "manifest.json").exists())
+                self.assertEqual((await client.post(url + "/redo", headers=confirmed)).status_code, 409)
+                async with self.Session() as db:
+                    self.assertIsNone(await db.get(RecordingTrackChunk, (rid, "speech-1.wav")))
+                    self.assertIsNone(await db.get(RecapDraft, rid))
+                with mock.patch.object(transcription, "transcribe_segments",
+                                       return_value=[transcription.SpeechSegment(0, 1, "Здравствуйте")]):
+                    self.assertTrue(await recording_tracks.run_next(self.Session))
+                view = await client.get(url, headers=headers("owner"))
+                self.assertEqual((view.json()["status"], view.json()["text"]), ("ready", "Алиса [00:00:02]: Здравствуйте\n"))
                 async with self.Session() as db:
                     await recordings.sweep(db, datetime.now(timezone.utc) + timedelta(days=91))
                     self.assertIsNone(await db.get(RecordingTrackChunk, (rid, "speech-1.wav")))

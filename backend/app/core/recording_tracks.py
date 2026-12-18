@@ -285,6 +285,12 @@ async def close_captures() -> None:
     _limited.clear()
 
 
+def remove_results(recording_id: str) -> None:
+    """Для повторной расшифровки: подготовленная речь и диалог удаляются, исходные дорожки остаются."""
+    for name in ("speech", "dialogue"):
+        shutil.rmtree(folder(recording_id) / name, ignore_errors=True)
+
+
 async def remove_files(recording_id: str) -> None:
     await asyncio.to_thread(shutil.rmtree, folder(recording_id), ignore_errors=True)
 

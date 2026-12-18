@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import select, tuple_, update
+from sqlalchemy import delete, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.star_tasks import CreateTask, TaskStatus, TaskTitle, new_task, task_assignment
@@ -12,12 +12,12 @@ from app.api.stars import (
     _broadcast, _chat, _forbid, _mentions, assert_can_post, assert_clean_text,
     message_activity, prepare_message, publish_star_message, publish_star_message_edit, stage_star_message_edit,
 )
-from app.core import bitrix_tasks, inbox, recap_drafts, shares, stars as rules
+from app.core import bitrix_tasks, inbox, meeting_privacy, recap_drafts, shares, stars as rules
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.meeting_recap import MeetingRecap, RecapDraft, RoomMeetingRecap
 from app.models.recording import RoomRecording
-from app.models.star import Star, StarBooking, StarChannel, StarMember, StarMessage
+from app.models.star import Star, StarBooking, StarChannel, StarMember, StarMessage, StarMessageRevision
 from app.models.star_task import StarTask
 from app.models.user import User
 from app.schemas.star import SendStarMessage
@@ -54,6 +54,11 @@ class RecapOut(BaseModel):
 
 class RecapView(BaseModel):
     can_edit: bool
+    # Закрытая встреча и может ли этот человек её закрыть или открыть.
+    hidden: bool = False
+    can_hide: bool = False
+    # Комната встречи: итоги можно опубликовать в её Спутник (чат комнаты).
+    room_id: str | None = None
     recap: RecapOut | None = None
     task_statuses: dict[str, TaskStatus] = Field(default_factory=dict)
     default_title: str = "Итоги встречи"
@@ -69,6 +74,9 @@ class RoomRecapItem(BaseModel):
     starts_at: datetime | None = None
     ends_at: datetime | None = None
     created_at: datetime
+    hidden: bool = False
+    # Закрытые итоги, которые этому человеку не видны: без темы, открыть нельзя.
+    locked: bool = False
 
 
 class RecapBooking(BaseModel):
@@ -94,6 +102,8 @@ class SaveRecap(RecapVersion):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
     decisions: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1400)] = ""
     actions: list[RecapAction] = Field(default_factory=list, max_length=10)
+    # Только для итогов комнаты без записи: закрыть их от всех, кроме участников. None — не менять.
+    hidden: bool | None = None
 
 
 class PublishRecap(RecapVersion):
@@ -112,6 +122,8 @@ async def _context(
         raise HTTPException(404, "Запись не найдена")
     star, member, _ = await _chat(db, star_id, rec.channel_id, user.id)
     if star.kind != "work" or member.role == "visitor":
+        raise HTTPException(404, "Итоги встречи недоступны")
+    if not await meeting_privacy.can_view_recording(db, rec, user.id):
         raise HTTPException(404, "Итоги встречи недоступны")
     if rec.status not in ("finished", "expired") or not rec.message_id:
         raise HTTPException(409, "Итоги доступны после сохранения записи встречи")
@@ -154,6 +166,8 @@ async def _recap_context(
     if edit:
         booking_query = booking_query.with_for_update(read=True, key_share=True)
     booking = await db.scalar(booking_query)
+    if recap and not await meeting_privacy.can_view_room_recap(db, star_id, recap, booking, user.id):
+        raise HTTPException(404, "Итоги встречи не найдены")
     if not recap and booking and booking.starts_at > datetime.now(timezone.utc):
         raise HTTPException(409, "Итоги можно подвести после начала встречи")
     can_edit = (
@@ -187,11 +201,19 @@ async def list_room_recaps(
             StarBooking.starts_at <= now, StarBooking.ends_at >= now - timedelta(days=7),
             StarBooking.id.not_in(booked_recaps),
         ).order_by(StarBooking.starts_at.desc()).limit(12))).all()
+    visible = await meeting_privacy.visible_room_recaps(db, star_id, list(items[:limit]), current_user.id)
     return RoomRecapPage(
-        items=[RoomRecapItem.model_validate(item) for item in items[:limit]],
+        items=[_room_recap_item(item, (item.room_id, item.id) in visible) for item in items[:limit]],
         bookings=[RecapBooking.model_validate(booking) for booking in bookings],
         has_more=len(items) > limit,
     )
+
+
+def _room_recap_item(recap: RoomMeetingRecap, visible: bool) -> RoomRecapItem:
+    item = RoomRecapItem.model_validate(recap)
+    if not visible:
+        item.title, item.locked = meeting_privacy.HIDDEN_RECAP_TEXT, True
+    return item
 
 
 def _require_recap(recap: Recap | None) -> Recap:
@@ -215,8 +237,14 @@ async def get_recap(star_id: str, rec_id: str, current_user: CurrentUser, db: Db
             StarTask.star_id == star_id, StarTask.id.in_(ids)
         ))).all())
     meeting = recap if isinstance(recap, RoomMeetingRecap) else booking
+    if room_id is None:
+        rec = await db.get(RoomRecording, rec_id)
+        hidden, room = rec.hidden, rec.channel_id
+        can_hide = await meeting_privacy.can_hide_recording(db, rec, current_user.id)
+    else:
+        hidden, room, can_hide = bool(recap and recap.hidden), room_id, can_edit
     return RecapView(
-        can_edit=can_edit, recap=RecapOut.model_validate(recap) if recap else None, task_statuses=tasks,
+        can_edit=can_edit, hidden=hidden, can_hide=can_hide, room_id=room, recap=RecapOut.model_validate(recap) if recap else None, task_statuses=tasks,
         default_title=booking.title if booking else "Итоги встречи",
         starts_at=meeting.starts_at if meeting else None, ends_at=meeting.ends_at if meeting else None,
     )
@@ -230,7 +258,9 @@ async def save_recap(star_id: str, rec_id: str, body: SaveRecap, current_user: C
     actions = [item.model_dump(mode="json") | {"task_id": links.get(str(item.id))} for item in body.actions]
     if len({item.id for item in body.actions}) != len(body.actions):
         raise HTTPException(422, "В списке есть повторяющиеся поручения")
-    if recap and (recap.title, recap.decisions, recap.actions) == (body.title, body.decisions, actions):
+    hidden = body.hidden if room_id else None
+    if recap and (recap.title, recap.decisions, recap.actions) == (body.title, body.decisions, actions) \
+            and (hidden is None or hidden == recap.hidden):
         return recap
     _check_version(recap, body.version)
     for text in (body.title, body.decisions, *(item.title for item in body.actions)):
@@ -245,7 +275,13 @@ async def save_recap(star_id: str, rec_id: str, body: SaveRecap, current_user: C
         db.add(recap)
     recap.title, recap.decisions, recap.actions = body.title, body.decisions, actions
     recap.version += 1
+    privacy_changed = hidden is not None and hidden != bool(recap.hidden)
+    if hidden is not None:
+        recap.hidden = hidden
+    message = await sync_publication(db, star_id, recap, bool(recap.hidden)) if privacy_changed else None
     await db.commit()
+    if message is not None:
+        await publish_star_message_edit(db, star_id, message)
     return recap
 
 
@@ -376,8 +412,11 @@ async def publish_recap(star_id: str, rec_id: str, body: PublishRecap, current_u
         raise HTTPException(422, "Добавьте решения или поручения")
     # Публикуется только заполненный текст итогов. Запись и расшифровка остаются в комнате.
     _, _, destination = await _chat(db, star_id, body.channel_id, current_user.id)
-    if destination.kind != "satellite":
+    meeting_room = room_id or (await db.get(RoomRecording, rec_id)).channel_id
+    # Кроме Спутников — Спутник (чат) комнаты, где прошла встреча.
+    if destination.kind != "satellite" and destination.id != meeting_room:
         raise HTTPException(422, "Выберите Спутник для публикации")
+    hidden = await _recap_hidden(db, recap)
     previous = None
     if recap.published_message_id:
         previous = await db.scalar(
@@ -387,7 +426,7 @@ async def publish_recap(star_id: str, rec_id: str, body: PublishRecap, current_u
         raise HTTPException(409, "Итоги уже опубликованы в другом Спутнике")
     if previous and recap.published_version == recap.version:
         return recap
-    text = await _message_text(db, star_id, recap)
+    text = meeting_privacy.HIDDEN_RECAP_TEXT if hidden else await _message_text(db, star_id, recap)
     if len(text) > rules.MAX_MESSAGE_LENGTH:
         raise HTTPException(422, "Итоги слишком длинные для сообщения. Сократите текст")
     star, member, channel, _ = await prepare_message(
@@ -411,7 +450,8 @@ async def publish_recap(star_id: str, rec_id: str, body: PublishRecap, current_u
     recap.published_version = recap.version
     task_ids = [item["task_id"] for item in recap.actions if item.get("task_id")]
     tasks_linked = False
-    if task_ids and channel.star_id == star_id and not await shares.guest_star_ids(db, channel.id):
+    if task_ids and channel.kind == "satellite" and not hidden and channel.star_id == star_id \
+            and not await shares.guest_star_ids(db, channel.id):
         # Привязываем уже созданные поручения к опубликованному итогу, доступному всем задачам Звезды.
         linked = await db.execute(update(StarTask).where(
             StarTask.star_id == star_id, StarTask.id.in_(task_ids), StarTask.source_message_id.is_(None)
@@ -426,3 +466,29 @@ async def publish_recap(star_id: str, rec_id: str, body: PublishRecap, current_u
     if tasks_linked:
         await _broadcast(db, star_id, {"type": "star_tasks_changed"})
     return recap
+
+
+async def _recap_hidden(db: AsyncSession, recap: Recap) -> bool:
+    if isinstance(recap, RoomMeetingRecap):
+        return bool(recap.hidden)
+    return bool(await db.scalar(select(RoomRecording.hidden).where(RoomRecording.id == recap.recording_id)))
+
+
+async def sync_publication(db: AsyncSession, star_id: str, recap: Recap | None, hidden: bool) -> StarMessage | None:
+    """Встречу закрыли или открыли: в опубликованных итогах — «Итоги закрытой встречи» или сам текст.
+    Прежние версии текста стираем, чтобы итоги не читались через «Изменено». Коммит и событие — за вызывающим."""
+    if recap is None or not recap.published_message_id:
+        return None
+    message = await db.scalar(select(StarMessage).where(StarMessage.id == recap.published_message_id).with_for_update())
+    if message is None:
+        return None
+    text = meeting_privacy.HIDDEN_RECAP_TEXT if hidden else await _message_text(db, star_id, recap)
+    if hidden:
+        await db.execute(delete(StarMessageRevision).where(StarMessageRevision.message_id == message.id))
+    if text != message.text:
+        message.text, message.link_preview = text, None
+        message.mentions, message.mention_all = [], False
+        message.edited_at = datetime.now(timezone.utc)
+        recap.published_version = recap.version
+        return message
+    return None

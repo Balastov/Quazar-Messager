@@ -21,7 +21,7 @@ from app.api import star_tasks as tasks_api
 from app.api import star_work as work_api
 from app.api import stars as stars_api
 from app.api.doors import InviteBody, invite_to_planet
-from app.core import agents, auth_log, star_audit
+from app.core import agents, auth_log, meeting_privacy, star_audit
 from app.core import floors as floors_svc
 from app.core.config import settings
 from app.core.database import get_db
@@ -352,7 +352,8 @@ async def meetings(star_id: str, agent: AgentDep, db: Db):
     star_row, me = await stars_api._load_membership(db, star_id, agent.user.id)
     view = await floors_svc.view_of(db, star_row, me)
     rooms = {c.id: c for c in (await db.execute(select(StarChannel).where(StarChannel.star_id == star_id))).scalars()}
-    rows = (await db.execute(select(RoomRecording).where(RoomRecording.star_id == star_id)
+    closed = await meeting_privacy.recording_filter(db, star_id, agent.user.id)
+    rows = (await db.execute(select(RoomRecording).where(RoomRecording.star_id == star_id, closed)
                              .order_by(RoomRecording.started_at.desc()).limit(50))).scalars()
     return [{"id": r.id, "room": rooms[r.channel_id].name, "label": r.label, "started_at": r.started_at,
              "ended_at": r.ended_at, "status": r.status}

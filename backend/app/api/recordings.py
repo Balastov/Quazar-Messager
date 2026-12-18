@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.star_files import _quota, _used
 from app.api.stars import _chat, _forbid, _load_viewer
-from app.core import auto_record, recording_tracks, recordings, room_chat, star_files
+from app.core import auto_record, meeting_privacy, recording_tracks, recordings, room_chat, star_files
 from app.core import stars as rules
 from app.core.database import get_db
 from app.core.deps import get_current_user
@@ -137,6 +137,8 @@ async def update_metadata(star_id: str, rec_id: str, body: RecordingMetadata, cu
     if not rec or rec.star_id != star_id or not rec.message_id or rec.status not in ("finished", "expired"):
         raise HTTPException(status_code=404, detail="Запись не найдена")
     _, me, _ = await _chat(db, star_id, rec.channel_id, current_user.id)
+    if not await meeting_privacy.can_view_recording(db, rec, current_user.id):
+        raise HTTPException(status_code=404, detail="Запись не найдена")
     if rec.started_by != current_user.id and not rules.is_staff(me.role):
         raise _forbid("Изменить чужую запись может модератор Звезды")
     message = await db.get(StarMessage, rec.message_id)
@@ -183,10 +185,72 @@ async def update_metadata(star_id: str, rec_id: str, body: RecordingMetadata, cu
     rec.title = body.title
     rec.metadata_version += 1
     await db.commit()
-    out = (await _recordings_out(db, [rec.id]))[rec.id]
-    await _broadcast(db, star_id, {"type": "star_recording", "channel_id": rec.channel_id,
-                                   "message_id": rec.message_id, "recording": out.model_dump(mode="json")})
+    await _broadcast_recording(db, rec)
+    out = (await _recordings_out(db, [rec.id], current_user.id))[rec.id]
+    if out.locked:
+        # Себя убрали из участников закрытой встречи — запись больше не видна.
+        raise HTTPException(status_code=404, detail="Запись не найдена")
     return out
+
+
+async def _broadcast_recording(db: AsyncSession, rec: RoomRecording) -> None:
+    """Карточка записи у всех: закрытую — заглушкой, участники дозапрашивают её сами (GET …/recordings/{id})."""
+    from app.api.stars import _broadcast, _recordings_out
+
+    out = (await _recordings_out(db, [rec.id]))[rec.id]
+    await _broadcast(db, rec.star_id, {"type": "star_recording", "channel_id": rec.channel_id,
+                                       "message_id": rec.message_id, "recording": out.model_dump(mode="json")})
+
+
+async def _visible_recording(db: AsyncSession, star_id: str, rec_id: str, user_id: str, *, lock: bool = False) -> RoomRecording:
+    query = select(RoomRecording).where(RoomRecording.id == rec_id)
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    rec = await db.scalar(query)
+    if not rec or rec.star_id != star_id or not rec.message_id:
+        raise HTTPException(status_code=404, detail="Запись не найдена")
+    await _chat(db, star_id, rec.channel_id, user_id)
+    if not await meeting_privacy.can_view_recording(db, rec, user_id):
+        raise HTTPException(status_code=404, detail="Запись не найдена")
+    return rec
+
+
+@router.get("/{star_id}/recordings/{rec_id}", response_model=RecordingOut)
+async def get_recording(star_id: str, rec_id: str, current_user: CurrentUser, db: Db):
+    """Карточка записи для этого человека: закрытая встреча — целиком, если он её участник."""
+    from app.api.stars import _recordings_out
+
+    rec = await _visible_recording(db, star_id, rec_id, current_user.id)
+    return (await _recordings_out(db, [rec.id], current_user.id))[rec.id]
+
+
+class RecordingPrivacy(BaseModel):
+    hidden: bool
+
+
+@router.put("/{star_id}/recordings/{rec_id}/hidden", response_model=RecordingOut)
+async def set_recording_hidden(star_id: str, rec_id: str, body: RecordingPrivacy, current_user: CurrentUser, db: Db):
+    """Закрыть встречу (запись, расшифровки и итоги видят только участники, владелец Звезды и администратор
+    Квазара) или открыть её снова. Может включивший запись, модератор-участник, владелец, администратор Квазара."""
+    from app.api.meeting_recaps import sync_publication
+    from app.api.stars import _recordings_out, publish_star_message_edit
+    from app.models.meeting_recap import MeetingRecap
+
+    rec = await _visible_recording(db, star_id, rec_id, current_user.id, lock=True)
+    if not await meeting_privacy.can_hide_recording(db, rec, current_user.id):
+        raise _forbid("Закрыть встречу может включивший запись, владелец Звезды или модератор — участник встречи")
+    edited = None
+    if rec.hidden != body.hidden:
+        rec.hidden = body.hidden
+        message = await db.get(StarMessage, rec.message_id)
+        if message is not None and message.kind == "recording":
+            message.text = meeting_privacy.HIDDEN_RECORDING_TEXT if body.hidden else await recordings.message_text(db, rec)
+        edited = await sync_publication(db, star_id, await db.get(MeetingRecap, rec.id), body.hidden)
+        await db.commit()
+        await _broadcast_recording(db, rec)
+        if edited is not None:
+            await publish_star_message_edit(db, star_id, edited)
+    return (await _recordings_out(db, [rec.id], current_user.id))[rec.id]
 
 
 @router.put("/{star_id}/recordings/{rec_id}/{kind}", status_code=status.HTTP_204_NO_CONTENT)
@@ -307,6 +371,8 @@ async def delete_recording_files(star_id: str, rec_id: str, current_user: Curren
     if not rec or rec.star_id != star_id or not rec.message_id:
         raise HTTPException(status_code=404, detail="Запись не найдена")
     await _chat(db, star_id, rec.channel_id, current_user.id)
+    if not await meeting_privacy.can_view_recording(db, rec, current_user.id):
+        raise HTTPException(status_code=404, detail="Запись не найдена")
     if rec.started_by != current_user.id and not rules.is_staff(me.role):
         raise _forbid("Удалить чужую запись может модератор Звезды")
     if rec.status != "finished":

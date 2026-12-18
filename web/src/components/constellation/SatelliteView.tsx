@@ -19,6 +19,7 @@ import Sticker from "../Sticker";
 import StarText, { onlyEmoji } from "./StarText";
 import PollCard from "./PollCard";
 import RecordingCard from "./RecordingCard";
+import RecapMessage from "./RecapMessage";
 import LfgCard from "./LfgCard";
 import PollDialog from "./PollDialog";
 import LfgDialog from "./LfgDialog";
@@ -1047,6 +1048,13 @@ export function SatelliteMessage({
       <Sticker url={stickerFileUrl(packSticker)} emoji={packSticker.emoji} size={140} mode="loop" />
     ) : sticker ? (
       <span className={s.messageTime}>Стикер недоступен</span>
+    ) : msg.kind === "meeting_recap" && msg.recap ? (
+      <>
+        <div className={s.messageText}>
+          <StarText text={msg.text} emoji={emoji} linkClassName={s.messageLink} mention={mention} />
+        </div>
+        <RecapMessage message={msg} detail={detail} />
+      </>
     ) : (
       <div className={`${s.messageText} ${onlyEmoji(msg.text, emoji) ? g.bigEmoji : ""}`}>
         <StarText text={msg.text} emoji={emoji} linkClassName={s.messageLink} mention={mention} />

@@ -302,6 +302,9 @@ async def readable(db: AsyncSession, star_id: str, recording_id: str, user_id: s
     if not rec or rec.star_id != star_id or rec.status != "finished" or not rec.message_id:
         raise HTTPException(404, "Запись не найдена")
     await _chat(db, star_id, rec.channel_id, user_id)
+    from app.core import meeting_privacy
+    if not await meeting_privacy.can_view_recording(db, rec, user_id):
+        raise HTTPException(404, "Запись не найдена")
     return rec
 
 

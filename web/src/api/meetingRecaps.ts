@@ -34,6 +34,11 @@ export interface AiRecapDraft {
 
 interface MeetingRecapView {
   can_edit: boolean;
+  /** Закрытая встреча и могу ли я её закрыть или открыть. */
+  hidden: boolean;
+  can_hide: boolean;
+  /** Комната встречи: итоги можно опубликовать в её Спутник. */
+  room_id: string | null;
   recap: MeetingRecap | null;
   task_statuses: Record<string, TaskStatus>;
   default_title: string;
@@ -50,6 +55,9 @@ interface MeetingSlot {
 
 export interface RoomRecapItem extends MeetingSlot {
   created_at: string;
+  hidden?: boolean;
+  /** Закрытые итоги, которые мне не видны: открыть нельзя. */
+  locked?: boolean;
 }
 
 interface RoomRecapPage {
@@ -69,9 +77,10 @@ export const meetingRecapsApi = {
     }).then((response) => response.data),
   get: (starId: string, recapId: string, roomId?: string) =>
     http.get<MeetingRecapView>(base(starId, recapId, roomId)).then((response) => response.data),
-  save: (starId: string, recapId: string, draft: MeetingRecapDraft, version: number, roomId?: string) =>
+  /** hidden — только у итогов комнаты без записи (закрытость записи меняет starsApi.setRecordingHidden). */
+  save: (starId: string, recapId: string, draft: MeetingRecapDraft, version: number, roomId?: string, hidden?: boolean) =>
     http.put<MeetingRecap>(base(starId, recapId, roomId), {
-      version, title: draft.title, decisions: draft.decisions,
+      version, title: draft.title, decisions: draft.decisions, hidden: roomId ? hidden : undefined,
       actions: draft.actions.map(({ id, title, assignee_id, due_on }) => ({ id, title, assignee_id, due_on })),
     }).then((response) => response.data),
   createTask: (starId: string, recapId: string, actionId: string, version: number, roomId?: string) =>

@@ -89,6 +89,11 @@
   overflow-wrap: anywhere;
 }
 
+.listItem:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
 .listItem:hover {
   border-color: var(--qz-border-strong);
 }
@@ -185,4 +190,23 @@
 .preset[aria-pressed="true"] {
   border-color: rgba(var(--qz-accent-rgb), 0.6);
   color: var(--qz-accent-text);
+}
+
+.privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--qz-border);
+  border-radius: var(--qz-radius-sm);
+  cursor: pointer;
+}
+
+.privacy input {
+  margin-top: 3px;
+}
+
+.privacy > span {
+  display: grid;
+  gap: 2px;
 }

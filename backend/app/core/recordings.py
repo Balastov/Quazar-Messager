@@ -321,6 +321,15 @@ async def _drop_files(db: AsyncSession, rec: RoomRecording) -> None:
     rec.status = "expired"
 
 
+async def can_manage(db: AsyncSession, rec: RoomRecording, user_id: str) -> bool:
+    """Удалять файлы и заново расшифровывать запись может включивший её или модератор."""
+    if rec.started_by == user_id:
+        return True
+    member = await db.scalar(select(StarMember).where(StarMember.star_id == rec.star_id,
+                                                      StarMember.user_id == user_id))
+    return bool(member and rules.is_staff(member.role))
+
+
 async def delete_files(db: AsyncSession, rec: RoomRecording, user_id: str) -> None:
     """«Удалить» на записи встречи: файлы и расшифровки — сразу, у всех карточка меняется на «Файлы удалены»."""
     from app.api.stars import _broadcast, _recordings_out

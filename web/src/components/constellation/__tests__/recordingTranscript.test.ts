@@ -5,8 +5,8 @@ import RecordingTranscript from "../RecordingTranscript";
 import { starsApi, type RecordingTranscript as Transcript } from "../../../api/stars";
 
 vi.mock("../../../store/auth", () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: { id: "user" } }) }));
-vi.mock("../../../api/stars", () => ({ starsApi: { recordingTranscript: vi.fn(), transcribeRecording: vi.fn() } }));
-const idle: Transcript = { enabled: true, status: "idle", text: "", processed_seconds: 0, total_seconds: 0, error: null };
+vi.mock("../../../api/stars", () => ({ starsApi: { recordingTranscript: vi.fn(), transcribeRecording: vi.fn(), retranscribeRecording: vi.fn() } }));
+const idle: Transcript = { enabled: true, status: "idle", text: "", processed_seconds: 0, total_seconds: 0, error: null, can_redo: false };
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {
   vi.clearAllMocks(); vi.useFakeTimers(); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -57,4 +57,20 @@ it("does not expose stale text after access is revoked while polling", async () 
   await act(async () => vi.advanceTimersByTimeAsync(3000));
   expect(host.textContent).not.toContain("Закрытая встреча");
   expect(host.textContent).toContain("Не удалось загрузить");
+});
+it("lets the recording owner replace a finished transcript after a separate confirmation", async () => {
+  vi.mocked(starsApi.recordingTranscript).mockResolvedValue({ ...idle, status: "ready", text: "Старый текст" });
+  await render();
+  expect([...host.querySelectorAll("button")].some((button) => button.textContent === "Расшифровать заново")).toBe(false);
+  vi.mocked(starsApi.recordingTranscript).mockResolvedValue({ ...idle, status: "ready", text: "Старый текст", can_redo: true });
+  await act(async () => vi.advanceTimersByTimeAsync(30_000));
+  await click("Расшифровать заново"); expect(host.textContent).toContain("заменится новым");
+  await click("Отмена"); expect(starsApi.retranscribeRecording).not.toHaveBeenCalled();
+  vi.mocked(starsApi.retranscribeRecording).mockResolvedValue({ ...idle, status: "queued", can_redo: true });
+  vi.mocked(starsApi.recordingTranscript).mockResolvedValue({ ...idle, status: "queued", can_redo: true });
+  await click("Расшифровать заново"); await click("Заменить расшифровку");
+  expect(starsApi.retranscribeRecording).toHaveBeenCalledWith("star", "rec");
+  expect(starsApi.transcribeRecording).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("Расшифровка в очереди");
+  expect(host.textContent).not.toContain("Старый текст");
 });

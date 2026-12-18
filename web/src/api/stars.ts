@@ -566,6 +566,8 @@ export interface RecordingTranscript {
   processed_seconds: number;
   total_seconds: number;
   error: string | null;
+  /** Включивший запись или модератор: может расшифровать заново с заменой текста. */
+  can_redo: boolean;
 }
 
 export interface SpeakerTranscript {
@@ -574,6 +576,8 @@ export interface SpeakerTranscript {
   capture_warning: string | null;
   error: string | null;
   can_start: boolean;
+  /** Включивший запись или модератор: может расшифровать заново с заменой диалога. */
+  can_redo: boolean;
 }
 
 export interface VoicePresence {
@@ -1173,10 +1177,18 @@ export const starsApi = {
   transcribeRecording: (starId: string, recordingId: string) =>
     http.post<RecordingTranscript>(`${base(starId)}/recordings/${recordingId}/transcription`, null,
       { headers: { "X-Transcription-Consent": "cloudflare" } }).then((r) => r.data),
+  /** Расшифровать заново: прежний текст заменяется новым. */
+  retranscribeRecording: (starId: string, recordingId: string) =>
+    http.post<RecordingTranscript>(`${base(starId)}/recordings/${recordingId}/transcription/redo`, null,
+      { headers: { "X-Transcription-Consent": "cloudflare" } }).then((r) => r.data),
   speakerTranscript: (starId: string, recordingId: string) =>
     http.get<SpeakerTranscript>(`${base(starId)}/recordings/${recordingId}/speaker-transcript`).then((r) => r.data),
   transcribeSpeakers: (starId: string, recordingId: string) =>
     http.post<SpeakerTranscript>(`${base(starId)}/recordings/${recordingId}/speaker-transcript`, null,
+      { headers: { "X-Transcription-Consent": "cloudflare" } }).then((r) => r.data),
+  /** Расшифровать по участникам заново: речь режется заново, прежний диалог заменяется. */
+  retranscribeSpeakers: (starId: string, recordingId: string) =>
+    http.post<SpeakerTranscript>(`${base(starId)}/recordings/${recordingId}/speaker-transcript/redo`, null,
       { headers: { "X-Transcription-Consent": "cloudflare" } }).then((r) => r.data),
   /** Остановить запись, которая идёт в комнате (модератор — чужую). */
   stopRoomRecording: (starId: string, channelId: string) =>

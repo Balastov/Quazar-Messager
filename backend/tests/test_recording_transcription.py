@@ -128,6 +128,40 @@ class RecordingTranscriptionTest(StarsTestBase):
         self.assertFalse(await service.run_next(self.Session))
         self.assertEqual(self.provider.await_count, 3)
 
+    async def test_author_or_moderator_replaces_a_finished_transcript(self):
+        redo = self.url + "/redo"
+        consent = {"X-Transcription-Consent": "cloudflare"}
+        self.assertEqual((await self.client.post(redo, headers=consent)).status_code, 403)  # alice — не автор
+        self.assertFalse((await self.client.get(self.url)).json()["can_redo"])
+        self.who = "mod"  # включивший запись
+        self.assertTrue((await self.client.get(self.url)).json()["can_redo"])
+        self.assertEqual((await self.client.post(redo, headers=consent)).status_code, 409)  # ещё не расшифровывали
+        await self.start()
+        self.assertEqual((await self.client.post(redo, headers=consent)).status_code, 409)  # уже идёт
+        await service.run_next(self.Session)
+        async with self.Session() as db:
+            (await db.get(RecapDraft, self.rec.id)).status = "ready"
+            await db.commit()
+        self.assertEqual((await self.client.post(redo)).status_code, 422)
+        self.who = "admin"  # модератор и выше
+        replaced = await self.client.post(redo, headers=consent)
+        self.assertEqual(replaced.status_code, 202)
+        self.assertEqual((replaced.json()["status"], replaced.json()["text"], replaced.json()["processed_seconds"]),
+                         ("queued", "", 0))
+        async with self.Session() as db:
+            # Черновик итогов по старому тексту убран — по новому поставится заново.
+            self.assertIsNone(await db.get(RecapDraft, self.rec.id))
+        self.provider.side_effect = None
+        self.provider.return_value = transcription.SpeechText("Новый текст", None)
+        self.assertTrue(await service.run_next(self.Session))
+        saved = (await self.client.get(self.url)).json()
+        self.assertEqual(saved["status"], "ready")
+        self.assertNotIn("Текст 0:300", saved["text"])
+        self.assertIn("Новый текст", saved["text"])
+        async with self.Session() as db:
+            draft = await db.get(RecapDraft, self.rec.id)
+        self.assertEqual((draft.status, draft.requested_by), ("queued", self.users["admin"].id))
+
     async def test_budget_pause_and_resume_without_retranscribing_paid_parts(self):
         await self.start()
         with mock.patch.object(settings, "TRANSCRIPTION_USER_MINUTES_PER_DAY", 5):

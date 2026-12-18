@@ -88,6 +88,8 @@
 .inviteBtn:hover,
 .inviteInline:hover {
   filter: brightness(1.08);
+  /* ореол при наведении (styles/glow.css) задаёт свой filter — яркость передаём ему */
+  --qz-hover-filter: brightness(1.08);
   box-shadow: 0 0 16px rgba(52, 211, 153, 0.55);
 }
 

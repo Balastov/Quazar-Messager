@@ -201,6 +201,8 @@
 
 .newChat:hover:not(:disabled) {
   filter: brightness(1.06);
+  /* ореол при наведении (styles/glow.css) задаёт свой filter — яркость передаём ему */
+  --qz-hover-filter: brightness(1.06);
 }
 
 /* Открыт экран нового чата — кнопка «нажата». */

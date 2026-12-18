@@ -164,7 +164,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
   display: inline-block;
 }
 

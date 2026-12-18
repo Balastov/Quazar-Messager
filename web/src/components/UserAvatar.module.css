@@ -52,7 +52,7 @@
   max-width: 18px;
   max-height: 18px;
   border-radius: 50%;
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
   border: 2px solid var(--qz-surface-deep);
   box-shadow: 0 0 8px rgba(52, 211, 153, 0.55);
 }

@@ -173,7 +173,7 @@
 }
 
 .dotOn {
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
 }
 
 /* «Отошёл»: жёлтая точка, как у аватара. */
@@ -359,7 +359,7 @@
 .ticketNew {
   padding: 1px 8px;
   border-radius: 999px;
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
   color: #06281c;
   font-size: calc(11px * var(--qz-text-scale));
   font-weight: 700;

@@ -563,7 +563,7 @@ span.tagActive {
 }
 
 .switchOn {
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
   border-color: var(--qz-online);
   color: #06281c;
   box-shadow: 0 0 12px rgba(52, 211, 153, 0.45);

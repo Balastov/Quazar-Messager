@@ -70,8 +70,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid var(--qz-online);
-  background: var(--qz-online);
+  border: 1px solid var(--qz-online-fill);
+  background: var(--qz-online-fill);
   color: #06281c;
   border-radius: var(--qz-radius-pill);
   padding: 7px 12px;
@@ -298,7 +298,7 @@
   height: 22px;
   padding: 0 7px;
   border-radius: 999px;
-  background: var(--qz-online);
+  background: var(--qz-online-fill);
   color: #06281c;
   font-size: calc(11px * var(--qz-text-scale));
   font-weight: 700;

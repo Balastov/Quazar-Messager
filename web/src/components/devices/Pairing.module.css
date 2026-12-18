@@ -4,7 +4,7 @@
 .error { margin: 0; color: var(--qz-danger); font-size: calc(13px * var(--qz-text-scale)); line-height: 1.45; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .primary, .secondary { min-height: 38px; padding: 9px 13px; border-radius: 10px; font: inherit; font-size: calc(13px * var(--qz-text-scale)); font-weight: 600; cursor: pointer; }
-.primary { background: var(--qz-online); color: var(--qz-bg); border: 1px solid var(--qz-online); }
+.primary { background: var(--qz-online-fill); color: #06281c; border: 1px solid var(--qz-online-fill); }
 .secondary { background: var(--qz-bg-soft); color: var(--qz-text); border: 1px solid var(--qz-border); }
 .primary:disabled, .secondary:disabled { opacity: .5; cursor: not-allowed; }
 .primary:focus-visible, .secondary:focus-visible, .input:focus-visible { outline: 2px solid var(--qz-online); outline-offset: 2px; }

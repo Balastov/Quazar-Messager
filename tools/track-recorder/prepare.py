@@ -17,6 +17,9 @@ WINDOW = 512
 SAMPLE_BYTES = 2
 MAX_RECORDING_SEC = 4 * 60 * 60
 MAX_CHUNK = 25 * SAMPLE_RATE
+# Соседние фразы одного участника склеиваем, если пауза между ними не длиннее этой: Whisper
+# на кусках в 1–2 секунды хуже ставит знаки и чаще выдумывает, а каждый кусок — отдельный запрос.
+MAX_JOIN_GAP = 2 * SAMPLE_RATE
 
 
 @dataclass(frozen=True)
@@ -98,6 +101,20 @@ def speech_intervals(probabilities: Iterable[float], total: int, threshold: floa
             yield max(0, start - pad), min(total, end + pad)
 
 
+def joined(intervals: Iterable[tuple[int, int]]) -> Iterator[tuple[int, int]]:
+    """Склеить близкие фразы в куски до MAX_CHUNK; длинную речь потом режет chunks()."""
+    current: tuple[int, int] | None = None
+    for start, end in intervals:
+        if current and start - current[1] <= MAX_JOIN_GAP and end - current[0] <= MAX_CHUNK:
+            current = (current[0], end)
+            continue
+        if current:
+            yield current
+        current = (start, end)
+    if current:
+        yield current
+
+
 def chunks(intervals: Iterable[tuple[int, int]]) -> Iterator[tuple[int, int]]:
     for start, end in intervals:
         while end - start > MAX_CHUNK:
@@ -176,7 +193,7 @@ def prepare(manifest_path: Path, output: Path, vad: Silero, ffmpeg: str, thresho
             with tempfile.TemporaryFile(dir=output) as pcm:
                 total = decode(fragment, pcm, ffmpeg)
                 intervals = speech_intervals(vad.probabilities(pcm), total, threshold)
-                speech_chunks = list(chunks(intervals))
+                speech_chunks = list(chunks(joined(intervals)))
                 for start, end in speech_chunks:
                     name = f"speech-{len(results) + 1:05d}.wav"
                     write_chunk(output / name, pcm, start, end)

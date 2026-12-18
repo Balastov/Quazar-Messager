@@ -354,6 +354,36 @@ async def _prepare_speech(work: Path, speech: Path) -> None:
                 "--out", str(speech))
 
 
+# Куски речи уходят в распознавание пачками до 5 минут звука, по несколько запросов сразу.
+BATCH_SECONDS = 300
+PARALLEL_REQUESTS = 3
+
+
+def _batches(chunks: list[speaker_dialogue.SpeechChunk]) -> list[list[speaker_dialogue.SpeechChunk]]:
+    limit = BATCH_SECONDS * speaker_dialogue.SAMPLE_RATE
+    batches: list[list[speaker_dialogue.SpeechChunk]] = []
+    frames = 0
+    for chunk in chunks:
+        if not batches or frames + chunk.frames > limit:
+            batches.append([])
+            frames = 0
+        batches[-1].append(chunk)
+        frames += chunk.frames
+    return batches
+
+
+async def _recognize_chunk(factory: async_sessionmaker, recording_id: str,
+                           chunk: speaker_dialogue.SpeechChunk, gate: asyncio.Semaphore) -> None:
+    async with gate:
+        audio = await asyncio.to_thread(speaker_dialogue.read_audio, chunk)
+        recognized = await transcription.transcribe_segments(audio)
+        segments = speaker_dialogue.absolute_segments(chunk, recognized)
+        async with factory() as db:
+            await _authorized(db, recording_id)
+            db.add(RecordingTrackChunk(recording_id=recording_id, file=chunk.name, segments=segments))
+            await db.commit()
+
+
 async def _process(factory: async_sessionmaker, recording_id: str) -> None:
     work = folder(recording_id)
     speech = work / "speech"
@@ -370,21 +400,22 @@ async def _process(factory: async_sessionmaker, recording_id: str) -> None:
             previous = set(await db.scalars(select(RecordingTrackChunk.file).where(
                 RecordingTrackChunk.recording_id == recording_id,
             )))
-        for chunk in chunks:
-            if chunk.name in previous:
-                continue
-            audio = await asyncio.to_thread(speaker_dialogue.read_audio, chunk)
+        pending = [chunk for chunk in chunks if chunk.name not in previous]
+        for batch in _batches(pending):
             async with factory() as db:
                 job = await _authorized(db, recording_id)
+                # Лимит учитывает пачку как один запрос (как часть общей записи в 5 минут),
+                # иначе часовая встреча упиралась бы в дневной лимит запросов на пользователя.
                 # Округление вверх до секунды, как в существующей очереди встреч.
                 rate = speaker_dialogue.SAMPLE_RATE
-                await transcription.reserve_usage(db, job.requested_by, (chunk.frames + rate - 1) // rate)
-            recognized = await transcription.transcribe_segments(audio)
-            segments = speaker_dialogue.absolute_segments(chunk, recognized)
-            async with factory() as db:
-                await _authorized(db, recording_id)
-                db.add(RecordingTrackChunk(recording_id=recording_id, file=chunk.name, segments=segments))
-                await db.commit()
+                frames = sum(chunk.frames for chunk in batch)
+                await transcription.reserve_usage(db, job.requested_by, (frames + rate - 1) // rate)
+            gate = asyncio.Semaphore(PARALLEL_REQUESTS)
+            results = await asyncio.gather(*(_recognize_chunk(factory, recording_id, chunk, gate) for chunk in batch),
+                                           return_exceptions=True)
+            # Удачные куски уже сохранены; при повторе пойдут только оставшиеся.
+            if failure := next((result for result in results if isinstance(result, BaseException)), None):
+                raise failure
     except HTTPException as cause:
         error = str(cause.detail)[:300]
     except (OSError, RuntimeError, TimeoutError, ValueError, KeyError, TypeError, star_files.StorageFull):

@@ -34,6 +34,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.push import send_push_to_user
 from app.core.stars import Perm
+from app.models.board_sound import BoardSound
 from app.models.star import (
     Star,
     StarAsset,
@@ -673,13 +674,6 @@ async def start_due_lfg(db: AsyncSession, now: datetime | None = None) -> int:
 EMOJI_NAME = re.compile(r"^[a-z0-9_]{2,32}$")
 LIMITS = {"sticker": rules.MAX_STICKERS, "emoji": rules.MAX_EMOJI, "sound": rules.MAX_SOUNDS}
 
-# Встроенные звуки панели — файлы в web/public/sounds/board/.
-BUILTIN_SOUNDS: dict[str, tuple[str, str]] = {
-    "tada": ("Тадам", "🎉"),
-    "rimshot": ("Ба-дум-тсс", "🥁"),
-    "gong": ("Гонг", "🔔"),
-    "fail": ("Провал", "📉"),
-}
 
 
 class AssetOut(BaseModel):
@@ -777,6 +771,29 @@ async def delete_asset(star_id: str, asset_id: str, current_user: CurrentUser, d
 
 # --- Звуковая панель -----------------------------------------------------------
 
+
+class BoardSoundOut(BaseModel):
+    """Общий звук панели (ведётся в «Чёрной дыре»): кнопка шлёт «builtin:<id>»."""
+
+    id: str
+    name: str
+    emoji: str
+    description: str
+    url: str
+
+    model_config = {"from_attributes": True}
+
+
+async def board_sounds(db: AsyncSession) -> list[BoardSound]:
+    return list((await db.scalars(select(BoardSound).order_by(BoardSound.position, BoardSound.name))).all())
+
+
+@router.get("/{star_id}/board-sounds", response_model=list[BoardSoundOut])
+async def list_board_sounds(star_id: str, current_user: CurrentUser, db: Db):
+    await _load_membership(db, star_id, current_user.id)
+    return await board_sounds(db)
+
+
 # Один звук от человека — не чаще, чем раз в столько секунд.
 SOUND_COOLDOWN_SEC = 2.5
 _last_sound: dict[str, float] = {}
@@ -801,10 +818,10 @@ async def play_sound(star_id: str, channel_id: str, body: PlaySoundBody, current
         raise HTTPException(status_code=429, detail="Не так часто")
 
     if body.sound.startswith("builtin:"):
-        key = body.sound.removeprefix("builtin:")
-        if key not in BUILTIN_SOUNDS:
+        board = await db.get(BoardSound, body.sound.removeprefix("builtin:"))
+        if not board:
             raise HTTPException(status_code=404, detail="Звук не найден")
-        url, name = f"/sounds/board/{key}.wav", BUILTIN_SOUNDS[key][0]
+        url, name = board.url, board.name
     else:
         asset = (
             await db.execute(

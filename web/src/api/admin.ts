@@ -225,7 +225,38 @@ export interface AdminSession {
 /** Фраза ожидания Телескопа: показывается, пока AI готовит ответ. */
 export type TelescopeWaitPhrase = { id: number; text: string };
 
+/** Звук панели созвона (барабаны, гонг…): общий для всех Звёзд. */
+export type AdminBoardSound = {
+  id: string;
+  name: string;
+  emoji: string;
+  description: string;
+  url: string;
+  /** Файл заменён, а у звука есть стандартный — можно вернуть. */
+  can_reset: boolean;
+};
+export type BoardSoundFields = { name: string; emoji: string; description: string };
+
 export const adminApi = {
+  boardSounds: () => http.get<AdminBoardSound[]>("/admin/board-sounds").then(r => r.data),
+  addBoardSound: (fields: BoardSoundFields, file: File) => {
+    const form = new FormData();
+    form.append("name", fields.name);
+    form.append("emoji", fields.emoji);
+    form.append("description", fields.description);
+    form.append("file", file);
+    return http.post<AdminBoardSound>("/admin/board-sounds", form).then(r => r.data);
+  },
+  editBoardSound: (id: string, fields: BoardSoundFields) =>
+    http.put<AdminBoardSound>(`/admin/board-sounds/${encodeURIComponent(id)}`, fields).then(r => r.data),
+  replaceBoardSoundFile: (id: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return http.put<AdminBoardSound>(`/admin/board-sounds/${encodeURIComponent(id)}/file`, form).then(r => r.data);
+  },
+  resetBoardSoundFile: (id: string) =>
+    http.delete<AdminBoardSound>(`/admin/board-sounds/${encodeURIComponent(id)}/file`).then(r => r.data),
+  deleteBoardSound: (id: string) => http.delete(`/admin/board-sounds/${encodeURIComponent(id)}`),
   telescopePhrases: () => http.get<TelescopeWaitPhrase[]>("/admin/telescope-phrases").then(r => r.data),
   addTelescopePhrase: (text: string) =>
     http.post<TelescopeWaitPhrase>("/admin/telescope-phrases", { text }).then(r => r.data),

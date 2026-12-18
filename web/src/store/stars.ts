@@ -19,6 +19,7 @@ import {
   type MyStarRole,
   type StarRole,
   type StarAsset,
+  type BoardSound,
   type StarBooking,
   type BookingRequest,
   type CancelScope,
@@ -136,6 +137,8 @@ interface StarsState {
   hasMore: Record<string, boolean>;
   /** Стикеры, эмодзи и звуки Звёзд (грузятся при открытии Звезды). */
   assets: Record<string, StarAsset[]>;
+  /** Общие звуки панели созвона («Чёрная дыра»), одни на все Звёзды; null — ещё не грузили. */
+  boardSounds: BoardSound[] | null;
   loadingMessages: boolean;
   unread: Record<string, Unread>;
   /** Чат комнаты не открылся: почему (обычно — в закрытую комнату вам не войти). */
@@ -234,6 +237,7 @@ interface StarsState {
   react: (message: StarMessage, emoji: string | null) => Promise<void>;
   acceptRules: (starId: string) => Promise<void>;
   loadAssets: (starId: string) => Promise<void>;
+  loadBoardSounds: (starId: string) => Promise<void>;
   vote: (message: StarMessage, options: number[]) => Promise<void>;
   lfgAction: (message: StarMessage, action: "join" | "leave" | "start" | "cancel") => Promise<void>;
   createStar: (name: string, kind: StarKind) => Promise<void>;
@@ -303,6 +307,7 @@ const initialState = {
   scheduled: {} as Record<string, ScheduledStarMessage[]>,
   hasMore: {} as Record<string, boolean>,
   assets: {} as Record<string, StarAsset[]>,
+  boardSounds: null as BoardSound[] | null,
   loadingMessages: false,
   unread: {} as Record<string, Unread>,
   roomChatError: {} as Record<string, string>,
@@ -1394,6 +1399,10 @@ export const useStarsStore = create<StarsState>((set, get) => {
     loadAssets: async (starId) => {
       const assets = await starsApi.assets(starId);
       set((s) => ({ assets: { ...s.assets, [starId]: assets } }));
+    },
+
+    loadBoardSounds: async (starId) => {
+      set({ boardSounds: await starsApi.boardSounds(starId) });
     },
 
     vote: async (message, options) => {

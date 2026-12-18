@@ -7,7 +7,6 @@ import { desktop } from "../../platform/desktop";
 import { overlaySupported, useOverlayPrefs, type OverlayCorner } from "../../platform/overlay";
 import CollapsibleSection from "../CollapsibleSection";
 import settings from "../SettingsView.module.css";
-import { BUILTIN_SOUNDS } from "./soundboard";
 import { apiError } from "./rules";
 import s from "./Constellation.module.css";
 import g from "./Gaming.module.css";
@@ -18,12 +17,18 @@ const NO_ASSETS: StarAsset[] = [];
 export function Soundboard({ detail, channelId }: { detail: StarDetail; channelId: string }) {
   const assets = useStarsStore((st) => st.assets[detail.id] ?? NO_ASSETS);
   const loadAssets = useStarsStore((st) => st.loadAssets);
+  const boardSounds = useStarsStore((st) => st.boardSounds);
+  const loadBoardSounds = useStarsStore((st) => st.loadBoardSounds);
   const [error, setError] = useState<string | null>(null);
   const sounds = assets.filter((a) => a.kind === "sound");
 
   useEffect(() => {
     void loadAssets(detail.id).catch(() => {});
   }, [detail.id, loadAssets]);
+  // Общий набор правят в «Чёрной дыре» — берём свежий при каждом открытии панели.
+  useEffect(() => {
+    void loadBoardSounds(detail.id).catch(() => {});
+  }, [detail.id, loadBoardSounds]);
 
   const play = (sound: string) => {
     setError(null);
@@ -33,8 +38,9 @@ export function Soundboard({ detail, channelId }: { detail: StarDetail; channelI
   return (
     <div className={g.soundboard}>
       <div className={g.soundGrid}>
-        {Object.entries(BUILTIN_SOUNDS).map(([id, b]) => (
-          <button key={id} type="button" className={g.soundButton} onClick={() => play(`builtin:${id}`)}>
+        {(boardSounds ?? []).map((b) => (
+          <button key={b.id} type="button" className={g.soundButton} title={b.description || undefined}
+            onClick={() => play(`builtin:${b.id}`)}>
             <span className={g.soundEmoji}>{b.emoji}</span>
             {b.name}
           </button>

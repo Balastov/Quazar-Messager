@@ -6,7 +6,6 @@ import { apiError } from "./rules";
 import { TagChip } from "./MyTags";
 import { auditText } from "./audit";
 import { useStarDisplayName } from "./StarProfiles";
-import { BUILTIN_SOUNDS } from "./soundboard";
 import s from "./Constellation.module.css";
 import g from "./Gaming.module.css";
 
@@ -229,7 +228,7 @@ const KIND_TITLE: Record<AssetKind, string> = { sticker: "Стикеры", emoji
 const KIND_HINT: Record<AssetKind, string> = {
   sticker: "PNG, WebP, GIF или JPEG до 512 КБ — отправляются в Спутниках из панели 🙂.",
   emoji: "Маленькие картинки до 128 КБ; в тексте — :имя: (латиница, цифры, _).",
-  sound: "OGG, MP3, WAV, WebM или M4A до 400 КБ, лучше короче 5 секунд. Слышат все на Планете.",
+  sound: "OGG, MP3, WAV, WebM или M4A до 400 КБ, лучше короче 5 секунд. Слышат все на Планете. Общие звуки правят владельцы ресурса в «Чёрной дыре».",
 };
 
 /** Стикеры, эмодзи и звуки Звезды. */
@@ -254,6 +253,12 @@ function AssetSection({ detail, kind, items }: { detail: StarDetail; kind: Asset
   const [emoji, setEmoji] = useState("🔊");
   const fileRef = useRef<HTMLInputElement>(null);
   const { busy, run, status } = useRun();
+  const boardSounds = useStarsStore((st) => st.boardSounds);
+  const loadBoardSounds = useStarsStore((st) => st.loadBoardSounds);
+
+  useEffect(() => {
+    if (kind === "sound") void loadBoardSounds(detail.id).catch(() => {});
+  }, [kind, detail.id, loadBoardSounds]);
 
   const upload = (file: File) =>
     void run(async () => {
@@ -269,8 +274,8 @@ function AssetSection({ detail, kind, items }: { detail: StarDetail; kind: Asset
       <p className={s.hint}>{KIND_HINT[kind]}</p>
       <div className={g.assetGrid}>
         {kind === "sound" &&
-          Object.entries(BUILTIN_SOUNDS).map(([id, b]) => (
-            <span key={id} className={g.assetItem} title="Встроенный звук">
+          (boardSounds ?? []).map((b) => (
+            <span key={b.id} className={g.assetItem} title={b.description ? `Общий звук: ${b.description}` : "Общий звук"}>
               {b.emoji} {b.name}
             </span>
           ))}

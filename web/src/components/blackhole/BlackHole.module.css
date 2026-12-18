@@ -616,6 +616,30 @@
   list-style: none;
 }
 
+/* Звуки созвона: значок слева, поля формы в одну строку с переносом. */
+.soundIcon {
+  font-size: calc(26px * var(--qz-text-scale));
+  line-height: 1;
+  width: 36px;
+  text-align: center;
+}
+
+.soundForm {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.soundForm .input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.soundForm .soundEmojiInput {
+  flex: 0 0 64px;
+  text-align: center;
+}
+
 /* Цвет ореола при наведении (styles/glow.css). */
 .btnDanger {
   --qz-glow-rgb: var(--qz-danger-rgb);

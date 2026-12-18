@@ -3,6 +3,9 @@
 Нужна PostgreSQL (TEST_DATABASE_URL); без базы тесты пропускаются.
 """
 
+import os
+import shutil
+import tempfile
 from unittest import mock
 
 import httpx
@@ -20,6 +23,7 @@ from app.core.premium import FREE_STARS as MAX_OWNED_STARS
 from app.core import presence
 from app.core.config import settings
 from app.core.database import get_db
+from app.models.board_sound import BoardSound
 from app.models.star import StarBan
 from app.models.user import User
 from app.schemas.star import CreateChannel, CreateInvite, CreateStar, SendStarMessage, UpdateMemberPseudonym
@@ -131,6 +135,62 @@ class AdminTest(StarsTestBase):
             self.assertEqual((await client.delete(f"{path}/{phrase['id']}", headers=owner)).status_code, 204)
             self.assertEqual((await client.delete(f"{path}/{phrase['id']}", headers=owner)).status_code, 404)
             self.assertEqual(len((await client.get(path, headers=owner)).json()), before)
+
+    async def test_board_sounds_are_managed_in_the_black_hole(self):
+        """Звуки панели созвона: значок, подпись, описание и файл меняют только владельцы ресурса."""
+        app = FastAPI()
+        app.include_router(admin.router)
+
+        async def database():
+            async with self.Session() as db:
+                yield db
+
+        app.dependency_overrides[get_db] = database
+        async with self.Session() as db:
+            db.add(BoardSound(id="rimshot", name="Ба-дум-тсс", emoji="🥁", url="/sounds/board/rimshot.wav"))
+            await db.commit()
+        media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media, True)
+        alice = {"Authorization": f"Bearer {create_access_token(self.uid('alice'))}"}
+        owner = {"Authorization": f"Bearer {create_access_token(self.uid('carol'))}"}
+        path = "/admin/board-sounds"
+        wav = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 32
+        with mock.patch.object(settings, "MEDIA_ROOT", media):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                self.assertEqual((await client.get(path, headers=alice)).status_code, 404)
+                listed = (await client.get(path, headers=owner)).json()
+                self.assertEqual(listed, [{"id": "rimshot", "name": "Ба-дум-тсс", "emoji": "🥁", "description": "",
+                                           "url": "/sounds/board/rimshot.wav", "can_reset": False}])
+
+                edit = {"name": "  Барабаны ", "emoji": "🪘", "description": "После  шутки"}
+                self.assertEqual((await client.put(f"{path}/rimshot", headers=alice, json=edit)).status_code, 404)
+                self.assertEqual((await client.put(f"{path}/rimshot", headers=owner, json={**edit, "name": " "})).status_code, 422)
+                self.assertEqual((await client.put(f"{path}/rimshot", headers=owner, json={**edit, "emoji": ""})).status_code, 422)
+                edited = (await client.put(f"{path}/rimshot", headers=owner, json=edit)).json()
+                self.assertEqual((edited["name"], edited["emoji"], edited["description"]), ("Барабаны", "🪘", "После шутки"))
+
+                bad = await client.put(f"{path}/rimshot/file", headers=owner, files={"file": ("x.png", b"\x89PNG" + b"0" * 20)})
+                self.assertEqual(bad.status_code, 422)
+                replaced = (await client.put(f"{path}/rimshot/file", headers=owner, files={"file": ("d.wav", wav)})).json()
+                self.assertTrue(replaced["url"].startswith("/media/stars/board/"))
+                self.assertTrue(replaced["can_reset"])
+                stored = os.path.join(media, "stars", "board", os.path.basename(replaced["url"]))
+                self.assertTrue(os.path.exists(stored))
+                reset = (await client.delete(f"{path}/rimshot/file", headers=owner)).json()
+                self.assertEqual((reset["url"], reset["can_reset"]), ("/sounds/board/rimshot.wav", False))
+                self.assertFalse(os.path.exists(stored))
+
+                created = await client.post(path, headers=owner, data={"name": "Кря", "emoji": "🦆", "description": "Утка"},
+                                            files={"file": ("q.wav", wav)})
+                self.assertEqual(created.status_code, 201)
+                duck = created.json()
+                self.assertFalse(duck["can_reset"])
+                self.assertEqual((await client.delete(f"{path}/{duck['id']}/file", headers=owner)).status_code, 409)
+                self.assertEqual([s["name"] for s in (await client.get(path, headers=owner)).json()], ["Барабаны", "Кря"])
+                self.assertEqual((await client.delete(f"{path}/{duck['id']}", headers=alice)).status_code, 404)
+                self.assertEqual((await client.delete(f"{path}/{duck['id']}", headers=owner)).status_code, 204)
+                self.assertFalse(os.listdir(os.path.join(media, "stars", "board")))
+                self.assertEqual((await client.delete(f"{path}/{duck['id']}", headers=owner)).status_code, 404)
 
     async def test_grant_revoke_and_last_owner(self):
         out = await self.sup(admin.grant_superuser, self.uid("alice"))

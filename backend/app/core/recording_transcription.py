@@ -32,7 +32,8 @@ MAX_SECONDS = int(recordings.MAX_DURATION.total_seconds())
 async def readable_recording(db: AsyncSession, star_id: str, recording_id: str, user_id: str) -> RoomRecording:
     from app.api.star_files import _readable_file
     rec = await db.get(RoomRecording, recording_id)
-    if not rec or rec.star_id != star_id:
+    from app.core import meeting_privacy
+    if not rec or rec.star_id != star_id or not await meeting_privacy.can_view_recording(db, rec, user_id):
         raise HTTPException(404, "Запись не найдена")
     # Точно те же ограничения комнат/этажей/гостей, что при скачивании звука.
     await _readable_file(db, star_id, rec.audio_file_id, user_id)

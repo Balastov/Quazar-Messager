@@ -567,6 +567,19 @@ export interface StarRecording {
   /** Файлы удалили кнопкой «Удалить»: кто и когда (нет — удалились сами через 90 дней). */
   files_deleted_by?: string | null;
   files_deleted_at?: string | null;
+  /** Закрытая встреча: запись и итоги видят только участники, владелец Звезды и администратор Квазара. */
+  hidden?: boolean;
+  /** Мне отдали только заглушку закрытой встречи: без названия, участников и файлов. */
+  locked?: boolean;
+  /** Могу ли я закрыть или открыть встречу; null — общее событие, где это не считали. */
+  can_hide?: boolean | null;
+}
+
+/** Итоги встречи, опубликованные сообщением: id записи (у итогов комнаты без записи — ещё room_id). */
+export interface StarRecapRef {
+  id: string;
+  room_id: string | null;
+  hidden: boolean;
 }
 
 export interface RecordingTranscript {
@@ -713,6 +726,8 @@ export interface StarMessage {
   lfg?: StarLfg | null;
   /** kind == "recording": запись встречи в комнате — видео (звук + показ экрана) и отдельно звук. */
   recording?: StarRecording | null;
+  /** kind === "meeting_recap": чьи это итоги — открыть их из сообщения. */
+  recap?: StarRecapRef | null;
   /** Ответ в ветке — id корня. У корня — сводка ветки. */
   thread_id?: string | null;
   thread_count?: number;
@@ -1204,6 +1219,12 @@ export const starsApi = {
   stopRoomRecording: (starId: string, channelId: string) =>
     http.post(`${base(starId)}/planets/${channelId}/recording/stop`),
   /** Поставить запись в комнате на паузу или продолжить (включивший или модератор). */
+  /** Карточка записи для меня: закрытая встреча — целиком, если я её участник (иначе 404). */
+  recording: (starId: string, recordingId: string) =>
+    http.get<StarRecording>(`${base(starId)}/recordings/${recordingId}`).then((r) => r.data),
+  /** Закрыть встречу (видят только участники, владелец Звезды и администратор Квазара) или открыть. */
+  setRecordingHidden: (starId: string, recordingId: string, hidden: boolean) =>
+    http.put<StarRecording>(`${base(starId)}/recordings/${recordingId}/hidden`, { hidden }).then((r) => r.data),
   /** Удалить видео, звук и расшифровки записи; сообщение «Запись встречи» и итоги остаются. */
   deleteRecordingFiles: (starId: string, recordingId: string) =>
     http.delete(`${base(starId)}/recordings/${recordingId}/files`),

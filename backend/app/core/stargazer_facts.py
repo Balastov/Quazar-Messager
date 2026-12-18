@@ -12,10 +12,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import recording_tracks
+from app.core import meeting_privacy, recording_tracks
 from app.core.stargazer_plan import Step, normalize, utc_range
 from app.models.meeting_recap import MeetingRecap, RoomMeetingRecap
 from app.models.recording import RecordingParticipant, RecordingTracks, RoomRecording
@@ -38,6 +38,8 @@ class Scope:
     channels: dict[str, str]
     rooms: dict[str, str]
     names: dict[str, str] = field(default_factory=dict)
+    # Какие записи встреч человек видит (закрытые — только участники, app/core/meeting_privacy.py).
+    recordings_where: object = field(default_factory=true)
 
 
 @dataclass
@@ -95,7 +97,8 @@ async def scope(db: AsyncSession, star: Star, member: StarMember, tz: ZoneInfo, 
                                  .where(StarChannel.star_id == star.id))).all()
     visible = {cid: name for cid, name, _ in channels if cid not in hidden}
     rooms = {cid: name for cid, name, kind in channels if kind == "planet" and cid in visible}
-    return Scope(star, member, tz, visible, rooms)
+    return Scope(star, member, tz, visible, rooms,
+                 recordings_where=await meeting_privacy.recording_filter(db, star.id, member.user_id))
 
 
 async def names(db: AsyncSession, sc: Scope, user_ids: set[str]) -> dict[str, str]:
@@ -197,7 +200,8 @@ def _recordings_query(sc: Scope):
     return select(RoomRecording, StarBooking.title).outerjoin(
         StarBooking, StarBooking.id == RoomRecording.booking_id
     ).where(RoomRecording.star_id == sc.star.id, RoomRecording.channel_id.in_(list(sc.rooms)),
-            RoomRecording.status.in_(("finished", "expired")), RoomRecording.message_id.is_not(None))
+            RoomRecording.status.in_(("finished", "expired")), RoomRecording.message_id.is_not(None),
+            sc.recordings_where)
 
 
 async def _recording_extras(db: AsyncSession, ids: list[str]) -> tuple[dict, set, set]:
@@ -271,7 +275,8 @@ async def meeting(db: AsyncSession, sc: Scope, step: Step) -> Finding:
         StarBooking, StarBooking.id == RoomRecording.booking_id
     ).outerjoin(MeetingRecap, MeetingRecap.recording_id == RoomRecording.id).where(
         RoomRecording.star_id == sc.star.id, RoomRecording.channel_id.in_(list(sc.rooms)),
-        RoomRecording.status.in_(("finished", "expired")), RoomRecording.message_id.is_not(None))
+        RoomRecording.status.in_(("finished", "expired")), RoomRecording.message_id.is_not(None),
+        sc.recordings_where)
     ids = room_ids(sc, step.room)
     if ids is not None:
         query = query.where(RoomRecording.channel_id.in_(ids or [""]))
@@ -286,7 +291,11 @@ async def meeting(db: AsyncSession, sc: Scope, step: Step) -> Finding:
         score = rec.started_at.timestamp() if latest else max(similarity(step.title, t) for t in titles)
         candidates.append((score, "recording", (rec, booking)))
     room_recaps = select(RoomMeetingRecap).where(RoomMeetingRecap.room_id.in_(ids if ids is not None else list(sc.rooms)))
-    for recap in await db.scalars(room_recaps.order_by(RoomMeetingRecap.created_at.desc()).limit(2000)):
+    room_recap_rows = (await db.scalars(room_recaps.order_by(RoomMeetingRecap.created_at.desc()).limit(2000))).all()
+    allowed = await meeting_privacy.visible_room_recaps(db, sc.star.id, list(room_recap_rows), sc.member.user_id)
+    for recap in room_recap_rows:
+        if (recap.room_id, recap.id) not in allowed:
+            continue
         moment = recap.starts_at or recap.created_at
         if (start and moment < start) or (end and moment >= end):
             continue

@@ -240,7 +240,7 @@ async def finish(db: AsyncSession, rec: RoomRecording, reason: str) -> None:
         return
 
     message = StarMessage(star_id=rec.star_id, channel_id=rec.channel_id, sender_id=rec.started_by,
-                          text=await _message_text(db, rec), kind="recording", ref_id=rec.id)
+                          text=await message_text(db, rec), kind="recording", ref_id=rec.id)
     db.add(message)
     await db.flush()
     for f in files:
@@ -253,8 +253,12 @@ async def finish(db: AsyncSession, rec: RoomRecording, reason: str) -> None:
     await _broadcast(db, rec.star_id, {"type": "star_message", "message": out.model_dump(mode="json")})
 
 
-async def _message_text(db: AsyncSession, rec: RoomRecording) -> str:
-    """«Запись встречи», а по брони — с темой и номером части («… (часть 2)»)."""
+async def message_text(db: AsyncSession, rec: RoomRecording) -> str:
+    """«Запись встречи», а по брони — с темой и номером части («… (часть 2)»). У закрытой — без темы."""
+    from app.core.meeting_privacy import HIDDEN_RECORDING_TEXT
+
+    if rec.hidden:
+        return HIDDEN_RECORDING_TEXT
     if not rec.booking_id:
         return "Запись встречи"
     from app.core import auto_record

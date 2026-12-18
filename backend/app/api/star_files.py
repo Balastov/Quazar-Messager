@@ -15,7 +15,7 @@ from sqlalchemy import func, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.stars import _chat, _load_membership, _load_viewer, _user_out, assert_can_post, remove_message
-from app.core import room_chat, star_audit
+from app.core import meeting_privacy, room_chat, star_audit
 from app.core import stars as rules
 from app.core import star_files, pseudonyms
 from app.core.config import settings
@@ -211,6 +211,9 @@ async def list_files(
     hidden = await room_chat.hidden_rooms(db, star, me)
     if hidden:
         query = query.where(StarFile.channel_id.not_in(hidden))
+    # Видео и звук закрытых встреч — только участникам.
+    if closed := await meeting_privacy.hidden_file_ids(db, star_id, current_user.id):
+        query = query.where(StarFile.id.not_in(closed))
     words = q.split()
     for word in words:
         escaped = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -272,7 +275,8 @@ async def delete_files(star_id: str, body: DeleteFilesIn, current_user: CurrentU
     Удаляются только те из списка, на которые есть права; если прав нет ни на один — 403.
     """
     star, me = await _load_membership(db, star_id, current_user.id)
-    ids = list(dict.fromkeys(body.ids))
+    closed = await meeting_privacy.hidden_file_ids(db, star_id, current_user.id)
+    ids = [fid for fid in dict.fromkeys(body.ids) if fid not in closed]
     hidden = await room_chat.hidden_rooms(db, star, me)
     shared = await shares.shared_channel_ids(db, star_id)
     rows = (
@@ -336,6 +340,8 @@ async def _readable_file(db: AsyncSession, star_id: str, file_id: str, user_id: 
     if file and file.star_id != star_id and not await shares.is_shared_into(db, file.channel_id, star_id):
         file = None
     if file and file.channel_id in await room_chat.hidden_rooms(db, star, me):
+        file = None
+    if file and file.id in await meeting_privacy.hidden_file_ids(db, file.star_id, user_id):
         file = None
     # Посетителю Спутники не видны.
     if file and me.role == "visitor" and file.channel_id not in await _room_ids(db, star_id):

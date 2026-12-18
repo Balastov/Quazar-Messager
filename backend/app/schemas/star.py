@@ -455,6 +455,14 @@ class RecordingParticipantOut(BaseModel):
     name: str
 
 
+class RecapRefOut(BaseModel):
+    """Итоги встречи, опубликованные сообщением: id записи, а у итогов комнаты без записи — ещё room_id."""
+
+    id: str
+    room_id: str | None = None
+    hidden: bool = False
+
+
 class RecordingOut(BaseModel):
     has_speaker_tracks: bool = False
     """Запись встречи в комнате (сообщение kind == "recording")."""
@@ -473,6 +481,12 @@ class RecordingOut(BaseModel):
     # Файлы удалили вручную (статус expired): кто и когда; пусто — удалились сами через 90 дней.
     files_deleted_by: str | None = None
     files_deleted_at: datetime | None = None
+    # Закрытая встреча. locked — этому человеку (или в общем событии — всем) отдали только заглушку:
+    # без названия, участников и файлов. Участник получает полную запись через GET …/recordings/{id}.
+    hidden: bool = False
+    locked: bool = False
+    # Может ли этот человек закрыть или открыть встречу; None — общее событие, где это не считали.
+    can_hide: bool | None = None
 
 
 class StarFileListItem(StarFileOut):
@@ -519,6 +533,9 @@ class StarMessageOut(BaseModel):
     lfg: LfgOut | None = None
     # kind == "recording": запись встречи в комнате (видео и звук).
     recording: "RecordingOut | None" = None
+    # kind == "meeting_recap": чьи это итоги — чтобы открыть их из сообщения (у закрытой встречи
+    # в тексте сообщения только «Итоги закрытой встречи»).
+    recap: "RecapRefOut | None" = None
     # Ответ в ветке — id корня; у корня — сводка ветки.
     thread_id: str | None = None
     thread_author_id: str | None = None

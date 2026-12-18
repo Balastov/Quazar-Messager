@@ -132,7 +132,7 @@
   padding: 6px 14px;
   border: none;
   border-radius: 999px;
-  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
+  background: linear-gradient(135deg, var(--qz-fill-from), var(--qz-fill-to));
   color: var(--qz-on-accent);
   font-size: calc(13px * var(--qz-text-scale));
   font-weight: 600;

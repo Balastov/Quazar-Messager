@@ -671,7 +671,7 @@
 }
 
 .primary {
-  background: var(--qz-outgoing);
+  background: var(--qz-button-fill);
   color: var(--qz-on-accent);
 }
 

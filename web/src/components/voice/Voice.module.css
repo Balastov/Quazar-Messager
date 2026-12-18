@@ -35,14 +35,14 @@
   justify-content: center;
   border: none;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
+  background: linear-gradient(135deg, var(--qz-fill-from), var(--qz-fill-to));
   color: var(--qz-on-accent);
   cursor: pointer;
 }
 
 .ownVoice .play {
-  background: #fff;
-  color: var(--qz-accent-2);
+  background: var(--qz-own-play-bg);
+  color: var(--qz-own-play-fg);
 }
 
 .play:disabled {
@@ -93,7 +93,7 @@
 }
 
 .ownVoice .barPlayed {
-  background: #fff;
+  background: var(--qz-own-played);
 }
 
 .info {
@@ -199,7 +199,7 @@
   justify-content: center;
   border: none;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--qz-accent-text), var(--qz-accent-2));
+  background: linear-gradient(135deg, var(--qz-fill-from), var(--qz-fill-to));
   color: var(--qz-on-accent);
   box-shadow: var(--qz-accent-glow);
   cursor: pointer;

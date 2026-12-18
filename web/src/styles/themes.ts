@@ -50,9 +50,9 @@ export const THEMES: ThemeInfo[] = [
     preview: {
       background: "radial-gradient(circle at 20% 10%, #e9d5ff 0%, #f5f1fd 55%, #efebf8 100%)",
       incoming: "#ffffff",
-      outgoing: "linear-gradient(135deg, #9d4edd 0%, #7b2cbf 55%, #5a189a 100%)",
+      outgoing: "linear-gradient(135deg, #f1e8ff 0%, #e3d3ff 100%)",
       text: "#1f1834",
-      ownText: "#fff",
+      ownText: "#1f1834",
     },
     chrome: "#f4f2fa",
   },

@@ -205,7 +205,7 @@
   padding: 9px 14px;
   border-radius: 18px 18px 6px 18px;
   background: var(--qz-outgoing);
-  color: #fff;
+  color: var(--qz-on-outgoing);
   line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

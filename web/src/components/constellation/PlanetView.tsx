@@ -45,9 +45,11 @@ interface Props {
   channel: StarChannel;
   onBack?: () => void;
   onEdit: () => void;
+  /** Панель поверх правого края комнаты (на ПК — «Участники»): кнопки внизу при этом не сдвигаются. */
+  aside?: ReactNode;
 }
 
-export default function PlanetView({ detail, channel, onBack, onEdit }: Props) {
+export default function PlanetView({ detail, channel, onBack, onEdit, aside }: Props) {
   const myId = useAuthStore((st) => st.user?.id);
   const voice = useVoiceStore();
   const callPhase = useCallStore((st) => st.phase);
@@ -251,6 +253,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit }: Props) {
               onOpenRecaps={recapAvailable ? () => setRecapsOpen(true) : undefined} />
           </aside>
         )}
+        {aside && <div className={w.roomAside}>{aside}</div>}
       </div>
       {footer}
       {recapAvailable && recapsOpen && <RoomRecapsDialog key={channel.id} detail={detail} room={channel} onClose={() => setRecapsOpen(false)} />}

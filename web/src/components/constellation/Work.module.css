@@ -903,3 +903,24 @@ button.ackCount:hover {
     }
   }
 }
+
+/* «Участники» поверх правого края Планеты/Комнаты: комната и нижний ряд кнопок не сдвигаются. */
+.roomAside {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .roomAside {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 9;
+    width: min(280px, 100%);
+    display: flex;
+    background: var(--qz-glass-bg-strong);
+    backdrop-filter: var(--qz-glass-filter);
+    -webkit-backdrop-filter: var(--qz-glass-filter);
+    box-shadow: -18px 0 48px rgba(0, 0, 0, 0.45);
+  }
+}

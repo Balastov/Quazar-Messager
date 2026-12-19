@@ -185,6 +185,37 @@
   cursor: pointer;
 }
 
+/* Подписи — в одну строку («Чёрная дыра» больше не переносится): пункт шире ровно настолько,
+   насколько длиннее подпись; если совсем не влезает (крупный текст) — многоточие. */
+.bottomItem,
+.bottomItemActive {
+  flex: 1 1 auto;
+  min-width: 36px;
+  padding-inline: 2px;
+}
+
+.bottom {
+  gap: 0;
+}
+
+/* Узкий телефон (360 px): чуть меньше полей у панели — чтобы подписи не обрезались. */
+@media (max-width: 380px) {
+  .bottom {
+    left: calc(6px + var(--qz-safe-left));
+    right: calc(6px + var(--qz-safe-right));
+    padding-inline: 3px;
+  }
+}
+
+.bottomItem .label,
+.bottomItemActive .label {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -0.01em;
+}
+
 .bottomItemActive {
   color: var(--qz-on-accent);
   background: linear-gradient(160deg, rgba(var(--qz-fill-from-rgb), 0.95), rgba(var(--qz-fill-to-rgb), 0.9));

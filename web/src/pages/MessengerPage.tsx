@@ -1,11 +1,24 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
 import { startAppBadge } from "../platform/appBadge";
 import HelpDialog from "../help/HelpDialog";
 import { useBlocksStore } from "../store/blocks";
 import { useChatStore } from "../store/chat";
 import { useCallStore } from "../store/call";
 import { useCallViewStore } from "../store/callView";
-import { useUiStore } from "../store/ui";
+import { PEER_WIDE_QUERY, useUiStore } from "../store/ui";
+import {
+  CHAT_LIST_COLLAPSED,
+  CHAT_LIST_DEFAULT,
+  CHAT_LIST_MAX,
+  CHAT_LIST_MIN,
+  CONTENT_MIN,
+  FEED_MAX,
+  useLayoutStore,
+} from "../store/layout";
+import PaneResizer from "../components/layout/PaneResizer";
+import QuickSwitch from "../components/layout/QuickSwitch";
+import { useDesktopShortcuts } from "../navigation/useDesktopShortcuts";
+import { useMediaQuery } from "../navigation/useMediaQuery";
 import { consumeMigrationUiFlag } from "../crypto/keys";
 import { socket } from "../ws/socket";
 import AppNav from "../components/AppNav";
@@ -86,6 +99,19 @@ export default function MessengerPage() {
   const callMini = callView === "mini" && inCall && phone;
   const setMobileChatOpen = useUiStore((st) => st.setMobileChatOpen);
   const peerPanelOpen = useUiStore((st) => st.peerPanelOpen);
+  const peerOverlayOpen = useUiStore((st) => st.peerOverlayOpen);
+  // Панель собеседника помещается рядом с чатом только на широком окне; на узком — поверх чата.
+  const peerWide = useMediaQuery(PEER_WIDE_QUERY);
+  const chatListWidth = useLayoutStore((st) => st.chatListWidth);
+  const chatListCollapsed = useLayoutStore((st) => st.chatListCollapsed) && !phone;
+  const navCompact = useLayoutStore((st) => st.navCompact) && !phone;
+  const quickSwitchOpen = useLayoutStore((st) => st.quickSwitchOpen);
+  const wideFeed = useLayoutStore((st) => st.wideFeed);
+  // Пока тянут край списка — ширина здесь, в хранилище — когда отпустили.
+  const [dragListWidth, setDragListWidth] = useState<number | null>(null);
+  const mainRef = useRef<HTMLDivElement>(null);
+  useDesktopShortcuts(!phone);
+  const listWidth = chatListCollapsed ? CHAT_LIST_COLLAPSED : (dragListWidth ?? chatListWidth ?? CHAT_LIST_DEFAULT);
   const feedbackOpen = useUiStore((st) => st.feedbackOpen);
   const activeChatId = useChatStore((st) => st.activeChatId);
   const selectChat = useChatStore((st) => st.selectChat);
@@ -305,10 +331,14 @@ export default function MessengerPage() {
   }, []);
 
   return (
-    <div className={[s.root, callBeside ? s.callBeside : "", callMini ? s.callMini : ""].filter(Boolean).join(" ")}>
+    <div
+      className={[s.root, callBeside ? s.callBeside : "", callMini ? s.callMini : "", navCompact ? s.navCompact : ""].filter(Boolean).join(" ")}
+      style={phone ? undefined : ({ "--qz-list-w": `${listWidth}px`, "--qz-feed-max": wideFeed ? "100%" : `${FEED_MAX}px` } as CSSProperties)}
+    >
       <AppNav />
 
       <div
+        ref={mainRef}
         className={`${s.main} ${showMobileChat ? s.mainChatOpen : ""} ${
           tab === "stars" ? "" : s.mainUnderNav
         }`}
@@ -316,11 +346,44 @@ export default function MessengerPage() {
         {(tab === "contacts" || tab === "chats") && (
           <>
             <div className={s.listPane}>
-              <ContactsPane />
+              <ContactsPane
+                collapsed={chatListCollapsed}
+                onToggleCollapsed={phone ? undefined : () => useLayoutStore.getState().setChatListCollapsed(!chatListCollapsed)}
+              />
+              {!phone && !chatListCollapsed && (
+                <PaneResizer
+                  label="Ширина списка чатов"
+                  width={listWidth}
+                  min={CHAT_LIST_MIN}
+                  max={() => Math.min(CHAT_LIST_MAX, (mainRef.current?.clientWidth ?? window.innerWidth) - CONTENT_MIN)}
+                  onChange={setDragListWidth}
+                  onCommit={(width) => {
+                    setDragListWidth(null);
+                    useLayoutStore.getState().setChatListWidth(width);
+                  }}
+                  onReset={() => {
+                    setDragListWidth(null);
+                    useLayoutStore.getState().setChatListWidth(null);
+                  }}
+                  onCollapse={() => {
+                    setDragListWidth(null);
+                    useLayoutStore.getState().setChatListCollapsed(true);
+                  }}
+                />
+              )}
             </div>
             <div className={s.chatPane}>
               <MessageView acceptShare={!phone} />
-              {tab === "chats" && peerPanelOpen && <PeerPanel />}
+              {tab === "chats" && !phone && (peerWide ? peerPanelOpen : peerOverlayOpen) && (
+                <PeerPanel
+                  overlay={!peerWide}
+                  onClose={() =>
+                    peerWide
+                      ? useUiStore.getState().setPeerPanelOpen(false)
+                      : useUiStore.getState().setPeerOverlayOpen(false)
+                  }
+                />
+              )}
             </div>
           </>
         )}
@@ -376,6 +439,7 @@ export default function MessengerPage() {
       <TourHost />
       <HelpDialog />
       <ShareDialog />
+      {quickSwitchOpen && !phone && <QuickSwitch />}
       {feedbackOpen && <FeedbackDialog onClose={() => useUiStore.getState().setFeedbackOpen(false)} />}
     </div>
   );

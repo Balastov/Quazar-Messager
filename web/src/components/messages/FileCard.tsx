@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { isAxiosError } from "axios";
-import { fileIcon, formatSize } from "../../attachments/file";
+import { fileIcon, formatSize, SaveError } from "../../attachments/file";
 import s from "./FileCard.module.css";
 
 interface Props {
@@ -27,7 +27,8 @@ export default function FileCard({ name, size, onDownload, onPlay, goneText = "�
     try {
       await onDownload();
     } catch (err) {
-      setError(isAxiosError(err) && err.response?.status === 404 ? goneText : "Не удалось скачать");
+      setError(isAxiosError(err) && err.response?.status === 404 ? goneText
+        : err instanceof SaveError ? err.message : "Не удалось скачать");
     } finally {
       setBusy(false);
     }

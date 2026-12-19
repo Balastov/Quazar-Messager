@@ -19,7 +19,7 @@ export default function InviteFriendsButton({ className, onNotice, tour }: Props
   );
   if (canOpenSms()) {
     return (
-      <a className={className} href={smsHref()} data-tour={tour}>
+      <a className={className} href={smsHref()} data-tour={tour} title="Пригласить друзей">
         {content}
       </a>
     );
@@ -29,6 +29,7 @@ export default function InviteFriendsButton({ className, onNotice, tour }: Props
       type="button"
       className={className}
       data-tour={tour}
+      title="Пригласить друзей"
       onClick={async () => {
         const result = await shareInvite();
         if (result === "copied") onNotice?.("Приглашение скопировано — отправьте его другу");

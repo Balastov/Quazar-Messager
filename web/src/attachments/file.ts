@@ -3,6 +3,8 @@
  * Файл шифруется так же, как картинка (attachments/image.ts → encryptFile): в личных чатах
  * сервер не видит ни содержимого, ни названия.
  */
+import { inAndroidApp } from "../platform/android";
+import { androidFilesPlugin, saveInAndroidApp } from "../platform/androidFiles";
 import { looksLikeVideo, videoMeta, type VideoMeta } from "./video";
 
 export const FILE_PREFIX = "FILE1:";
@@ -98,16 +100,48 @@ export function fileIcon(name: string): string {
   return ICONS.find(([re]) => re.test(name))?.[1] ?? "📎";
 }
 
-/** Отдать байты браузеру «Сохранить как». Тип — octet-stream: файл не откроется как страница. */
-export function saveBytes(bytes: Uint8Array | Blob, name: string): void {
-  const blob = bytes instanceof Blob ? bytes : new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/octet-stream" });
-  const url = URL.createObjectURL(blob);
+/** Сохранить не удалось по понятной человеку причине — карточка файла покажет текст как есть. */
+export class SaveError extends Error {}
+
+/** Старое приложение для Android без модуля QuazarFiles: его WebView ссылки «скачать» не открывает. */
+export const ANDROID_APP_TOO_OLD = "Обновите приложение Quazar, чтобы скачивать файлы";
+
+function clickDownload(href: string, name: string): void {
   const a = document.createElement("a");
-  a.href = url;
-  a.download = cleanFileName(name);
+  a.href = href;
+  a.download = name;
   a.rel = "noopener";
   document.body.appendChild(a);
   a.click();
   a.remove();
+}
+
+/**
+ * Отдать байты браузеру «Сохранить как». Тип — octet-stream: файл не откроется как страница.
+ * В приложении для Android — через нативный модуль в «Загрузки» (WebView сам такие ссылки не качает).
+ */
+export async function saveBytes(bytes: Uint8Array | Blob, name: string): Promise<void> {
+  const blob = bytes instanceof Blob ? bytes : new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/octet-stream" });
+  const fileName = cleanFileName(name);
+  if (inAndroidApp()) {
+    const plugin = androidFilesPlugin();
+    if (!plugin) throw new SaveError(ANDROID_APP_TOO_OLD);
+    await saveInAndroidApp(plugin, blob, fileName);
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  clickDownload(url, fileName);
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Скачать по ссылке на час (большие файлы: браузер качает сам, мимо памяти страницы). */
+export async function saveLink(href: string, name: string): Promise<void> {
+  const fileName = cleanFileName(name);
+  if (inAndroidApp()) {
+    const plugin = androidFilesPlugin();
+    if (!plugin) throw new SaveError(ANDROID_APP_TOO_OLD);
+    await plugin.fromUrl({ url: new URL(href, window.location.href).href, name: fileName });
+    return;
+  }
+  clickDownload(href, fileName);
 }

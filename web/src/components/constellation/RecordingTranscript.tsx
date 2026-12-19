@@ -1,3 +1,4 @@
+import { saveBytes } from "../../attachments/file";
 import { useEffect, useRef, useState } from "react";
 import { starsApi, type RecordingTranscript as Transcript } from "../../api/stars";
 import { useAuthStore } from "../../store/auth";
@@ -60,11 +61,8 @@ export default function RecordingTranscript({ starId, recordingId }: { starId: s
 
   const download = () => {
     if (!value?.text) return;
-    const url = URL.createObjectURL(new Blob([value.text], { type: "text/plain;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url; link.download = `Расшифровка встречи ${recordingId}.txt`;
-    document.body.append(link); link.click(); link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void saveBytes(new Blob([value.text], { type: "text/plain;charset=utf-8" }), `Расшифровка встречи ${recordingId}.txt`)
+      .catch((err) => setError(err instanceof Error ? err.message : "Не удалось скачать"));
   };
 
   if (!userId) return null;

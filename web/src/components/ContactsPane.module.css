@@ -200,6 +200,57 @@
     padding-bottom: calc(84px + var(--qz-safe-bottom));
   }
 
+  /* Телефон: прокручивается весь список вместе с поиском — поиск уезжает вверх и освобождает место,
+     шапка остаётся. Вернуться к поиску — прокрутить к началу. */
+  .root {
+    position: relative;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .header {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--qz-glass-bg-strong);
+    backdrop-filter: var(--qz-glass-filter);
+    -webkit-backdrop-filter: var(--qz-glass-filter);
+  }
+
+  .list {
+    flex: none;
+    overflow: visible;
+  }
+
+  /* Новый чат — круглая кнопка внизу справа, над нижним меню: под большим пальцем. */
+  .fab {
+    position: fixed;
+    right: calc(16px + var(--qz-safe-right));
+    bottom: calc(96px + var(--qz-safe-bottom));
+    z-index: 20;
+    width: 56px;
+    height: 56px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    border-radius: 18px;
+    background: var(--qz-online);
+    color: #062a1d;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), 0 0 16px rgba(52, 211, 153, 0.35);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .fab:active {
+    transform: scale(0.96);
+  }
+
+  :global(html[data-voicebar]) .fab {
+    bottom: calc(172px + var(--qz-safe-bottom));
+  }
+
   /* …и под плашкой «Вы на Планете». */
   :global(html[data-voicebar]) .list {
     padding-bottom: calc(160px + var(--qz-safe-bottom));
@@ -344,6 +395,20 @@
   outline: 2px solid var(--qz-online);
 }
 
+/* Сенсорный экран: значок — только у закреплённых и только как метка (нажать нельзя — промахи).
+   Закрепить/открепить — долгим нажатием на строку. */
+@media (hover: none) {
+  .pinBtn {
+    display: none;
+    pointer-events: none;
+  }
+
+  .pinBtn.pinBtnOn {
+    display: inline-flex;
+    opacity: 0.8;
+  }
+}
+
 .asideRow {
   display: inline-flex;
   align-items: center;
@@ -408,4 +473,117 @@
 
 .userResult {
   composes: qz-contour from global;
+}
+
+/* --- Свернуть, растянуть (компьютер, store/layout) --- */
+
+.root {
+  container-type: inline-size;
+}
+
+.collapseBtn {
+  display: none;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  padding: 0;
+  margin-right: 6px;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--qz-text-muted);
+  cursor: pointer;
+}
+
+.collapseBtn:hover {
+  color: var(--qz-text);
+  background: var(--qz-bg-soft);
+}
+
+@media (min-width: 768px) {
+  .collapseBtn {
+    display: inline-flex;
+  }
+
+  .header .title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* Узкий список: «Пригласить друзей» — одним значком. */
+@container (max-width: 300px) {
+  .inviteBtn {
+    padding: 7px 8px;
+  }
+
+  .inviteBtn > span {
+    display: none;
+  }
+}
+
+/* Свёрнутый список — колонка аватаров: имя в подсказке, непрочитанные — значком на аватаре. */
+.collapsed .header {
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.collapsed .title {
+  display: none;
+}
+
+.collapsed .collapseBtn {
+  margin-right: 0;
+}
+
+.collapsed .headerActions {
+  flex-direction: column;
+}
+
+.collapsed .list {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.collapsed .item,
+.collapsed .itemActive {
+  position: relative;
+  grid-template-columns: 1fr;
+  justify-items: center;
+  padding: 8px 4px;
+}
+
+.collapsed .meta,
+.collapsed .time,
+.collapsed .timeUnread,
+.collapsed .pinBtn {
+  display: none;
+}
+
+.collapsed .aside {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 0;
+}
+
+/* Развёрнутый список: «свернуть» — рядом с поиском, на месте кнопки телефонной книги (её на компьютере нет). */
+.collapseInline {
+  width: 42px;
+  height: 42px;
+  margin-right: 0;
+  border-radius: 14px;
+  border: 1px solid var(--qz-border);
+  background: rgba(var(--qz-ink), 0.04);
+}
+
+.collapseInline:hover {
+  border-color: var(--qz-border-strong);
 }

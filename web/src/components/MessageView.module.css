@@ -133,6 +133,12 @@
   .iconBtn.headerWide {
     display: none;
   }
+
+  /* Телефон: кнопки шапки — 44 px, под палец (было 36). */
+  .header { gap: 8px; padding-right: 8px; }
+  .headerActions { gap: 0; }
+  .headerActions .iconBtn,
+  .headerActions > button { width: 44px; height: 44px; }
 }
 
 .headerActions {
@@ -226,6 +232,9 @@
   min-height: 0;
   overflow-y: auto;
   padding: 16px 14px 10px;
+  /* Лента не шире --qz-feed-max (настройка «Широкая лента» снимает предел): на большом мониторе
+     свои и чужие сообщения не разъезжаются по краям. Полоса прокрутки — у края окна. */
+  padding-inline: max(14px, calc((100% - var(--qz-feed-max, 100%)) / 2));
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -366,6 +375,7 @@
   gap: 8px;
   flex-shrink: 0;
   padding: 10px 12px calc(10px + var(--qz-safe-bottom));
+  padding-inline: max(12px, calc((100% - var(--qz-feed-max, 100%)) / 2));
   background: var(--qz-glass-bg);
   backdrop-filter: var(--qz-glass-filter);
   -webkit-backdrop-filter: var(--qz-glass-filter);

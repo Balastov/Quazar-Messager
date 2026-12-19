@@ -15,6 +15,7 @@ import {
   type ThemePrefs,
 } from "../../styles/themes";
 import { useUiStore } from "../../store/ui";
+import { FEED_MAX, useLayoutStore } from "../../store/layout";
 import { useWallpaperStore } from "../../store/wallpaper";
 import { usePhoneLayout } from "../../navigation/usePhoneLayout";
 import { DEFAULT_GLASS_TRANSPARENCY } from "../../styles/glass";
@@ -26,6 +27,8 @@ import s from "../SettingsView.module.css";
 
 export default function AppearanceSection() {
   const glassTransparency = useUiStore((st) => st.glassTransparency);
+  const wideFeed = useLayoutStore((st) => st.wideFeed);
+  const phoneLayout = usePhoneLayout();
   const setGlassTransparency = useUiStore((st) => st.setGlassTransparency);
   const personalWallpaper = useWallpaperStore((st) => st.personalUrl);
   const setPersonalWallpaper = useWallpaperStore((st) => st.setPersonal);
@@ -178,6 +181,20 @@ export default function AppearanceSection() {
           </div>
         )}
       </section>
+
+      {!phoneLayout && (
+        <section className={s.card}>
+          <label className={s.toggle}>
+            <input type="checkbox" checked={wideFeed} onChange={(e) => useLayoutStore.getState().setWideFeed(e.target.checked)} />
+            <span className={s.toggleUi} />
+            <span className={s.toggleLabel}>Широкая лента сообщений</span>
+          </label>
+          <p className={s.hint}>
+            Выключено — переписка не шире {FEED_MAX} px и стоит по центру, глазам не приходится бегать от края до края.
+            Включено — сообщения во всю ширину окна. Только на этом устройстве.
+          </p>
+        </section>
+      )}
 
       <section className={s.card}>
         <div className={s.sliderHead}>

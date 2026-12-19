@@ -12,7 +12,7 @@ import { useCompactComposer } from "../../chat/useCompactComposer";
 import { useComposerDraft } from "../../chat/useComposerDraft";
 import DraftNotice from "../messages/DraftNotice";
 import FormatBar, { useFormatBarOpen } from "../messages/FormatBar";
-import { SatelliteMessage, editable, repliesLabel } from "./SatelliteView";
+import { SatelliteMessage, editable, previewText, repliesLabel } from "./SatelliteView";
 import { useMentionSuggest } from "../messages/MentionSuggest";
 import { useStarMentions } from "./starMentions";
 import { isStaff } from "../../store/stars";
@@ -360,6 +360,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
           at={menu}
           reaction={{ current: myReaction(menu.msg.reactions, myId), onPick: (value) => onReact(menu.msg, value) }}
           actions={actions(menu.msg)}
+          preview={previewText(menu.msg.text)}
           onClose={closeMenu}
         />
       )}

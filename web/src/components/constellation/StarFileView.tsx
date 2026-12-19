@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { starsApi, type StarFile } from "../../api/stars";
-import { saveBytes } from "../../attachments/file";
+import { saveBytes, saveLink } from "../../attachments/file";
 import { detectImageMime, imageBlob } from "../../attachments/image";
 import { looksLikeVideo } from "../../attachments/video";
 import FileCard from "../messages/FileCard";
@@ -30,18 +30,12 @@ function loadPreview(starId: string, fileId: string, thumb = false): Promise<str
 }
 
 export async function downloadStarFile(starId: string, file: StarFile): Promise<void> {
-  saveBytes(await starsApi.downloadFile(starId, file.id), file.name);
+  await saveBytes(await starsApi.downloadFile(starId, file.id), file.name);
 }
 
 /** Сохранить по ссылке на час: браузер качает сам, сотни мегабайт не ложатся в память вкладки. */
 async function saveByLink(starId: string, file: StarFile): Promise<void> {
-  const a = document.createElement("a");
-  a.href = await starsApi.fileLink(starId, file.id);
-  a.download = file.name;
-  a.rel = "noopener";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  await saveLink(await starsApi.fileLink(starId, file.id), file.name);
 }
 
 /** Видео Спутника играет прямо с сервера по ссылке на час — с перемоткой, без загрузки целиком. */

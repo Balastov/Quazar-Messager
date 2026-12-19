@@ -185,6 +185,37 @@
   cursor: pointer;
 }
 
+/* Подписи — в одну строку («Чёрная дыра» больше не переносится): пункт шире ровно настолько,
+   насколько длиннее подпись; если совсем не влезает (крупный текст) — многоточие. */
+.bottomItem,
+.bottomItemActive {
+  flex: 1 1 auto;
+  min-width: 36px;
+  padding-inline: 2px;
+}
+
+.bottom {
+  gap: 0;
+}
+
+/* Узкий телефон (360 px): чуть меньше полей у панели — чтобы подписи не обрезались. */
+@media (max-width: 380px) {
+  .bottom {
+    left: calc(6px + var(--qz-safe-left));
+    right: calc(6px + var(--qz-safe-right));
+    padding-inline: 3px;
+  }
+}
+
+.bottomItem .label,
+.bottomItemActive .label {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -0.01em;
+}
+
 .bottomItemActive {
   color: var(--qz-on-accent);
   background: linear-gradient(160deg, rgba(var(--qz-fill-from-rgb), 0.95), rgba(var(--qz-fill-to-rgb), 0.9));
@@ -235,4 +266,87 @@
   border-radius: 50%;
   background: var(--qz-online-fill);
   box-shadow: 0 0 6px color-mix(in srgb, var(--qz-online) 70%, transparent);
+}
+
+/* --- Меню без подписей (store/layout navCompact) и в невысоком окне --- */
+
+.compactToggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--qz-text-dim);
+  cursor: pointer;
+}
+
+.compactToggle:hover {
+  color: var(--qz-text);
+  background: var(--qz-bg-soft);
+}
+
+.compact {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.compact .item,
+.compact .itemActive {
+  padding: 11px 4px;
+}
+
+/* Подпись остаётся для экранного диктора, но не видна. */
+.compact .label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.compact .profileName,
+.compact .brand > :not(:first-child) {
+  display: none;
+}
+
+.compact .logo {
+  width: 36px;
+  height: 36px;
+}
+
+/* Окно невысокое — подписи под значками прячем сами: иначе нижние пункты уезжают под кнопки. */
+@media (min-width: 768px) and (max-height: 700px) {
+  .side .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .side .profileName {
+    display: none;
+  }
+
+  .side .item,
+  .side .itemActive {
+    padding: 10px 4px;
+  }
+
+  .side {
+    padding-top: 12px;
+    gap: 6px;
+  }
+}
+
+.side .item,
+.side .itemActive {
+  position: relative;
 }

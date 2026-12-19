@@ -39,11 +39,12 @@ export function ChannelTabs({
   pinCount: number;
   onAddBookmark?: () => void;
 }) {
-  const tabs: { id: ChannelTab; label: string }[] = [
-    { id: "messages", label: "Сообщения" },
-    { id: "notes", label: "Заметки" },
-    { id: "pins", label: pinCount ? `Закреплённые · ${pinCount}` : "Закреплённые" },
-    { id: "files", label: "Файлы" },
+  // short — подпись на телефоне: все вкладки помещаются в ширину, без прокрутки вбок.
+  const tabs: { id: ChannelTab; label: string; short: string }[] = [
+    { id: "messages", label: "Сообщения", short: "Чат" },
+    { id: "notes", label: "Заметки", short: "Заметки" },
+    { id: "pins", label: pinCount ? `Закреплённые · ${pinCount}` : "Закреплённые", short: pinCount ? `📌 ${pinCount}` : "📌" },
+    { id: "files", label: "Файлы", short: "Файлы" },
   ];
   return (
     <div className={t.tabs} role="tablist" aria-label="Разделы Спутника" data-tour="satellite-tabs">
@@ -55,13 +56,16 @@ export function ChannelTabs({
           aria-selected={tab === x.id}
           className={tab === x.id ? `${t.tab} ${t.tabActive}` : t.tab}
           onClick={() => onTab(x.id)}
+          aria-label={x.label}
         >
-          {x.label}
+          <span className={t.long}>{x.label}</span>
+          <span className={t.short} aria-hidden="true">{x.short}</span>
         </button>
       ))}
       {onAddBookmark && (
-        <button type="button" className={t.addBookmark} onClick={onAddBookmark} title="Добавить ссылку или документ">
-          + Закладка
+        <button type="button" className={t.addBookmark} onClick={onAddBookmark} title="Добавить ссылку или документ"
+          aria-label="Добавить закладку">
+          +<span className={t.long}> Закладка</span>
         </button>
       )}
     </div>

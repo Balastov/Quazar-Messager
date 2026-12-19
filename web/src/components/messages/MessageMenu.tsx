@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { REACTIONS } from "../../chat/reactions";
 import s from "./Messages.module.css";
 import { useBackButton } from "../../platform/backButton";
+import { usePhoneLayout } from "../../navigation/usePhoneLayout";
 
 export interface MenuAction {
   label: string;
@@ -19,6 +20,8 @@ interface Props {
   reaction: { current: string | null; onPick: (emoji: string) => void } | null;
   actions: MenuAction[];
   onClose: () => void;
+  /** Короткий текст сообщения: на телефоне показываем его над шторкой, чтобы было видно, к чему меню. */
+  preview?: string;
 }
 
 const EDGE = 8;
@@ -27,14 +30,16 @@ const EDGE = 8;
  * Меню сообщения: строка реакций и действия. Рисуется в body — пузыри и панели
  * со стеклом (backdrop-filter) иначе перекрывают его, какой z-index ни ставь.
  */
-export default function MessageMenu({ at, reaction, actions, onClose }: Props) {
+export default function MessageMenu({ at, reaction, actions, onClose, preview }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: at.x, top: at.y });
+  // На телефоне — шторка снизу: до неё дотягивается большой палец, и она не закрывает само сообщение.
+  const sheet = usePhoneLayout();
 
   // Не вылезать за край экрана: у нижнего края — раскрываться вверх, у правого — влево.
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || sheet) return;
     // offset*, а не getBoundingClientRect: тот учитывает scale анимации появления.
     const width = el.offsetWidth;
     const height = el.offsetHeight;
@@ -45,7 +50,7 @@ export default function MessageMenu({ at, reaction, actions, onClose }: Props) {
       at.y + height + EDGE > window.innerHeight ? at.y - height : at.y
     );
     setPos({ left, top });
-  }, [at.x, at.y]);
+  }, [at.x, at.y, sheet]);
 
   useBackButton(onClose);
 
@@ -57,7 +62,7 @@ export default function MessageMenu({ at, reaction, actions, onClose }: Props) {
       if (e.key === "Escape") onClose();
     };
     // Прокрутили ленту или изменили окно — меню уже не у своего сообщения.
-    const onMove = () => onClose();
+    const onMove = () => { if (!sheet) onClose(); };
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey);
     window.addEventListener("resize", onMove);
@@ -68,15 +73,32 @@ export default function MessageMenu({ at, reaction, actions, onClose }: Props) {
       window.removeEventListener("resize", onMove);
       document.removeEventListener("wheel", onMove);
     };
-  }, [onClose]);
+  }, [onClose, sheet]);
 
   const run = (fn: () => void) => {
     onClose();
     fn();
   };
 
-  return createPortal(
-    <div ref={ref} className={s.menu} style={pos} role="menu">
+  const item = (a: MenuAction) => (
+    <button
+      key={a.label}
+      type="button"
+      role="menuitem"
+      className={a.danger ? s.menuItemDanger : s.menuItem}
+      onClick={() => run(a.onClick)}
+    >
+      {a.label}
+      {a.hint && !sheet && <span className={s.menuHint}>{a.hint}</span>}
+    </button>
+  );
+  // В шторке опасные действия — отдельной группой в самом низу, подальше от «Ответить».
+  const safe = sheet ? actions.filter((a) => !a.danger) : actions;
+  const danger = sheet ? actions.filter((a) => a.danger) : [];
+
+  const body = (
+    <div ref={ref} className={sheet ? s.menuSheet : s.menu} style={sheet ? undefined : pos} role="menu">
+      {sheet && <div className={s.sheetGrip} aria-hidden="true" />}
       {reaction && (
         <div className={s.menuReactions} role="group" aria-label="Реакции">
           {REACTIONS.map((emoji) => (
@@ -93,19 +115,18 @@ export default function MessageMenu({ at, reaction, actions, onClose }: Props) {
           ))}
         </div>
       )}
-      {actions.map((a) => (
-        <button
-          key={a.label}
-          type="button"
-          role="menuitem"
-          className={a.danger ? s.menuItemDanger : s.menuItem}
-          onClick={() => run(a.onClick)}
-        >
-          {a.label}
-          {a.hint && <span className={s.menuHint}>{a.hint}</span>}
-        </button>
-      ))}
-    </div>,
+      {safe.map(item)}
+      {danger.length > 0 && <div className={s.sheetDangerGroup}>{danger.map(item)}</div>}
+    </div>
+  );
+
+  return createPortal(
+    sheet ? (
+      <div className={s.sheetBackdrop}>
+        {preview && <div className={s.sheetPreview}>{preview}</div>}
+        {body}
+      </div>
+    ) : body,
     document.fullscreenElement ?? document.body
   );
 }

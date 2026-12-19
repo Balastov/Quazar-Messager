@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import InboxBell from "./InboxBell";
 import PremiumBadge from "./premium/PremiumBadge";
 import { usersApi } from "../api/users";
@@ -24,7 +25,7 @@ import {
 } from "../utils/contactsPicker";
 import UserAvatar from "./UserAvatar";
 import { IconAddressBook, IconNewChat, IconSearch } from "./icons";
-import { Pin } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, Pin, Plus } from "lucide-react";
 import s from "./ContactsPane.module.css";
 import { messagePreview, useStickersStore } from "../store/stickers";
 import { useContactsStore } from "../store/contacts";
@@ -44,6 +45,7 @@ import { chatsByLastMessage, contactRows } from "../chat/lists";
 import { usePinnedStore } from "../store/pinned";
 import { usePhoneLayout } from "../navigation/usePhoneLayout";
 import NewChatDialog from "./chat/NewChatDialog";
+import MessageMenu from "./messages/MessageMenu";
 import type { PinKind } from "../api/pinned";
 
 const EMPTY: readonly string[] = [];
@@ -61,7 +63,14 @@ function PreviewLine({ chat, className, children }: { chat: Chat; className: str
 
 type Filter = "all" | "phonebook";
 
-export default function ContactsPane() {
+interface Props {
+  /** Компьютер: список свёрнут в колонку аватаров (store/layout). */
+  collapsed?: boolean;
+  /** Свернуть или развернуть список — кнопка в шапке (только на компьютере). */
+  onToggleCollapsed?: () => void;
+}
+
+export default function ContactsPane({ collapsed = false, onToggleCollapsed }: Props = {}) {
   const { chats, activeChatId, loadChats, loadCachedChats, selectChat, openDirectChat, openSavedChat, messages } =
     useChatStore();
   const pinned = usePinnedStore((st) => st.pinned);
@@ -70,6 +79,9 @@ export default function ContactsPane() {
   const pinnedChats = pinned?.chats ?? EMPTY;
   const pinnedContacts = pinned?.contacts ?? EMPTY;
   const [newChatOpen, setNewChatOpen] = useState(false);
+  // Меню строки (долгое нажатие на телефоне, правая кнопка мыши): закрепить / открепить.
+  const [rowMenu, setRowMenu] = useState<{ kind: PinKind; id: string; x: number; y: number } | null>(null);
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number; fired: boolean } | null>(null);
   const currentUser = useAuthStore((st) => st.user);
   // Превью «Стикер 😂» обновится, когда загрузится каталог стикеров.
   useStickersStore((st) => st.loaded);
@@ -252,10 +264,62 @@ export default function ContactsPane() {
     </span>
   );
 
+  /** Строка с data-pin-kind/data-pin-id под пальцем или курсором. */
+  const pinTarget = (target: EventTarget | null) => {
+    const row = (target as HTMLElement | null)?.closest<HTMLElement>("[data-pin-id]");
+    const kind = row?.dataset.pinKind as PinKind | undefined;
+    return row && kind ? { kind, id: row.dataset.pinId! } : null;
+  };
+  const endPress = () => {
+    if (press.current) clearTimeout(press.current.timer);
+  };
+  // Долгое нажатие на строку — меню «Закрепить сверху» (на телефоне значка в строке больше нет).
+  const rowPress = {
+    onContextMenu: (e: React.MouseEvent) => {
+      const t = pinTarget(e.target);
+      if (!t) return;
+      e.preventDefault();
+      endPress();
+      setRowMenu({ ...t, x: e.clientX, y: e.clientY });
+    },
+    onTouchStart: (e: React.TouchEvent) => {
+      endPress();
+      const t = pinTarget(e.target);
+      if (!t || e.touches.length !== 1) return (press.current = null);
+      const { clientX: x, clientY: y } = e.touches[0];
+      press.current = {
+        x, y, fired: false,
+        timer: setTimeout(() => {
+          if (!press.current) return;
+          press.current.fired = true;
+          setRowMenu({ ...t, x, y });
+        }, 450),
+      };
+    },
+    onTouchMove: (e: React.TouchEvent) => {
+      const p = press.current, t = e.touches[0];
+      if (p && !p.fired && Math.hypot(t.clientX - p.x, t.clientY - p.y) > 10) endPress();
+    },
+    onTouchEnd: (e: React.TouchEvent) => {
+      endPress();
+      // Палец отпустили после открытия меню — это не нажатие на строку (не открываем чат).
+      if (press.current?.fired && e.cancelable) e.preventDefault();
+      press.current = null;
+    },
+    onTouchCancel: () => {
+      endPress();
+      press.current = null;
+    },
+  };
+  const isPinnedRow = (kind: PinKind, id: string) =>
+    kind === "chats" ? pinnedChats.includes(id) : pinnedContacts.includes(id);
+
   const savedRow = showSaved && (
     <button
       type="button"
       className={savedChat && savedChat.id === activeChatId ? s.itemActive : s.item}
+      data-chat-id={savedChat?.id}
+      title={collapsed ? SAVED_CHAT_TITLE : undefined}
       onClick={() => void showOpenedChat(openSavedChat)}
     >
       <SavedAvatar />
@@ -292,13 +356,29 @@ export default function ContactsPane() {
   };
 
   const showSearchPanel = canSearchUsers(search);
+  // Свернули список — поля поиска не видно, так что и фильтр по нему снимаем.
+  useEffect(() => {
+    if (collapsed) setSearch("");
+  }, [collapsed]);
 
   return (
-    <div className={s.root}>
+    <div className={collapsed ? `${s.root} ${s.collapsed}` : s.root}>
       <div className={s.header}>
+        {onToggleCollapsed && collapsed && (
+          <button
+            type="button"
+            className={s.collapseBtn}
+            onClick={onToggleCollapsed}
+            title={collapsed ? "Развернуть список (Ctrl+\\)" : "Свернуть список (Ctrl+\\)"}
+            aria-label={collapsed ? "Развернуть список чатов" : "Свернуть список чатов"}
+            aria-expanded={!collapsed}
+          >
+            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
+        )}
         <h2 className={s.title}>{peopleTab ? "Контакты" : "Чаты"}</h2>
         <div className={s.headerActions}>
-          {!peopleTab && (
+          {!peopleTab && !phone && (
             <button
               type="button"
               className={s.newChatBtn}
@@ -310,17 +390,17 @@ export default function ContactsPane() {
               <IconNewChat size={20} />
             </button>
           )}
-          <InviteFriendsButton className={s.inviteBtn} onNotice={setPickerHint} tour="invite" />
-          <InboxBell variant="floating" />
+          {!collapsed && <InviteFriendsButton className={s.inviteBtn} onNotice={setPickerHint} tour="invite" />}
+          {!collapsed && <InboxBell variant="floating" />}
         </div>
       </div>
 
-      <div className={s.searchRow}>
+      {!collapsed && <div className={s.searchRow}>
         <div className={s.searchWrap} data-tour="search">
           <IconSearch />
           <input
             className={s.search}
-            placeholder="Никнейм, имя или телефон"
+            placeholder="Ник, имя или телефон"
             value={search}
             onChange={(e) => {
               const raw = e.target.value;
@@ -334,7 +414,8 @@ export default function ContactsPane() {
             inputMode="search"
           />
         </div>
-        <button
+        {/* Выбор из контактов телефона работает только в Chrome на Android — на компьютере кнопка лишь занимала место поиска. */}
+        {(phone || contactPickerOk) && <button
           type="button"
           className={s.bookBtn}
           title={
@@ -345,8 +426,20 @@ export default function ContactsPane() {
           onClick={() => void pickFromPhone()}
         >
           <IconAddressBook />
-        </button>
-      </div>
+        </button>}
+        {onToggleCollapsed && (
+          <button
+            type="button"
+            className={`${s.collapseBtn} ${s.collapseInline}`}
+            onClick={onToggleCollapsed}
+            title={collapsed ? "Развернуть список (Ctrl+\\)" : "Свернуть список (Ctrl+\\)"}
+            aria-label={collapsed ? "Развернуть список чатов" : "Свернуть список чатов"}
+            aria-expanded={!collapsed}
+          >
+            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
+        )}
+      </div>}
       {pickerHint && <div className={s.pickerHint}>{pickerHint}</div>}
 
       {peopleTab && phonebook.length > 0 && (
@@ -369,7 +462,7 @@ export default function ContactsPane() {
         </div>
       )}
 
-      {showSearchPanel && (
+      {showSearchPanel && !collapsed && (
         <div className={s.searchSection}>
           {searching && <div className={s.hint}>Поиск...</div>}
           {!searching && results.length === 0 && (
@@ -434,7 +527,7 @@ export default function ContactsPane() {
           ))}
         </div>
       ) : peopleTab ? (
-        <div className={s.list} data-tour="contact-list">
+        <div className={s.list} data-tour="contact-list" {...rowPress}>
           {savedRow}
           {contacts.length === 0 && !showSaved && (
             <div className={s.hint}>
@@ -449,6 +542,8 @@ export default function ContactsPane() {
                 key={row.user.id}
                 type="button"
                 className={active ? s.itemActive : s.item}
+                data-pin-kind="contacts"
+                data-pin-id={row.user.id}
                 // У бота свой чат (поддержка, новости) — его и открываем.
                 onClick={() => void (row.bot && chatId ? openChat(chatId) : openContact(row.user.id))}
               >
@@ -473,7 +568,7 @@ export default function ContactsPane() {
           })}
         </div>
       ) : (
-      <div className={s.list} data-tour="chat-list">
+      <div className={s.list} data-tour="chat-list" {...rowPress}>
         {savedRow}
         {filtered.length === 0 && !showSaved && (
           <div className={s.hint}>
@@ -491,6 +586,12 @@ export default function ContactsPane() {
               key={chat.id}
               type="button"
               className={chat.id === activeChatId ? s.itemActive : s.item}
+              data-chat-id={chat.id}
+              data-pin-kind="chats"
+              data-pin-id={chat.id}
+              aria-current={chat.id === activeChatId || undefined}
+              title={collapsed ? displayName(peer) : undefined}
+              aria-label={collapsed ? displayName(peer) + (hasUnread ? `, непрочитанных: ${unread}` : "") : undefined}
               onClick={() => void openChat(chat.id)}
             >
               {chat.type === "support" || chat.type === "news" ? (
@@ -528,6 +629,26 @@ export default function ContactsPane() {
           );
         })}
       </div>
+      )}
+      {/* В body: список прокручивается и сидит на стекле (backdrop-filter) — внутри него fixed уехал бы со строками. */}
+      {phone && !peopleTab && createPortal(
+        <button type="button" className={s.fab} data-tour="new-chat" onClick={() => setNewChatOpen(true)} aria-label="Новый чат" title="Новый чат">
+          <Plus size={26} />
+        </button>,
+        document.body,
+      )}
+      {rowMenu && (
+        <MessageMenu
+          at={rowMenu}
+          reaction={null}
+          actions={[
+            {
+              label: isPinnedRow(rowMenu.kind, rowMenu.id) ? "📌 Открепить" : "📌 Закрепить сверху",
+              onClick: () => void pin(rowMenu.kind, rowMenu.id),
+            },
+          ]}
+          onClose={() => setRowMenu(null)}
+        />
       )}
       {newChatOpen && (
         <NewChatDialog

@@ -320,7 +320,7 @@ export default function ChannelSidebar({
     <div className={s.sidebar}>
       <div className={s.sidebarHeader}>
         <div className={s.starTitle} data-tour="star-header">
-          <span className={s.starName}>{detail.name}</span>
+          <span className={s.starName} title={detail.name}>{detail.name}</span>
           <span className={s.starMeta}>
             {visitor
               ? `${ROLE_LABEL.visitor}${visitorUntil ? ` до ${visitorUntil}` : ""}`

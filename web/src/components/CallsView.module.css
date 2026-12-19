@@ -150,3 +150,9 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+
+/* Телефон: техзаметка для суперпользователей не занимает экран; «позвонить» — 44 px под палец. */
+@media (max-width: 767px) {
+  .banner { display: none; }
+  .iconBtn { width: 44px; height: 44px; }
+}

@@ -2,6 +2,9 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { DEFAULT_GLASS_TRANSPARENCY } from "../styles/glass";
 
+/** С какой ширины окна панель собеседника помещается рядом с чатом (PeerPanel.module.css). */
+export const PEER_WIDE_QUERY = "(min-width: 1100px)";
+
 export type AppTab = "contacts" | "chats" | "stars" | "calls" | "settings" | "blackhole";
 export type SettingsSection =
   | "profile"
@@ -22,6 +25,8 @@ interface UiState {
   mobileChatOpen: boolean;
   /** ПК: правая панель собеседника. */
   peerPanelOpen: boolean;
+  /** Окно уже PEER_WIDE_QUERY: панель собеседника выезжает поверх чата (не персистим). */
+  peerOverlayOpen: boolean;
   /** Старое «Избранное» этого браузера: читается из хранилища один раз и переносится в закреплённые. */
   favoriteChatIds: string[];
   /** Прозрачность liquid glass, 0..100 %. */
@@ -49,6 +54,9 @@ interface UiState {
   setTab: (tab: AppTab) => void;
   setMobileChatOpen: (open: boolean) => void;
   setPeerPanelOpen: (open: boolean) => void;
+  setPeerOverlayOpen: (open: boolean) => void;
+  /** Кнопка в шапке чата: на широком окне — панель рядом, на узком — поверх чата. */
+  togglePeerPanel: () => void;
   setGlassTransparency: (value: number) => void;
   setTextSize: (value: number | null) => void;
   setStarSounds: (on: boolean) => void;
@@ -64,6 +72,7 @@ export const useUiStore = create<UiState>()(
       tab: "chats",
       mobileChatOpen: false,
       peerPanelOpen: true,
+      peerOverlayOpen: false,
       favoriteChatIds: [],
       glassTransparency: DEFAULT_GLASS_TRANSPARENCY,
       textSize: null,
@@ -81,6 +90,13 @@ export const useUiStore = create<UiState>()(
       setTab: (tab) => set({ tab, mobileChatOpen: false }),
       setMobileChatOpen: (mobileChatOpen) => set({ mobileChatOpen }),
       setPeerPanelOpen: (peerPanelOpen) => set({ peerPanelOpen }),
+      setPeerOverlayOpen: (peerOverlayOpen) => set({ peerOverlayOpen }),
+      togglePeerPanel: () =>
+        set((s) =>
+          window.matchMedia?.(PEER_WIDE_QUERY).matches
+            ? { peerPanelOpen: !s.peerPanelOpen, peerOverlayOpen: false }
+            : { peerOverlayOpen: !s.peerOverlayOpen }
+        ),
       setGlassTransparency: (glassTransparency) => set({ glassTransparency }),
       setTextSize: (textSize) => set({ textSize }),
       setStarSounds: (starSounds) => set({ starSounds }),

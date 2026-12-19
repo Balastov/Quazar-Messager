@@ -1,3 +1,4 @@
+import { saveBytes } from "../../attachments/file";
 import { useEffect, useRef, useState } from "react";
 import type { BoardColor, BoardItem, BoardItemBody, BoardPoint } from "../../api/roomActivities";
 import { useRoomActivities, type RoomCache } from "../../store/roomActivities";
@@ -96,9 +97,7 @@ export default function RoomBoard({ starId, channelId, room, readOnly, canClear 
     const clone = svg.current.cloneNode(true) as SVGSVGElement;
     clone.querySelectorAll("[data-preview], [data-selection]").forEach((node) => node.remove());
     clone.setAttribute("width", "1200"); clone.setAttribute("height", "700");
-    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: "image/svg+xml" }));
-    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "quazar-board.svg";
-    anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void run(() => saveBytes(new Blob([new XMLSerializer().serializeToString(clone)], { type: "image/svg+xml" }), "quazar-board.svg"));
   };
   const draw = (item: BoardItem, preview = false) => (
     <g key={item.id} data-item={item.id} data-preview={preview || undefined}>

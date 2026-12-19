@@ -2,6 +2,7 @@
  * Правила Созвездия на клиенте — только чтобы показывать доступные кнопки.
  * Решает всё равно сервер (backend/app/core/stars.py).
  */
+import { SaveError } from "../../attachments/file";
 import axios from "axios";
 import { avatarInitials, displayName } from "../../utils/profile";
 import type { MyStarRole, RoomKind, StarChannel, StarDetail, StarKind, StarPerm, StarRole, VoicePresence } from "../../api/stars";
@@ -178,6 +179,7 @@ export function initials(name: string): string {
 }
 
 export function apiError(err: unknown, fallback = "Не получилось. Попробуйте ещё раз."): string {
+  if (err instanceof SaveError) return err.message;
   if (axios.isAxiosError(err)) {
     const detail = err.response?.data?.detail;
     if (typeof detail === "string") return detail;

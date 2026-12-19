@@ -36,7 +36,7 @@ export default function ChatVideo({ chatId, file, tone }: Props) {
   const download = async () => {
     const bytes = decryptFile(await attachmentsApi.download(chatId, file.id), file.key);
     if (!bytes) throw new Error("Не удалось расшифровать файл");
-    saveBytes(bytes, file.name);
+    await saveBytes(bytes, file.name);
   };
 
   // Шифротекст качается целиком (один ключ на файл), расшифровывается на устройстве.

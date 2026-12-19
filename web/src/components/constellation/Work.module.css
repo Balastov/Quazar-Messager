@@ -872,3 +872,55 @@ button.ackCount:hover {
   top: -2px;
   right: -4px;
 }
+
+/* Узкое окно на компьютере: комнате и чату рядом тесно (чат не уже 280px, комнате оставалось ~100px,
+   шапка складывалась в столбик) — чат выезжает поверх комнаты; закрыть — «×» в его шапке,
+   открыть снова — кнопка «Чат» в шапке комнаты. */
+@media (min-width: 768px) {
+  .roomLayout {
+    position: relative;
+    container: room-layout / inline-size;
+  }
+
+  @container room-layout (max-width: 680px) {
+    .roomChat {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 8;
+      width: min(var(--room-chat-width, 340px), 100%);
+      max-width: 100%;
+      min-width: 0;
+      background: var(--qz-glass-bg-strong);
+      backdrop-filter: var(--qz-glass-filter);
+      -webkit-backdrop-filter: var(--qz-glass-filter);
+      box-shadow: var(--qz-glass-shine), -18px 0 48px rgba(0, 0, 0, 0.45);
+    }
+
+    .chatResizer {
+      display: none;
+    }
+  }
+}
+
+/* «Участники» поверх правого края Планеты/Комнаты: комната и нижний ряд кнопок не сдвигаются. */
+.roomAside {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .roomAside {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 9;
+    width: min(280px, 100%);
+    display: flex;
+    background: var(--qz-glass-bg-strong);
+    backdrop-filter: var(--qz-glass-filter);
+    -webkit-backdrop-filter: var(--qz-glass-filter);
+    box-shadow: -18px 0 48px rgba(0, 0, 0, 0.45);
+  }
+}

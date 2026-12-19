@@ -138,6 +138,10 @@ export default function ConstellationView() {
   const tasksOpen = !!detail && detail.kind === "work" && detail.my_role !== "visitor" && view === "tasks";
   const telescopeOpen = !!detail?.telescope_enabled && view === "telescope";
   const separateScreen = tasksOpen || stargazerOpen || telescopeOpen;
+  // Открыта Планета/Комната: «Участники» выезжают поверх неё, а не отдельной колонкой —
+  // иначе комната сужается и нижний ряд кнопок (микрофон, камера…) съезжает влево.
+  const roomOnScreen = !!channel && channel.kind !== "satellite" && !separateScreen && !filesOpen && !mapOpen;
+  const membersShown = membersOpen && !threadOpen && detail?.my_role !== "visitor";
   const focusedTask = tasksOpen && taskFocus?.starId === detail?.id ? taskFocus?.taskId : undefined;
   const currentTaskDraft = taskDraft?.starId === detail?.id ? taskDraft : null;
   const openTaskDraft = (source?: StarMessage) => {
@@ -203,6 +207,7 @@ export default function ConstellationView() {
         channel={channel}
         onBack={onBack}
         onEdit={() => setChannelDialog({ kind: "planet", channel })}
+        aside={!onBack && detail && membersShown ? <MembersPanel detail={detail} onClose={() => setMembersOpen(false)} /> : undefined}
       />
     );
   };
@@ -358,7 +363,7 @@ export default function ConstellationView() {
               <ThreadPanel detail={detail} onCreateTask={openTaskDraft} />
             </div>
           )}
-          {membersOpen && !threadOpen && detail.my_role !== "visitor" && (
+          {membersShown && !roomOnScreen && (
             <div className={s.membersColumn}>
               <MembersPanel detail={detail} onClose={() => setMembersOpen(false)} />
             </div>

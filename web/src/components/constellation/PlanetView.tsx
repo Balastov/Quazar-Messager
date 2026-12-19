@@ -1,6 +1,9 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import HelpButton from "../../help/HelpButton";
-import { FileText, MessageCircle } from "lucide-react";
+import { openHelp } from "../../help/store";
+import { FileText, MessageCircle, MoreVertical } from "lucide-react";
+import { usePhoneLayout } from "../../navigation/usePhoneLayout";
+import MessageMenu, { type MenuAction } from "../messages/MessageMenu";
 import { starsApi, type StarChannel, type StarDetail } from "../../api/stars";
 import { useAuthStore } from "../../store/auth";
 import { useCallStore } from "../../store/call";
@@ -50,6 +53,9 @@ export default function PlanetView({ detail, channel, onBack, onEdit }: Props) {
   const callPhase = useCallStore((st) => st.phase);
   const [modError, setModError] = useState<string | null>(null);
   const [recapsOpen, setRecapsOpen] = useState(false);
+  // Телефон: справка, итоги и настройки — в «⋮», чтобы название комнаты не обрезалось.
+  const phone = usePhoneLayout();
+  const [moreAt, setMoreAt] = useState<{ x: number; y: number } | null>(null);
   // Развёрнутое видео с камеры: чьё (null — все в сетке).
   const [bigCamera, setBigCamera] = useState<string | null>(null);
   const myKnock = useDoorsStore((st) => st.myKnock);
@@ -144,6 +150,25 @@ export default function PlanetView({ detail, channel, onBack, onEdit }: Props) {
     }
   };
 
+  const moreActions: MenuAction[] = [
+    ...(detail.kind === "work" ? [{ label: "❔ Справка: что есть в комнате", onClick: () => openHelp("in-room") }] : []),
+    ...(recapAvailable && !chatOpen ? [{ label: "📄 Подвести итоги", onClick: () => setRecapsOpen(true) }] : []),
+    ...(can(detail, "manage_channels") ? [{ label: `⚙️ Изменить ${nouns.acc}`, onClick: onEdit }] : []),
+  ];
+
+  const chatButton = chatAvailable && !chatOpen && (
+    <button
+      type="button"
+      className={`${s.iconBtn} ${s.toolBtn} ${w.roomChatToggle}`}
+      onClick={() => setChatOpen(true)}
+      aria-label="Открыть чат"
+      title="Чат"
+    >
+      <MessageCircle size={17} />
+      <UnreadBadge count={chatUnread?.count ?? 0} mentions={chatUnread?.mentions ?? 0} className={w.roomChatBadge} />
+    </button>
+  );
+
   const header = (
     <div className={s.channelHeader}>
       {onBack && (
@@ -176,33 +201,37 @@ export default function PlanetView({ detail, channel, onBack, onEdit }: Props) {
           )}
         </span>
       </div>
-      {detail.kind === "work" && <HelpButton article="in-room" className={`${s.iconBtn} ${s.toolBtn}`} label="Справка: что есть в комнате" />}
-      {recapAvailable && !chatOpen && <button type="button" className={`${s.iconBtn} ${s.toolBtn}`}
-        onClick={() => setRecapsOpen(true)} aria-label="Подвести итоги" title="Подвести итоги">
-        <FileText size={17} />
-      </button>}
-      {chatAvailable && !chatOpen && (
-        <button
-          type="button"
-          className={`${s.iconBtn} ${s.toolBtn} ${w.roomChatToggle}`}
-          onClick={() => setChatOpen(true)}
-          aria-label="Открыть чат"
-          title="Чат"
-        >
-          <MessageCircle size={17} />
-          <UnreadBadge count={chatUnread?.count ?? 0} mentions={chatUnread?.mentions ?? 0} className={w.roomChatBadge} />
-        </button>
-      )}
-      {can(detail, "manage_channels") && (
-        <button
-          type="button"
-          className={`${s.iconBtn} ${s.toolBtn}`}
-          onClick={onEdit}
-          aria-label={`Изменить ${nouns.acc}`}
-          title={`Изменить ${nouns.acc}`}
-        >
-          <IconGear />
-        </button>
+      {phone ? (
+        <>
+          {chatButton}
+          {moreActions.length > 0 && (
+            <button type="button" className={`${s.iconBtn} ${s.toolBtn}`} aria-label="Ещё" title="Ещё"
+              aria-haspopup="menu" onClick={(e) => setMoreAt({ x: e.clientX, y: e.clientY })}>
+              <MoreVertical size={18} />
+            </button>
+          )}
+          {moreAt && <MessageMenu at={moreAt} reaction={null} actions={moreActions} onClose={() => setMoreAt(null)} />}
+        </>
+      ) : (
+        <>
+          {detail.kind === "work" && <HelpButton article="in-room" className={`${s.iconBtn} ${s.toolBtn}`} label="Справка: что есть в комнате" />}
+          {recapAvailable && !chatOpen && <button type="button" className={`${s.iconBtn} ${s.toolBtn}`}
+            onClick={() => setRecapsOpen(true)} aria-label="Подвести итоги" title="Подвести итоги">
+            <FileText size={17} />
+          </button>}
+          {chatButton}
+          {can(detail, "manage_channels") && (
+            <button
+              type="button"
+              className={`${s.iconBtn} ${s.toolBtn}`}
+              onClick={onEdit}
+              aria-label={`Изменить ${nouns.acc}`}
+              title={`Изменить ${nouns.acc}`}
+            >
+              <IconGear />
+            </button>
+          )}
+        </>
       )}
     </div>
   );

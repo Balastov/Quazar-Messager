@@ -1258,6 +1258,7 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
                 }
           }
           actions={menuActions(menu.msg)}
+          preview={isUnreadable(menu.msg.payload) ? undefined : messagePreview(menu.msg.payload)}
           onClose={closeMenu}
         />
       )}

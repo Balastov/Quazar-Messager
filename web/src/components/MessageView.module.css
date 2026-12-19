@@ -133,6 +133,12 @@
   .iconBtn.headerWide {
     display: none;
   }
+
+  /* Телефон: кнопки шапки — 44 px, под палец (было 36). */
+  .header { gap: 8px; padding-right: 8px; }
+  .headerActions { gap: 0; }
+  .headerActions .iconBtn,
+  .headerActions > button { width: 44px; height: 44px; }
 }
 
 .headerActions {

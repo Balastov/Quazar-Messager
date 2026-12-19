@@ -52,7 +52,10 @@ const ComposerInput = forwardRef<HTMLTextAreaElement, Props & { handleRef?: Reac
       const limit = compact ? Math.min(maxHeight, threeLines, Math.max(44, Math.floor(viewport * 0.3))) : maxHeight;
       el.style.maxHeight = `${limit}px`;
       el.style.height = "auto";
-      const height = el.scrollHeight + (borderBox ? border : -padding);
+      // Пустое поле — одна строка: длинная подсказка на узком телефоне переносится и раздувала поле.
+      const height = el.value
+        ? el.scrollHeight + (borderBox ? border : -padding)
+        : Math.ceil(lineHeight) + (borderBox ? padding + border : 0);
       el.style.height = `${Math.min(height, limit)}px`;
       el.style.overflowY = height > limit ? "auto" : "hidden";
     }, [maxHeight, limitToViewport]);

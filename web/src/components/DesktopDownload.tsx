@@ -8,6 +8,7 @@ import { ANDROID_OFFER_DELAY, ANDROID_PROMPT_KEY, androidApkUrl, androidPreferen
   DOWNLOAD_OFFER_DELAY, publishedDownloads, type DesktopInstallers, type Downloads, DOWNLOAD_PROMPT_KEY, detectDownloadOS, downloadPreference, parseDownloadPreference,
   type AndroidAnswer, type DownloadAnswer, type DownloadOS, type DownloadPreference } from "../platform/desktopDownloads";
 import { useAuthStore } from "../store/auth";
+import { useUiStore } from "../store/ui";
 import { useCallStore } from "../store/call";
 import { useVoiceStore } from "../store/voice";
 import Dialog from "./constellation/Dialog";
@@ -111,7 +112,10 @@ export function DesktopDownloads({ children }: { children: ReactNode }) {
       // «Не сейчас» — до следующего открытия после 48 часов; середина сеанса открытием не считается.
       if (preference?.never || (preference && preference.nextAt > openedAt.current)) return;
       const typing = document.activeElement?.closest("input, textarea, select, [contenteditable='true']");
-      if (document.visibilityState !== "visible" || typing || /^\/(auth|guest)(\/|$)/.test(window.location.pathname) ||
+      // Только на списке чатов: в переписке, Звезде или Комнате окно мешает работе — подождём, пока человек выйдет.
+      const ui = useUiStore.getState();
+      const busyScreen = ui.tab !== "chats" || ui.mobileChatOpen;
+      if (document.visibilityState !== "visible" || typing || busyScreen || /^\/(auth|guest)(\/|$)/.test(window.location.pathname) ||
           document.querySelector('[role="dialog"], [aria-modal="true"], [data-notify-prompt]')) {
         timer = setTimeout(check, 15_000); return;
       }

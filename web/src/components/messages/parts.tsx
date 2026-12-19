@@ -128,6 +128,9 @@ export function EditedMark({ at, onOpen }: { at: string | null | undefined; onOp
 }
 
 const LONG_PRESS_MS = 450;
+/** Свайп влево по сообщению на столько пикселей — ответить на него. */
+export const SWIPE_REPLY_PX = 64;
+const SWIPE_MAX_PX = 88;
 
 /** Подпись к «Ответить» в меню: «⌥+клик» на Mac, «Alt+клик» на остальных; без мыши — не нужна. */
 export function altClickHint(): string | undefined {
@@ -139,16 +142,39 @@ export function altClickHint(): string | undefined {
 /**
  * Открыть меню сообщения: правой кнопкой мыши или долгим нажатием пальцем
  * (iOS Safari contextmenu на долгое нажатие не шлёт — считаем сами).
- * onAltClick — клик с зажатым Alt (⌥ на Mac): сразу ответить на сообщение.
+ * onAltClick — клик с зажатым Alt (⌥ на Mac) или свайп пальцем влево: сразу ответить на сообщение.
  */
 export function useMessageMenuTrigger(open: (x: number, y: number) => void, onAltClick?: () => void) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const start = useRef<{ x: number; y: number } | null>(null);
+  // Свайп для ответа: null — ещё не ясно, true — тянем влево, false — это прокрутка или свайп «назад».
+  const swipe = useRef<{ el: HTMLElement; dx: number; horizontal: boolean | null } | null>(null);
+  // Меню открылось по долгому нажатию: отпускание пальца не должно стать нажатием на пункт меню под ним.
+  const opened = useRef(false);
 
-  const cancel = () => {
+  const stopTimer = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
+  };
+  const cancel = () => {
+    stopTimer();
     start.current = null;
+  };
+  const release = (commit: boolean) => {
+    const sw = swipe.current;
+    swipe.current = null;
+    if (!sw) return;
+    if (sw.horizontal) {
+      sw.el.style.transition = "transform 160ms ease-out";
+      sw.el.style.transform = "";
+      sw.el.style.removeProperty("--qz-swipe");
+      delete sw.el.dataset.swipeReply;
+      window.setTimeout(() => sw.el.style.removeProperty("transition"), 170);
+      if (commit && sw.dx <= -SWIPE_REPLY_PX) {
+        navigator.vibrate?.(10);
+        onAltClick?.();
+      }
+    }
   };
 
   return {
@@ -169,23 +195,58 @@ export function useMessageMenuTrigger(open: (x: number, y: number) => void, onAl
       open(e.clientX, e.clientY);
     },
     onTouchStart: (e: React.TouchEvent) => {
+      release(false);
       if (e.touches.length !== 1) return cancel();
       const t = e.touches[0];
       start.current = { x: t.clientX, y: t.clientY };
+      opened.current = false;
+      if (onAltClick) swipe.current = { el: e.currentTarget as HTMLElement, dx: 0, horizontal: null };
       timer.current = setTimeout(() => {
         const at = start.current;
         cancel();
-        if (at) open(at.x, at.y);
+        swipe.current = null;
+        if (at) {
+          opened.current = true;
+          open(at.x, at.y);
+        }
       }, LONG_PRESS_MS);
     },
     onTouchMove: (e: React.TouchEvent) => {
       const t = e.touches[0];
       const at = start.current;
-      // Палец поехал — это прокрутка, а не долгое нажатие.
-      if (at && Math.hypot(t.clientX - at.x, t.clientY - at.y) > 10) cancel();
+      if (!at) return;
+      const dx = t.clientX - at.x;
+      const dy = t.clientY - at.y;
+      // Палец поехал — это прокрутка или свайп, а не долгое нажатие.
+      if (Math.hypot(dx, dy) > 10) stopTimer();
+      const sw = swipe.current;
+      if (!sw) return;
+      if (sw.horizontal === null && Math.hypot(dx, dy) > 10) {
+        // Влево и явно по горизонтали — ответ; вправо остаётся жестом «назад».
+        sw.horizontal = dx < 0 && Math.abs(dx) > Math.abs(dy) * 1.5;
+        if (!sw.horizontal) swipe.current = null;
+      }
+      if (sw.horizontal) {
+        sw.dx = Math.max(-SWIPE_MAX_PX, Math.min(0, dx));
+        sw.el.style.transform = `translateX(${sw.dx}px)`;
+        sw.el.style.setProperty("--qz-swipe", `${-sw.dx}px`);
+        if (sw.dx <= -SWIPE_REPLY_PX) sw.el.dataset.swipeReply = "ready";
+        else delete sw.el.dataset.swipeReply;
+      }
     },
-    onTouchEnd: cancel,
-    onTouchCancel: cancel,
+    onTouchEnd: (e: React.TouchEvent) => {
+      cancel();
+      release(true);
+      // Тот же жест, что открыл меню: без «клика» по отпусканию (не отменяет нажатия потом).
+      if (opened.current) {
+        opened.current = false;
+        if (e.cancelable) e.preventDefault();
+      }
+    },
+    onTouchCancel: () => {
+      cancel();
+      release(false);
+    },
   };
 }
 

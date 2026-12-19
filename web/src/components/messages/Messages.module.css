@@ -121,6 +121,101 @@
   white-space: nowrap;
 }
 
+/* Телефон: меню — шторкой снизу, под большим пальцем. */
+.sheetBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: calc(12px + var(--qz-safe-top)) calc(8px + var(--qz-safe-right)) 0 calc(8px + var(--qz-safe-left));
+  background: rgba(0, 0, 0, 0.45);
+  animation: sheetFade 0.15s ease-out;
+}
+
+@keyframes sheetFade {
+  from { opacity: 0; }
+}
+
+.sheetPreview {
+  align-self: stretch;
+  max-height: 30vh;
+  overflow: hidden;
+  padding: 12px 14px;
+  border-radius: var(--qz-radius-lg);
+  border: 1px solid var(--qz-glass-border);
+  background: var(--qz-glass-bg-strong);
+  color: var(--qz-text-strong);
+  font-size: calc(15px * var(--qz-text-scale));
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+}
+
+.menuSheet {
+  display: flex;
+  flex-direction: column;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 6px 8px calc(10px + var(--qz-safe-bottom));
+  border-radius: 22px 22px 0 0;
+  border: 1px solid var(--qz-glass-border);
+  border-bottom: none;
+  background: var(--qz-glass-bg-strong);
+  backdrop-filter: var(--qz-glass-filter);
+  -webkit-backdrop-filter: var(--qz-glass-filter);
+  box-shadow: var(--qz-glass-shine), 0 -12px 40px rgba(0, 0, 0, 0.45);
+  animation: sheetUp 0.18s ease-out;
+}
+
+@keyframes sheetUp {
+  from { transform: translateY(24px); opacity: 0; }
+}
+
+.sheetGrip {
+  align-self: center;
+  width: 36px;
+  height: 4px;
+  margin: 2px 0 8px;
+  border-radius: 2px;
+  background: rgba(var(--qz-ink), 0.25);
+}
+
+.menuSheet .menuReactions {
+  justify-content: space-between;
+}
+
+.menuSheet .menuEmoji,
+.menuSheet .menuEmojiActive {
+  width: 40px;
+  height: 40px;
+  font-size: calc(22px * var(--qz-text-scale));
+}
+
+.menuSheet .menuItem,
+.menuSheet .menuItemDanger {
+  min-height: 48px;
+  padding: 12px 14px;
+  font-size: calc(16px * var(--qz-text-scale));
+}
+
+.sheetDangerGroup {
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--qz-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheetBackdrop, .menuSheet { animation: none; }
+}
+
 /* Кнопка меню на пузыре — видна при наведении мыши; на телефоне — долгое нажатие. */
 .menuHost {
   position: relative;
@@ -158,7 +253,37 @@
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
+    /* Горизонтальный свайп (ответ) — наш; вертикальная прокрутка — браузера. */
+    touch-action: pan-y;
   }
+}
+
+/* Свайп влево для ответа: стрелка «ответить» проступает справа, в освободившемся месте
+   (--qz-swipe — насколько сдвинули; стрелка не выходит за прежний край и не даёт прокрутки вбок). */
+.menuHost[style*="--qz-swipe"]::after {
+  content: "↩";
+  position: absolute;
+  top: 50%;
+  right: calc(8px - var(--qz-swipe));
+  width: 28px;
+  height: 28px;
+  margin-top: -14px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(var(--qz-ink), 0.12);
+  color: var(--qz-text-strong);
+  font-size: 15px;
+  opacity: 0.6;
+  transform: scale(0.75);
+  transition: opacity 0.12s, transform 0.12s;
+  pointer-events: none;
+}
+
+.menuHost[data-swipe-reply="ready"]::after {
+  opacity: 1;
+  transform: scale(1);
+  background: rgba(var(--qz-accent-rgb), 0.55);
 }
 
 /* Подсветка сообщения, к которому перешли из цитаты. */

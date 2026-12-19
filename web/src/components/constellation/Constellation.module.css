@@ -451,6 +451,15 @@
   color: var(--qz-text-muted);
 }
 
+/* Телефон: подпись — одной строкой (было до трёх), значок перед названием прячем — место названию;
+   круглые кнопки шапок — 44 px под палец. */
+@media (max-width: 767px) {
+  .channelHeader { gap: 6px; padding-left: 10px; padding-right: 10px; }
+  .channelHeader > svg { display: none; }
+  .channelTitleSub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .iconBtn { width: 44px; height: 44px; }
+}
+
 .messages {
   flex: 1;
   overflow-y: auto;

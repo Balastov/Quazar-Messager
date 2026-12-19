@@ -24,7 +24,12 @@ it("caps a long mobile message and enables scrolling, then shrinks when cleared"
   const field = await render();
   expect(field.style.height).toBe("82px"); expect(field.style.overflowY).toBe("auto");
   contentHeight = 40; await render("");
-  expect(field.style.height).toBe("40px"); expect(field.style.overflowY).toBe("hidden");
+  expect(field.style.height).toBe("38px"); expect(field.style.overflowY).toBe("hidden");
+});
+it("keeps an empty field one line high even when a long placeholder wraps", async () => {
+  contentHeight = 60;
+  const field = await render("");
+  expect(field.style.height).toBe("38px"); expect(field.style.overflowY).toBe("hidden");
 });
 it("recalculates the limit when only the visual viewport changes with the keyboard", async () => {
   const field = await render();

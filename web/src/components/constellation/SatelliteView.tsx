@@ -953,6 +953,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
             onPick: (emoji) => onReact(menu.msg, emoji),
           }}
           actions={menuActions(menu.msg)}
+          preview={previewText(menu.msg.text)}
           onClose={closeMenu}
         />
       )}

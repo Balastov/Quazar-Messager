@@ -114,3 +114,25 @@
     --qz-safe-top: 0px;
   }
 }
+
+/* --- Раскладка на компьютере: тянуть и сворачивать панели (store/layout) --- */
+@media (min-width: 768px) {
+  .listPane {
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .chatPane {
+    position: relative;
+  }
+
+  /* Сохранённая ширина списка не должна съесть чат, когда окно сузили. */
+  .listPane > :first-child {
+    max-width: max(var(--qz-list-collapsed, 76px), calc(100vw - var(--qz-nav-w) - 360px));
+  }
+
+  /* Меню одними значками (Ctrl+\ вне чатов и Созвездия, кнопка внизу меню). */
+  .navCompact {
+    --qz-nav-w: 68px;
+  }
+}

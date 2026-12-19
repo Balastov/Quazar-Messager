@@ -12,6 +12,7 @@ const { waitForMainWindow } = require('./startup-window.cjs');
 const { DesktopLauncher } = require('./launch.cjs');
 const { Overlay, displayList } = require('./overlay.cjs');
 const { Games } = require('./games.cjs');
+const { WindowState } = require('./window-state.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'quazar-app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 app.setName('Quazar');
@@ -23,7 +24,7 @@ if (process.platform === 'win32') app.setAppUserModelId('ru.quazar.messenger');
 let window = null, tray = null, quitting = false, busy = false, updates = null;
 let startupWindow = null, startup = null, starting = true, opening = false;
 let pendingAuth = null, pendingLink = null, rendererReady = false;
-let launcher = null, pendingLaunch = false, overlay = null, games = null;
+let launcher = null, pendingLaunch = false, overlay = null, games = null, windowState = null;
 const notifications = new Map();
 const mainSender = event => !!window && !window.isDestroyed() && trustedMainFrame(event, window.webContents);
 const show = () => { const target = starting ? startupWindow : window; if (target && !target.isDestroyed()) { if (target.isMinimized()) target.restore(); target.show(); target.focus(); } };
@@ -75,11 +76,15 @@ else {
     ses.protocol.handle('quazar-app', createProtocolHandler(root, (url, options) => net.fetch(url, options)));
     ses.setPermissionCheckHandler((contents, permission, origin) => contents === window?.webContents && isAppUrl(origin) && ALLOWED_PERMISSIONS.has(permission));
     ses.setPermissionRequestHandler((contents, permission, callback, details) => callback(contents === window?.webContents && isAppUrl(details.requestingUrl) && ALLOWED_PERMISSIONS.has(permission)));
-    window = new BrowserWindow({ width: 1240, height: 820, minWidth: 380, minHeight: 560, show: false, backgroundColor: '#07060f', title: 'Quazar',
+    // Размер и положение окна — как в прошлый раз (если тот экран ещё подключён).
+    windowState = new WindowState({ file: path.join(app.getPath('userData'), 'window-state.json'), fs });
+    windowState.load();
+    window = new BrowserWindow({ ...windowState.options(screen.getAllDisplays().map(display => display.workArea)), minWidth: 380, minHeight: 560, show: false, backgroundColor: '#07060f', title: 'Quazar',
       icon: path.join(root, 'icons/icon-512.png'), autoHideMenuBar: true,
       webPreferences: { partition: 'persist:quazar-v1', preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true,
         nodeIntegration: false, webSecurity: true, backgroundThrottling: false,
         additionalArguments: [`--quazar-version=${app.getVersion()}`, `--quazar-server=${SERVER_ORIGIN}`] } });
+    windowState.track(window);
     window.on('close', event => { if (!quitting && tray && !tray.isDestroyed()) { event.preventDefault(); window.hide(); } });
     window.on('closed', () => { window = null; if (!quitting) { quitting = true; app.quit(); } });
     window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) rendererReady = false; });
@@ -195,6 +200,7 @@ else {
       void waitForMainWindow(window, APP_URL + '/').then(ready => {
         if (!ready || quitting) return;
         starting = false;
+        if (windowState?.maximized && !window.isMaximized()) window.maximize();
         show(); startupWindow?.close();
         void launcher.ready();
         const interval = setInterval(() => void updates.check(), 30 * 60_000); interval.unref();

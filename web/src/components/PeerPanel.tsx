@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { X } from "lucide-react";
 import PremiumBadge from "./premium/PremiumBadge";
 import { useAuthStore } from "../store/auth";
 import { SAVED_CHAT_TITLE, useChatStore } from "../store/chat";
@@ -20,7 +21,13 @@ import { useIsBlocked } from "../store/blocks";
 import s from "./PeerPanel.module.css";
 import { displayName } from "../utils/profile";
 
-export default function PeerPanel() {
+interface Props {
+  /** Узкое окно: панель выезжает поверх чата. */
+  overlay?: boolean;
+  onClose?: () => void;
+}
+
+export default function PeerPanel({ overlay = false, onClose }: Props = {}) {
   const activeChatId = useChatStore((st) => st.activeChatId);
   const chats = useChatStore((st) => st.chats);
   const currentUser = useAuthStore((st) => st.user);
@@ -40,7 +47,12 @@ export default function PeerPanel() {
   const blocked = useIsBlocked(peerId);
   if (!chat || !activeChatId) {
     return (
-      <aside className={s.root}>
+      <aside className={overlay ? `${s.root} ${s.overlay}` : s.root}>
+        {onClose && (
+          <button type="button" className={s.close} onClick={onClose} title="Скрыть панель (Esc)" aria-label="Скрыть панель собеседника">
+            <X size={16} />
+          </button>
+        )}
         <p className={s.mediaEmpty}>Выберите чат, чтобы увидеть профиль собеседника</p>
       </aside>
     );
@@ -68,7 +80,12 @@ export default function PeerPanel() {
   const canCall = chat.type === "direct" && !!peer.id && !callBusy && !blocked;
 
   return (
-    <aside className={s.root}>
+    <aside className={overlay ? `${s.root} ${s.overlay}` : s.root}>
+        {onClose && (
+          <button type="button" className={s.close} onClick={onClose} title="Скрыть панель (Esc)" aria-label="Скрыть панель собеседника">
+            <X size={16} />
+          </button>
+        )}
       <div className={s.profile}>
         {chat.type === "saved" ? (
           <SavedAvatar size="lg" />

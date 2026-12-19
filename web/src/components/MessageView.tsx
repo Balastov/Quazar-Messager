@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import PremiumBadge from "./premium/PremiumBadge";
 import { isUnreadable, openRevisionPayloads, SAVED_CHAT_TITLE, useChatStore } from "../store/chat";
 import { useAuthStore } from "../store/auth";
-import { useUiStore } from "../store/ui";
+import { PEER_WIDE_QUERY, useUiStore } from "../store/ui";
 import { useCallStore } from "../store/call";
 import { E2EError } from "../crypto/errors";
 import E2EStatusPanel from "./E2EStatusPanel";
@@ -33,6 +33,7 @@ import EditHistory from "./messages/EditHistory";
 import ReadByDialog from "./messages/ReadByDialog";
 import { messagesApi } from "../api/messages";
 import ComposerInput, { type ComposerHandle } from "./messages/ComposerInput";
+import { TallComposerButton, useTallComposer } from "./messages/TallComposer";
 import { useCompactComposer } from "../chat/useCompactComposer";
 import { messageTime, messageTimeTitle } from "../chat/messageTime";
 import { useScheduledSend } from "../chat/useScheduledSend";
@@ -99,6 +100,8 @@ import {
 } from "./messages/parts";
 import { displayName, mentionName } from "../utils/profile";
 import { usePhoneLayout } from "../navigation/usePhoneLayout";
+import { useMediaQuery } from "../navigation/useMediaQuery";
+import { PanelRightClose, PanelRightOpen } from "lucide-react";
 
 const STICKER_SIZE = 160;
 /** Сколько столбиков живой волны видно во время записи. */
@@ -167,12 +170,16 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
   const currentUser = useAuthStore((st) => st.user);
   const setMobileChatOpen = useUiStore((st) => st.setMobileChatOpen);
   const phone = usePhoneLayout();
+  const peerWide = useMediaQuery(PEER_WIDE_QUERY);
+  const peerShown = useUiStore((st) => (peerWide ? st.peerPanelOpen : st.peerOverlayOpen));
   const startAudioCall = useCallStore((st) => st.startAudioCall);
   const startVideoCall = useCallStore((st) => st.startVideoCall);
   const callPhase = useCallStore((st) => st.phase);
   const [editing, setEditing] = useState<Message | null>(null);
   const draft = useComposerDraft(currentUser?.id, activeChatId ? ["chat", activeChatId] : null, editing?.id ?? null);
   const { text, setText } = draft;
+  // Длинный текст: поле можно развернуть до 60% окна (компьютер).
+  const tallComposer = useTallComposer(text, activeChatId, !phone);
   const [sendError, setSendError] = useState<string | null>(null);
   const [stickersOpen, setStickersOpen] = useState(false);
   /** Картинки, приготовленные к отправке: уйдут одним сообщением вместе с текстом, когда нажмут «Отправить». */
@@ -868,6 +875,18 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
           >
             <IconImage size={18} />
           </button>
+          {!phone && !showBack && (
+            <button
+              type="button"
+              className={s.iconBtn}
+              title={peerShown ? "Скрыть панель справа" : "Профиль и вложения справа"}
+              aria-label={peerShown ? "Скрыть панель собеседника" : "Показать панель собеседника"}
+              aria-pressed={peerShown}
+              onClick={() => useUiStore.getState().togglePeerPanel()}
+            >
+              {peerShown ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
+            </button>
+          )}
           {chat && (
             <ChatActions
               chat={chat}
@@ -1151,7 +1170,12 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
             onPaste={handlePaste}
             disabled={inputDisabled}
             aria-label="Сообщение"
+            maxHeight={tallComposer.maxHeight}
+            style={tallComposer.style}
           />
+          {tallComposer.showToggle && (
+            <TallComposerButton tall={tallComposer.tall} onToggle={tallComposer.toggle} className={tallComposer.tall ? s.stickerBtnActive : s.stickerBtn} />
+          )}
           {!compactComposer && <button
             type="button"
             className={`${formatOpen ? s.stickerBtnActive : s.stickerBtn} ${s.formatToggle}`}

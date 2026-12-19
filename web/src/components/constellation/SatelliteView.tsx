@@ -48,6 +48,7 @@ import StarSearchPanel from "./StarSearchPanel";
 import BotAvatar from "./BotAvatar";
 import { useComposerPreview } from "../../chat/useComposerPreview";
 import ComposerInput, { type ComposerHandle } from "../messages/ComposerInput";
+import { TallComposerButton, useTallComposer } from "../messages/TallComposer";
 import { useCompactComposer } from "../../chat/useCompactComposer";
 import { useScheduledSend } from "../../chat/useScheduledSend";
 import { useComposerDraft } from "../../chat/useComposerDraft";
@@ -198,6 +199,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
   const [editing, setEditing] = useState<StarMessage | null>(null);
   const draft = useComposerDraft(myId, ["star", detail.id, channel.id], editing?.id ?? null);
   const { text, setText } = draft;
+  const tallComposer = useTallComposer(text, channel.id, !compactComposer);
   const scopeRef = useRef(draft.key); scopeRef.current = draft.key;
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ msg: StarMessage; x: number; y: number } | null>(null);
@@ -804,7 +806,13 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
           placeholder={`Написать в «${channel.name}»`}
           maxLength={4000}
           aria-label="Сообщение"
+          maxHeight={tallComposer.maxHeight}
+          style={tallComposer.style}
         />
+        {tallComposer.showToggle && (
+          <TallComposerButton tall={tallComposer.tall} onToggle={tallComposer.toggle}
+            className={tallComposer.tall ? `${g.composerExtra} ${g.composerExtraOn}` : g.composerExtra} />
+        )}
         {!compactComposer && <button
           type="button"
           className={formatOpen ? `${g.composerExtra} ${g.composerExtraOn}` : g.composerExtra}

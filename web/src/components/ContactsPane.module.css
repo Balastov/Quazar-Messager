@@ -409,3 +409,116 @@
 .userResult {
   composes: qz-contour from global;
 }
+
+/* --- Свернуть, растянуть (компьютер, store/layout) --- */
+
+.root {
+  container-type: inline-size;
+}
+
+.collapseBtn {
+  display: none;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  padding: 0;
+  margin-right: 6px;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--qz-text-muted);
+  cursor: pointer;
+}
+
+.collapseBtn:hover {
+  color: var(--qz-text);
+  background: var(--qz-bg-soft);
+}
+
+@media (min-width: 768px) {
+  .collapseBtn {
+    display: inline-flex;
+  }
+
+  .header .title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* Узкий список: «Пригласить друзей» — одним значком. */
+@container (max-width: 300px) {
+  .inviteBtn {
+    padding: 7px 8px;
+  }
+
+  .inviteBtn > span {
+    display: none;
+  }
+}
+
+/* Свёрнутый список — колонка аватаров: имя в подсказке, непрочитанные — значком на аватаре. */
+.collapsed .header {
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.collapsed .title {
+  display: none;
+}
+
+.collapsed .collapseBtn {
+  margin-right: 0;
+}
+
+.collapsed .headerActions {
+  flex-direction: column;
+}
+
+.collapsed .list {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.collapsed .item,
+.collapsed .itemActive {
+  position: relative;
+  grid-template-columns: 1fr;
+  justify-items: center;
+  padding: 8px 4px;
+}
+
+.collapsed .meta,
+.collapsed .time,
+.collapsed .timeUnread,
+.collapsed .pinBtn {
+  display: none;
+}
+
+.collapsed .aside {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 0;
+}
+
+/* Развёрнутый список: «свернуть» — рядом с поиском, на месте кнопки телефонной книги (её на компьютере нет). */
+.collapseInline {
+  width: 42px;
+  height: 42px;
+  margin-right: 0;
+  border-radius: 14px;
+  border: 1px solid var(--qz-border);
+  background: rgba(var(--qz-ink), 0.04);
+}
+
+.collapseInline:hover {
+  border-color: var(--qz-border-strong);
+}

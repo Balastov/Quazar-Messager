@@ -126,7 +126,7 @@ export default function SecuritySection() {
                   void run(async () => {
                     const blob = await fetchKeyBackup();
                     if (!blob) throw new BackupError("На сервере нет копии");
-                    downloadBackupFile(blob, user.username);
+                    await downloadBackupFile(blob, user.username);
                     setStatus("Файл сохранён. Откроется тем же паролем для восстановления");
                   })
                 }

@@ -6,6 +6,7 @@
  * Тот же формат читает и пишет мобильный клиент (mobile/src/crypto/backup.ts).
  */
 import { encodeBase64, decodeBase64 } from "tweetnacl-util";
+import { saveBytes } from "../attachments/file";
 import { derivePublicKeyFromSeed, getIdentitySeed, loadIdentityKeyPair } from "./webcrypto";
 
 export const BACKUP_PREFIX = "ENC_BACKUP:v1:";
@@ -126,15 +127,9 @@ export async function createBackupBlob(password: string): Promise<string> {
   return encryptBackup(seed, password);
 }
 
-export function downloadBackupFile(blob: string, username: string): void {
+export function downloadBackupFile(blob: string, username: string): Promise<void> {
   const filename = `quazar-keys-${username || "backup"}.quazar-key`;
-  const file = new Blob([blob], { type: "application/octet-stream" });
-  const url = URL.createObjectURL(file);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  return saveBytes(new Blob([blob], { type: "application/octet-stream" }), filename);
 }
 
 export async function readBackupFile(file: File): Promise<string> {

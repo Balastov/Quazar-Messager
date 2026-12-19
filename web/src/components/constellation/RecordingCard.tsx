@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { starsApi, type StarDetail, type StarFile, type StarMessage, type StarRecording } from "../../api/stars";
-import { formatSize } from "../../attachments/file";
+import { formatSize, saveLink } from "../../attachments/file";
 import { useAuthStore } from "../../store/auth";
 import { apiError } from "./rules";
 import { canDeleteRecording, canEditRecording, filesGoneText, keptUntil, recordingWhen } from "./recordingText";
@@ -13,13 +13,7 @@ import RecordingEditDialog from "./RecordingEditDialog";
 
 /** Скачать файл записи по ссылке на час (без загрузки сотен мегабайт в память вкладки). */
 async function download(starId: string, file: StarFile) {
-  const a = document.createElement("a");
-  a.href = await starsApi.fileLink(starId, file.id);
-  a.download = file.name;
-  a.rel = "noopener";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  await saveLink(await starsApi.fileLink(starId, file.id), file.name);
 }
 
 /** Запись встречи в чате комнаты: посмотреть, скачать видео или только звук. */

@@ -17,7 +17,7 @@ export default function ChatFile({ chatId, file, tone }: { chatId: string; file:
       onDownload={async () => {
         const bytes = decryptFile(await attachmentsApi.download(chatId, file.id), file.key);
         if (!bytes) throw new Error("Не удалось расшифровать файл");
-        saveBytes(bytes, file.name);
+        await saveBytes(bytes, file.name);
       }}
     />
   );

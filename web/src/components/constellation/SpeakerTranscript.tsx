@@ -1,3 +1,4 @@
+import { saveBytes } from "../../attachments/file";
 import { useEffect, useRef, useState } from "react";
 import { starsApi, type SpeakerTranscript as Transcript } from "../../api/stars";
 import { apiError } from "./rules";
@@ -55,12 +56,8 @@ export default function SpeakerTranscript({ starId, recordingId }: { starId: str
 
   const download = () => {
     if (!value?.text) return;
-    const url = URL.createObjectURL(new Blob([value.text], { type: "text/plain;charset=utf-8" }));
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "Расшифровка по участникам.txt";
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void saveBytes(new Blob([value.text], { type: "text/plain;charset=utf-8" }), "Расшифровка по участникам.txt")
+      .catch((err) => setError(err instanceof Error ? err.message : "Не удалось скачать"));
   };
 
   if (status === "unavailable") return null;

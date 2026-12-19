@@ -1,4 +1,7 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import PaneResizer from "../layout/PaneResizer";
+import { CHANNELS_DEFAULT, CHANNELS_MAX, CHANNELS_MIN, CONTENT_MIN, useLayoutStore } from "../../store/layout";
 import InboxBell from "../InboxBell";
 import type { ChannelKind, StarChannel, StarMessage } from "../../api/stars";
 import { useDoorsStore } from "../../store/doors";
@@ -71,6 +74,12 @@ export default function ConstellationView() {
   const setMembersOpen = useUiStore((st) => st.setStarMembersOpen);
   const [mobileMembers, setMobileMembers] = useState(false);
   const mobile = useSyncExternalStore(subscribeViewport, onMobile);
+  // Компьютер: список каналов тянут за правый край и сворачивают (store/layout); на телефоне он — отдельный экран.
+  const channelsCollapsed = useLayoutStore((st) => st.channelsCollapsed) && !mobile;
+  const channelsWidth = useLayoutStore((st) => st.channelsWidth);
+  const [dragChannels, setDragChannels] = useState<number | null>(null);
+  const channelsW = dragChannels ?? channelsWidth ?? CHANNELS_DEFAULT;
+  const rootRef = useRef<HTMLDivElement>(null);
   const [channelDialog, setChannelDialog] = useState<ChannelDialogState>(null);
   const [loadError, setLoadError] = useState(false);
   const [taskDraft, setTaskDraft] = useState<{ starId: string; source?: StarMessage } | null>(null);
@@ -199,7 +208,7 @@ export default function ConstellationView() {
   };
 
   return (
-    <StarProfiles detail={detail}><div className={s.root}>
+    <StarProfiles detail={detail}><div className={s.root} ref={rootRef}>
       <nav className={s.rail} aria-label="Звёзды" data-tour="star-rail">
         {/* Телефон: зелёный колокольчик (брони) — сверху; на компьютере он в левом меню. */}
         <InboxBell variant="floating" />
@@ -247,6 +256,18 @@ export default function ConstellationView() {
         >
           ↪
         </button>
+        {detail && (
+          <button
+            type="button"
+            className={`${s.railAction} ${s.railCollapse}`}
+            onClick={() => useLayoutStore.getState().setChannelsCollapsed(!channelsCollapsed)}
+            title={channelsCollapsed ? "Показать каналы (Ctrl+\\)" : "Скрыть каналы (Ctrl+\\)"}
+            aria-label={channelsCollapsed ? "Показать список каналов" : "Скрыть список каналов"}
+            aria-expanded={!channelsCollapsed}
+          >
+            {channelsCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
+        )}
       </nav>
 
       {loaded && stars.length === 0 ? (
@@ -273,6 +294,7 @@ export default function ConstellationView() {
         </div>
       ) : detail ? (
         <>
+          {!channelsCollapsed && <div className={s.sidebarSlot} style={{ "--qz-channels-w": `${channelsW}px` } as CSSProperties}>
           <ChannelSidebar
             detail={detail}
             activeChannelId={stargazerOpen || telescopeOpen ? null : channelId}
@@ -308,6 +330,28 @@ export default function ConstellationView() {
             membersOpen={membersOpen}
             onToggleMembers={() => (mobile ? setMobileMembers(true) : setMembersOpen(!membersOpen))}
           />
+          {!mobile && (
+            <PaneResizer
+              label="Ширина списка каналов"
+              width={channelsW}
+              min={CHANNELS_MIN}
+              max={() => Math.min(CHANNELS_MAX, (rootRef.current?.clientWidth ?? window.innerWidth) - 68 - CONTENT_MIN)}
+              onChange={setDragChannels}
+              onCommit={(width) => {
+                setDragChannels(null);
+                useLayoutStore.getState().setChannelsWidth(width);
+              }}
+              onReset={() => {
+                setDragChannels(null);
+                useLayoutStore.getState().setChannelsWidth(null);
+              }}
+              onCollapse={() => {
+                setDragChannels(null);
+                useLayoutStore.getState().setChannelsCollapsed(true);
+              }}
+            />
+          )}
+          </div>}
           <section className={s.content}>{(!separateScreen || !mobile) && renderContent()}</section>
           {threadOpen && (
             <div className={w.threadColumn}>

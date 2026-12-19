@@ -10,7 +10,8 @@ export default function DesktopDownloadButton({ variant = "full" }: { variant?: 
   const Icon = phone ? Smartphone : MonitorDown;
   const content = <><Icon size={variant === "nav" ? 22 : 19} aria-hidden /><span>{phone ? "Скачать мобильное приложение" : "Скачать десктоп версию"}</span></>;
   const className = variant === "nav" ? s.navButton : s.downloadButton;
+  const label = phone ? "Скачать мобильное приложение" : "Скачать десктоп версию";
   return context.os === "windows" ? <a className={className} href={context.installers.windows.url} target="_blank" rel="noopener noreferrer"
     title="Скачать тестовую версию Quazar для Windows x64" onClick={context.downloaded}>{content}</a>
-    : <button type="button" className={className} onClick={context.open}>{content}</button>;
+    : <button type="button" className={className} onClick={context.open} title={variant === "nav" ? label : undefined}>{content}</button>;
 }

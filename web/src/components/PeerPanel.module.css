@@ -188,3 +188,42 @@
 .statusBusy {
   color: var(--qz-danger);
 }
+
+.root {
+  position: relative;
+}
+
+.close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--qz-text-muted);
+  cursor: pointer;
+}
+
+.close:hover {
+  color: var(--qz-text);
+  background: var(--qz-bg-soft);
+}
+
+/* Окно уже 1100px: панель не помещается рядом с чатом — выезжает поверх него по кнопке в шапке. */
+.overlay {
+  display: flex;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  width: min(var(--qz-peer-w), 100%);
+  background: var(--qz-glass-bg-strong);
+  box-shadow: var(--qz-glass-shine), -18px 0 48px rgba(0, 0, 0, 0.45);
+}

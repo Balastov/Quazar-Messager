@@ -120,9 +120,14 @@
 .starName {
   font-size: calc(17px * var(--qz-text-scale));
   font-weight: 700;
+  line-height: 1.25;
+  /* Длинное название — в две строки, а не «Квазар О…» из-за кнопок справа; целиком — в подсказке. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .starMeta {
@@ -450,6 +455,8 @@
   flex: 1;
   overflow-y: auto;
   padding: 12px 16px;
+  /* Не шире --qz-feed-max, по центру (MessengerPage; «Широкая лента» снимает предел). */
+  padding-inline: max(16px, calc((100% - var(--qz-feed-max, 100%)) / 2));
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -567,6 +574,7 @@
   align-items: flex-end;
   gap: 8px;
   padding: 10px 12px calc(10px + var(--qz-safe-bottom));
+  padding-inline: max(12px, calc((100% - var(--qz-feed-max, 100%)) / 2));
   border-top: 1px solid var(--qz-border);
   background: var(--qz-glass-bg);
   backdrop-filter: var(--qz-glass-filter);
@@ -2649,4 +2657,44 @@
 
 .leaveBtn {
   --qz-glow-rgb: var(--qz-danger-rgb);
+}
+
+/* --- Список каналов: тянуть за край и сворачивать (компьютер, store/layout) --- */
+
+.sidebarSlot {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.sidebarSlot > .sidebar {
+  flex: 1;
+}
+
+.railCollapse {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .sidebarSlot {
+    position: relative;
+    flex: 0 0 var(--qz-channels-w, 260px);
+    /* Сохранённая ширина не должна съесть канал, когда окно сузили. */
+    max-width: max(200px, calc(100% - 68px - 360px));
+  }
+
+  .railCollapse {
+    display: flex;
+    margin-top: auto;
+  }
+}
+
+/* Шапка Звезды: кнопки чуть меньше — названию больше места. */
+.sidebarHeader {
+  gap: 6px;
+}
+
+.sidebarHeader .iconBtn {
+  width: 32px;
+  height: 32px;
 }

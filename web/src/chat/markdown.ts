@@ -408,7 +408,8 @@ function blocksPlain(blocks: Block[]): string[] {
     else if (b.t === "code") out.push(b.text);
     else if (b.t === "quote") out.push(...blocksPlain(b.children));
     else if (b.t === "heading") out.push(inlinePlain(b.children));
-    else if (b.t === "list") for (const item of b.items) out.push(inlinePlain(item.children));
+    // Нумерация — часть текста («1. 2. 3.»), без неё перечень теряет смысл.
+    else if (b.t === "list") for (const item of b.items) out.push((b.ordered ? `${item.n}. ` : "") + inlinePlain(item.children));
     else if (b.t === "table") for (const row of [b.head, ...b.rows]) out.push(row.map(inlinePlain).join(" | "));
   }
   return out;

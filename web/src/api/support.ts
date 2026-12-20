@@ -22,4 +22,8 @@ export const supportApi = {
   /** Картинки — уже загруженные во вложения чата поддержки. */
   createTicket: (body: { kind: TicketKind; text: string; images: ImageRef[] }) =>
     http.post<Ticket>("/support/tickets", body).then((r) => r.data),
+
+  /** Исправить своё обращение: прежние картинки, которые оставили, и новые — уже загруженные. */
+  editTicket: (ticketId: string, body: { kind: TicketKind; text: string; images: ImageRef[] }) =>
+    http.put<Ticket>(`/support/tickets/${ticketId}`, body).then((r) => r.data),
 };

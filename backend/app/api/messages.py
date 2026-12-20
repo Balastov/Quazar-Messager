@@ -415,7 +415,7 @@ async def edit_message(
     if message.sender_id != current_user.id:
         raise HTTPException(status_code=403, detail="Исправить можно только своё сообщение")
     if message.payload.startswith(support.TICKET_PREFIX):
-        raise HTTPException(status_code=422, detail="Обращение исправить нельзя — допишите его ответом")
+        raise HTTPException(status_code=422, detail="Обращение исправляется кнопкой «Изменить» на его карточке")
     chat = await db.get(Chat, chat_id)
     if chat.type == "support":
         _check_support_payload(body.payload)
@@ -435,6 +435,9 @@ async def edit_message(
         message.mention_user_ids = await notify.group_mention_ids(db, chat.id, message.payload, message.sender_id)
     message.edited_at = datetime.now(timezone.utc)
     await db.commit()
+    if chat.type == "support":
+        # Правка обращения или дописки к нему — команда видит её как новое.
+        await support.on_user_edit(db, message)
 
     await manager.broadcast_to_users(
         await _get_chat_member_ids(chat_id, db),

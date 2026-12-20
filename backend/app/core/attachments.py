@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import settings
@@ -72,8 +72,18 @@ def ensure_free_space() -> None:
         raise StorageFull
 
 
-async def save_stream(attachment_id: str, chunks: AsyncIterator[bytes]) -> int:
-    """Пишет поток в файл, обрывая его на MAX_ATTACHMENT_BYTES. Возвращает размер."""
+def keep_days(premium_active: bool) -> int | None:
+    """Срок хранения нового вложения: с Quazar Premium отправителя — год, иначе общий (NULL)."""
+    from app.core.premium import LIMITS
+
+    days = LIMITS["attachment_days"][1]
+    if premium_active and 0 < settings.ATTACHMENT_TTL_DAYS < days:
+        return days
+    return None
+
+
+async def save_stream(attachment_id: str, chunks: AsyncIterator[bytes], limit: int = MAX_ATTACHMENT_BYTES) -> int:
+    """Пишет поток в файл, обрывая его на limit (с учётом шифрования). Возвращает размер."""
     path = attachment_path(attachment_id)
     tmp = path.with_suffix(".part")
     size = 0
@@ -81,7 +91,7 @@ async def save_stream(attachment_id: str, chunks: AsyncIterator[bytes]) -> int:
         with tmp.open("wb") as f:
             async for chunk in chunks:
                 size += len(chunk)
-                if size > MAX_ATTACHMENT_BYTES:
+                if size > limit:
                     raise AttachmentTooLarge
                 f.write(chunk)
         tmp.replace(path)
@@ -108,7 +118,12 @@ async def sweep(session: AsyncSession) -> int:
     expired = Attachment.message_id.is_(None) & (Attachment.created_at < now_dt - UNSENT_TTL)
     if settings.ATTACHMENT_TTL_DAYS > 0:
         expired = or_(
-            expired, Attachment.created_at < now_dt - timedelta(days=settings.ATTACHMENT_TTL_DAYS)
+            expired,
+            and_(Attachment.keep_days.is_(None),
+                 Attachment.created_at < now_dt - timedelta(days=settings.ATTACHMENT_TTL_DAYS)),
+            # Свой срок (Quazar Premium отправителя).
+            and_(Attachment.keep_days.is_not(None),
+                 Attachment.created_at + func.make_interval(0, 0, 0, Attachment.keep_days) < now_dt),
         )
     support_chats = select(Chat.id).where(Chat.type == "support")
     expired = or_(

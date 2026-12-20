@@ -12,10 +12,11 @@ from app.api.later import CurrentUser, Db
 from app.api.stars import _load_membership, assert_can_post
 from app.api.voice import _planet
 from app.core import room_activities as activity
-from app.core import star_files, voice
+from app.core import premium, star_files, voice
 from app.core.config import settings
 from app.models.room_activity import RoomActivity, RoomVideo
 from app.models.star import Star, StarChannel, StarFile
+from app.models.user import User
 from app.schemas.room_activity import BoardItemBody, FocusAction, PointersBody, VideoAction
 
 router = APIRouter(prefix="/stars/{star_id}/planets/{channel_id}/activities", tags=["room activities"])
@@ -216,7 +217,8 @@ async def upload_video(star_id: str, channel_id: str, request: Request, current_
     if len(await videos(db, channel_id)) >= MAX_VIDEOS:
         raise HTTPException(status_code=409, detail="В очереди уже 20 роликов — удалите ненужные")
     used = (await db.execute(select(func.coalesce(func.sum(StarFile.size), 0)).where(StarFile.star_id == star_id))).scalar_one()
-    remaining = settings.STAR_FILES_QUOTA_MB * 1024 * 1024 - int(used)
+    owner = await db.get(User, (await db.get(Star, star_id)).owner_id)
+    remaining = premium.star_files_quota_mb(owner) * 1024 * 1024 - int(used)
     limit = min(star_files.MAX_FILE_BYTES, remaining)
     if limit <= 0:
         raise HTTPException(status_code=507, detail="В Звезде закончилось место под файлы")

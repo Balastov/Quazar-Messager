@@ -20,6 +20,9 @@ class Attachment(Base):
         ForeignKey("messages.id", ondelete="CASCADE"), nullable=True, index=True
     )
     size: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Сколько дней хранить; NULL — общий срок ATTACHMENT_TTL_DAYS. С Quazar Premium отправителя
+    # (в момент загрузки) — дольше, и так остаётся, даже если Premium потом закончится.
+    keep_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Индекс — для уборки просроченных (ATTACHMENT_TTL_DAYS).
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True

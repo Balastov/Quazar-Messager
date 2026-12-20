@@ -8,8 +8,25 @@ import { androidFilesPlugin, saveInAndroidApp } from "../platform/androidFiles";
 import { looksLikeVideo, videoMeta, type VideoMeta } from "./video";
 
 export const FILE_PREFIX = "FILE1:";
-/** Столько принимает сервер (и в чатах, и в Спутниках). */
+/** Столько принимает сервер без Quazar Premium (и в чатах, и в Спутниках). */
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
+/** С Quazar Premium отправителя (backend/app/core/premium.py: LIMITS["file_mb"]). */
+export const PREMIUM_FILE_BYTES = 500 * 1024 * 1024;
+
+/** Предел одного файла — по Quazar Premium отправителя (user.premium.active). */
+export function maxFileBytes(premium: boolean): number {
+  return premium ? PREMIUM_FILE_BYTES : MAX_FILE_BYTES;
+}
+
+export function maxFileMb(premium: boolean): number {
+  return Math.round(maxFileBytes(premium) / 1024 / 1024);
+}
+
+/** «Файл больше 50 МБ — такой не отправить. С Quazar Premium — до 500 МБ.» */
+export function fileTooLargeText(premium: boolean, name?: string): string {
+  const head = name ? `«${name}» больше ${maxFileMb(premium)} МБ` : `Файл больше ${maxFileMb(premium)} МБ`;
+  return `${head} — такой не отправить.${premium ? "" : ` С Quazar Premium — до ${PREMIUM_FILE_BYTES / 1024 / 1024} МБ.`}`;
+}
 
 export interface FileRef {
   /** id вложения на сервере. */

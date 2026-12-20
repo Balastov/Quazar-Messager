@@ -56,7 +56,7 @@ import { startConnectionLostTone } from "../notifications/sound";
 import { SpeakingMonitor } from "../voice/speaking";
 import { socket } from "../ws/socket";
 import { hotkey, isTyping, loadVoiceKeys, saveVoiceKeys, type VoiceKeyPrefs } from "../voice/keys";
-import { captureScreen, NO_SCREEN_AUDIO, type ScreenMode } from "../calls/screenCapture";
+import { captureScreen, NO_SCREEN_AUDIO, screenQuality, type ScreenMode } from "../calls/screenCapture";
 import { useScreenAudio, screenAudioVolume } from "./screenAudio";
 import { setPresenting } from "../notifications/presenting";
 import { MIC_BACK, MIC_LOST, micNeedsSwitch, serial } from "../calls/micWatch";
@@ -1058,10 +1058,13 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
             source: track.kind === "audio" ? lk.Track.Source.ScreenShareAudio : lk.Track.Source.ScreenShare,
             dtx: track.kind !== "audio",
             ...(track.kind === "audio" ? { audioPreset: { maxBitrate: 128000 }, forceStereo: true } : {}),
-            screenShareEncoding: (mode === "motion" ? lk.ScreenSharePresets.h1080fps30 : lk.ScreenSharePresets.h1080fps15).encoding,
+            screenShareEncoding:
+              mode === "ultra"
+                ? { maxBitrate: screenQuality("ultra").maxBitrate, maxFramerate: screenQuality("ultra").fps }
+                : (mode === "motion" ? lk.ScreenSharePresets.h1080fps30 : lk.ScreenSharePresets.h1080fps15).encoding,
             // Текст на экране важнее плавности.
             // Текст — держим чёткость; игры — держим плавность.
-            degradationPreference: mode === "motion" ? "maintain-framerate" : "maintain-resolution",
+            degradationPreference: mode === "detail" ? "maintain-resolution" : "maintain-framerate",
           });
           published.push(track);
         }

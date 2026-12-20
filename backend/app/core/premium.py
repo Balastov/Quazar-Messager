@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import hashlib
+import time
 from dataclasses import dataclass
 import calendar
 from datetime import datetime, timedelta, timezone
@@ -69,6 +70,103 @@ def star_limit(user: User) -> int | None:
     if not current.active:
         return FREE_STARS
     return TRIAL_STARS if current.kind == "trial" else PREMIUM_STARS
+
+
+# Лимиты «без Premium / с Premium» (пробный месяц — как Premium). Лимиты Звезды считаются по Premium
+# её владельца: платит один, пользуется вся Звезда. Когда Premium заканчивается, ничего не удаляется —
+# просто нельзя добавить новое сверх бесплатного лимита.
+LIMITS: dict[str, tuple[int, int]] = {
+    # Сколько дней хранятся файлы в чатах (по Premium отправителя в момент загрузки).
+    "attachment_days": (30, 365),
+    # Размер одного файла в чатах и Спутниках, МБ.
+    "file_mb": (50, 500),
+    # Расшифровка голосовых, минут в день.
+    "transcription_minutes": (15, 120),
+    # Отложенные сообщения и напоминания, ждущие отправки.
+    "scheduled": (10, 500),
+    # Закреплённые чаты и контакты в списке.
+    "pinned_chats": (5, 50),
+    # Своя Звезда (по владельцу): участники, каналы игровой Звезды, место под файлы (ГБ).
+    "star_members": (50, 200),
+    "gaming_satellites": (3, 10),
+    "gaming_planets": (5, 15),
+    "star_files_gb": (5, 25),
+    "stickers": (10, 200),
+    "emoji": (10, 200),
+    "sounds": (10, 100),
+}
+# Темы без Premium; остальные можно примерить, а включить — с Premium. Когда Premium кончается,
+# показывается тема ветки по умолчанию, а выбор запоминается и вернётся с Premium.
+FREE_THEMES = frozenset({"quazar", "dark_matter", "pulsar", "aurora"})
+DEFAULT_THEME = {"dark": "quazar", "light": "pulsar"}
+
+
+def active(user: User | None) -> bool:
+    return bool(user) and state(user).active
+
+
+def limit(user: User | None, name: str) -> int:
+    free, paid = LIMITS[name]
+    return paid if active(user) else free
+
+
+def file_bytes(user: User | None) -> int:
+    """Предел одного файла в чатах и Спутниках — по Premium загружающего."""
+    return limit(user, "file_mb") * 1024 * 1024
+
+
+def file_limit_text(user: User | None) -> str:
+    more = "" if active(user) else f" С Quazar Premium — до {LIMITS['file_mb'][1]} МБ."
+    return f"Файл больше {limit(user, 'file_mb')} МБ.{more}"
+
+
+def star_files_quota_mb(owner: User | None) -> int:
+    """Место под файлы Звезды — по Premium владельца; без Premium — STAR_FILES_QUOTA_MB из настроек."""
+    free = settings.STAR_FILES_QUOTA_MB
+    return max(free, LIMITS["star_files_gb"][1] * 1024) if active(owner) else free
+
+
+def limits_table() -> dict[str, dict[str, int]]:
+    table = {name: {"free": free, "premium": paid} for name, (free, paid) in LIMITS.items()}
+    quota = settings.STAR_FILES_QUOTA_MB // 1024
+    table["star_files_gb"] = {"free": quota, "premium": max(quota, LIMITS["star_files_gb"][1])}
+    return table
+
+
+def limit_text(user: User | None, name: str, what: str) -> str:
+    """«Не больше 10 стикеров. С Quazar Premium — до 200.» — подсказка в ответе на упор в лимит."""
+    more = "" if active(user) else f" С Quazar Premium — до {LIMITS[name][1]}."
+    return f"Не больше {limit(user, name)} {what}.{more}"
+
+
+def theme_allowed(user: User | None, theme: str) -> bool:
+    return theme in FREE_THEMES or active(user)
+
+
+PREMIUM_REQUIRED = "Это доступно с Quazar Premium"
+
+STAR_LIMIT_NAMES = ("star_members", "gaming_satellites", "gaming_planets", "stickers", "emoji", "sounds")
+
+
+def star_limits(owner: User | None) -> dict[str, int | None]:
+    """Лимиты Звезды по Premium её владельца. Звёзды владельца ресурса — без лимита участников и
+    каналов (как и раньше); None — без ограничения."""
+    out: dict[str, int | None] = {name: limit(owner, name) for name in STAR_LIMIT_NAMES}
+    out["star_files_gb"] = star_files_quota_mb(owner) // 1024
+    if owner is not None and owner.is_superuser:
+        out.update(star_members=None, gaming_satellites=None, gaming_planets=None, star_files_gb=None)
+    return out
+
+
+def star_limit_text(owner: User | None, name: str, what: str, by_owner: bool) -> str:
+    """Упор в лимит Звезды. Владельцу — что даст его Premium, остальным — что расширить может владелец."""
+    value = limit(owner, name)
+    if active(owner):
+        return f"В Звезде не больше {value} {what}."
+    paid = LIMITS[name][1]
+    if by_owner:
+        return f"Без Quazar Premium в Звезде не больше {value} {what}. С Premium — до {paid}."
+    return f"В Звезде не больше {value} {what}. Расширить до {paid} может владелец Звезды с Quazar Premium."
 
 
 def can_create_work_star(user: User) -> bool:
@@ -152,12 +250,16 @@ async def revoke(db: AsyncSession, user: User, by: User) -> None:
     await db.commit()
 
 
+AFTER = ("снова можно будет создавать до {free} Звёзд, и только игровые; темы Premium сменятся на «Квазар» "
+         "или «Пульсар»; свой фон чата уберётся в конце месяца; лимиты станут как без Premium. Всё уже "
+         "созданное — Звёзды, в том числе рабочие, стикеры и файлы — останется. Выбранная тема вернётся с Premium.")
 REMINDERS = (
     # За сколько до конца, ключ и текст напоминания о пробном месяце.
-    (timedelta(days=3), "3d", "Пробный Quazar Premium закончится через 3 дня — {date}. После этого снова можно будет создавать до {free} Звёзд, и только игровые; уже созданные Звёзды, в том числе рабочие, останутся и продолжат работать."),
-    (timedelta(days=1), "1d", "Пробный Quazar Premium заканчивается: остался последний день (до {date}). Уже созданные Звёзды останутся с вами и после."),
+    (timedelta(days=3), "3d", "Пробный Quazar Premium закончится через 3 дня — {date}. После этого " + AFTER),
+    (timedelta(days=1), "1d", "Пробный Quazar Premium заканчивается: остался последний день (до {date}). После этого " + AFTER),
 )
-ENDED = ("Пробный Quazar Premium закончился. Теперь можно создавать до {free} Звёзд, и только игровые; уже созданные, в том числе рабочие, остались и работают. "
+ENDED = ("Пробный Quazar Premium закончился. Теперь можно создавать до {free} Звёзд, и только игровые; темы Premium "
+         "сменились на «Квазар» или «Пульсар», свой фон чата уберётся в конце месяца. Всё созданное осталось и работает. "
          "Купить Premium пока нельзя — он в ранней разработке. Мы напишем здесь, когда покупка появится.")
 
 
@@ -186,3 +288,56 @@ async def remind(db: AsyncSession) -> int:
                 break
     await db.commit()
     return queued
+
+
+def next_month_start(value: datetime) -> datetime:
+    """Начало следующего календарного месяца по Москве — «в конце месяца»."""
+    local = value.astimezone(MOSCOW)
+    year, month = (local.year + 1, 1) if local.month == 12 else (local.year, local.month + 1)
+    return datetime(year, month, 1, tzinfo=MOSCOW)
+
+
+async def ended_at(db: AsyncSession, user_id: str) -> datetime | None:
+    """Когда у пользователя закончился последний период Premium (истёк или снят); None — не было."""
+    grants = (await db.execute(select(PremiumGrant).where(PremiumGrant.user_id == user_id))).scalars().all()
+    ends = [min(t for t in (g.ends_at, g.revoked_at) if t) for g in grants if g.ends_at or g.revoked_at]
+    return max(ends) if ends else None
+
+
+BACKGROUND_SWEEP_SEC = 60 * 60
+_backgrounds_checked = float("-inf")
+
+
+async def sweep_backgrounds(db: AsyncSession) -> int:
+    """Свой фон чата — с Quazar Premium того, кто его поставил. Когда Premium закончился, фон
+    остаётся до конца этого месяца (по Москве), потом убирается у всех участников.
+    Фоны, поставленные до появления этого правила, живут до конца месяца, в котором их поставили."""
+    global _backgrounds_checked
+    if time.monotonic() - _backgrounds_checked < BACKGROUND_SWEEP_SEC:
+        return 0
+    _backgrounds_checked = time.monotonic()
+    from app.models.attachment import Attachment
+    from app.models.chat import Chat, ChatMember
+    from app.ws.hub import manager
+
+    at = now()
+    rows = (await db.execute(
+        select(Chat, Attachment.uploader_id, Attachment.created_at)
+        .join(Attachment, Attachment.id == Chat.background_attachment_id, isouter=True)
+        .where(Chat.background.is_not(None))
+    )).all()
+    removed = 0
+    for chat, uploader_id, set_at in rows:
+        user = await db.get(User, uploader_id) if uploader_id else None
+        if user is not None and active(user):
+            continue
+        since = [t for t in (set_at, await ended_at(db, uploader_id) if uploader_id else None) if t]
+        if since and at < next_month_start(max(since)):
+            continue
+        chat.background, chat.background_attachment_id = None, None
+        await db.commit()
+        removed += 1
+        members = (await db.execute(select(ChatMember.user_id).where(ChatMember.chat_id == chat.id))).scalars().all()
+        await manager.broadcast_to_users(list(members), {"type": "chat_background", "chat_id": chat.id,
+                                                         "background": None, "changed_by": None})
+    return removed

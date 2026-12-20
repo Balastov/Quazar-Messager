@@ -177,6 +177,17 @@ export const THEMES: ThemeInfo[] = [
 ];
 
 export const DEFAULT_THEME: ThemeId = "quazar";
+
+/**
+ * Темы без Quazar Premium (backend/app/core/premium.py: FREE_THEMES). Остальные можно примерить,
+ * а включить — с Premium. Без Premium сервер присылает вместо них «Квазар» или «Пульсар».
+ */
+export const FREE_THEMES: ReadonlySet<ThemeId> = new Set<ThemeId>(["quazar", "dark_matter", "pulsar", "aurora"]);
+export const BRANCH_DEFAULT: Record<ThemeBranch, ThemeId> = { dark: "quazar", light: "pulsar" };
+
+export function isPremiumTheme(id: ThemeId): boolean {
+  return !FREE_THEMES.has(id);
+}
 const CACHE_KEY = "quazar-theme";
 const PREFS_KEY = "quazar-theme-prefs";
 
@@ -248,10 +259,16 @@ export function activeBranch(mode: ThemeMode, system: ThemeBranch): ThemeBranch 
  * Тема ветки: последняя выбранная, а если в ветке ещё не выбирали — случайная (picked: её надо
  * запомнить в аккаунте, чтобы она не менялась при каждом переключении).
  */
-export function themeForBranch(prefs: ThemePrefs, branch: ThemeBranch, random: () => number = Math.random): { id: ThemeId; picked: boolean } {
+export function themeForBranch(
+  prefs: ThemePrefs,
+  branch: ThemeBranch,
+  random: () => number = Math.random,
+  premium = true,
+): { id: ThemeId; picked: boolean } {
   const saved = prefs[branch];
   if (saved) return { id: saved, picked: false };
-  const options = themesOf(branch);
+  // Без Quazar Premium случайная — только из бесплатных.
+  const options = themesOf(branch).filter((t) => premium || !isPremiumTheme(t.id));
   const index = Math.min(options.length - 1, Math.floor(random() * options.length));
   return { id: options[index].id, picked: true };
 }

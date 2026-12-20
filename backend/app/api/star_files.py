@@ -19,7 +19,7 @@ from app.core import meeting_privacy, room_chat, star_audit
 from app.core import stars as rules
 from app.core import star_files, pseudonyms
 from app.core.config import settings
-from app.core import shares
+from app.core import premium, shares
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.star import Star, StarChannel, StarFile, StarMember, StarMessage
@@ -31,11 +31,8 @@ router = APIRouter(prefix="/stars", tags=["stars"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
 Db = Annotated[AsyncSession, Depends(get_db)]
 
-TOO_LARGE = "Файл больше 50 МБ"
-
-
-def _quota() -> int:
-    return settings.STAR_FILES_QUOTA_MB * 1024 * 1024
+def _quota(owner: User | None) -> int:
+    return premium.star_files_quota_mb(owner) * 1024 * 1024
 
 
 async def _used(db: AsyncSession, star_id: str) -> int:
@@ -61,17 +58,20 @@ async def upload_file(
 
     declared = request.headers.get("content-length")
     declared_size = int(declared) if declared and declared.isdigit() else 0
-    if declared_size > star_files.MAX_FILE_BYTES:
-        raise HTTPException(status_code=413, detail=TOO_LARGE)
+    # Предел одного файла — по Premium загружающего, место Звезды — по Premium её владельца.
+    max_file = premium.file_bytes(current_user)
+    if declared_size > max_file:
+        raise HTTPException(status_code=413, detail=premium.file_limit_text(current_user))
     used = await _used(db, owner_star_id)
+    owner = await db.get(User, star.owner_id)
     # Владельцу ресурса — без лимита места Звезды (лимит одного файла остаётся).
-    unlimited = current_user.is_superuser or bool(
-        (await db.execute(select(User.is_superuser).where(User.id == star.owner_id))).scalar_one_or_none()
-    )
-    if not unlimited and used + declared_size > _quota():
+    unlimited = current_user.is_superuser or bool(owner and owner.is_superuser)
+    quota = _quota(owner)
+    if not unlimited and used + declared_size > quota:
+        more = "" if premium.active(owner) else " С Quazar Premium владельца — до " + f"{premium.LIMITS['star_files_gb'][1]} ГБ."
         raise HTTPException(
             status_code=507,
-            detail=f"В Звезде закончилось место под файлы ({settings.STAR_FILES_QUOTA_MB // 1024} ГБ) — удалите старые",
+            detail=f"В Звезде закончилось место под файлы ({quota // 1024 ** 3} ГБ) — удалите старые.{more}",
         )
     try:
         star_files.ensure_free_space()
@@ -81,10 +81,10 @@ async def upload_file(
     file_id = str(uuid.uuid4())
     try:
         size = await star_files.save_stream(
-            file_id, request.stream(), limit=star_files.MAX_FILE_BYTES if unlimited else min(star_files.MAX_FILE_BYTES, _quota() - used)
+            file_id, request.stream(), limit=max_file if unlimited else min(max_file, quota - used)
         )
     except star_files.FileTooLarge:
-        raise HTTPException(status_code=413, detail=TOO_LARGE) from None
+        raise HTTPException(status_code=413, detail=premium.file_limit_text(current_user)) from None
     if size == 0:
         star_files.delete_file(file_id)
         raise HTTPException(status_code=422, detail="Пустой файл")
@@ -253,7 +253,7 @@ async def list_files(
             for f, u, message_kind in rows
         ],
         used_bytes=await _used(db, star_id),
-        quota_bytes=_quota(),
+        quota_bytes=_quota(await db.get(User, star.owner_id)),
         total=total,
     ))
 

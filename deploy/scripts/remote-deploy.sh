@@ -164,6 +164,17 @@ if "location /livekit/" not in text:
         head, sep, tail = text.rpartition("location / {")
         text = head + LIVEKIT.strip() + "\n\n    " + sep + tail
 
+files_location = "location ~ ^/api/(chats/[^/]+/attachments|stars/[^/]+/channels/[^/]+/files)$ {"
+if files_location not in text:
+    # Файлы в чатах и Спутниках с Quazar Premium — до 500 МБ: свой маршрут с большим пределом.
+    template = Path("deploy/host-nginx/quazar-msg.ru.conf").read_text()
+    start = template.index("    " + files_location)
+    end = template.index("\n    }", start) + len("\n    }")
+    anchor = re.search(r"(?m)^[ \t]*location /api/ \{", text)
+    if not anchor:
+        sys.exit("Can't place the file upload route: nginx /api/ location was not found.")
+    text = text[:anchor.start()] + template[start:end] + "\n\n" + text[anchor.start():]
+
 upload_location = "location ~ ^/api/stars/[^/]+/telescope/chats/[^/]+/files$ {"
 if upload_location not in text:
     # Keep the canonical upload route in the vhost template for both new and existing hosts.

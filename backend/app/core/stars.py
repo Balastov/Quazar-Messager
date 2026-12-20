@@ -31,10 +31,15 @@ def default_capacity(room_kind: str | None) -> int:
     return ROOM_KINDS.get(room_kind or "", DEFAULT_PLANET_CAPACITY)
 
 
-def channel_limit(star_kind: str, channel_kind: str) -> int | None:
-    """Максимум каналов данного вида в Звезде; None — без ограничений."""
+def channel_limit(star_kind: str, channel_kind: str, owner=None) -> int | None:
+    """Максимум каналов данного вида в Звезде; None — без ограничений.
+    С Quazar Premium владельца — больше (app.core.premium.star_limits)."""
     if star_kind != "gaming":
         return None
+    if owner is not None:
+        from app.core import premium
+
+        return premium.star_limits(owner)["gaming_satellites" if channel_kind == "satellite" else "gaming_planets"]
     return GAMING_MAX_SATELLITES if channel_kind == "satellite" else GAMING_MAX_PLANETS
 
 
@@ -183,9 +188,6 @@ SLOW_MODE_SECONDS = (0, 10, 30, 60, 300)
 MAX_TEMP_PLANETS = 10
 MAX_TAGS = 20
 MAX_BANNED_WORDS = 200
-MAX_STICKERS = 50
-MAX_EMOJI = 50
-MAX_SOUNDS = 30
 MAX_RULES_LENGTH = 4000
 
 

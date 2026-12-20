@@ -1012,7 +1012,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
     toggleMic: async () => {
       const publication = mic?.publication;
       if (!publication || get().serverMuted) return;
-      // «Блип» сразу на нажатие, не дожидаясь сервера: выкл — ля, вкл — ля октавой выше.
+      // Звук сразу на нажатие, не дожидаясь сервера: выкл — ля, вкл — ля октавой выше.
       playMicSound(publication.isMuted);
       if (publication.isMuted) {
         // Включили микрофон, будучи «оглушённым», — возвращаем и звук.

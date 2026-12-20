@@ -1,68 +1,65 @@
 /**
- * Звуки своего микрофона: мягкий «блип» локатора с лёгким эхом — выключили в ля малой октавы
- * (вниз), включили в ля первой (вверх). Разные октавы и направление свипа, чтобы на слух было понятно, что произошло.
- * Синтез через Web Audio API.
+ * Звуки своего микрофона: щипок клавесина, без ревера и эха. Выключили — ля малой октавы (A3),
+ * включили — ля первой (A4), октавой выше. Синтез через Web Audio API.
  */
 import { getCtx } from "../notifications/sound";
 import { useUiStore } from "../store/ui";
 
-/** Ля малой октавы (A3) — микрофон выключили: свип сверху вниз на ноту. */
+/** Ля малой октавы (A3) — микрофон выключили. */
 export const MIC_OFF_HZ = 220;
-/** Ля первой октавы (A4) — микрофон включили: свип снизу вверх на ноту, на октаву выше выключения. */
+/** Ля первой октавы (A4) — микрофон включили: октавой выше выключения. */
 export const MIC_ON_HZ = 440;
 
-/** Короткое эхо локатора: задержка с затуханием и приглушёнными верхами. */
-function sonarEcho(ctx: BaseAudioContext, out: AudioNode): AudioNode {
-  const input = ctx.createGain();
-  const delay = ctx.createDelay(1);
-  const fb = ctx.createGain();
-  const damp = ctx.createBiquadFilter();
-  delay.delayTime.value = 0.11;
-  fb.gain.value = 0.22;
-  damp.type = "lowpass";
-  damp.frequency.value = 1400;
-  input.connect(out);
-  input.connect(delay);
-  delay.connect(damp).connect(fb).connect(delay);
-  fb.connect(out);
-  // Петля задержки сама не исчезнет — разбираем, когда эхо стихло.
-  if (typeof setTimeout !== "undefined") {
-    setTimeout(() => {
-      input.disconnect();
-      fb.disconnect();
-    }, 2000);
-  }
-  return input;
+/** Спектр струны, защипнутой пером у края (1/8 длины): гармоники ~1/n, восьмая выпадает. */
+const HARMONICS = 16;
+const PLUCK_POINT = 1 / 8;
+let harpsichordWave: { ctx: BaseAudioContext; wave: PeriodicWave } | null = null;
+
+function waveFor(ctx: BaseAudioContext): PeriodicWave {
+  if (harpsichordWave?.ctx === ctx) return harpsichordWave.wave;
+  const real = new Float32Array(HARMONICS + 1);
+  const imag = new Float32Array(HARMONICS + 1);
+  for (let n = 1; n <= HARMONICS; n++) imag[n] = Math.abs(Math.sin(Math.PI * n * PLUCK_POINT)) / n;
+  const wave = ctx.createPeriodicWave(real, imag);
+  harpsichordWave = { ctx, wave };
+  return wave;
 }
 
 /**
- * «Блип»: чистый синус с плавной атакой (без щелчка и «удара») и долгим мягким спадом; высота
- * за 70 мс подъезжает к ноте снизу (вкл) или сверху (выкл).
+ * Щипок клавесина: мгновенная атака, яркое начало, которое быстро темнеет (фильтр закрывается),
+ * и короткий спад. Два голоса с расстройкой в несколько центов — «хор» двух струн одного регистра.
  */
-function blip(ctx: BaseAudioContext, out: AudioNode, t: number, freq: number, up: boolean) {
-  const osc = ctx.createOscillator();
+function pluck(ctx: BaseAudioContext, out: AudioNode, t: number, freq: number, peak: number) {
+  const decay = 0.42;
+  const filter = ctx.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.Q.value = 0.7;
+  filter.frequency.setValueAtTime(Math.min(freq * 14, 9000), t);
+  filter.frequency.exponentialRampToValueAtTime(freq * 2.5, t + 0.25);
   const gain = ctx.createGain();
-  osc.type = "sine";
-  osc.frequency.setValueAtTime(freq * (up ? 0.84 : 1.19), t);
-  osc.frequency.exponentialRampToValueAtTime(freq, t + 0.07);
-  // Высокая нота на слух громче и ярче: включение тише и с более плавной атакой, чтобы не звенело.
-  const attack = up ? 0.045 : 0.03;
-  const decay = 0.26;
   gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(up ? 0.09 : 0.13, t + attack);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
-  osc.connect(gain).connect(sonarEcho(ctx, out));
-  osc.start(t);
-  osc.stop(t + attack + decay + 0.05);
+  gain.gain.exponentialRampToValueAtTime(peak, t + 0.002);
+  gain.gain.exponentialRampToValueAtTime(peak * 0.35, t + 0.06);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+  filter.connect(gain).connect(out);
+  for (const cents of [-3, 3]) {
+    const osc = ctx.createOscillator();
+    osc.setPeriodicWave(waveFor(ctx));
+    osc.frequency.setValueAtTime(freq * 2 ** (cents / 1200), t);
+    osc.connect(filter);
+    osc.start(t);
+    osc.stop(t + decay + 0.05);
+  }
 }
 
 /** Собрать звук в любом контексте (в том числе OfflineAudioContext — для проверки). */
 export function synthMicSound(ctx: BaseAudioContext, out: AudioNode, on: boolean, at: number): void {
-  blip(ctx, out, at, on ? MIC_ON_HZ : MIC_OFF_HZ, on);
+  // Высокая нота на слух ярче — играем её чуть тише.
+  pluck(ctx, out, at, on ? MIC_ON_HZ : MIC_OFF_HZ, on ? 0.09 : 0.11);
 }
 
 /**
- * Сыграть «блип» микрофона: on — включили, иначе выключили. Только на свои нажатия (кнопка,
+ * Сыграть звук микрофона: on — включили, иначе выключили. Только на свои нажатия (кнопка,
  * клавиша, оверлей); «Не беспокоить» не глушит — это отклик на собственное действие.
  * force — для кнопок «Прослушать» в настройках.
  */

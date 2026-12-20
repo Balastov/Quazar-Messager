@@ -161,6 +161,8 @@ interface ChatState {
   ensureSupportChat: () => Promise<Chat>;
   /** Отправить обращение: картинки загружаются во вложения чата поддержки. */
   createTicket: (kind: TicketKind, text: string, files: File[]) => Promise<Ticket>;
+  /** Исправить своё обращение: kept — прежние картинки, которые оставили, files — новые. */
+  editTicket: (ticketId: string, kind: TicketKind, text: string, kept: ImageRef[], files: File[]) => Promise<Ticket>;
   /** Исчезающие сообщения: секунды или null — выключить. */
   setChatTtl: (chatId: string, ttlSeconds: number | null) => Promise<void>;
   /** Мои отложенные сообщения по чатам (текст уже расшифрован). */
@@ -1535,6 +1537,13 @@ export const useChatStore = create<ChatState>((set, get) => {
       const images: ImageRef[] = [];
       for (const file of files) images.push(await uploadChatImage(chat.id, file));
       return supportApi.createTicket({ kind, text, images });
+    },
+
+    editTicket: async (ticketId, kind, text, kept, files) => {
+      const chat = await get().ensureSupportChat();
+      const images: ImageRef[] = [...kept];
+      for (const file of files) images.push(await uploadChatImage(chat.id, file));
+      return supportApi.editTicket(ticketId, { kind, text, images });
     },
 
     setChatTtl: async (chatId, ttlSeconds) => {

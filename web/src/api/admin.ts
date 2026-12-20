@@ -152,6 +152,9 @@ export interface AdminTicketMessage {
   admin: AdminUser | null;
   payload: string;
   created_at: string;
+  edited_at?: string | null;
+  /** Свой текстовый ответ — можно исправить. */
+  editable?: boolean;
 }
 
 export interface AdminTicketDetail extends AdminTicket {
@@ -330,8 +333,20 @@ export const adminApi = {
     http.get<AdminTicket[]>("/admin/tickets", { params: { status, kind } }).then((r) => r.data),
   /** Открыть обращение: сообщения автора становятся прочитанными. */
   ticket: (ticketId: string) => http.get<AdminTicketDetail>(`/admin/tickets/${ticketId}`).then((r) => r.data),
-  replyTicket: (ticketId: string, text: string) =>
-    http.post<AdminTicketDetail>(`/admin/tickets/${ticketId}/reply`, { text }).then((r) => r.data),
+  /** text — ответ или вложение «IMG2:/FILE1:» (attachmentIds — загруженные uploadTicketAttachment). */
+  replyTicket: (ticketId: string, text: string, attachmentIds: string[] = []) =>
+    http
+      .post<AdminTicketDetail>(`/admin/tickets/${ticketId}/reply`, { text, attachment_ids: attachmentIds })
+      .then((r) => r.data),
+  editTicketReply: (ticketId: string, messageId: string, text: string) =>
+    http.put<AdminTicketDetail>(`/admin/tickets/${ticketId}/messages/${messageId}`, { text }).then((r) => r.data),
+  /** Зашифрованный файл к ответу — во вложения чата поддержки от имени бота. */
+  uploadTicketAttachment: (ticketId: string, blob: Uint8Array) =>
+    http
+      .post<{ id: string; size: number }>(`/admin/tickets/${ticketId}/attachments`, blob, {
+        headers: { "Content-Type": "application/octet-stream" },
+      })
+      .then((r) => r.data),
   setTicketStatus: (ticketId: string, status: TicketStatus) =>
     http.put<AdminTicketDetail>(`/admin/tickets/${ticketId}/status`, { status }).then((r) => r.data),
   assignPassword: (ticketId: string, password: string, confirmation: string) =>

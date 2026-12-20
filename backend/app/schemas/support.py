@@ -1,13 +1,15 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 TicketKind = Literal["idea", "question", "bug"]
-TicketStatus = Literal["queued", "in_progress", "done"]
+TicketStatus = Literal["queued", "in_progress", "done", "rejected", "obsolete"]
 
 MAX_IMAGES = 5
 TEXT_MAX = 4000
+# Альбом или файл в ответе команды: JSON ссылок и ключей плюс подпись.
+ATTACHMENT_PAYLOAD_MAX = 12000
 
 
 class TicketImage(BaseModel):
@@ -56,7 +58,32 @@ class TicketOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class EditTicket(CreateTicket):
+    """Человек исправляет своё обращение: тип, текст и картинки (прежние и новые)."""
+
+
 class TicketReply(BaseModel):
+    # Текст ответа или вложение «IMG1:/IMG2:/FILE1:» — его собирает клиент, как в обычном чате.
+    text: str = Field(max_length=ATTACHMENT_PAYLOAD_MAX)
+    # Вложения, загруженные в чат поддержки через /admin/tickets/{id}/attachments.
+    attachment_ids: list[str] = Field(default_factory=list, max_length=6)
+
+    @field_validator("text")
+    @classmethod
+    def _text(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Пустой ответ")
+        return v
+
+    @model_validator(mode="after")
+    def _length(self) -> "TicketReply":
+        if not self.attachment_ids and len(self.text) > TEXT_MAX:
+            raise ValueError(f"Ответ длиннее {TEXT_MAX} знаков")
+        return self
+
+
+class EditTicketReply(BaseModel):
     text: str = Field(max_length=TEXT_MAX)
 
     @field_validator("text")

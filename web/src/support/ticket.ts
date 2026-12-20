@@ -7,7 +7,7 @@ import type { ImageRef } from "../attachments/image";
 export const TICKET_PREFIX = "TKT1:";
 
 export type TicketKind = "idea" | "question" | "bug";
-export type TicketStatus = "queued" | "in_progress" | "done";
+export type TicketStatus = "queued" | "in_progress" | "done" | "rejected" | "obsolete";
 
 export interface TicketCard {
   id: string;
@@ -30,15 +30,20 @@ export const STATUS_LABEL: Record<TicketStatus, string> = {
   queued: "В очереди",
   in_progress: "В работе",
   done: "Готово",
+  rejected: "Отклонено",
+  obsolete: "Потеряло актуальность",
 };
-export const STATUSES: TicketStatus[] = ["queued", "in_progress", "done"];
+export const STATUSES: TicketStatus[] = ["queued", "in_progress", "done", "rejected", "obsolete"];
+/** Закрытые обращения (backend: support.CLOSED) — исправить их нельзя. */
+export const CLOSED_STATUSES: TicketStatus[] = ["done", "rejected", "obsolete"];
+export const isClosed = (status: TicketStatus) => CLOSED_STATUSES.includes(status);
 
 /** Картинок в одном обращении. */
 export const MAX_TICKET_IMAGES = 5;
 export const TICKET_TEXT_MAX = 4000;
 
 const isKind = (v: unknown): v is TicketKind => v === "idea" || v === "question" || v === "bug";
-const isStatus = (v: unknown): v is TicketStatus => v === "queued" || v === "in_progress" || v === "done";
+const isStatus = (v: unknown): v is TicketStatus => STATUSES.includes(v as TicketStatus);
 
 export function parseTicket(payload: string): TicketCard | null {
   if (!payload.startsWith(TICKET_PREFIX)) return null;

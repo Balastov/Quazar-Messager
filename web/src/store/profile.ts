@@ -17,6 +17,8 @@ export interface ProfileTarget {
   /** Открыли из Звезды — покажем псевдоним в ней. */
   starId?: string | null;
   hint?: ProfileHint;
+  /** Сразу раскрыть выбор блокировки («Заблокировать…» в меню чата). */
+  block?: boolean;
 }
 
 interface ProfileState {

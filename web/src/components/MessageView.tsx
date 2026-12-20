@@ -81,7 +81,8 @@ import { reminderFor, useReminders } from "../store/reminders";
 import c from "./chat/Chat.module.css";
 import { formatAhead } from "../chat/when";
 import { timeLeft, ttlLabel } from "../chat/ttl";
-import { useBlocksStore, useIsBlocked } from "../store/blocks";
+import { useIsBlocked } from "../store/blocks";
+import { useProfileStore } from "../store/profile";
 import { notifyInfo } from "../notifications/notify";
 import { apiError } from "./constellation/rules";
 import type { Message } from "../api/types";
@@ -297,7 +298,8 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
       ? (chat.members.find((m) => m.user.id !== currentUser?.id)?.user.id ?? null)
       : null;
   const peerPresenceRaw = usePresence(presencePeerId);
-  const peerBlocked = useIsBlocked(presencePeerId);
+  const peerBlocked = useIsBlocked(presencePeerId, "dm");
+  const peerCallsBlocked = useIsBlocked(presencePeerId, "calls");
 
   const openSchedule = () => {
     const value = text.trim();
@@ -421,7 +423,7 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
   const pinnedIds = new Set((pins ?? []).map((p) => p.id));
 
   const callBusy = callPhase !== "idle" && callPhase !== "ended";
-  const canCall = isDirect && !!peer.id && !callBusy && !peerBlocked;
+  const canCall = isDirect && !!peer.id && !callBusy && !peerCallsBlocked;
 
   const handleAudioCall = () => {
     if (!activeChatId || !peer.id || !canCall) return;
@@ -1046,13 +1048,13 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
         <div className={f.banner} role="status">Здесь Quazar_news_bot рассказывает об обновлениях. Чат доступен только для чтения.</div>
       ) : peerBlocked ? (
         <div className={c.blockedBar}>
-          Вы заблокировали {peer.username}
+          Вы заблокировали личные сообщения от {peer.username}
           <button
             type="button"
             className={s.bannerAction}
-            onClick={() => void useBlocksStore.getState().unblock(peer.id!).catch(() => {})}
+            onClick={() => useProfileStore.getState().open({ userId: peer.id!, hint: { username: peer.username }, block: true })}
           >
-            Разблокировать
+            Изменить
           </button>
         </div>
       ) : (

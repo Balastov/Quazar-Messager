@@ -110,3 +110,28 @@ class StarUnreadTest(StarsTestBase):
         await self.expect_error(403, unread_api.mark_read, self.star.id, cabinet.id, unread_api.ReadBody(), user="alice")
         self.assertNotIn(cabinet.id, await self.unread("alice"))
         self.assertIn(cabinet.id, await self.unread("admin"))
+
+    async def test_blocked_in_satellites_or_rooms_is_not_counted_nor_mentions(self):
+        from sqlalchemy import select
+
+        from app.api import moderation as moderation_api
+        from app.models.inbox import InboxNotification
+
+        bob = self.users["bob"]
+        await self.call(moderation_api.block_user, bob.id, body=moderation_api.BlockBody(satellites=True), user="alice")
+        await self.say("@alice смотри", user="bob")
+        await self.say("в комнате", user="bob", channel=self.room)
+        # Спутник заглушён, чат комнаты — нет.
+        self.assertEqual(await self.unread("alice"), {self.room.id: (1, 0)})
+        async with self.Session() as db:
+            mine = (await db.execute(select(InboxNotification).where(
+                InboxNotification.user_id == self.uid("alice")))).scalars().all()
+        self.assertEqual(mine, [])
+
+        await self.call(moderation_api.block_user, bob.id, body=moderation_api.BlockBody(rooms=True), user="alice")
+        self.assertEqual(await self.unread("alice"), {self.sat.id: (1, 1)})
+        # Системные (без автора) по-прежнему считаются.
+        async with self.Session() as db:
+            db.add(StarMessage(star_id=self.star.id, channel_id=self.room.id, sender_id=None, text="сист", kind="system"))
+            await db.commit()
+        self.assertEqual((await self.unread("alice"))[self.room.id], (1, 0))

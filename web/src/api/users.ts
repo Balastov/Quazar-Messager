@@ -51,7 +51,10 @@ export const usersApi = {
     http.delete<{ background_url: string | null }>("/users/me/background").then((r) => r.data),
 
   blocks: () => http.get<User[]>("/users/me/blocks").then((r) => [...r.data].sort(compareUsers)),
-  block: (userId: string) => http.put(`/users/${userId}/block`),
+  /** Кого и в чём я заблокировал. */
+  blockDetails: () => http.get<(BlockFlags & { user: User })[]>("/users/me/blocks/details").then((r) => r.data),
+  /** Ставит части блокировки целиком; без flags — полная. */
+  block: (userId: string, flags?: BlockFlags) => http.put(`/users/${userId}/block`, flags),
   unblock: (userId: string) => http.delete(`/users/${userId}/block`),
   /** Свой рабочий график для всех Звёзд; null — как в Звезде. */
   workSchedule: () =>
@@ -60,6 +63,12 @@ export const usersApi = {
   report: (userId: string, body: ReportBody) =>
     http.post<{ id: string }>(`/users/${userId}/report`, body).then((r) => r.data),
 };
+
+/** Части блокировки: звонки, личные сообщения, Спутники, Планеты/Комнаты. */
+export type BlockScope = "calls" | "dm" | "satellites" | "rooms";
+
+/** full — полная: все части стоят, по одной их не снять. */
+export type BlockFlags = Record<BlockScope, boolean> & { full: boolean };
 
 export type ReportReason = "spam" | "abuse" | "fraud" | "other";
 

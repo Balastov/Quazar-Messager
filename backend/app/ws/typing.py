@@ -10,7 +10,7 @@ import time
 
 from sqlalchemy import select
 
-from app.core.blocks import block_state, direct_peer
+from app.core.blocks import block_state, blockers_of, direct_peer
 from app.core.database import AsyncSessionLocal
 from app.models.chat import ChatMember
 from app.core import floors as floors_svc
@@ -105,6 +105,9 @@ async def _star_typing(star_id: str, channel_id: str, user_id: str) -> None:
             if not member or not await room_chat.can_read(db, star, member, channel):
                 return
             ids = list(await room_chat.audience(db, star, channel))
+            # Заблокировавшие его в Планетах/Комнатах «печатает…» не видят.
+            hidden = await blockers_of(db, user_id, "rooms", ids)
+            ids = [uid for uid in ids if uid not in hidden]
             await manager.broadcast_to_users(
                 ids,
                 {"type": "star_typing", "star_id": star_id, "channel_id": channel_id, "user_id": user_id},
@@ -132,6 +135,9 @@ async def _star_typing(star_id: str, channel_id: str, user_id: str) -> None:
             ]
             seen.update(ids)
             audience.append((sid, ids))
+        # Заблокировавшие его в Спутниках «печатает…» не видят.
+        hidden = await blockers_of(db, user_id, "satellites", seen)
+        audience = [(sid, [uid for uid in ids if uid not in hidden]) for sid, ids in audience]
     for sid, ids in audience:
         await manager.broadcast_to_users(
             ids,

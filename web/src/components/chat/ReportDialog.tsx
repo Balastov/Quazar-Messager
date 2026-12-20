@@ -31,7 +31,7 @@ interface Props {
  */
 export default function ReportDialog({ userId, username, chatId, onClose }: Props) {
   const report = useBlocksStore((st) => st.report);
-  const alreadyBlocked = useBlocksStore((st) => st.ids.includes(userId));
+  const alreadyBlocked = useBlocksStore((st) => !!st.byUser[userId]?.full);
   const messages = useChatStore((st) => (chatId ? st.messages[chatId] : undefined));
   const [reason, setReason] = useState<ReportReason>("spam");
   const [comment, setComment] = useState("");
@@ -99,7 +99,7 @@ export default function ReportDialog({ userId, username, chatId, onClose }: Prop
       {!alreadyBlocked && (
         <label className={s.check}>
           <input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} />
-          <span>Заблокировать — сообщения и звонки от {username} перестанут приходить</span>
+          <span>Заблокировать полностью — звонки, личка, Спутники, Планеты и Комнаты</span>
         </label>
       )}
       {error && <div className={c.error}>{error}</div>}

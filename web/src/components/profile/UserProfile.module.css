@@ -191,3 +191,156 @@
   opacity: 0.6;
   cursor: default;
 }
+
+/* Блокировка: строка под действиями и раскрытый выбор частей. */
+.blockRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: calc(13px * var(--qz-text-scale));
+}
+
+.blockState {
+  color: var(--qz-danger);
+  text-align: center;
+}
+
+.blockLink {
+  padding: 6px 10px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: var(--qz-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.blockLink:hover {
+  background: rgba(var(--qz-ink), 0.06);
+  color: var(--qz-text);
+}
+
+.blockLinkDanger:hover {
+  color: var(--qz-danger);
+}
+
+.blockPanel {
+  margin: 0;
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--qz-border);
+  border-radius: var(--qz-radius-sm);
+  min-width: 0;
+}
+
+.blockTitle {
+  padding: 0 4px;
+  font-size: calc(13px * var(--qz-text-scale));
+  font-weight: 700;
+}
+
+.blockOption {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 6px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.blockOption:hover {
+  background: rgba(var(--qz-ink), 0.04);
+}
+
+.blockOption input {
+  margin: 2px 0 0;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--qz-danger);
+  cursor: inherit;
+}
+
+.blockOption span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.blockOption b {
+  font-size: calc(14px * var(--qz-text-scale));
+  font-weight: 600;
+}
+
+.blockOption small {
+  font-size: calc(12px * var(--qz-text-scale));
+  color: var(--qz-text-muted);
+}
+
+.blockFull {
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--qz-border);
+  border-radius: 10px 10px 0 0;
+}
+
+.blockLocked {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.blockNote {
+  margin: 6px 6px 0;
+  font-size: calc(12px * var(--qz-text-scale));
+  color: var(--qz-text-muted);
+}
+
+.blockError {
+  margin: 6px 6px 0;
+  font-size: calc(13px * var(--qz-text-scale));
+  color: var(--qz-danger);
+}
+
+.blockButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.blockSpacer {
+  flex: 1;
+}
+
+.blockSecondary,
+.blockSave {
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--qz-border);
+  background: none;
+  color: var(--qz-text);
+  font: inherit;
+  font-size: calc(14px * var(--qz-text-scale));
+  cursor: pointer;
+}
+
+.blockSave {
+  border-color: transparent;
+  background: var(--qz-danger);
+  color: #fff;
+  font-weight: 600;
+}
+
+.blockSecondary:hover:not(:disabled) {
+  border-color: var(--qz-border-strong);
+}
+
+.blockSave:disabled,
+.blockSecondary:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

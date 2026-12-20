@@ -45,6 +45,7 @@ export default function PeerPanel({ overlay = false, onClose }: Props = {}) {
   const peerPresence = usePresence(peerId);
   const peerStatusText = usePresenceText(peerId);
   const blocked = useIsBlocked(peerId);
+  const callsBlocked = useIsBlocked(peerId, "calls");
   if (!chat || !activeChatId) {
     return (
       <aside className={overlay ? `${s.root} ${s.overlay}` : s.root}>
@@ -77,7 +78,7 @@ export default function PeerPanel({ overlay = false, onClose }: Props = {}) {
           };
         })();
 
-  const canCall = chat.type === "direct" && !!peer.id && !callBusy && !blocked;
+  const canCall = chat.type === "direct" && !!peer.id && !callBusy && !callsBlocked;
 
   return (
     <aside className={overlay ? `${s.root} ${s.overlay}` : s.root}>

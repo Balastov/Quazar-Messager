@@ -2707,3 +2707,31 @@
   width: 32px;
   height: 32px;
 }
+
+/* Свёрнутое сообщение заблокированного (BlockedGate). */
+.blockedMessage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 16px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: calc(12px * var(--qz-text-scale));
+  color: var(--qz-text-muted);
+  background: rgba(var(--qz-ink), 0.03);
+}
+
+.blockedMessage button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.blockedMessage button:hover {
+  color: var(--qz-text);
+}

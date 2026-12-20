@@ -382,7 +382,7 @@ async def _handle_invite(data: dict, caller_id: str, ws: Any = None) -> None:
 
     async with AsyncSessionLocal() as db:
         ok = await _assert_direct_member(db, chat_id, caller_id, callee_id)
-        i_blocked, they_blocked = await block_state(db, caller_id, callee_id) if ok else (False, False)
+        i_blocked, they_blocked = await block_state(db, caller_id, callee_id, "calls") if ok else (False, False)
     if not ok:
         await manager.send_to_user(caller_id, {"type": "call_error", "error": "not_allowed"})
         return

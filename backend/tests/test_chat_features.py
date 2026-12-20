@@ -336,6 +336,42 @@ class ChatFeaturesTest(unittest.IsolatedAsyncioTestCase):
         await self.send("всем", user="bob", chat=self.group)
         self.assertEqual(len(await self.history(user="alice", chat=self.group)), 1)
 
+    async def test_block_by_parts(self):
+        # Только Спутники: личка и звонки не тронуты.
+        body = moderation_api.BlockBody(satellites=True)
+        await self.call(moderation_api.block_user, self.uid("bob"), body=body, user="alice")
+        event = self.events_of("blocks_changed")[-1][1]
+        self.assertEqual((event["blocked"], event["full"], event["satellites"], event["dm"]), (True, False, True, False))
+        details = await self.call(moderation_api.list_block_details, user="alice")
+        self.assertEqual(
+            [(d.user.id, d.full, d.calls, d.dm, d.satellites, d.rooms) for d in details],
+            [(self.uid("bob"), False, False, False, True, False)],
+        )
+        await self.send("ENC2:пишу", user="bob")
+        self.assertEqual(len(await self.history(user="alice")), 1)
+        await self.send("ENC2:и я", user="alice")
+
+        # Личные сообщения добавили — личка закрыта.
+        body = moderation_api.BlockBody(satellites=True, dm=True)
+        await self.call(moderation_api.block_user, self.uid("bob"), body=body, user="alice")
+        await self.expect_error(403, api.send_message, self.chat.id, SendMessage(payload="ENC2:x"), user="alice")
+
+        # Полная ставит всё, что бы ни прислали.
+        body = moderation_api.BlockBody(full=True, calls=False)
+        await self.call(moderation_api.block_user, self.uid("bob"), body=body, user="alice")
+        d = (await self.call(moderation_api.list_block_details, user="alice"))[0]
+        self.assertEqual((d.full, d.calls, d.dm, d.satellites, d.rooms), (True, True, True, True, True))
+
+        # Ничего не отмечено — блокировки нет.
+        await self.call(moderation_api.block_user, self.uid("bob"), body=moderation_api.BlockBody(), user="alice")
+        self.assertEqual(await self.call(moderation_api.list_block_details, user="alice"), [])
+        self.assertFalse(self.events_of("blocks_changed")[-1][1]["blocked"])
+
+    async def test_block_without_body_is_full(self):
+        await self.call(moderation_api.block_user, self.uid("bob"), user="alice")
+        d = (await self.call(moderation_api.list_block_details, user="alice"))[0]
+        self.assertEqual((d.full, d.calls, d.dm, d.satellites, d.rooms), (True, True, True, True, True))
+
     async def test_cannot_block_or_report_yourself(self):
         await self.expect_error(400, moderation_api.block_user, self.uid("alice"), user="alice")
         await self.expect_error(404, moderation_api.block_user, "нет-такого", user="alice")

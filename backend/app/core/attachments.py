@@ -31,6 +31,8 @@ MAX_FILE_BYTES = 50 * 1024 * 1024
 # nonce + MAC secretbox поверх исходного файла.
 ENCRYPTION_OVERHEAD = 24 + 16
 MAX_ATTACHMENT_BYTES = MAX_FILE_BYTES + ENCRYPTION_OVERHEAD
+# С Quazar Premium отправителя (app.core.premium.LIMITS["file_mb"]).
+LARGEST_ATTACHMENT_BYTES = 500 * 1024 * 1024 + ENCRYPTION_OVERHEAD
 
 # Загруженное, но так и не отправленное в сообщении — удаляем через сутки.
 UNSENT_TTL = timedelta(hours=24)
@@ -68,7 +70,8 @@ def ensure_free_space() -> None:
     if not media_ready():
         raise StorageFull
     free = shutil.disk_usage(attachments_dir()).free
-    if free < settings.MEDIA_MIN_FREE_MB * 1024 * 1024 + MAX_ATTACHMENT_BYTES:
+    # Запас — под самый большой файл (с Quazar Premium — 500 МБ).
+    if free < settings.MEDIA_MIN_FREE_MB * 1024 * 1024 + LARGEST_ATTACHMENT_BYTES:
         raise StorageFull
 
 

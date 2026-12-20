@@ -8,14 +8,17 @@ export const PEER_WIDE_QUERY = "(min-width: 1100px)";
 export type AppTab = "contacts" | "chats" | "stars" | "calls" | "settings" | "blackhole";
 export type SettingsSection =
   | "profile"
-  | "premium"
-  | "account"
-  | "appearance"
+  | "status"
   | "notifications"
   | "calls"
+  | "chats"
+  | "appearance"
+  | "account"
+  | "devices"
   | "privacy"
   | "security"
   | "agents"
+  | "premium"
   | "learning"
   | "about";
 

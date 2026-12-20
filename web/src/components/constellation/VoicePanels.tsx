@@ -285,7 +285,7 @@ function GlobalKeysSettings({ oldApp }: { oldApp: boolean }) {
 }
 
 /** Десктоп: оверлей поверх окон — кто в комнате и кто говорит. */
-function OverlaySettings() {
+export function OverlaySettings() {
   const { enabled, corner, onlySpeaking, scale, opacity, display, alerts, placing, setPrefs } = useOverlayPrefs();
   const bridge = desktop();
   const displays = useDisplays();

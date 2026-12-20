@@ -54,7 +54,7 @@ export default function PasskeyOffer() {
       setDone(passkey.key_backup ? "Готово: в следующий раз — Face ID или отпечаток, и переписка откроется сама."
         : "Готово: в следующий раз — Face ID или отпечаток.");
     } catch (err) {
-      if (!passkeyCancelled(err)) setError("Не получилось. Добавить вход по Face ID можно в «Настройки → Безопасность».");
+      if (!passkeyCancelled(err)) setError("Не получилось. Добавить вход по Face ID можно в «Настройки → Вход в аккаунт».");
     } finally { setBusy(false); }
   };
 

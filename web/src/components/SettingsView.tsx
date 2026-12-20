@@ -5,12 +5,15 @@ import { useAuthStore } from "../store/auth";
 import { useE2EStore } from "../store/e2e";
 import { useUiStore, type SettingsSection } from "../store/ui";
 import SwipeBack from "../navigation/SwipeBack";
-import { orderedSections, sectionInfo } from "./settings/sections";
+import { SETTINGS_GROUPS, sectionInfo } from "./settings/sections";
 import { useTourStore } from "../tour/store";
 import { TOURS, tourAvailable } from "../tour/tours";
 import { useStarsStore } from "../store/stars";
 import KeyWarning from "./settings/KeyWarning";
 import ProfileSection from "./settings/ProfileSection";
+import StatusSection from "./settings/StatusSection";
+import ChatsSection from "./settings/ChatsSection";
+import DevicesSection from "./settings/DevicesSection";
 import PremiumSection from "./settings/PremiumSection";
 import AccountSection from "./settings/AccountSection";
 import AppearanceSection from "./settings/AppearanceSection";
@@ -27,12 +30,15 @@ import { usePhoneLayout } from "../navigation/usePhoneLayout";
 
 const CONTENT: Record<SettingsSection, ComponentType> = {
   profile: ProfileSection,
-  premium: PremiumSection,
-  account: AccountSection,
-  appearance: AppearanceSection,
+  status: StatusSection,
   notifications: NotificationsSection,
   calls: CallsSection,
+  chats: ChatsSection,
+  appearance: AppearanceSection,
+  account: AccountSection,
+  devices: DevicesSection,
   privacy: PrivacySection,
+  premium: PremiumSection,
   security: SecuritySection,
   agents: AgentsSection,
   learning: LearningSection,
@@ -40,7 +46,7 @@ const CONTENT: Record<SettingsSection, ComponentType> = {
 };
 
 
-/** Красная точка у раздела «Безопасность» — переписка на этом устройстве не читается. Пароль для восстановления необязателен — о нём не напоминаем. */
+/** Красная точка у раздела «Шифрование» — переписка на этом устройстве не читается. Пароль для восстановления необязателен — о нём не напоминаем. */
 function useSecurityMark(): "alert" | null {
   const status = useE2EStore((st) => st.status);
   return status === "needs_restore" ? "alert" : null;
@@ -58,7 +64,7 @@ export default function SettingsView() {
   const mark = useSecurityMark();
   const rootRef = useRef<HTMLDivElement>(null);
   const progress = useTourStore((st) => st.progress);
-  // Не всё пройдено — «Обучение» наверху в зелёной рамке. Пока не знаем — внизу, без рамки.
+  // Не всё пройдено — «Обучение» в зелёной рамке на своём месте (не прыгает по списку).
   // Обучения по Звёздам считаем, только если такая Звезда есть (без неё их не пройти).
   useStarsStore((st) => st.stars);
   const learningPending = !!progress && TOURS.some((tour) => tourAvailable(tour) && progress[tour.id]?.state !== "done");
@@ -77,31 +83,38 @@ export default function SettingsView() {
 
   const nav = (
     <nav className={s.nav} aria-label="Разделы настроек">
-      {orderedSections(learningPending).map(({ id, title, subtitle, Icon }) => (
-        <button
-          key={id}
-          type="button"
-          className={`${s.navItem} ${id === "learning" && learningPending ? s.navItemLearn : ""}`}
-          data-settings-section={id}
-          data-tour={`settings-${id}`}
-          aria-current={!phone && section === id ? "page" : undefined}
-          onClick={() => setSection(id)}
-        >
-          <span className={s.navIcon}>
-            <Icon size={18} aria-hidden />
-          </span>
-          <span className={s.navText}>
-            <span className={s.navTitle}>{title}</span>
-            {phone && <span className={s.navSubtitle}>{subtitle}</span>}
-          </span>
-          {id === "security" && mark && (
-            <span
-              className={`${s.mark} ${s.markAlert}`}
-              aria-label="Переписка не читается"
-            />
-          )}
-          {phone && <ChevronRight size={18} className={s.chevron} aria-hidden />}
-        </button>
+      {SETTINGS_GROUPS.map((group) => (
+        <div key={group.title} className={s.navGroup} role="group" aria-label={group.title}>
+          <div className={s.navGroupTitle} aria-hidden>{group.title}</div>
+          <div className={s.navGroupItems}>
+          {group.sections.map(({ id, title, subtitle, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              className={`${s.navItem} ${id === "learning" && learningPending ? s.navItemLearn : ""}`}
+              data-settings-section={id}
+              data-tour={`settings-${id}`}
+              aria-current={!phone && section === id ? "page" : undefined}
+              onClick={() => setSection(id)}
+            >
+              <span className={s.navIcon}>
+                <Icon size={18} aria-hidden />
+              </span>
+              <span className={s.navText}>
+                <span className={s.navTitle}>{title}</span>
+                {phone && <span className={s.navSubtitle}>{subtitle}</span>}
+              </span>
+              {id === "security" && mark && (
+                <span
+                  className={`${s.mark} ${s.markAlert}`}
+                  aria-label="Переписка не читается"
+                />
+              )}
+              {phone && <ChevronRight size={18} className={s.chevron} aria-hidden />}
+            </button>
+          ))}
+          </div>
+        </div>
       ))}
     </nav>
   );
@@ -140,7 +153,7 @@ export default function SettingsView() {
       ) : (
         <h2 className={base.title}>{info.title}</h2>
       )}
-      {/* В «Безопасности» о ключе говорит своя карточка. */}
+      {/* В «Шифровании» о ключе говорит своя карточка. */}
       {info.id !== "security" && <KeyWarning />}
       <Content key={info.id} />
     </div>

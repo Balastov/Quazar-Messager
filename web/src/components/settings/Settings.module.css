@@ -1,7 +1,7 @@
 /* Компьютер: список разделов слева, открытый раздел справа. */
 .layout {
   display: grid;
-  grid-template-columns: 220px minmax(0, 600px);
+  grid-template-columns: 240px minmax(0, 600px);
   justify-content: center;
   align-items: start;
   gap: 28px;
@@ -25,7 +25,24 @@
 .nav {
   display: flex;
   flex-direction: column;
+  gap: 12px;
+}
+
+/* Группа разделов с заголовком: «Я», «Общение», «Вид», «Защита», «Ещё». */
+.navGroup,
+.navGroupItems {
+  display: flex;
+  flex-direction: column;
   gap: 2px;
+}
+
+.navGroupTitle {
+  padding: 0 10px 2px;
+  font-size: calc(11px * var(--qz-text-scale));
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--qz-text-muted);
 }
 
 .navItem {
@@ -134,6 +151,11 @@
 }
 
 .phoneList .nav {
+  gap: 18px;
+}
+
+/* Телефон: каждая группа — своей карточкой, заголовок над ней, как в iOS. */
+.phoneList .navGroupItems {
   border-radius: var(--qz-radius);
   border: 1px solid var(--qz-glass-border);
   background: var(--qz-glass-sheen), var(--qz-glass-inner);

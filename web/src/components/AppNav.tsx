@@ -214,10 +214,10 @@ export default function AppNav() {
                     className={s.statusLink}
                     onClick={() => {
                       setStatusOpen(false);
-                      useUiStore.getState().openSettings("profile");
+                      useUiStore.getState().openSettings("status");
                     }}
                   >
-                    Настройки профиля
+                    Настройки статуса
                   </button>
                 </div>,
                 document.body

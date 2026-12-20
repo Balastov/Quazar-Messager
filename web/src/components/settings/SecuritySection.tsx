@@ -4,8 +4,6 @@ import { downloadBackupFile, BackupError } from "../../crypto/backup";
 import { fetchKeyBackup, shortKeyId, type AccountProof } from "../../crypto/keys";
 import { useAuthStore } from "../../store/auth";
 import { useE2EStore } from "../../store/e2e";
-import DeviceSessions from "../devices/DeviceSessions";
-import PasskeysCard from "./PasskeysCard";
 import AccountProofInput from "../profile/AccountProofInput";
 import { KeyHelpButton } from "./KeyWarning";
 import { useSettingsRun } from "./useSettingsRun";
@@ -60,10 +58,6 @@ export default function SecuritySection() {
       </section>
       )}
 
-      <PasskeysCard />
-
-      <DeviceSessions />
-
       <section className={s.card} data-tour="security-more">
         <details className={s.details}>
           <summary>Дополнительно: пароль для восстановления и ключи шифрования</summary>
@@ -75,7 +69,7 @@ export default function SecuritySection() {
         <div aria-label="Восстановление переписки">
           <h3 className={s.sectionTitle}>Пароль для восстановления</h3>
           <p className={s.hint}>
-            Переписку на новом устройстве откроет другое ваше устройство или ключ доступа (ниже) — пароль
+            Переписку на новом устройстве откроет другое ваше устройство или вход по Face ID («Вход в аккаунт») — пароль
             не нужен. Если потеряно всё, вход по номеру вернёт новые сообщения, а старые личные — только
             пароль для восстановления. Он необязателен.
           </p>

@@ -108,7 +108,7 @@ async def trial_unavailable(db: AsyncSession, user: User) -> str | None:
     if used:
         return "Пробный месяц уже использован — он даётся один раз на аккаунт и номер телефона"
     if zvonok.required() and user.phone_verified_at is None:
-        return "Сначала подтвердите номер телефона: «Настройки → Аккаунт и вход»"
+        return "Сначала подтвердите номер телефона: «Настройки → Вход в аккаунт»"
     return None
 
 

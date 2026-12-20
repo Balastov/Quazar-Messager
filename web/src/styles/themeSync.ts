@@ -21,9 +21,25 @@ import {
 
 let shown: ThemeId | null = null;
 let saving: string | null = null;
+/** Примерка темы Quazar Premium в настройках: показываем, но не сохраняем. */
+let preview: ThemeId | null = null;
+
+export function setThemePreview(id: ThemeId | null): void {
+  if (preview === id) return;
+  preview = id;
+  refreshTheme();
+}
+
+export function themePreview(): ThemeId | null {
+  return preview;
+}
 
 export function refreshTheme(): void {
   const user = useAuthStore.getState().user;
+  if (preview) {
+    show(preview);
+    return;
+  }
   const prefs = user?.theme ? prefsOf(user) : cachedPrefs();
   if (!prefs) {
     // Первый запуск до входа: то, что показывали в прошлый раз (или «Квазар»).
@@ -37,7 +53,7 @@ export function refreshTheme(): void {
     return;
   }
   cachePrefs(prefs);
-  const { id, picked } = themeForBranch(prefs, branch);
+  const { id, picked } = themeForBranch(prefs, branch, Math.random, !!user.premium?.active);
   show(id);
   if (picked) rememberPick(branch, id);
 }

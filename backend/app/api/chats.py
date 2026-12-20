@@ -8,7 +8,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.messages import _assert_member, messages_out, visible_to
 from app.core.database import get_db
-from app.core import notify
+from app.core import notify, premium
 from app.core.deps import get_current_user
 from app.models.attachment import Attachment
 from app.models.call import Call
@@ -305,9 +305,12 @@ async def set_chat_background(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    """Общий фон чата — менять может любой участник. Картинку клиент заранее загружает
-    в /chats/{chat_id}/attachments (зашифрованной), ключ к ней — в payload."""
+    """Общий фон чата — ставит любой участник с Quazar Premium (убрать может любой). Картинку клиент
+    заранее загружает в /chats/{chat_id}/attachments (зашифрованной), ключ к ней — в payload.
+    Когда Premium поставившего закончится, фон уберётся в конце месяца (premium.sweep_backgrounds)."""
     chat = await _member_chat(chat_id, current_user, db)
+    if not premium.active(current_user):
+        raise HTTPException(status_code=403, detail="Свой фон чата — с Quazar Premium")
     attachment = (
         await db.execute(
             select(Attachment).where(

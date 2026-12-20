@@ -6,6 +6,7 @@ from unittest import mock
 from pydantic import ValidationError
 
 from app.api import stars as api
+from app.core import premium
 from app.core import stars as rules
 from app.schemas.star import (
     CreateChannel,
@@ -78,7 +79,7 @@ class StarsApiTest(StarsTestBase):
 
     async def test_member_limit(self):
         star = await self.make_star()
-        with mock.patch.object(rules, "MAX_STAR_MEMBERS", 3):
+        with mock.patch.dict(premium.LIMITS, {"star_members": (3, 200)}):
             await self.join(star.id, "alice")
             await self.join(star.id, "bob")
             invite = await self.call(api.create_invite, star.id, CreateInvite(), user="owner")

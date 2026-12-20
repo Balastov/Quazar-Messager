@@ -12,7 +12,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 from pydantic import ValidationError
 from sqlalchemy import select
 
@@ -324,6 +324,36 @@ class StarGamingTest(StarsTestBase):
             await self.expect_error(409, play.new_temporary_planet, self.star.id, play.TempPlanetBody(), user="mod")
 
     # --- Стикеры, эмодзи, звуки, звуковая панель ---
+
+    async def test_asset_limits_follow_owner_premium(self):
+        from datetime import datetime, timedelta, timezone
+
+        from app.core import premium
+
+        with mock.patch.dict(premium.LIMITS, {"stickers": (1, 2)}):
+            await self.call(play.upload_asset, self.star.id, kind="sticker", name="a", file=upload(PNG), user="owner")
+            with self.assertRaises(HTTPException) as ctx:
+                await self.call(play.upload_asset, self.star.id, kind="sticker", name="b", file=upload(PNG), user="owner")
+            self.assertEqual(ctx.exception.status_code, 409)
+            self.assertIn("С Premium — до 2", ctx.exception.detail)
+            with self.assertRaises(HTTPException) as ctx:
+                await self.call(play.upload_asset, self.star.id, kind="sticker", name="b", file=upload(PNG), user="admin")
+            self.assertIn("может владелец", ctx.exception.detail)
+            # С Premium владельца — до 2; дальше — снова нет.
+            async with self.Session() as db:
+                owner = await db.get(type(self.users["owner"]), self.users["owner"].id)
+                owner.premium_kind, owner.premium_until = "gift", datetime.now(timezone.utc) + timedelta(days=5)
+                await db.commit()
+            await self.call(play.upload_asset, self.star.id, kind="sticker", name="b", file=upload(PNG), user="admin")
+            await self.expect_error(409, play.upload_asset, self.star.id, kind="sticker", name="c", file=upload(PNG), user="owner")
+            # Premium кончился — добавленное остаётся.
+            async with self.Session() as db:
+                owner = await db.get(type(self.users["owner"]), self.users["owner"].id)
+                owner.premium_until = datetime.now(timezone.utc) - timedelta(minutes=1)
+                await db.commit()
+            self.assertEqual(len(await self.call(play.list_assets, self.star.id, user="bob")), 2)
+            detail = await self.call(api.get_star, self.star.id, user="bob")
+            self.assertEqual((detail.limits["stickers"], detail.owner_premium), (1, False))
 
     async def test_assets_upload_rules(self):
         sticker = await self.call(

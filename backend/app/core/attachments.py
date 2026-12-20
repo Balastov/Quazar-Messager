@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import settings
@@ -31,6 +31,8 @@ MAX_FILE_BYTES = 50 * 1024 * 1024
 # nonce + MAC secretbox поверх исходного файла.
 ENCRYPTION_OVERHEAD = 24 + 16
 MAX_ATTACHMENT_BYTES = MAX_FILE_BYTES + ENCRYPTION_OVERHEAD
+# С Quazar Premium отправителя (app.core.premium.LIMITS["file_mb"]).
+LARGEST_ATTACHMENT_BYTES = 500 * 1024 * 1024 + ENCRYPTION_OVERHEAD
 
 # Загруженное, но так и не отправленное в сообщении — удаляем через сутки.
 UNSENT_TTL = timedelta(hours=24)
@@ -68,12 +70,23 @@ def ensure_free_space() -> None:
     if not media_ready():
         raise StorageFull
     free = shutil.disk_usage(attachments_dir()).free
-    if free < settings.MEDIA_MIN_FREE_MB * 1024 * 1024 + MAX_ATTACHMENT_BYTES:
+    # Запас — под самый большой файл (с Quazar Premium — 500 МБ).
+    if free < settings.MEDIA_MIN_FREE_MB * 1024 * 1024 + LARGEST_ATTACHMENT_BYTES:
         raise StorageFull
 
 
-async def save_stream(attachment_id: str, chunks: AsyncIterator[bytes]) -> int:
-    """Пишет поток в файл, обрывая его на MAX_ATTACHMENT_BYTES. Возвращает размер."""
+def keep_days(premium_active: bool) -> int | None:
+    """Срок хранения нового вложения: с Quazar Premium отправителя — год, иначе общий (NULL)."""
+    from app.core.premium import LIMITS
+
+    days = LIMITS["attachment_days"][1]
+    if premium_active and 0 < settings.ATTACHMENT_TTL_DAYS < days:
+        return days
+    return None
+
+
+async def save_stream(attachment_id: str, chunks: AsyncIterator[bytes], limit: int = MAX_ATTACHMENT_BYTES) -> int:
+    """Пишет поток в файл, обрывая его на limit (с учётом шифрования). Возвращает размер."""
     path = attachment_path(attachment_id)
     tmp = path.with_suffix(".part")
     size = 0
@@ -81,7 +94,7 @@ async def save_stream(attachment_id: str, chunks: AsyncIterator[bytes]) -> int:
         with tmp.open("wb") as f:
             async for chunk in chunks:
                 size += len(chunk)
-                if size > MAX_ATTACHMENT_BYTES:
+                if size > limit:
                     raise AttachmentTooLarge
                 f.write(chunk)
         tmp.replace(path)
@@ -108,7 +121,12 @@ async def sweep(session: AsyncSession) -> int:
     expired = Attachment.message_id.is_(None) & (Attachment.created_at < now_dt - UNSENT_TTL)
     if settings.ATTACHMENT_TTL_DAYS > 0:
         expired = or_(
-            expired, Attachment.created_at < now_dt - timedelta(days=settings.ATTACHMENT_TTL_DAYS)
+            expired,
+            and_(Attachment.keep_days.is_(None),
+                 Attachment.created_at < now_dt - timedelta(days=settings.ATTACHMENT_TTL_DAYS)),
+            # Свой срок (Quazar Premium отправителя).
+            and_(Attachment.keep_days.is_not(None),
+                 Attachment.created_at + func.make_interval(0, 0, 0, Attachment.keep_days) < now_dt),
         )
     support_chats = select(Chat.id).where(Chat.type == "support")
     expired = or_(

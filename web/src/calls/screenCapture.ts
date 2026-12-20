@@ -1,4 +1,12 @@
-export type ScreenMode = "detail" | "motion";
+/** detail — чётко, 15 к/с; motion — плавно, 30 к/с; ultra — 1440p и 60 к/с, с Quazar Premium. */
+export type ScreenMode = "detail" | "motion" | "ultra";
+
+/** Кадр и частота трансляции для режима. */
+export function screenQuality(mode: ScreenMode): { width: number; height: number; fps: number; maxBitrate: number } {
+  if (mode === "ultra") return { width: 2560, height: 1440, fps: 60, maxBitrate: 8_000_000 };
+  if (mode === "motion") return { width: 1920, height: 1080, fps: 30, maxBitrate: 3_000_000 };
+  return { width: 1920, height: 1080, fps: 15, maxBitrate: 2_500_000 };
+}
 type CaptureOptions = DisplayMediaStreamOptions & {
   systemAudio: "include" | "exclude";
   windowAudio: "window" | "exclude";
@@ -31,7 +39,10 @@ export function screenAudioConstraints(nav: Navigator = navigator): ScreenAudioC
 /** Только звук выбранного источника — микрофон вместо него никогда не запрашиваем. */
 export async function captureScreen(shareAudio: boolean, mode: ScreenMode = "detail"): Promise<MediaStream> {
   const options: CaptureOptions = {
-    video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: mode === "motion" ? 30 : 15, max: mode === "motion" ? 30 : 15 } },
+    video: (() => {
+      const q = screenQuality(mode);
+      return { width: { ideal: q.width }, height: { ideal: q.height }, frameRate: { ideal: q.fps, max: q.fps } };
+    })(),
     audio: shareAudio ? screenAudioConstraints() : false,
     systemAudio: shareAudio ? "include" : "exclude",
     windowAudio: shareAudio ? "window" : "exclude",
@@ -40,7 +51,7 @@ export async function captureScreen(shareAudio: boolean, mode: ScreenMode = "det
   const stream = await navigator.mediaDevices.getDisplayMedia(options);
   const video = stream.getVideoTracks()[0];
   if (!video) { stream.getTracks().forEach((track) => track.stop()); throw new Error("Экран не выбран"); }
-  video.contentHint = mode;
+  video.contentHint = mode === "detail" ? "detail" : "motion";
   if (!shareAudio) {
     for (const track of stream.getAudioTracks()) { track.stop(); stream.removeTrack(track); }
   }

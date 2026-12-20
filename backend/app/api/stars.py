@@ -494,6 +494,8 @@ async def _detail(db: AsyncSession, star: Star, me: StarMember) -> StarDetailOut
         work_hours_enabled=star.work_hours_enabled and not visitor,
         work_hours=None if visitor else star.work_hours,
         room_passes={c: at for c, at in passes.items() if c not in concealed},
+        limits=premium.star_limits(owner := await db.get(User, star.owner_id)),
+        owner_premium=premium.active(owner),
     )
 
 
@@ -656,9 +658,10 @@ async def get_limits(current_user: CurrentUser, db: Db):
         max_owned_stars=premium.star_limit(current_user),
         owned_stars=await _owned_count(db, current_user.id),
         can_create_work=premium.can_create_work_star(current_user),
-        max_star_members=rules.MAX_STAR_MEMBERS,
-        gaming_max_satellites=rules.GAMING_MAX_SATELLITES,
-        gaming_max_planets=rules.GAMING_MAX_PLANETS,
+        # Для своих новых Звёзд — по своему Quazar Premium.
+        max_star_members=premium.star_limits(current_user)["star_members"] or 0,
+        gaming_max_satellites=premium.star_limits(current_user)["gaming_satellites"] or 0,
+        gaming_max_planets=premium.star_limits(current_user)["gaming_planets"] or 0,
         planet_max_capacity=rules.PLANET_MAX_CAPACITY,
         room_kinds=rules.ROOM_KINDS,
     )
@@ -1133,14 +1136,17 @@ async def join_by_invite(code: str, current_user: CurrentUser, db: Db):
     # Суперпользователь вступает в любую Звезду: бан и лимит участников его не останавливают.
     if banned and not current_user.is_superuser:
         raise _forbid("Вы заблокированы в этой Звезде")
-    # В Звёздах владельца ресурса лимита участников нет.
+    # В Звёздах владельца ресурса лимита участников нет; остальным — по Quazar Premium владельца.
+    owner = await db.get(User, star.owner_id)
+    max_members = premium.star_limits(owner)["star_members"]
     if (
         not current_user.is_superuser
-        and not await _is_superuser(db, star.owner_id)
-        and await _member_count(db, star.id) >= rules.MAX_STAR_MEMBERS
+        and max_members is not None
+        and await _member_count(db, star.id) >= max_members
     ):
+        more = "" if premium.active(owner) else f" С Quazar Premium владельца — до {premium.LIMITS['star_members'][1]}."
         raise HTTPException(
-            status_code=409, detail=f"В Звезде уже {rules.MAX_STAR_MEMBERS} участников — мест нет."
+            status_code=409, detail=f"В Звезде уже {max_members} участников — мест нет.{more}"
         )
 
     invite.uses += 1
@@ -1230,11 +1236,17 @@ async def create_channel(star_id: str, body: CreateChannel, current_user: Curren
         )
     ).one()
     count, max_position = existing
-    limit = None if current_user.is_superuser else rules.channel_limit(star.kind, body.kind)
+    owner = await db.get(User, star.owner_id)
+    limit = None if current_user.is_superuser else rules.channel_limit(star.kind, body.kind, owner)
     if limit is not None and count >= limit:
         noun = "Спутников" if body.kind == "satellite" else "Планет"
+        name = "gaming_satellites" if body.kind == "satellite" else "gaming_planets"
+        more = "" if premium.active(owner) else (
+            f" С Quazar Premium " + ("— до" if owner and owner.id == current_user.id else "владельца — до")
+            + f" {premium.LIMITS[name][1]}."
+        )
         raise HTTPException(
-            status_code=409, detail=f"В игровой Звезде можно не больше {limit} {noun}."
+            status_code=409, detail=f"В игровой Звезде можно не больше {limit} {noun}.{more}"
         )
 
     channel = StarChannel(

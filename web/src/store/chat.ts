@@ -21,7 +21,7 @@ import { MAX_SOURCE_BYTES, prepareImage } from "../attachments/compress";
 import { seedImageUrl, seedVideo, seedVoiceUrl } from "../attachments/cache";
 import { detectVideoMime, looksLikeVideo, probeVideo, type VideoMeta } from "../attachments/video";
 import { encodeVoice, parseVoice } from "../attachments/voice";
-import { cleanFileName, encodeFile, MAX_FILE_BYTES, parseFile } from "../attachments/file";
+import { cleanFileName, encodeFile, fileTooLargeText, maxFileBytes, parseFile } from "../attachments/file";
 import { encodeForward, unwrapForward } from "../chat/forward";
 import { ttlLabel } from "../chat/ttl";
 import type { Recording } from "../voice/recorder";
@@ -141,7 +141,7 @@ interface ChatState {
   sendImages: (chatId: string, files: File[], text: string, replyToId?: string, onProgress?: (done: number) => void) => Promise<void>;
   /** Записанное голосовое: зашифровать, загрузить и отправить. */
   sendVoice: (chatId: string, recording: Recording, replyToId?: string) => Promise<void>;
-  /** Любой файл до 50 МБ: шифруется на устройстве, как фото. onProgress — доля загрузки 0…1. */
+  /** Любой файл до 50 МБ (с Quazar Premium — до 500 МБ): шифруется на устройстве, как фото. onProgress — доля загрузки 0…1. */
   sendFile: (chatId: string, file: File, replyToId?: string, onProgress?: (share: number) => void) => Promise<void>;
   /** Исправить свой текст; в личных чатах — зашифровать заново. */
   editMessage: (chatId: string, messageId: string, plaintext: string) => Promise<void>;
@@ -1330,7 +1330,8 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
 
     sendFile: async (chatId, file, replyToId, onProgress) => {
-      if (file.size > MAX_FILE_BYTES) throw new AttachmentError("Файл больше 50 МБ — такой не отправить");
+      const premium = !!useAuthStore.getState().user?.premium?.active;
+      if (file.size > maxFileBytes(premium)) throw new AttachmentError(fileTooLargeText(premium));
       if (file.size === 0) throw new AttachmentError("Файл пустой");
       const name = cleanFileName(file.name);
       const mime = file.type.slice(0, 127);

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal, get_args
 
-from pydantic import BaseModel, Field, ValidationInfo, field_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 from app.core.phone import normalize_phone
 from app.core.profile import normalize_email, normalize_person_name, normalize_username
@@ -159,3 +159,19 @@ class MeOut(UserOut):
     theme_mode: ThemeMode = "system"
     theme_light: LightTheme | None = None
     theme_dark: DarkTheme | None = None
+
+    @model_validator(mode="after")
+    def premium_themes(self) -> "MeOut":
+        """Без Quazar Premium темы Premium показываются как тема ветки по умолчанию («Квазар» или
+        «Пульсар»). Сам выбор хранится в users и вернётся, когда Premium появится снова."""
+        from app.core.premium import DEFAULT_THEME, FREE_THEMES
+
+        if self.premium is None or self.premium.active:
+            return self
+        if self.theme not in FREE_THEMES:
+            self.theme = DEFAULT_THEME[theme_branch(self.theme)]
+        if self.theme_light and self.theme_light not in FREE_THEMES:
+            self.theme_light = DEFAULT_THEME["light"]
+        if self.theme_dark and self.theme_dark not in FREE_THEMES:
+            self.theme_dark = DEFAULT_THEME["dark"]
+        return self

@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import premium
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.chat import Chat, ChatMember
@@ -21,8 +22,8 @@ router = APIRouter(prefix="/users/me/pinned", tags=["pinned"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
 Db = Annotated[AsyncSession, Depends(get_db)]
 
-PIN_LIMIT = 5
-PREMIUM_PIN_LIMIT = 10
+# Без Quazar Premium / с ним — app.core.premium.LIMITS["pinned_chats"].
+PIN_LIMIT, PREMIUM_PIN_LIMIT = premium.LIMITS["pinned_chats"]
 Kind = Literal["chats", "contacts"]
 
 
@@ -36,7 +37,7 @@ class Pins(BaseModel):
 
 
 def pin_limit(user: User) -> int:
-    return PREMIUM_PIN_LIMIT if user.is_premium else PIN_LIMIT
+    return premium.limit(user, "pinned_chats")
 
 
 def _out(user: User) -> Pins:
@@ -86,7 +87,7 @@ async def pin(kind: Kind, target_id: str, current_user: CurrentUser, db: Db):
     limit = pin_limit(user)
     if len(ids) >= limit:
         what = "чатов" if kind == "chats" else "контактов"
-        more = "" if user.is_premium else f" С Quazar Premium — до {PREMIUM_PIN_LIMIT}."
+        more = "" if premium.active(user) else f" С Quazar Premium — до {PREMIUM_PIN_LIMIT}."
         raise HTTPException(status_code=409, detail=f"Закрепить можно до {limit} {what}.{more}")
     pins[kind] = [target_id, *ids]
     pins["rev"] = int(pins.get("rev") or 0) + 1

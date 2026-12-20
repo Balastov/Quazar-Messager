@@ -35,7 +35,7 @@ from app.models.user import User
 from app.core.profile import name_violation
 from app.schemas.user import NAME_LABELS, MeOut, UpdateProfile, UserOut, theme_branch
 from app.ws.hub import manager
-from app.core import presence
+from app.core import premium, presence
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -195,6 +195,9 @@ def _apply_theme_fields(user: User, body: UpdateProfile, fields: set[str]) -> No
     for field in THEME_FIELDS & fields:
         if getattr(body, field) is None:
             raise HTTPException(status_code=422, detail="Выберите тему")
+        # Темы Quazar Premium можно примерить (это делает сам клиент), а сохранить — только с Premium.
+        if field != "theme_mode" and not premium.theme_allowed(user, getattr(body, field)):
+            raise HTTPException(status_code=403, detail="Эта тема — с Quazar Premium")
     if "theme" in fields:
         user.theme = body.theme
         branch = theme_branch(body.theme)

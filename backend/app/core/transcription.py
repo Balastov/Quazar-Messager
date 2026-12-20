@@ -60,19 +60,25 @@ def prepare_audio(data: bytes) -> tuple[bytes, int]:
             raise HTTPException(422, "Не удалось прочитать звук. Максимум — 10 минут") from None
 
 
-async def reserve_usage(db: AsyncSession, user_id: str, seconds: int) -> None:
-    """Оба лимита резервируются атомарно и переживают перезапуск/несколько workers."""
+async def reserve_usage(db: AsyncSession, user_id: str, seconds: int, user_minutes: int | None = None,
+                        limit_message: str = "Дневной лимит расшифровки исчерпан") -> None:
+    """Оба лимита резервируются атомарно и переживают перезапуск/несколько workers.
+
+    user_minutes — личный дневной лимит; по умолчанию TRANSCRIPTION_USER_MINUTES_PER_DAY (встречи).
+    Для голосовых его задаёт Quazar Premium (app.core.premium: transcription_minutes) — и считается
+    отдельно от встреч, чтобы расшифровка встречи не съедала минуты голосовых."""
     # Роль берём из БД: привилегию нельзя передать через клиент или сохранить в задании очереди.
     user = await db.get(User, user_id)
     unlimited = bool(user and user.is_superuser)
     day = datetime.now(timezone.utc).date()
     for bucket, minutes, max_requests in (
         ("total", settings.TRANSCRIPTION_TOTAL_MINUTES_PER_DAY, 1000),
-        (f"user:{user_id}", settings.TRANSCRIPTION_USER_MINUTES_PER_DAY, 100),
+        (f"user:{user_id}", settings.TRANSCRIPTION_USER_MINUTES_PER_DAY, 100) if user_minutes is None
+        else (f"voice:{user_id}", user_minutes, 100),
     ):
         if not unlimited and (minutes <= 0 or seconds > minutes * 60):
             await db.rollback()
-            raise HTTPException(429, "Дневной лимит расшифровки исчерпан")
+            raise HTTPException(429, limit_message if bucket != "total" else "Дневной лимит расшифровки исчерпан")
         stmt = insert(TranscriptionUsage).values(day=day, bucket=bucket, seconds=seconds, requests=1)
         stmt = stmt.on_conflict_do_update(
             index_elements=[TranscriptionUsage.day, TranscriptionUsage.bucket],
@@ -85,7 +91,7 @@ async def reserve_usage(db: AsyncSession, user_id: str, seconds: int) -> None:
         ).returning(TranscriptionUsage.seconds)
         if (await db.execute(stmt)).scalar_one_or_none() is None:
             await db.rollback()
-            raise HTTPException(429, "Дневной лимит расшифровки исчерпан")
+            raise HTTPException(429, limit_message if bucket != "total" else "Дневной лимит расшифровки исчерпан")
     # Даже неудачный вызов учитываем: провайдер мог уже обработать аудио до обрыва связи.
     await db.commit()
 

@@ -29,7 +29,7 @@ from app.api.stars import (
 from app.core import floors as floors_svc
 from app.core import inbox, notify, pseudonyms, room_chat, star_assets, voice, work_hours
 from app.core import stars as rules
-from app.core import shares
+from app.core import premium, shares
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.push import send_push_to_user
@@ -672,7 +672,10 @@ async def start_due_lfg(db: AsyncSession, now: datetime | None = None) -> int:
 # --- Стикеры, эмодзи, звуки ----------------------------------------------------
 
 EMOJI_NAME = re.compile(r"^[a-z0-9_]{2,32}$")
-LIMITS = {"sticker": rules.MAX_STICKERS, "emoji": rules.MAX_EMOJI, "sound": rules.MAX_SOUNDS}
+# Лимиты — по Quazar Premium владельца Звезды (app.core.premium.star_limits). Сверх лимита ничего
+# не удаляется: добавленное раньше остаётся, новое — когда станет меньше лимита или с Premium.
+LIMIT_NAMES = {"sticker": "stickers", "emoji": "emoji", "sound": "sounds"}
+LIMIT_WORDS = {"sticker": "стикеров", "emoji": "эмодзи", "sound": "звуков"}
 
 
 
@@ -722,8 +725,11 @@ async def upload_asset(
             select(func.count()).where(StarAsset.star_id == star_id, StarAsset.kind == kind)
         )
     ).scalar_one()
-    if count >= LIMITS[kind]:
-        raise HTTPException(status_code=409, detail=f"Не больше {LIMITS[kind]}")
+    star = await db.get(Star, star_id)
+    owner = await db.get(User, star.owner_id)
+    if count >= premium.limit(owner, LIMIT_NAMES[kind]):
+        raise HTTPException(status_code=409, detail=premium.star_limit_text(
+            owner, LIMIT_NAMES[kind], LIMIT_WORDS[kind], by_owner=current_user.id == star.owner_id))
     if kind == "emoji":
         taken = (
             await db.execute(

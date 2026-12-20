@@ -9,7 +9,7 @@ from sqlalchemy import delete, select, update
 
 from app.api import star_later as later
 from app.api import stars
-from app.core import scheduler
+from app.core import premium, scheduler
 from app.models.star import ScheduledStarMessage, Star, StarChannel, StarMember
 from app.schemas.star import LinkPreview, SendStarMessage
 from tests.stars_base import StarsTestBase
@@ -146,7 +146,7 @@ class StarScheduledTest(StarsTestBase):
             )
         with self.assertRaises(ValidationError):
             later.ScheduleStarBody(text="  ", send_at=soon())
-        with mock.patch.object(later, "MAX_PENDING_PER_USER", 1):
+        with mock.patch.dict(premium.LIMITS, {"scheduled": (1, 500)}):
             await self.schedule()
             await self.expect_error(
                 429, later.schedule_message, self.star.id, self.sat.id,

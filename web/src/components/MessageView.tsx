@@ -54,7 +54,7 @@ import SupportAvatar from "./support/SupportAvatar";
 import OfficialBadge from "./support/OfficialBadge";
 import f from "./support/Support.module.css";
 import { MIN_VOICE_SEC, parseVoice } from "../attachments/voice";
-import { parseFile } from "../attachments/file";
+import { maxFileMb, parseFile } from "../attachments/file";
 import ChatFile from "./chat/ChatFile";
 import { mentionPeople, useMentionSuggest } from "./messages/MentionSuggest";
 import { isAllWord } from "../chat/mentions";
@@ -1270,7 +1270,7 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
           actions={[
             ...(!editing ? [
               { label: "🖼 Фото", onClick: () => fileInputRef.current?.click() },
-              { label: "📎 Файл (до 50 МБ)", onClick: () => docInputRef.current?.click() },
+              { label: `📎 Файл (до ${maxFileMb(!!useAuthStore.getState().user?.premium?.active)} МБ)`, onClick: () => docInputRef.current?.click() },
             ] : []),
             ...(compactComposer ? [
               { label: formatOpen ? "Скрыть форматирование" : "Форматирование", onClick: toggleFormat },

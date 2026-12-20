@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { MIC_OFF_HZ, MIC_ON_HZ, synthMicSound } from "./micSounds";
 
-it("plucks A3 when the mic turns off and A4, an octave higher, when it turns on", () => {
+it("plays the kalimba on A3 when the mic turns off and on A4, an octave higher, when it turns on", () => {
   const started: number[] = [];
   const node = () => ({ connect: vi.fn().mockReturnThis() });
   const param = () => ({ value: 0, setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() });
@@ -22,7 +22,7 @@ it("plucks A3 when the mic turns off and A4, an octave higher, when it turns on"
   const off = started.splice(0);
   synthMicSound(context, output, true, 1);
   const on = started.splice(0);
-  expect(off.every((f) => Math.abs(f / MIC_OFF_HZ - 1) < 0.01)).toBe(true);
-  expect(on.every((f) => Math.abs(f / MIC_ON_HZ - 1) < 0.01)).toBe(true);
+  expect(off[0]).toBe(MIC_OFF_HZ);
+  expect(on[0]).toBe(MIC_ON_HZ);
   expect(MIC_ON_HZ / MIC_OFF_HZ).toBe(2);
 });

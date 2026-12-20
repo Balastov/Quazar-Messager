@@ -249,6 +249,45 @@ function audioContainer(): HTMLElement {
   return el;
 }
 
+/**
+ * Какой звук мы задали каждому элементу собеседника. Его могут снять в обход нас: LiveKit
+ * в startAudio (на iPhone — при каждом возврате в приложение) снимает muted со всех своих
+ * элементов. Тогда «Выключить звук» и громкость 0 переставали действовать. Возвращаем сразу.
+ */
+const wanted = new WeakMap<HTMLMediaElement, { volume: number; muted: boolean }>();
+const guarded = new WeakSet<HTMLMediaElement>();
+
+function enforce(el: HTMLMediaElement) {
+  const want = wanted.get(el);
+  if (!want) return;
+  if (el.muted !== want.muted) el.muted = want.muted;
+  // На iPhone громкость элемента только для чтения — не гоняем событие по кругу.
+  if (el.volume !== want.volume) {
+    try {
+      el.volume = want.volume;
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function setElement(el: HTMLMediaElement, volume: number, muted: boolean) {
+  wanted.set(el, { volume, muted });
+  if (!guarded.has(el) && typeof el.addEventListener === "function") {
+    guarded.add(el);
+    el.addEventListener("volumechange", () => enforce(el));
+    el.addEventListener("play", () => enforce(el));
+  }
+  el.volume = volume;
+  el.muted = muted;
+}
+
+/** Все элементы, через которые играет дорожка: наши и те, что LiveKit держит у себя. */
+function elementsOf(audio: PlayedAudio): HTMLMediaElement[] {
+  const attached = (audio.track as { attachedElements?: HTMLMediaElement[] }).attachedElements;
+  return [...new Set([...audio.elements, ...(Array.isArray(attached) ? attached : [])])];
+}
+
 /** Выставляет громкость. false — усилитель не заиграл без нажатия. */
 async function applyVolume(audio: PlayedAudio, volume: number): Promise<boolean> {
   const amplified = volume > 0 && needsAmplifier(volume);
@@ -258,20 +297,32 @@ async function applyVolume(audio: PlayedAudio, volume: number): Promise<boolean>
     audio.amp ??= new Amplifier(audio.track.mediaStreamTrack, audioContainer());
     audio.amp.setVolume(volume);
     // Исходный элемент играет беззвучно: без него Chrome не отдаёт звук в WebAudio.
-    for (const el of audio.elements) el.muted = true;
+    for (const el of elementsOf(audio)) setElement(el, 0, true);
     return audio.amp.play();
   }
   audio.amp?.close();
   audio.amp = null;
-  for (const el of audio.elements) {
-    el.volume = volume;
-    el.muted = volume === 0;
-  }
+  for (const el of elementsOf(audio)) setElement(el, volume, volume === 0);
   return true;
+}
+
+/** Убирает всё, через что играла дорожка: элементы и усилитель. */
+function releaseAudio(audio: PlayedAudio) {
+  audio.amp?.close();
+  audio.amp = null;
+  for (const el of audio.elements) {
+    wanted.delete(el);
+    el.muted = true;
+    el.remove();
+  }
 }
 
 function attachAudio(track: RemoteTrack, userId: string, volume: number, screen = false): Promise<boolean> {
   if (track.kind !== "audio" || !track.sid) return Promise.resolve(true);
+  // Та же дорожка пришла ещё раз (переподписка, переподключение): прежние элемент и усилитель
+  // иначе остались бы играть сами по себе — мимо громкости и «Выключить звук».
+  const previous = played.get(track.sid);
+  if (previous) releaseAudio(previous);
   const elements = track.attach();
   const list = (Array.isArray(elements) ? elements : [elements]) as HTMLMediaElement[];
   for (const el of list) {
@@ -284,10 +335,31 @@ function attachAudio(track: RemoteTrack, userId: string, volume: number, screen 
 }
 
 function detachAudio(track: RemoteTrack) {
+  // LiveKit мог уже отсоединить элементы сам (замена дорожки) — тогда detach() пуст,
+  // и убираем то, что запомнили при подключении.
   track.detach().forEach((el) => el.remove());
   if (!track.sid) return;
-  played.get(track.sid)?.amp?.close();
+  const audio = played.get(track.sid);
+  if (!audio || audio.track !== track) return;
+  releaseAudio(audio);
   played.delete(track.sid);
+}
+
+/** Элементы звука, которые не принадлежат ни одному собеседнику, — глушим и убираем. */
+function removeStrayAudio() {
+  const box = document.getElementById("quazar-voice-audio");
+  if (!box || typeof box.querySelectorAll !== "function") return;
+  const owned = new Set<HTMLMediaElement>();
+  for (const audio of played.values()) {
+    for (const el of elementsOf(audio)) owned.add(el);
+    if (audio.amp) owned.add(audio.amp.output);
+  }
+  box.querySelectorAll("audio").forEach((el) => {
+    if (owned.has(el)) return;
+    el.muted = true;
+    el.srcObject = null;
+    el.remove();
+  });
 }
 
 function peerOf(p: Participant, isLocal: boolean): VoicePeer {
@@ -540,11 +612,9 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       screenTracks.forEach((t) => t.stop());
       camera?.stop();
     }
-    for (const audio of played.values()) {
-      audio.amp?.close();
-      audio.elements.forEach((el) => el.remove());
-    }
+    for (const audio of played.values()) releaseAudio(audio);
     played.clear();
+    removeStrayAudio();
     closeAmplifiers();
     await releaseMic();
     set({
@@ -701,6 +771,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
 
   /** Громкость всем, кто сейчас звучит (после разблокировки звука LiveKit снимает mute). */
   async function applyVolumes() {
+    removeStrayAudio();
     const results = await Promise.all(
       [...played.values()].map((audio) => applyVolume(audio, volumeOf(audio.userId, audio.screen)))
     );
@@ -1198,6 +1269,8 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
     toggleDeafen: async () => {
       const deafened = !get().deafened;
       set({ deafened });
+      // Звук гасим сразу, не дожидаясь микрофона: его выключение может задержаться или упасть.
+      const sound = applyVolumes();
       const publication = mic?.publication;
       if (publication && !get().serverMuted) {
         if (deafened) {
@@ -1207,7 +1280,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
           await publication.unmute();
         }
       }
-      await applyVolumes();
+      await sound;
       syncPeers();
     },
 

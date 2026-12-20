@@ -271,8 +271,10 @@ export default function GuestPage() {
               const isScreen = publication.source === lk.Track.Source.ScreenShareAudio || track.source === lk.Track.Source.ScreenShareAudio;
               const sharer = isScreen ? (participant?.identity ?? "") : null;
               audioTracks.current.set(audio, sharer);
-              if (sharer !== null || deafenedRef.current) audio.setVolume(volumeOf(sharer));
               audioRef.current?.appendChild(audio.attach());
+              // После attach: LiveKit переносит на новый элемент только ненулевую громкость,
+              // и при «не слышать» новый собеседник звучал бы на полную.
+              if (sharer !== null || deafenedRef.current) audio.setVolume(volumeOf(sharer));
             }
           }
           sync();

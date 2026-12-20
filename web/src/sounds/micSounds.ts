@@ -6,10 +6,10 @@
 import { getCtx } from "../notifications/sound";
 import { useUiStore } from "../store/ui";
 
-/** Ля первой октавы (A4) — микрофон выключили: свип сверху вниз на ноту. */
-export const MIC_OFF_HZ = 440;
-/** Ре второй октавы (D5) — микрофон включили: свип снизу вверх на ноту, на кварту выше. */
-export const MIC_ON_HZ = 587.33;
+/** Ля малой октавы (A3) — микрофон выключили: свип сверху вниз на ноту. */
+export const MIC_OFF_HZ = 220;
+/** Ре первой октавы (D4) — микрофон включили: свип снизу вверх на ноту, на кварту выше. */
+export const MIC_ON_HZ = 293.66;
 
 /** Короткое эхо локатора: задержка с затуханием и приглушёнными верхами. */
 function sonarEcho(ctx: BaseAudioContext, out: AudioNode): AudioNode {
@@ -17,8 +17,8 @@ function sonarEcho(ctx: BaseAudioContext, out: AudioNode): AudioNode {
   const delay = ctx.createDelay(1);
   const fb = ctx.createGain();
   const damp = ctx.createBiquadFilter();
-  delay.delayTime.value = 0.13;
-  fb.gain.value = 0.28;
+  delay.delayTime.value = 0.11;
+  fb.gain.value = 0.22;
   damp.type = "lowpass";
   damp.frequency.value = 1400;
   input.connect(out);
@@ -46,7 +46,7 @@ function blip(ctx: BaseAudioContext, out: AudioNode, t: number, freq: number, up
   osc.frequency.setValueAtTime(freq * (up ? 0.84 : 1.19), t);
   osc.frequency.exponentialRampToValueAtTime(freq, t + 0.07);
   const attack = 0.03;
-  const decay = 0.38;
+  const decay = 0.26;
   gain.gain.setValueAtTime(0.0001, t);
   gain.gain.exponentialRampToValueAtTime(0.13, t + attack);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);

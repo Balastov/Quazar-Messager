@@ -16,6 +16,7 @@ import { displayName } from "../utils/profile";
 import { useScreenAudio } from "./screenAudio";
 import { NO_SCREEN_AUDIO } from "../calls/screenCapture";
 import { hotkey } from "../voice/keys";
+import { playMicSound } from "../sounds/micSounds";
 
 type EndReason =
   | "hangup"
@@ -805,6 +806,7 @@ export const useCallStore = create<CallState>((set, get) => {
 
     toggleMute: () => {
       const next = !get().muted;
+      if (peer) playMicSound(!next);
       peer?.setMuted(next);
       set({ muted: next });
     },

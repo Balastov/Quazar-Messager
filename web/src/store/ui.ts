@@ -38,6 +38,8 @@ interface UiState {
   textSize: number | null;
   /** Звуки Созвездия: вход и выход, стук, приглашения. */
   starSounds: boolean;
+  /** «Калимба в вате» при выключении (ля) и включении (ля октавой выше) своего микрофона. */
+  micSounds: boolean;
   /** «Отошёл» по системному детектору простоя (Chrome/Edge на ПК, с разрешения). */
   systemIdle: boolean;
   /** Через сколько минут без действий — «отошёл». */
@@ -63,6 +65,7 @@ interface UiState {
   setGlassTransparency: (value: number) => void;
   setTextSize: (value: number | null) => void;
   setStarSounds: (on: boolean) => void;
+  setMicSounds: (on: boolean) => void;
   setSystemIdle: (on: boolean) => void;
   setIdleMinutes: (minutes: number) => void;
   setStarMembersOpen: (open: boolean) => void;
@@ -80,6 +83,7 @@ export const useUiStore = create<UiState>()(
       glassTransparency: DEFAULT_GLASS_TRANSPARENCY,
       textSize: null,
       starSounds: true,
+      micSounds: true,
       systemIdle: false,
       idleMinutes: 5,
       starMembersOpen: false,
@@ -103,6 +107,7 @@ export const useUiStore = create<UiState>()(
       setGlassTransparency: (glassTransparency) => set({ glassTransparency }),
       setTextSize: (textSize) => set({ textSize }),
       setStarSounds: (starSounds) => set({ starSounds }),
+      setMicSounds: (micSounds) => set({ micSounds }),
       setSystemIdle: (systemIdle) => set({ systemIdle }),
       setIdleMinutes: (idleMinutes) => set({ idleMinutes }),
       setStarMembersOpen: (starMembersOpen) => set({ starMembersOpen }),
@@ -122,6 +127,7 @@ export const useUiStore = create<UiState>()(
         glassTransparency: state.glassTransparency,
         textSize: state.textSize,
         starSounds: state.starSounds,
+        micSounds: state.micSounds,
         systemIdle: state.systemIdle,
         idleMinutes: state.idleMinutes,
         starMembersOpen: state.starMembersOpen,

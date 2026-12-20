@@ -38,8 +38,6 @@ interface LayoutState {
   chatListCollapsed: boolean;
   channelsWidth: number | null;
   channelsCollapsed: boolean;
-  /** Левое меню без подписей — одни значки. */
-  navCompact: boolean;
   /** Лента сообщений во всю ширину окна (иначе — не шире FEED_MAX, по центру). */
   wideFeed: boolean;
   /** Окно быстрого перехода (Ctrl+K). Не персистим. */
@@ -48,7 +46,6 @@ interface LayoutState {
   setChatListCollapsed: (collapsed: boolean) => void;
   setChannelsWidth: (width: number | null) => void;
   setChannelsCollapsed: (collapsed: boolean) => void;
-  setNavCompact: (compact: boolean) => void;
   setWideFeed: (wide: boolean) => void;
   setQuickSwitchOpen: (open: boolean) => void;
 }
@@ -60,14 +57,12 @@ export const useLayoutStore = create<LayoutState>()(
       chatListCollapsed: false,
       channelsWidth: null,
       channelsCollapsed: false,
-      navCompact: false,
       wideFeed: false,
       quickSwitchOpen: false,
       setChatListWidth: (chatListWidth) => set({ chatListWidth }),
       setChatListCollapsed: (chatListCollapsed) => set({ chatListCollapsed }),
       setChannelsWidth: (channelsWidth) => set({ channelsWidth }),
       setChannelsCollapsed: (channelsCollapsed) => set({ channelsCollapsed }),
-      setNavCompact: (navCompact) => set({ navCompact }),
       setWideFeed: (wideFeed) => set({ wideFeed }),
       setQuickSwitchOpen: (quickSwitchOpen) => set({ quickSwitchOpen }),
     }),
@@ -78,7 +73,6 @@ export const useLayoutStore = create<LayoutState>()(
         chatListCollapsed: st.chatListCollapsed,
         channelsWidth: st.channelsWidth,
         channelsCollapsed: st.channelsCollapsed,
-        navCompact: st.navCompact,
         wideFeed: st.wideFeed,
       }),
     }

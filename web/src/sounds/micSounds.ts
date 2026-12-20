@@ -1,6 +1,6 @@
 /**
- * Звуки своего микрофона: мягкий «блип» локатора с лёгким эхом — выключили в ля (вниз), включили
- * в ре (вверх). Разные ноты и направление свипа, чтобы на слух было понятно, что произошло.
+ * Звуки своего микрофона: мягкий «блип» локатора с лёгким эхом — выключили в ля малой октавы
+ * (вниз), включили в ля первой (вверх). Разные октавы и направление свипа, чтобы на слух было понятно, что произошло.
  * Синтез через Web Audio API.
  */
 import { getCtx } from "../notifications/sound";
@@ -8,8 +8,8 @@ import { useUiStore } from "../store/ui";
 
 /** Ля малой октавы (A3) — микрофон выключили: свип сверху вниз на ноту. */
 export const MIC_OFF_HZ = 220;
-/** Ре первой октавы (D4) — микрофон включили: свип снизу вверх на ноту, на кварту выше. */
-export const MIC_ON_HZ = 293.66;
+/** Ля первой октавы (A4) — микрофон включили: свип снизу вверх на ноту, на октаву выше выключения. */
+export const MIC_ON_HZ = 440;
 
 /** Короткое эхо локатора: задержка с затуханием и приглушёнными верхами. */
 function sonarEcho(ctx: BaseAudioContext, out: AudioNode): AudioNode {
@@ -45,10 +45,11 @@ function blip(ctx: BaseAudioContext, out: AudioNode, t: number, freq: number, up
   osc.type = "sine";
   osc.frequency.setValueAtTime(freq * (up ? 0.84 : 1.19), t);
   osc.frequency.exponentialRampToValueAtTime(freq, t + 0.07);
-  const attack = 0.03;
+  // Высокая нота на слух громче и ярче: включение тише и с более плавной атакой, чтобы не звенело.
+  const attack = up ? 0.045 : 0.03;
   const decay = 0.26;
   gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(0.13, t + attack);
+  gain.gain.exponentialRampToValueAtTime(up ? 0.09 : 0.13, t + attack);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
   osc.connect(gain).connect(sonarEcho(ctx, out));
   osc.start(t);

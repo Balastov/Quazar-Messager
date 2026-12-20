@@ -640,7 +640,7 @@ describe("listen-only planet", () => {
 });
 
 /** Минимальный DOM и WebAudio: элементы <audio> и узлы графа как простые объекты. */
-class FakeAudioEl {
+class FakeAudioEl extends EventTarget {
   muted = false;
   volume = 1;
   autoplay = false;
@@ -688,8 +688,12 @@ describe("peer volume", () => {
       kind: "audio",
       sid: `TR_${userId}_${source}`,
       mediaStreamTrack: {},
-      attach: () => el,
-      detach: () => [el],
+      attachedElements: [] as FakeAudioEl[],
+      attach: () => {
+        track.attachedElements.push(el);
+        return el;
+      },
+      detach: () => track.attachedElements.splice(0),
     };
     FakeRoom.last!.emit("TrackSubscribed", track, { source }, { identity: userId });
     return { el, track };
@@ -774,6 +778,95 @@ describe("peer volume", () => {
     expect(screen.el.volume).toBe(0);
     useScreenAudio.getState().setEnabled(true);
     expect(screen.el.volume).toBe(0.25);
+  });
+});
+
+describe("silencing a person cannot be bypassed", () => {
+  function subscribe(userId: string, sid = `TR_${userId}`) {
+    const el = new FakeAudioEl();
+    const extra = new FakeAudioEl();
+    const track = {
+      kind: "audio",
+      sid,
+      mediaStreamTrack: {},
+      // LiveKit может держать у дорожки и другие элементы, кроме выданного нам.
+      attachedElements: [] as FakeAudioEl[],
+      attach: () => {
+        track.attachedElements.push(el, extra);
+        return el;
+      },
+      detach: () => track.attachedElements.splice(0),
+    };
+    FakeRoom.last!.emit("TrackSubscribed", track, { source: "microphone" }, { identity: userId });
+    return { el, extra, track };
+  }
+
+  beforeEach(() => {
+    memoryStorage.clear();
+    createdAudio.length = 0;
+    gains.length = 0;
+    useVoiceStore.setState({ volumes: {} });
+  });
+
+  it("puts the mute back when the library unmutes an element (iPhone on return to the app)", async () => {
+    await useVoiceStore.getState().join("s1", "p1");
+    const peer = subscribe("pelmen");
+    useVoiceStore.getState().setPeerVolume("pelmen", 0);
+    expect(peer.el.muted).toBe(true);
+    // Room.startAudio: e.muted = false; e.play()
+    peer.el.muted = false;
+    peer.el.dispatchEvent(new Event("volumechange"));
+    expect(peer.el.muted).toBe(true);
+
+    useVoiceStore.getState().setPeerVolume("pelmen", 1);
+    await useVoiceStore.getState().toggleDeafen();
+    peer.el.muted = false;
+    peer.el.dispatchEvent(new Event("play"));
+    expect(peer.el.muted).toBe(true);
+    await useVoiceStore.getState().toggleDeafen();
+    expect(peer.el.muted).toBe(false);
+  });
+
+  it("silences every element the library keeps for the track", async () => {
+    await useVoiceStore.getState().join("s1", "p1");
+    const peer = subscribe("pelmen");
+    await useVoiceStore.getState().toggleDeafen();
+    expect(peer.el.muted).toBe(true);
+    expect(peer.extra.muted).toBe(true);
+    expect(peer.extra.volume).toBe(0);
+    await useVoiceStore.getState().toggleDeafen();
+  });
+
+  it("does not leave a boosted person playing on their own when the track arrives again", async () => {
+    useVoiceStore.getState().setPeerVolume("pelmen", 1.5);
+    await useVoiceStore.getState().join("s1", "p1");
+    const first = subscribe("pelmen");
+    await vi.waitFor(() => expect(createdAudio).toHaveLength(1));
+    const firstBoost = createdAudio[0];
+    // Та же дорожка пришла ещё раз, без отписки.
+    const second = subscribe("pelmen");
+    await vi.waitFor(() => expect(createdAudio).toHaveLength(2));
+    expect(firstBoost.removed).toBe(true);
+    expect(first.el.removed).toBe(true);
+    expect(first.el.muted).toBe(true);
+
+    // И громкость 0, и «Выключить звук» доходят до той дорожки, что играет сейчас.
+    useVoiceStore.getState().setPeerVolume("pelmen", 0);
+    expect(createdAudio[1].removed).toBe(true);
+    expect(second.el.muted).toBe(true);
+    useVoiceStore.getState().setPeerVolume("pelmen", 1);
+    await useVoiceStore.getState().toggleDeafen();
+    expect(second.el.muted).toBe(true);
+    await useVoiceStore.getState().toggleDeafen();
+  });
+
+  it("forgets the elements of a track the library already detached by itself", async () => {
+    await useVoiceStore.getState().join("s1", "p1");
+    const peer = subscribe("pelmen");
+    peer.track.attachedElements.splice(0); // LiveKit отсоединил сам, detach() теперь пуст
+    FakeRoom.last!.emit("TrackUnsubscribed", peer.track);
+    expect(peer.el.removed).toBe(true);
+    expect(peer.el.muted).toBe(true);
   });
 });
 

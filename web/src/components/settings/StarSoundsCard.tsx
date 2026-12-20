@@ -1,3 +1,4 @@
+import { playMicSound } from "../../sounds/micSounds";
 import { playStarSound, type StarSoundEvent } from "../../sounds/starSounds";
 import { useUiStore } from "../../store/ui";
 import s from "../SettingsView.module.css";
@@ -13,10 +14,12 @@ const STAR_SOUNDS: [StarSoundEvent, string][] = [
   ["recordOff", "Запись остановлена"],
 ];
 
-/** Звуки Созвездия: вход и выход с Планеты, стук, приглашения, запись. */
+/** Звуки Созвездия: вход и выход с Планеты, стук, приглашения, запись; «буп» своего микрофона. */
 export default function StarSoundsCard() {
   const starSounds = useUiStore((st) => st.starSounds);
   const setStarSounds = useUiStore((st) => st.setStarSounds);
+  const micSounds = useUiStore((st) => st.micSounds);
+  const setMicSounds = useUiStore((st) => st.setMicSounds);
   return (
     <section className={s.card}>
       <h3 className={s.sectionTitle}>Звуки Созвездия</h3>
@@ -44,6 +47,26 @@ export default function StarSoundsCard() {
             ▶ {label}
           </button>
         ))}
+      </div>
+      <label className={s.toggle}>
+        <input
+          type="checkbox"
+          checked={micSounds}
+          onChange={(e) => {
+            setMicSounds(e.target.checked);
+            if (e.target.checked) playMicSound(true, { force: true });
+          }}
+        />
+        <span className={s.toggleUi} />
+        <span className={s.toggleLabel}>Звук включения и выключения микрофона</span>
+      </label>
+      <div className={s.rowBtns}>
+        <button type="button" className={`${s.secondary} ${s.soundBtn}`} onClick={() => playMicSound(false, { force: true })} title="Прослушать">
+          ▶ Микрофон выключен
+        </button>
+        <button type="button" className={`${s.secondary} ${s.soundBtn}`} onClick={() => playMicSound(true, { force: true })} title="Прослушать">
+          ▶ Микрофон включён
+        </button>
       </div>
     </section>
   );

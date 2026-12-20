@@ -14,6 +14,7 @@ import PeerVideo from "../components/constellation/PeerVideo";
 import { cameraErrorText } from "../calls/cameraErrors";
 import s from "./GuestPage.module.css";
 import QuazarMark from "../components/brand/QuazarMark";
+import { playMicSound } from "../sounds/micSounds";
 
 interface GuestInfo {
   star_name: string;
@@ -332,6 +333,7 @@ export default function GuestPage() {
     const room = roomRef.current;
     if (!room) return;
     const enable = !room.localParticipant.isMicrophoneEnabled;
+    playMicSound(enable);
     // Включили микрофон, никого не слыша, — возвращаем и звук.
     if (enable && deafenedRef.current) setDeafen(false);
     await room.localParticipant.setMicrophoneEnabled(enable).catch(() => {});

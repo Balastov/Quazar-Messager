@@ -62,6 +62,7 @@ import { useScreenAudio, screenAudioVolume } from "./screenAudio";
 import { setPresenting } from "../notifications/presenting";
 import { MIC_BACK, MIC_LOST, micNeedsSwitch, serial } from "../calls/micWatch";
 import { cameraErrorText } from "../calls/cameraErrors";
+import { playMicSound } from "../sounds/micSounds";
 export { cameraErrorText } from "../calls/cameraErrors";
 
 export type VoiceStatus = "idle" | "connecting" | "connected" | "reconnecting";
@@ -1011,6 +1012,8 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
     toggleMic: async () => {
       const publication = mic?.publication;
       if (!publication || get().serverMuted) return;
+      // «Буп» сразу на нажатие, не дожидаясь сервера: выкл — ля, вкл — ре.
+      playMicSound(publication.isMuted);
       if (publication.isMuted) {
         // Включили микрофон, будучи «оглушённым», — возвращаем и звук.
         if (get().deafened) {

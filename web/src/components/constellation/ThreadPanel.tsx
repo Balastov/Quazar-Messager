@@ -1,3 +1,4 @@
+import BlockedGate from "./BlockedGate";
 import { maxFileMb } from "../../attachments/file";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Bell, BellOff } from "lucide-react";
@@ -192,8 +193,8 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
   };
 
   const item = (msg: StarMessage) => (
+    <BlockedGate key={msg.id} senderId={msg.sender?.id} scope={channel?.kind === "planet" ? "rooms" : "satellites"}>
     <SatelliteMessage
-      key={msg.id}
       msg={msg}
       detail={detail}
       emoji={emoji}
@@ -205,6 +206,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
       onQuoteClick={(id) => revealMessage(listRef.current, id)}
       mention={mentionKind}
     />
+    </BlockedGate>
   );
 
   const attach = async (files: File[]) => {

@@ -30,7 +30,7 @@ from app.api.stars import (
     assert_room_access,
     floors_event,
 )
-from app.core import doors, voice
+from app.core import blocks, doors, voice
 from app.core import floors as floors_svc
 from app.core import stars as rules
 from app.core.database import get_db
@@ -269,6 +269,9 @@ async def invite_to_planet(star_id: str, channel_id: str, body: InviteBody, curr
     if body.user_id in inside:
         raise HTTPException(status_code=409, detail="Этот участник уже в комнате")
 
+    # Заблокировавший меня в Планетах/Комнатах приглашения не видит; мне об этом не говорим.
+    if await blocks.blockers_of(db, current_user.id, "rooms", [body.user_id]):
+        return
     await doors.grant_pass(body.user_id, channel_id, ttl=doors.INVITE_TTL_SEC)
     await _notify(
         [body.user_id],

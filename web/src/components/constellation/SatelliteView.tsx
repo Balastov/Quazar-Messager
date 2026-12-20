@@ -1,3 +1,4 @@
+import BlockedGate from "./BlockedGate";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import UnreadBadge from "../chat/UnreadBadge";
 import PremiumBadge from "../premium/PremiumBadge";
@@ -690,6 +691,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
         {messages.map((msg, index) => (
           <Fragment key={msg.id}>
             <MessageTimeDivider timestamp={msg.created_at} previousTimestamp={messages[index - 1]?.created_at} />
+            <BlockedGate senderId={msg.sender?.id} scope={room ? "rooms" : "satellites"}>
             <SatelliteMessage
               msg={msg}
               detail={detail}
@@ -711,6 +713,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
               reads={msg.sender?.id === myId && msg.kind !== "system" ? readCount(channelReads, msg) : null}
               onShowReaders={() => setReadersOf(msg)}
             />
+            </BlockedGate>
           </Fragment>
         ))}
       </div>

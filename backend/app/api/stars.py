@@ -26,7 +26,7 @@ from app.core.backgrounds import (
     save_background,
 )
 from app.core import doors
-from app.core import bots, inbox, markup, notify, presence, revisions, shares, star_assets, star_audit, star_files, workflows
+from app.core import blocks, bots, inbox, markup, notify, presence, revisions, shares, star_assets, star_audit, star_files, workflows
 from app.core import floors as floors_svc
 from app.core import voice
 from app.core import premium
@@ -1937,7 +1937,10 @@ async def message_activity(
         for sid, uid in (await db.execute(query)).all():
             contexts[sid].add(uid)
 
-    sent = {message.sender_id}
+    # Заблокировавшие автора здесь (в Спутниках или в Планетах/Комнатах) его упоминаний не получают.
+    sent = {message.sender_id} | await blocks.blockers_of(
+        db, message.sender_id, blocks.channel_scope(channel.kind), set().union(*contexts.values())
+    )
     activity = []
     for sid, users in contexts.items():
         recipients = users - sent
@@ -1969,6 +1972,8 @@ async def _push_message(
             also.add(root_author)
     also.discard(sender.id)
     targets = await notify.star_push_targets(db, star, channel, message, also)
+    blockers = await blocks.blockers_of(db, sender.id, blocks.channel_scope(channel.kind), targets)
+    targets = [uid for uid in targets if uid not in blockers]
     body = markup.plain_text(message.text or "") or (f"📎 {file.name}" if file else "")
     contexts = {star.id: targets}
     star_names = {star.id: star.name}

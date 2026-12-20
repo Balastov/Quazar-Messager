@@ -19,6 +19,7 @@
  * Громкость собеседников — отдельно для микрофонов (calls/peerVolume).
  * Звук демонстрации управляется личными настройками screenAudio независимо от голосов.
  */
+import { isBlockedIn, useBlocksStore } from "./blocks";
 import type {
   LocalTrack,
   LocalTrackPublication,
@@ -764,9 +765,9 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
     syncPeers();
   }
 
-  /** Громкость собеседника с учётом «оглушения». */
+  /** Громкость собеседника с учётом «оглушения» и блокировки в Планетах/Комнатах (тогда — ни голоса, ни звука экрана). */
   function volumeOf(userId: string, screen = false): number {
-    return get().deafened ? 0 : screen ? screenAudioVolume(userId) : (get().volumes[userId] ?? 1);
+    return get().deafened || isBlockedIn(userId, "rooms") ? 0 : screen ? screenAudioVolume(userId) : (get().volumes[userId] ?? 1);
   }
 
   /** Громкость всем, кто сейчас звучит (после разблокировки звука LiveKit снимает mute). */
@@ -777,6 +778,10 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
     );
     if (results.includes(false)) set({ needsAudioUnlock: true });
   }
+
+  useBlocksStore.subscribe((state, previous) => {
+    if (state.byUser !== previous.byUser) void applyVolumes();
+  });
 
   useScreenAudio.subscribe((state, previous) => {
     if (state.enabled !== previous.enabled || state.volume !== previous.volume || state.bySharer !== previous.bySharer) {

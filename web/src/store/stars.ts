@@ -1,3 +1,4 @@
+import { isBlockedIn } from "./blocks";
 import { create } from "zustand";
 import axios from "axios";
 import {
@@ -583,6 +584,10 @@ export const useStarsStore = create<StarsState>((set, get) => {
           unlockRecording(starId, message.channel_id, message.id, message.recording.id);
         }
         const me = myId();
+        // Заблокированный мной здесь (в Спутниках / в Планетах-Комнатах) не тревожит и не копит непрочитанное.
+        const kind = get().details[starId]?.channels.find((c) => c.id === message.channel_id)?.kind;
+        const muted = isBlockedIn(message.sender?.id, kind === "planet" ? "rooms" : "satellites");
+        const fromOther = message.sender?.id !== me && !muted;
         const mentioned = mentionsMe(message, me);
         const directMention = !!me && (!!message.mention_all || !!message.mentions?.includes(me));
         const replied = !!me && (message.reply_to?.sender?.id === me || message.thread_author_id === me);
@@ -593,7 +598,7 @@ export const useStarsStore = create<StarsState>((set, get) => {
           // В ветке тревожим только тех, кого упомянули или чья это ветка — даже при «Все сообщения».
           const replyToMe = replied || (!!me && root?.sender?.id === me);
           const viewingThread = inThread && !get().thread?.loading && useUiStore.getState().tab === "stars" && activeChannelId() === message.channel_id && channelOnScreen(starId) && isAppFocused();
-          if (message.sender?.id !== me) {
+          if (fromOther) {
             maybeNotify(starId, message, directMention, replyToMe, viewingThread);
             // Число новых ответов на плашке под корнем; в открытой ветке — сразу прочитано.
             if (viewingThread) void starsApi.readThread(starId, message.channel_id, message.thread_id).catch(() => undefined);
@@ -620,7 +625,7 @@ export const useStarsStore = create<StarsState>((set, get) => {
           (get().roomChatOpen || !hasRoomChat(get().details[starId]?.channels.find((c) => c.id === message.channel_id))) &&
           isAppFocused() && !get().loadingMessages;
         if (message.sender?.id !== me && viewing) markSeen(starId, message.channel_id);
-        if (message.sender?.id !== me && !viewing) {
+        if (fromOther && !viewing) {
           unreadVersion++;
           set((s) => ({
             unread: {
@@ -633,7 +638,7 @@ export const useStarsStore = create<StarsState>((set, get) => {
             },
           }));
         }
-        if (message.sender?.id !== me) {
+        if (fromOther) {
           maybeNotify(starId, message, directMention, replied, viewing);
         }
         break;

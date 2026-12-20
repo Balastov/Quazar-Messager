@@ -1,53 +1,67 @@
 /**
- * Звуки своего микрофона: глухой «буп» при выключении (ля) и при включении (ре, выше).
- * Разные ноты, чтобы на слух было понятно, что произошло. Синтез через Web Audio API.
+ * Звуки своего микрофона: мягкий «блип» локатора с лёгким эхом — выключили в ля (вниз), включили
+ * в ре (вверх). Разные ноты и направление свипа, чтобы на слух было понятно, что произошло.
+ * Синтез через Web Audio API.
  */
 import { getCtx } from "../notifications/sound";
 import { useUiStore } from "../store/ui";
 
-/** Ля малой октавы (A3) — микрофон выключили. */
-export const MIC_OFF_HZ = 220;
-/** Ре первой октавы (D4) — микрофон включили: на кварту выше, звучит «вверх». */
-export const MIC_ON_HZ = 293.66;
+/** Ля первой октавы (A4) — микрофон выключили: свип сверху вниз на ноту. */
+export const MIC_OFF_HZ = 440;
+/** Ре второй октавы (D5) — микрофон включили: свип снизу вверх на ноту, на кварту выше. */
+export const MIC_ON_HZ = 587.33;
+
+/** Короткое эхо локатора: задержка с затуханием и приглушёнными верхами. */
+function sonarEcho(ctx: BaseAudioContext, out: AudioNode): AudioNode {
+  const input = ctx.createGain();
+  const delay = ctx.createDelay(1);
+  const fb = ctx.createGain();
+  const damp = ctx.createBiquadFilter();
+  delay.delayTime.value = 0.13;
+  fb.gain.value = 0.28;
+  damp.type = "lowpass";
+  damp.frequency.value = 1400;
+  input.connect(out);
+  input.connect(delay);
+  delay.connect(damp).connect(fb).connect(delay);
+  fb.connect(out);
+  // Петля задержки сама не исчезнет — разбираем, когда эхо стихло.
+  if (typeof setTimeout !== "undefined") {
+    setTimeout(() => {
+      input.disconnect();
+      fb.disconnect();
+    }, 2000);
+  }
+  return input;
+}
 
 /**
- * Глухой «буп»: синус с коротким «подкатом» сверху на ноту (даёт мягкое «б»), тихая вторая
- * гармоника (чтобы было слышно и в маленьких динамиках ноутбука) и фильтр, срезающий звон.
+ * «Блип»: чистый синус с плавной атакой (без щелчка и «удара») и долгим мягким спадом; высота
+ * за 70 мс подъезжает к ноте снизу (вкл) или сверху (выкл).
  */
-function boop(ctx: BaseAudioContext, out: AudioNode, t: number, freq: number) {
-  const filter = ctx.createBiquadFilter();
-  filter.type = "lowpass";
-  filter.frequency.value = 1100;
-  filter.Q.value = 0.5;
-  filter.connect(out);
-
-  const parts = [
-    { mult: 1, peak: 0.32, decay: 0.16 },
-    { mult: 2, peak: 0.08, decay: 0.07 },
-  ];
-  for (const p of parts) {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "sine";
-    const f = freq * p.mult;
-    osc.frequency.setValueAtTime(f * 1.35, t);
-    osc.frequency.exponentialRampToValueAtTime(f, t + 0.03);
-    gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(p.peak, t + 0.006);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.006 + p.decay);
-    osc.connect(gain).connect(filter);
-    osc.start(t);
-    osc.stop(t + 0.006 + p.decay + 0.05);
-  }
+function blip(ctx: BaseAudioContext, out: AudioNode, t: number, freq: number, up: boolean) {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(freq * (up ? 0.84 : 1.19), t);
+  osc.frequency.exponentialRampToValueAtTime(freq, t + 0.07);
+  const attack = 0.03;
+  const decay = 0.38;
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(0.13, t + attack);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+  osc.connect(gain).connect(sonarEcho(ctx, out));
+  osc.start(t);
+  osc.stop(t + attack + decay + 0.05);
 }
 
 /** Собрать звук в любом контексте (в том числе OfflineAudioContext — для проверки). */
 export function synthMicSound(ctx: BaseAudioContext, out: AudioNode, on: boolean, at: number): void {
-  boop(ctx, out, at, on ? MIC_ON_HZ : MIC_OFF_HZ);
+  blip(ctx, out, at, on ? MIC_ON_HZ : MIC_OFF_HZ, on);
 }
 
 /**
- * Сыграть «буп» микрофона: on — включили, иначе выключили. Только на свои нажатия (кнопка,
+ * Сыграть «блип» микрофона: on — включили, иначе выключили. Только на свои нажатия (кнопка,
  * клавиша, оверлей); «Не беспокоить» не глушит — это отклик на собственное действие.
  * force — для кнопок «Прослушать» в настройках.
  */

@@ -14,7 +14,7 @@ export default function GamePrompt() {
       </p>
       <p className={c.hint}>
         Список программ на компьютере никуда не отправляется — только название игры. Изменить можно
-        в «Настройки → Конфиденциальность».
+        в «Настройки → Статус и присутствие».
       </p>
       <div className={c.dialogActions}>
         <button type="button" className={c.secondary} onClick={() => setGameShare("off")}>Не показывать</button>

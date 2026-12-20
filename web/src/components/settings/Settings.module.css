@@ -82,6 +82,15 @@
   box-shadow: 0 0 12px rgba(52, 211, 153, 0.25);
 }
 
+/* Звезда Quazar Premium всегда зелёная — чтобы бросалась в глаза. */
+.navIcon.navIconPremium {
+  color: var(--qz-online);
+}
+
+.navIcon.navIconPremium svg {
+  fill: currentColor;
+}
+
 .navItemLearn .navIcon {
   color: var(--qz-online);
 }

@@ -50,8 +50,8 @@ export const SETTINGS_GROUPS: SectionGroup[] = [
   {
     title: "Ещё",
     sections: [
-      { id: "agents", title: "AI-агенты", subtitle: "Claude, ChatGPT: брони, задачи, итоги встреч", Icon: Bot },
       { id: "premium", title: "Quazar Premium", subtitle: "Больше Звёзд, значок у имени", Icon: Star },
+      { id: "agents", title: "AI-агенты", subtitle: "Claude, ChatGPT: брони, задачи, итоги встреч", Icon: Bot },
       { id: "learning", title: "Обучение и справка", subtitle: "Подсказки: где что находится и как работает", Icon: GraduationCap },
       { id: "about", title: "Помощь и о приложении", subtitle: "Проверка связи, обратная связь, версия", Icon: Info },
     ],

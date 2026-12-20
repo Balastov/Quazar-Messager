@@ -79,8 +79,10 @@ it("groups sections under headings in a fixed order", async () => {
     ["Общение", ["notifications", "calls", "chats"]],
     ["Вид", ["appearance"]],
     ["Защита", ["account", "devices", "privacy", "security"]],
-    ["Ещё", ["agents", "premium", "learning", "about"]],
+    ["Ещё", ["premium", "agents", "learning", "about"]],
   ]);
+  // Звезда Premium всегда зелёная, даже когда раздел не открыт.
+  expect(section("premium").querySelector("span")!.className).toMatch(/navIconPremium/);
 });
 
 it("opens a section as its own screen on a phone and goes back to the list", async () => {

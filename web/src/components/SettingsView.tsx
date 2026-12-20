@@ -97,7 +97,7 @@ export default function SettingsView() {
               aria-current={!phone && section === id ? "page" : undefined}
               onClick={() => setSection(id)}
             >
-              <span className={s.navIcon}>
+              <span className={`${s.navIcon} ${id === "premium" ? s.navIconPremium : ""}`}>
                 <Icon size={18} aria-hidden />
               </span>
               <span className={s.navText}>

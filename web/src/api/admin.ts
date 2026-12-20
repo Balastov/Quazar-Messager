@@ -237,7 +237,19 @@ export type AdminBoardSound = {
 };
 export type BoardSoundFields = { name: string; emoji: string; description: string };
 
+/** Оплата Quazar Premium в окне «Купить»: картинка QR-кода и подсказка. */
+export type PremiumPaymentSettings = { qr_url: string | null; note: string };
+
 export const adminApi = {
+  premiumPayment: () => http.get<PremiumPaymentSettings>("/admin/premium-payment").then(r => r.data),
+  setPremiumPaymentNote: (note: string) =>
+    http.put<PremiumPaymentSettings>("/admin/premium-payment", { note }).then(r => r.data),
+  uploadPremiumQr: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return http.put<PremiumPaymentSettings>("/admin/premium-payment/qr", form).then(r => r.data);
+  },
+  deletePremiumQr: () => http.delete<PremiumPaymentSettings>("/admin/premium-payment/qr").then(r => r.data),
   boardSounds: () => http.get<AdminBoardSound[]>("/admin/board-sounds").then(r => r.data),
   addBoardSound: (fields: BoardSoundFields, file: File) => {
     const form = new FormData();

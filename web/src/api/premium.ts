@@ -14,6 +14,15 @@ export interface PremiumInfo extends PremiumState {
   limits?: Partial<Record<PremiumLimitName, { free: number; premium: number }>>;
   /** Темы без Premium. */
   free_themes?: string[];
+  /** Как оплатить Premium (задаётся в «Чёрной дыре»); null — оплату ещё не настроили. */
+  payment?: PremiumPayment | null;
+}
+
+export interface PremiumPayment {
+  /** Картинка QR-кода для оплаты; null — без картинки. */
+  qr_url: string | null;
+  /** Подсказка владельца ресурса: цена, что написать в назначении платежа и т. п. */
+  note: string;
 }
 
 export type PremiumLimitName =

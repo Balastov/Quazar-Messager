@@ -66,13 +66,33 @@ it("starts the free month and highlights the trial column", async () => {
   expect(button("Попробовать бесплатно — 1 месяц")).toBeUndefined();
 });
 
-it("explains that buying is not available yet", async () => {
+it("lists what Premium gives and says how to pay when payment is not set up", async () => {
   vi.mocked(premiumApi.get).mockResolvedValue({ ...free, trial_available: false, trial_unavailable_reason: "Пробный месяц уже использован" });
   await act(async () => root.render(createElement(PremiumSection)));
   await flush();
   expect(host.textContent).toContain("Пробный месяц уже использован");
   await act(async () => Simulate.click(button("Купить")!));
-  expect(document.body.textContent).toContain("Quazar Premium пока в ранней разработке — купить его сейчас нельзя");
+  const text = document.body.textContent ?? "";
+  expect(text).not.toContain("ранней разработке");
+  expect(text).toContain("Все возможности Premium");
+  expect(text).toContain("До 5 своих Звёзд, в том числе рабочие");
+  expect(text).toContain("Оплату ещё настраивают");
+  expect(document.querySelector('img[alt="QR-код для оплаты Quazar Premium"]')).toBeNull();
+});
+
+it("shows the payment QR code and note from the server", async () => {
+  vi.mocked(premiumApi.get).mockResolvedValue({
+    ...free, trial_available: false, limits: { file_mb: { free: 50, premium: 500 } },
+    payment: { qr_url: "/media/stars/premium/qr.png", note: "499 ₽ за месяц" },
+  });
+  await act(async () => root.render(createElement(PremiumSection)));
+  await flush();
+  await act(async () => Simulate.click(button("Купить")!));
+  const qr = document.querySelector<HTMLImageElement>('img[alt="QR-код для оплаты Quazar Premium"]');
+  expect(qr?.getAttribute("src")).toBe("/media/stars/premium/qr.png");
+  expect(document.body.textContent).toContain("499 ₽ за месяц");
+  expect(document.body.textContent).toContain("каждый — до 500 МБ");
+  expect(document.body.textContent).toContain("Premium подключат вручную");
 });
 
 it("offers no purchase for forever Premium", async () => {

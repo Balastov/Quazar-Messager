@@ -79,3 +79,17 @@ def save_board_sound(file_id: str, data: bytes, ext: str) -> str:
     directory.mkdir(parents=True, exist_ok=True)
     (directory / f"{file_id}{ext}").write_bytes(data)
     return f"{BOARD_URL_PREFIX}{file_id}{ext}"
+
+
+# QR-код оплаты Quazar Premium («Чёрная дыра»): MEDIA_ROOT/stars/premium/<id>.<ext>. Раздаётся публично,
+# как звуки созвона: его и так показывают каждому, кто открыл окно покупки; имя файла — случайный id.
+PREMIUM_URL_PREFIX = f"{URL_PREFIX}premium/"
+
+
+def save_premium_qr(file_id: str, data: bytes, ext: str) -> str:
+    if not _SAFE_ID.match(file_id):
+        raise ValueError("bad id")
+    directory = stars_media_dir() / "premium"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"{file_id}{ext}").write_bytes(data)
+    return f"{PREMIUM_URL_PREFIX}{file_id}{ext}"

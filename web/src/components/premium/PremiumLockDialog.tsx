@@ -101,7 +101,7 @@ export default function PremiumLockDialog({ title, text, onClose, onUpgraded }: 
         info?.trial_unavailable_reason && !info.active && <p className={s.lockNote}>{info.trial_unavailable_reason}</p>
       )}
       {buying && (
-        <BuyPremiumDialog trialAvailable={!!info?.trial_available} onTrial={() => void trial()} onClose={() => setBuying(false)} />
+        <BuyPremiumDialog info={info} trialAvailable={!!info?.trial_available} onTrial={() => void trial()} onClose={() => setBuying(false)} />
       )}
     </Dialog>,
     document.body

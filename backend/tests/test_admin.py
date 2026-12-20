@@ -192,6 +192,52 @@ class AdminTest(StarsTestBase):
                 self.assertFalse(os.listdir(os.path.join(media, "stars", "board")))
                 self.assertEqual((await client.delete(f"{path}/{duck['id']}", headers=owner)).status_code, 404)
 
+    async def test_premium_payment_qr_and_note(self):
+        """QR-код и подсказку для оплаты Premium задают только владельцы ресурса; их видит окно «Купить»."""
+        from app.api import premium as premium_api
+
+        app = FastAPI()
+        app.include_router(admin.router)
+        app.include_router(premium_api.router)
+
+        async def database():
+            async with self.Session() as db:
+                yield db
+
+        app.dependency_overrides[get_db] = database
+        media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media, True)
+        alice = {"Authorization": f"Bearer {create_access_token(self.uid('alice'))}"}
+        owner = {"Authorization": f"Bearer {create_access_token(self.uid('carol'))}"}
+        path = "/admin/premium-payment"
+        png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+        with mock.patch.object(settings, "MEDIA_ROOT", media):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                self.assertIsNone((await client.get("/premium", headers=alice)).json()["payment"])
+                self.assertEqual((await client.get(path, headers=alice)).status_code, 404)
+                self.assertEqual((await client.get(path, headers=owner)).json(), {"qr_url": None, "note": ""})
+
+                self.assertEqual((await client.put(path, headers=alice, json={"note": "x"})).status_code, 404)
+                saved = (await client.put(path, headers=owner, json={"note": "  499 ₽ в месяц  "})).json()
+                self.assertEqual(saved, {"qr_url": None, "note": "499 ₽ в месяц"})
+
+                self.assertEqual((await client.put(f"{path}/qr", headers=owner, files={"file": ("a.txt", b"hello world!!")})).status_code, 422)
+                self.assertEqual((await client.put(f"{path}/qr", headers=alice, files={"file": ("q.png", png)})).status_code, 404)
+                first = (await client.put(f"{path}/qr", headers=owner, files={"file": ("q.png", png)})).json()
+                self.assertTrue(first["qr_url"].startswith("/media/stars/premium/"))
+                self.assertEqual(first["note"], "499 ₽ в месяц")
+                folder = os.path.join(media, "stars", "premium")
+                second = (await client.put(f"{path}/qr", headers=owner, files={"file": ("q.png", png)})).json()
+                self.assertEqual(os.listdir(folder), [os.path.basename(second["qr_url"])])
+
+                self.assertEqual((await client.get("/premium", headers=alice)).json()["payment"], second)
+
+                cleared = (await client.delete(f"{path}/qr", headers=owner)).json()
+                self.assertEqual(cleared, {"qr_url": None, "note": "499 ₽ в месяц"})
+                self.assertFalse(os.listdir(folder))
+                await client.put(path, headers=owner, json={"note": ""})
+                self.assertIsNone((await client.get("/premium", headers=alice)).json()["payment"])
+
     async def test_grant_revoke_and_last_owner(self):
         out = await self.sup(admin.grant_superuser, self.uid("alice"))
         self.assertTrue(out.is_superuser)

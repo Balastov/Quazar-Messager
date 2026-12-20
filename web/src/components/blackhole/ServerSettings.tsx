@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { adminApi, type AiSettings as AiSettingsValue, type RecordingTracksSettings, type StargazerSettings as StargazerSettingsValue } from "../../api/admin";
 import AiSettings from "./AiSettings";
+import PremiumPayment from "./PremiumPayment";
 import StargazerSettings from "./StargazerSettings";
 import { apiError } from "../constellation/rules";
 import controls from "../SettingsView.module.css";
@@ -73,6 +74,7 @@ export default function ServerSettings() {
       </p>
       {error && <p className={s.error} role="alert">{error}</p>}
     </section>
+    <PremiumPayment />
     {ai && <AiSettings initial={ai} />}
     {stargazer && <StargazerSettings initial={stargazer} />}
     </>

@@ -1,6 +1,7 @@
 """Quazar Premium: пробный месяц, выдача из «Чёрной дыры», лимиты и напоминания от news_bot.
 
-Покупки пока нет: кнопка «Купить» в приложении сообщает, что Premium в ранней разработке.
+Покупка — оплата по QR-коду владельца ресурса (картинку и подсказку задают в «Чёрной дыре», payment()),
+после неё Premium выдают вручную там же.
 """
 from __future__ import annotations
 
@@ -260,7 +261,7 @@ REMINDERS = (
 )
 ENDED = ("Пробный Quazar Premium закончился. Теперь можно создавать до {free} Звёзд, и только игровые; темы Premium "
          "сменились на «Квазар» или «Пульсар», свой фон чата уберётся в конце месяца. Всё созданное осталось и работает. "
-         "Купить Premium пока нельзя — он в ранней разработке. Мы напишем здесь, когда покупка появится.")
+         "Продлить Premium можно в настройках: «Quazar Premium» → «Купить».")
 
 
 async def remind(db: AsyncSession) -> int:
@@ -341,3 +342,18 @@ async def sweep_backgrounds(db: AsyncSession) -> int:
         await manager.broadcast_to_users(list(members), {"type": "chat_background", "chat_id": chat.id,
                                                          "background": None, "changed_by": None})
     return removed
+
+
+# Оплата Premium: QR-код и подсказка из «Чёрной дыры» (server_settings.premium_payment).
+PAYMENT_NOTE_MAX = 500
+PAYMENT_QR_MAX_BYTES = 2 * 1024 * 1024
+
+
+async def payment(db: AsyncSession) -> dict | None:
+    """{"qr_url": str | None, "note": str} или None, если оплату ещё не настроили."""
+    from app.models.server_settings import ServerSettings
+
+    row = await db.get(ServerSettings, 1)
+    value = (row.premium_payment if row else None) or {}
+    qr_url, note = value.get("qr_url") or None, (value.get("note") or "").strip()
+    return {"qr_url": qr_url, "note": note} if qr_url or note else None

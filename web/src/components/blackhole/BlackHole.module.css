@@ -645,3 +645,20 @@
 .btnDanger {
   --qz-glow-rgb: var(--qz-danger-rgb);
 }
+
+/* «Оплата Quazar Premium»: QR-код и подсказка. */
+.payQr {
+  display: block;
+  width: 180px;
+  height: auto;
+  border-radius: 12px;
+  background: #fff;
+  padding: 8px;
+  box-sizing: border-box;
+}
+
+.payNote {
+  resize: vertical;
+  min-height: 72px;
+  font: inherit;
+}

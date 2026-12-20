@@ -27,7 +27,7 @@ const LIMIT_ROWS: { name: PremiumLimitName; label: string; unit?: (n: number) =>
   { name: "sounds", label: "Звуков в своей Звезде" },
 ];
 
-/** Quazar Premium: состояние, что даёт, пробный месяц и (пока недоступная) покупка. */
+/** Quazar Premium: состояние, что даёт, пробный месяц и покупка по QR-коду. */
 export default function PremiumSection() {
   const [info, setInfo] = useState<PremiumInfo | null>(null);
   const [buying, setBuying] = useState(false);
@@ -158,7 +158,7 @@ export default function PremiumSection() {
       </section>
       {feedback}
       {buying && (
-        <BuyPremiumDialog trialAvailable={info.trial_available} onTrial={startTrial} onClose={() => setBuying(false)} />
+        <BuyPremiumDialog info={info} trialAvailable={info.trial_available} onTrial={startTrial} onClose={() => setBuying(false)} />
       )}
     </>
   );

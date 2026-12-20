@@ -224,6 +224,45 @@
   color: var(--qz-text-dim);
 }
 
+/* Окно «Купить»: как оплатить. */
+.pay {
+  margin: 0 0 14px;
+  text-align: center;
+}
+
+.payTitle {
+  margin: 0 0 10px;
+  font-size: calc(15px * var(--qz-text-scale));
+  font-weight: 700;
+  color: var(--qz-text-strong);
+  text-align: left;
+}
+
+.payQr {
+  display: block;
+  width: min(240px, 100%);
+  height: auto;
+  margin: 0 auto 10px;
+  border-radius: 14px;
+  background: #fff;
+  padding: 10px;
+  box-sizing: border-box;
+}
+
+.payNote {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+  font-size: calc(14px * var(--qz-text-scale));
+  line-height: 1.45;
+  color: var(--qz-text);
+  text-align: left;
+}
+
+.pay .lockText {
+  text-align: left;
+  margin-bottom: 0;
+}
+
 /* Примерка темы Premium. */
 .tryOn {
   position: sticky;

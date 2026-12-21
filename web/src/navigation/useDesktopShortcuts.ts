@@ -46,7 +46,6 @@ export function useDesktopShortcuts(enabled: boolean) {
         e.preventDefault();
         if (ui.tab === "chats") layout.setChatListCollapsed(!layout.chatListCollapsed);
         else if (ui.tab === "stars") layout.setChannelsCollapsed(!layout.channelsCollapsed);
-        else layout.setNavCompact(!layout.navCompact);
         return;
       }
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {

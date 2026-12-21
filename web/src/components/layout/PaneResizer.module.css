@@ -31,6 +31,32 @@
   outline: none;
 }
 
+/* Заметная ручка посередине края: видно, что панель можно потянуть. Неяркая, пока мышь не над панелью. */
+.resizer::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 5px;
+  height: 36px;
+  margin-top: -18px;
+  border-radius: 999px;
+  background: var(--qz-border-strong);
+  opacity: 0;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+:hover > .resizer::before {
+  opacity: 0.8;
+}
+
+.resizer:hover::before,
+.resizer:focus-visible::before,
+:global(body).resizing .resizer::before {
+  opacity: 1;
+  background: var(--qz-accent);
+}
+
 /* Пока тянут: курсор везде «↔», текст и видео не выделяются и не перехватывают мышь. */
 :global(body).resizing {
   cursor: col-resize;

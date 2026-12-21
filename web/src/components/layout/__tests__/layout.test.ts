@@ -14,7 +14,7 @@ let host: HTMLDivElement, root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("localStorage", storage);
-  useLayoutStore.setState({chatListWidth: null, chatListCollapsed: false, channelsCollapsed: false, navCompact: false, quickSwitchOpen: false});
+  useLayoutStore.setState({chatListWidth: null, chatListCollapsed: false, channelsCollapsed: false, quickSwitchOpen: false});
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => {await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals();});

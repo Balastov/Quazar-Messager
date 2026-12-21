@@ -13,8 +13,7 @@ import { useAdminStore } from "../store/admin";
 import { useUnreadStore } from "../store/unread";
 import { useNotifyStore } from "../notifications/levels";
 import { unreadTotals } from "../platform/appBadge";
-import { ChevronsLeft, ChevronsRight, MessageSquareHeart, Orbit } from "lucide-react";
-import { useLayoutStore } from "../store/layout";
+import { MessageSquareHeart, Orbit } from "lucide-react";
 import UserAvatar from "./UserAvatar";
 import {
   IconCalls,
@@ -47,7 +46,6 @@ const BLACK_HOLE = { id: "blackhole" as AppTab, label: "Чёрная дыра", 
 
 export default function AppNav() {
   const downloads = useContext(DesktopDownloadContext);
-  const navCompact = useLayoutStore((st) => st.navCompact);
   const tab = useUiStore((st) => st.tab);
   const setTab = useUiStore((st) => st.setTab);
   const mobileChatOpen = useUiStore((st) => st.mobileChatOpen);
@@ -151,7 +149,7 @@ export default function AppNav() {
 
   return (
     <>
-      <aside className={navCompact ? `${s.side} ${s.compact}` : s.side}>
+      <aside className={s.side}>
         <div className={s.brand}>
           <QuazarMark className={s.logo} title="Quazar" />
           <AppVersion />
@@ -159,16 +157,6 @@ export default function AppNav() {
         <InboxBell variant="side" />
         <nav className={s.navItems} data-tour="nav">{renderItems("side")}</nav>
         {downloads && downloads.os !== "windows" && downloads.os !== "mac" && <DesktopDownloadButton variant="nav" />}
-        <button
-          type="button"
-          className={s.compactToggle}
-          onClick={() => useLayoutStore.getState().setNavCompact(!navCompact)}
-          title={navCompact ? "Показать подписи меню" : "Меню без подписей — шире место для чатов"}
-          aria-label={navCompact ? "Развернуть меню" : "Свернуть меню"}
-          aria-pressed={navCompact}
-        >
-          {navCompact ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
-        </button>
         <button
           type="button"
           className={f.navButton}

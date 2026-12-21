@@ -98,6 +98,27 @@ it("opens a section as its own screen on a phone and goes back to the list", asy
   expect(useUiStore.getState().settingsSection).toBeNull();
 });
 
+it("puts Exit and Eject at the very top of the settings list on a phone only", async () => {
+  phoneWidth(true);
+  await act(async () => root.render(createElement(SettingsView)));
+  const exit = button("Выйти")!, eject = button("Катапультирование")!;
+  expect(exit).toBeTruthy();
+  expect(eject).toBeTruthy();
+  // Выше всех разделов.
+  expect(eject.compareDocumentPosition(section("profile")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await act(async () => Simulate.click(exit));
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Вы действительно хотите выйти?");
+  await act(async () => Simulate.click(button("Да")!));
+  expect(auth.logout).toHaveBeenCalledWith("button");
+
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  phoneWidth(false);
+  await act(async () => root.render(createElement(SettingsView)));
+  // На компьютере они в меню аватарки — в настройках не дублируем.
+  expect(button("Катапультирование")).toBeUndefined();
+});
+
 it("opens plain-language help from the missing key warning", async () => {
   phoneWidth(false);
   await act(async () => root.render(createElement(SettingsView)));

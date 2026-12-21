@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ComponentType } from "react";
+import ExitButtons, { ExitDialog, type ExitKind } from "./exit/ExitButtons";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import InboxBell from "./InboxBell";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useAuthStore } from "../store/auth";
@@ -61,6 +62,7 @@ export default function SettingsView() {
   const stored = useUiStore((st) => st.settingsSection);
   const setSection = useUiStore((st) => st.setSettingsSection);
   const phone = usePhoneLayout();
+  const [exiting, setExiting] = useState<ExitKind | null>(null);
   const mark = useSecurityMark();
   const rootRef = useRef<HTMLDivElement>(null);
   const progress = useTourStore((st) => st.progress);
@@ -80,6 +82,14 @@ export default function SettingsView() {
   }, [section]);
 
   if (!user) return null;
+
+  // Телефон: те же «Выйти» и «Катапультирование», что в меню аватарки, — аватарки на телефоне нет.
+  const exitRow = (
+    <div className={s.exitRow}>
+      <ExitButtons onPick={setExiting} />
+      {exiting && <ExitDialog kind={exiting} onClose={() => setExiting(null)} />}
+    </div>
+  );
 
   const nav = (
     <nav className={s.nav} aria-label="Разделы настроек">
@@ -127,6 +137,7 @@ export default function SettingsView() {
             <h2 className={base.title}>Настройки</h2>
             <InboxBell variant="floating" />
           </div>
+          {exitRow}
           <KeyWarning />
           {nav}
         </div>

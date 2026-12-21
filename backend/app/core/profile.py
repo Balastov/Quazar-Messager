@@ -25,8 +25,10 @@ RESERVED_USERNAMES = {
 _email = TypeAdapter(EmailStr)
 
 
-def normalize_username(value: str) -> str:
-    """Проверяет никнейм; регистр сохраняется, уникальность — без учёта регистра."""
+def normalize_username(value: str, *, censor: bool = True) -> str:
+    """Проверяет никнейм; регистр сохраняется, уникальность — без учёта регистра.
+    censor=False — без фильтра слов (его проверяет обработчик: суперпользователям можно).
+    Зарезервированные ники запрещены всем: они ломают упоминания и служебные чаты."""
     v = (value or "").strip().lstrip("@")
     if not USERNAME_MIN <= len(v) <= USERNAME_MAX:
         raise ValueError(f"Никнейм — от {USERNAME_MIN} до {USERNAME_MAX} символов")
@@ -38,9 +40,15 @@ def normalize_username(value: str) -> str:
         raise ValueError("Точка не может стоять в конце никнейма или два раза подряд")
     if v.lower() in RESERVED_USERNAMES:
         raise ValueError("Этот никнейм зарезервирован")
-    if category := find_violation(v, nickname=True):
-        raise ValueError(f"Никнейм содержит {violation_message(category)}. Выберите другой")
+    if censor and (problem := username_violation(v)):
+        raise ValueError(problem)
     return v
+
+
+def username_violation(value: str) -> str | None:
+    """Текст ошибки, если никнейм не проходит цензуру; иначе None."""
+    category = find_violation(value, nickname=True)
+    return f"Никнейм содержит {violation_message(category)}. Выберите другой" if category else None
 
 
 def normalize_email(value: str | None) -> str | None:

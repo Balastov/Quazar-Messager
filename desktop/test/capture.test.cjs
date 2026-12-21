@@ -26,7 +26,7 @@ test('capture rejects subframes, foreign origins and missing user gestures befor
   for (const patch of [{ frame: {} }, { securityOrigin: 'https://evil.test' }, { userGesture: false }]) {
     let result;
     await f.run(f.request(patch), value => { result = value; });
-    assert.deepEqual(result, {});
+    assert.equal(result, null);
   }
   assert.equal(enumerated, 0);
 });
@@ -46,7 +46,7 @@ test('closing the picker cancels exactly once and a foreign IPC sender cannot se
   f.listeners['capture:select']({ sender: {}, senderFrame: {} }, { id: 'screen:1', audio: true });
   assert.equal(results.length, 0);
   f.picker.close();
-  assert.deepEqual(results, [{}]);
+  assert.deepEqual(results, [null]);
 });
 test('a second request cannot race source enumeration and replace the first picker', async () => {
   let resolve;
@@ -54,6 +54,20 @@ test('a second request cannot race source enumeration and replace the first pick
   const first = f.run(f.request(), () => {});
   let rejected;
   await f.run(f.request(), value => { rejected = value; });
-  assert.deepEqual(rejected, {});
+  assert.equal(rejected, null);
   resolve([]); await first; f.picker.close();
+});
+test('cancelling never passes an empty object, which Electron 45 rejects with a TypeError', async () => {
+  const strict = value => { if (value !== null && !value?.video) throw new TypeError('Video was requested, but no video stream was provided'); };
+  const f = fixture();
+  await f.run(f.request(), strict);
+  assert.doesNotThrow(() => f.picker.close());
+  const g = fixture();
+  await g.run(g.request(), strict);
+  assert.doesNotThrow(() => g.listeners['capture:select'](g.event(), { id: 'missing' }));
+});
+test('a throwing callback after the owner window is gone does not escape the picker close', async () => {
+  const f = fixture();
+  await f.run(f.request(), () => { throw new TypeError('Render frame was disposed'); });
+  assert.doesNotThrow(() => f.picker.close());
 });

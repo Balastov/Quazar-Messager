@@ -870,7 +870,8 @@ export const useCallStore = create<CallState>((set, get) => {
         if (peer !== p) return;
         cameraBeforeScreen = false;
         // Человек сам закрыл окно выбора экрана — это не ошибка.
-        if (err instanceof DOMException && err.name === "NotAllowedError") return;
+        // Браузер отдаёт NotAllowedError, настольное приложение — AbortError.
+        if (err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "AbortError")) return;
         set({ error: "Не удалось показать экран" });
         return;
       }

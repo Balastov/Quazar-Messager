@@ -27,6 +27,7 @@ from app.api.agent_mcp import router as agent_mcp_router
 from app.api.agents import api_router as agent_api_router, router as agents_router
 from app.api.device_pairing import router as device_pairing_router
 from app.api.login_codes import router as login_codes_router
+from app.api.trusted_phones import router as trusted_phones_router
 from app.api.passkeys import router as passkeys_router
 from app.api.premium import router as premium_router
 from app.api.connection_check import router as connection_check_router
@@ -188,6 +189,7 @@ app.include_router(auth_router)
 app.include_router(passkeys_router)
 app.include_router(device_pairing_router)
 app.include_router(login_codes_router)
+app.include_router(trusted_phones_router)
 app.include_router(premium_router)
 app.include_router(connection_check_router)
 app.include_router(phone_verification_router)

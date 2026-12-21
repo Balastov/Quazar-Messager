@@ -18,6 +18,8 @@ from app.models.user import User
 TTL = timedelta(minutes=5)
 POLL_SECONDS = 4
 CODE_ATTEMPTS = 5
+# Проверки без входа: попытку находят по токену, а не по текущему аккаунту.
+PUBLIC_PURPOSES = {"login", "trusted-login"}
 _reports = set()  # Ссылки на фоновые отчёты Gateway, чтобы задачи не собрал сборщик мусора.
 
 
@@ -105,7 +107,7 @@ async def status(db, token, user_id=None, *, purpose=None, code=None):
     purpose = purpose or ("verify" if user_id else "register")
     attempt = (await db.execute(select(PhoneVerification).where(PhoneVerification.token_hash == digest(token))
         .with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
-    if not attempt or attempt.purpose != purpose or (purpose != "login" and attempt.user_id != user_id):
+    if not attempt or attempt.purpose != purpose or (purpose not in PUBLIC_PURPOSES and attempt.user_id != user_id):
         raise HTTPException(status_code=404, detail="Проверка не найдена")
     stamp = now()
     if attempt.used_at or attempt.expires_at <= stamp:

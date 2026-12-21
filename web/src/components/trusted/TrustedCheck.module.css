@@ -1,0 +1,104 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.root > p { max-width: 100%; }
+
+.nowrap { white-space: nowrap; }
+
+/* Звонит доверенный номер, а не свой: ярко-жёлтая рамка «Внимание» — одна на всех темах, как у «Катапультирования». */
+.warning {
+  --trusted-yellow: #ffd400;
+  width: 100%;
+  box-sizing: border-box;
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 2px solid var(--trusted-yellow);
+  border-radius: 14px;
+  background: rgba(255, 212, 0, 0.12);
+  box-shadow: 0 0 14px rgba(255, 212, 0, 0.3);
+  color: var(--qz-text);
+  font-size: calc(14px * var(--qz-text-scale));
+  line-height: 1.45;
+}
+
+.warning p { margin: 0; }
+
+.warningTitle {
+  font-size: calc(16px * var(--qz-text-scale));
+  font-weight: 800;
+  color: var(--qz-text-strong, var(--qz-text));
+}
+
+.warningTitle::before {
+  content: "⚠";
+  display: inline-block;
+  margin-right: 8px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--trusted-yellow);
+  color: #1a1400;
+}
+
+.callNumber {
+  font-size: calc(22px * var(--qz-text-scale));
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  user-select: all;
+}
+
+.small {
+  font-size: calc(12.5px * var(--qz-text-scale));
+  color: var(--qz-text-muted);
+}
+
+.code {
+  width: 100%;
+  max-width: 240px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--qz-border);
+  background: var(--qz-glass-inner);
+  color: var(--qz-text);
+  font-size: calc(26px * var(--qz-text-scale));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3em;
+  text-align: center;
+  outline: none;
+}
+
+.code:focus {
+  border-color: var(--qz-accent);
+  box-shadow: 0 0 0 3px var(--qz-accent-soft);
+}
+
+.code:disabled { opacity: 0.6; }
+
+.resend {
+  padding: 4px 2px;
+  border: none;
+  background: none;
+  color: var(--qz-accent);
+  font: inherit;
+  font-size: calc(13px * var(--qz-text-scale));
+  cursor: pointer;
+}
+
+.resend:disabled {
+  color: var(--qz-text-muted);
+  cursor: default;
+}
+
+/* Выбор способа подтверждения. */
+.methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

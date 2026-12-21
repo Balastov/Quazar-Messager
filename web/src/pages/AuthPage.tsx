@@ -17,6 +17,7 @@ import type { OAuthProvider } from "../auth/providers";
 import DesktopDownloadButton from "../components/DesktopDownloadButton";
 import DeviceReceiver from "../components/devices/DeviceReceiver";
 import CodeLogin from "../components/auth/CodeLogin";
+import TrustedLogin from "../components/auth/TrustedLogin";
 import RegistrationNickname from "../components/auth/RegistrationNickname";
 import { pathAfterLogin, pendingReturn } from "../auth/returnAfterLogin";
 import QuazarMark from "../components/brand/QuazarMark";
@@ -26,7 +27,7 @@ import { installAccountSeed } from "../crypto/keys";
 import { markFreshSignup } from "../auth/freshLogin";
 
 export default function AuthPage() {
-  const [screen, setScreen] = useState<"welcome" | "login" | "register" | "profile" | "device">("welcome");
+  const [screen, setScreen] = useState<"welcome" | "login" | "register" | "profile" | "device" | "trusted">("welcome");
   const [returnTo] = useState(pendingReturn);
   const [phone, setPhone] = useState("+7");
   const [username, setUsername] = useState("");
@@ -122,6 +123,12 @@ export default function AuthPage() {
     <h2 className={s.formTitle}>Вход с другого устройства</h2>
     <DeviceReceiver onDone={() => navigate(pathAfterLogin(), { replace: true })} />
   </div></div></div>;
+  if (screen === "trusted") return <div className={s.root}><div className={s.card}><div className={s.formCard}>
+    <button type="button" className={s.back} onClick={() => go("login")}>← Назад</button>
+    <h2 className={s.formTitle}>Вход через доверенный номер</h2>
+    <p className={s.lead}>Нет доступа к своему телефону? Войдите с помощью человека, чей номер вы указали доверенным в настройках.</p>
+    <TrustedLogin initialPhone={phone} onToken={finish} />
+  </div></div></div>;
   if (screen === "welcome") return <div className={s.root}><div className={s.card}>
     <QuazarMark className={s.logoMark} />
     <h1 className={s.brandName}>Quazar</h1><p className={s.tagline}>Общение. Звонки. Люди.<br />В одном пространстве.</p>
@@ -139,6 +146,7 @@ export default function AuthPage() {
     {screen === "login" && !legacy && <p className={s.lead}>Введите номер телефона и войдите звонком или кодом из Telegram. Уже вошли в Quazar на другом устройстве — получите туда код.</p>}
     {screen === "login" && !legacy && passkeyButton}
     {screen === "login" && !legacy && <button type="button" className={s.ghost} onClick={() => go("device")}>Войти по QR-коду</button>}
+    {screen === "login" && !legacy && <button type="button" className={s.ghost} onClick={() => go("trusted")}>Войти через доверенный номер</button>}
     {screen === "register" && <p className={s.lead}>Сначала подтвердите телефон.</p>}
     <form className={s.form} onSubmit={event => void submit(event)}>
       {screen === "profile" ? <>

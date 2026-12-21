@@ -9,6 +9,8 @@ export interface TrustedPhone {
   method: TrustedMethod;
   created_at: string;
   last_used_at: string | null;
+  /** До этого момента номер не пускает в аккаунт: «карантин» 24 часа после добавления. */
+  active_from: string;
 }
 
 export interface TrustedAttempt {

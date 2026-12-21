@@ -80,6 +80,8 @@ class TrustedOut(BaseModel):
     method: str
     created_at: datetime
     last_used_at: datetime | None
+    # До этого момента номер не пускает в аккаунт («карантин» 24 часа).
+    active_from: datetime
 
 
 class AddCheckOut(BaseModel):
@@ -93,7 +95,8 @@ class LoginCheckOut(BaseModel):
 
 
 def out(row: TrustedPhone) -> TrustedOut:
-    return TrustedOut(id=row.id, phone=row.phone, method=row.method, created_at=row.created_at, last_used_at=row.last_used_at)
+    return TrustedOut(id=row.id, phone=row.phone, method=row.method, created_at=row.created_at, last_used_at=row.last_used_at,
+                      active_from=trusted.active_from(row))
 
 
 def device(request: Request) -> str:

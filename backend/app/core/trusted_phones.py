@@ -30,6 +30,9 @@ from app.models.user import User
 
 log = logging.getLogger(__name__)
 MAX_TRUSTED = 5
+# «Карантин»: новый номер начинает пускать в аккаунт только через сутки. Если номер добавил тот,
+# кто украл сессию, у владельца есть день, чтобы увидеть сообщение бота и удалить номер.
+QUARANTINE = timedelta(hours=24)
 CODE_LENGTH = 6
 TTL = timedelta(minutes=10)
 RESEND_AFTER = timedelta(seconds=60)
@@ -106,7 +109,8 @@ def code_used_text(account: User, purpose: str, device: str) -> str:
 
 def owner_added_text(phone: str) -> str:
     return (
-        f"Добавлен доверенный номер {pretty(phone)}. Через него можно вернуть доступ к аккаунту, если вы его потеряете.\n"
+        f"Добавлен доверенный номер {pretty(phone)}. Через него можно вернуть доступ к аккаунту, если вы его потеряете. "
+        "Для входа номер заработает через 24 часа.\n"
         "Если это сделали не вы — удалите номер в «Настройки → Вход в аккаунт» и завершите чужие сеансы в «Устройствах»."
     )
 
@@ -151,10 +155,22 @@ async def check_can_add(db: AsyncSession, me: User, phone: str) -> None:
         raise HTTPException(status_code=400, detail=f"Не больше {MAX_TRUSTED} доверенных номеров. Удалите ненужный")
 
 
+def active_from(row: TrustedPhone) -> datetime:
+    return row.created_at + QUARANTINE
+
+
+def require_active(row: TrustedPhone) -> None:
+    if active_from(row) > now():
+        when = active_from(row).astimezone(MOSCOW).strftime("%d.%m в %H:%M")
+        raise HTTPException(status_code=403, detail=f"Этот доверенный номер добавлен недавно и начнёт работать {when} по Москве")
+
+
 async def login_account(db: AsyncSession, phone: str, trusted: str) -> User:
     account = (await db.execute(select(User).where(User.phone == phone))).scalar_one_or_none()
-    if not can_sign_in(account) or not await trusted_row(db, account.id, trusted):
+    row = await trusted_row(db, account.id, trusted) if can_sign_in(account) else None
+    if not row:
         raise HTTPException(status_code=400, detail=NOT_TRUSTED)
+    require_active(row)
     return account
 
 
@@ -306,6 +322,7 @@ async def confirm_login(db: AsyncSession, token: str, code: str | None, device: 
     trusted = await trusted_row(db, account_id, phone) if account else None
     if not can_sign_in(account) or not trusted:
         raise HTTPException(status_code=403, detail="Вход через этот номер больше недоступен")
+    require_active(trusted)
     trusted.last_used_at = now()
     device = row.device_name if row else device
     target, access_token = await sessions.create(db, account, device)

@@ -9,6 +9,7 @@ import { apiErrorMessage } from "./useSettingsRun";
 import s from "../SettingsView.module.css";
 import t from "../trusted/TrustedCheck.module.css";
 
+const dateTime = (value: string) => new Date(value).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 const date = (value: string) => new Date(value).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
 
 export const METHOD_LABELS: Record<TrustedMethod, string> = {
@@ -73,6 +74,7 @@ export default function TrustedPhonesCard() {
       <p className={s.hint}>
         Если потеряете доступ к аккаунту, войдите через номер близкого человека или коллеги: «Вход → Войти через доверенный номер».
         Номер может быть любым, в том числе чужим аккаунтом Quazar. Связь односторонняя: для владельца номера ваш номер доверенным не становится.
+        Новый номер начинает пускать в аккаунт через 24 часа — на случай, если его добавил не вы.
       </p>
       {list?.map(row => (
         <div key={row.id} className={s.selectRow}>
@@ -80,6 +82,7 @@ export default function TrustedPhonesCard() {
             <b>{formatPhoneDisplay(row.phone)}</b>
             <span className={s.meta}>
               {" "}· добавлен {date(row.created_at)}
+              {Date.parse(row.active_from) > Date.now() ? ` · для входа заработает ${dateTime(row.active_from)}` : ""}
               {row.last_used_at ? ` · вход ${date(row.last_used_at)}` : ""}
             </span>
           </span>
@@ -100,7 +103,7 @@ export default function TrustedPhonesCard() {
               const added = result.trusted_phone;
               if (added) setList(rows => [...(rows ?? []), added]);
               reset();
-              setStatus(`Готово: ${formatPhoneDisplay(attempt.phone)} — доверенный номер`);
+              setStatus(`Готово: ${formatPhoneDisplay(attempt.phone)} — доверенный номер. Для входа он заработает через 24 часа`);
             }}
             onResend={async () => { if (method) setAttempt(await trustedPhonesApi.start(attempt.phone, method)); }}
             onRestart={() => { setAttempt(null); setMethods(null); }} />

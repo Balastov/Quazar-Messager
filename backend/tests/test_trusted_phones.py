@@ -80,12 +80,20 @@ class TrustedPhonesTest(StarsTestBase):
         self.assertIsNotNone(found)
         return found.group(1)
 
-    async def add_bob(self):
+    async def age_trusted(self):
+        """Пропустить «карантин» новых доверенных номеров."""
+        async with self.Session() as db:
+            await db.execute(update(TrustedPhone).values(created_at=TrustedPhone.created_at - timedelta(hours=25)))
+            await db.commit()
+
+    async def add_bob(self, *, aged=True):
         start = await self.post("/users/me/trusted-phones/start", {"phone": self.bob.phone, "method": "bot"})
         self.assertEqual(start.status_code, 200, start.text)
         token = start.json()["token"]
         checked = await self.post("/users/me/trusted-phones/check", {"token": token, "code": await self.last_code(self.bob)})
         self.assertEqual(checked.status_code, 200, checked.text)
+        if aged:
+            await self.age_trusted()
         return checked.json()
 
     async def test_number_in_quazar_is_confirmed_by_a_code_sent_to_its_owner(self):
@@ -200,3 +208,16 @@ class TrustedPhonesTest(StarsTestBase):
         self.assertEqual(removed.status_code, 204)
         done = await self.post("/auth/trusted-login/check", {"token": start.json()["token"], "code": code}, auth=False)
         self.assertEqual(done.status_code, 403)
+
+    async def test_new_number_waits_a_day_before_it_signs_in(self):
+        added = (await self.add_bob(aged=False))["trusted_phone"]
+        self.assertIn("через 24 часа", (await self.messages_to(self.alice))[-1])
+        body = {"phone": self.alice.phone, "trusted_phone": self.bob.phone}
+        early = await self.post("/auth/trusted-login/options", body, auth=False)
+        self.assertEqual(early.status_code, 403)
+        self.assertIn("начнёт работать", early.json()["detail"])
+        self.assertEqual((await self.post("/auth/trusted-login/start", body, auth=False)).status_code, 403)
+        listed = (await self.client.get("/users/me/trusted-phones", headers=self.auth())).json()
+        self.assertGreater(listed[0]["active_from"], added["created_at"])
+        await self.age_trusted()
+        self.assertEqual((await self.post("/auth/trusted-login/options", body, auth=False)).status_code, 200)

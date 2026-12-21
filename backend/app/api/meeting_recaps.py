@@ -339,6 +339,41 @@ async def request_ai_draft(star_id: str, rec_id: str, request: Request, current_
     return await _ai_draft_view(db, rec_id)
 
 
+async def _action_task(
+    db: AsyncSession, star: Star, member: StarMember, body: CreateTask, actor: str,
+) -> tuple[StarTask, list]:
+    """Задача из поручения; в очередь Б24 она встаёт здесь же, если для Звезды настроены задачи Б24."""
+    task = await new_task(db, star, member, body, str(uuid4()))
+    await bitrix_tasks.enqueue(db, task)
+    db.add(task)
+    return task, task_assignment(db, task, actor)
+
+
+async def _create_missing_tasks(
+    db: AsyncSession, star: Star, member: StarMember, recap: Recap, actor: str,
+    channel_id: str | None, message_id: str | None,
+) -> tuple[bool, list]:
+    """При публикации итогов создать задачи по всем поручениям, у которых их ещё нет."""
+    created, activity, actions = False, [], []
+    for item in recap.actions:
+        if item.get("task_id"):
+            actions.append(item)
+            continue
+        body = CreateTask(**RecapAction.model_validate(item).model_dump(exclude={"id"}))
+        if channel_id and message_id:
+            body.channel_id, body.source_message_id = channel_id, message_id
+        task, notes = await _action_task(db, star, member, body, actor)
+        activity += notes
+        actions.append(item | {"task_id": task.id})
+        created = True
+    if created:
+        recap.actions = actions
+    return created, activity
+
+
+MISSING_ASSIGNEE = "Выберите исполнителя в каждом поручении или уберите поручения без него"
+
+
 @router.post("/actions/{action_id}/task", response_model=RecapOut)
 @room_router.post("/{rec_id}/actions/{action_id}/task", response_model=RecapOut)
 async def create_recap_task(
@@ -364,11 +399,8 @@ async def create_recap_task(
             if source_id:
                 task_body.channel_id = channel.id
                 task_body.source_message_id = source_id
-    task = await new_task(db, star, member, task_body, str(uuid4()))
-    await bitrix_tasks.enqueue(db, task)
-    db.add(task)
+    task, activity = await _action_task(db, star, member, task_body, current_user.id)
     recap.actions = [action | {"task_id": task.id} if action["id"] == item["id"] else action for action in recap.actions]
-    activity = task_assignment(db, task, current_user.id)
     await db.commit()
     await inbox.publish(db, activity)
     await _broadcast(db, star_id, {"type": "star_tasks_changed"})
@@ -405,11 +437,15 @@ async def _message_text(db: AsyncSession, star_id: str, recap: Recap) -> str:
 @router.post("/publish", response_model=RecapOut)
 @room_router.post("/{rec_id}/publish", response_model=RecapOut)
 async def publish_recap(star_id: str, rec_id: str, body: PublishRecap, current_user: CurrentUser, db: Db, room_id: str | None = None):
-    _, _, _, recap, _ = await _recap_context(db, star_id, rec_id, current_user, room_id, edit=True)
+    star, member, _, recap, _ = await _recap_context(db, star_id, rec_id, current_user, room_id, edit=True)
     recap = _require_recap(recap)
     _check_version(recap, body.version)
     if not recap.decisions and not recap.actions:
         raise HTTPException(422, "Добавьте решения или поручения")
+    # При публикации по каждому поручению создаётся задача (и задача Б24, если она настроена),
+    # поэтому у поручений без задачи нужен исполнитель. Итоги есть только в рабочих Звёздах.
+    if any(not item.get("assignee_id") and not item.get("task_id") for item in recap.actions):
+        raise HTTPException(422, MISSING_ASSIGNEE)
     # Публикуется только заполненный текст итогов. Запись и расшифровка остаются в комнате.
     _, _, destination = await _chat(db, star_id, body.channel_id, current_user.id)
     meeting_room = room_id or (await db.get(RoomRecording, rec_id)).channel_id
@@ -424,12 +460,24 @@ async def publish_recap(star_id: str, rec_id: str, body: PublishRecap, current_u
         )
     if previous and previous.channel_id != body.channel_id:
         raise HTTPException(409, "Итоги уже опубликованы в другом Спутнике")
+    # Задачи привязываются к опубликованному итогу, только если его видят все участники Звезды.
+    linkable = (destination.kind == "satellite" and not hidden and destination.star_id == star_id
+                and not await shares.guest_star_ids(db, destination.id))
     if previous and recap.published_version == recap.version:
+        # Итоги, опубликованные до автосоздания задач: повторная публикация досоздаёт задачи.
+        created, task_activity = await _create_missing_tasks(
+            db, star, member, recap, current_user.id,
+            destination.id if linkable else None, previous.id if linkable else None,
+        )
+        if created:
+            await db.commit()
+            await inbox.publish(db, task_activity)
+            await _broadcast(db, star_id, {"type": "star_tasks_changed"})
         return recap
     text = meeting_privacy.HIDDEN_RECAP_TEXT if hidden else await _message_text(db, star_id, recap)
     if len(text) > rules.MAX_MESSAGE_LENGTH:
         raise HTTPException(422, "Итоги слишком длинные для сообщения. Сократите текст")
-    star, member, channel, _ = await prepare_message(
+    _, _, channel, _ = await prepare_message(
         db, star_id, body.channel_id, SendStarMessage(text=text), current_user, check_slow_mode=previous is None,
     )
     activity = []
@@ -450,19 +498,24 @@ async def publish_recap(star_id: str, rec_id: str, body: PublishRecap, current_u
     recap.published_version = recap.version
     task_ids = [item["task_id"] for item in recap.actions if item.get("task_id")]
     tasks_linked = False
-    if task_ids and channel.kind == "satellite" and not hidden and channel.star_id == star_id \
-            and not await shares.guest_star_ids(db, channel.id):
+    if task_ids and linkable:
         # Привязываем уже созданные поручения к опубликованному итогу, доступному всем задачам Звезды.
         linked = await db.execute(update(StarTask).where(
             StarTask.star_id == star_id, StarTask.id.in_(task_ids), StarTask.source_message_id.is_(None)
         ).values(channel_id=channel.id, source_message_id=message.id))
         tasks_linked = linked.rowcount > 0
+    created, task_activity = await _create_missing_tasks(
+        db, star, member, recap, current_user.id,
+        channel.id if linkable else None, message.id if linkable else None,
+    )
+    tasks_linked = tasks_linked or created
     await db.commit()
     if previous:
         await publish_star_message_edit(db, star_id, message)
     else:
         await inbox.publish(db, activity)
         await publish_star_message(db, star, channel, message, current_user)
+    await inbox.publish(db, task_activity)
     if tasks_linked:
         await _broadcast(db, star_id, {"type": "star_tasks_changed"})
     return recap

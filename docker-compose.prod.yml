@@ -155,6 +155,35 @@ services:
       timeout: 5s
       retries: 3
 
+  # Шлюз входа Б24 → OIDC для Open WebUI (docs/B24-SSO.md). Без ключей приложения Б24 и клиента
+  # OWUI отвечает «не настроен». Host nginx отдаёт его по https://quazar-msg.ru/sso/.
+  sso:
+    build: ./sso
+    restart: unless-stopped
+    environment:
+      SSO_ISSUER: ${SSO_ISSUER:-https://quazar-msg.ru/sso}
+      SSO_BITRIX24_PORTAL: ${SSO_BITRIX24_PORTAL:-}
+      SSO_BITRIX24_CLIENT_ID: ${SSO_BITRIX24_CLIENT_ID:-}
+      SSO_BITRIX24_CLIENT_SECRET: ${SSO_BITRIX24_CLIENT_SECRET:-}
+      SSO_OWUI_CLIENT_ID: ${SSO_OWUI_CLIENT_ID:-}
+      SSO_OWUI_CLIENT_SECRET: ${SSO_OWUI_CLIENT_SECRET:-}
+      SSO_OWUI_REDIRECT_URIS: ${SSO_OWUI_REDIRECT_URIS:-}
+      SSO_REDIS_URL: redis://redis:6379/2
+      SSO_SIGNING_KEY_FILE: /data/signing-key.pem
+    volumes:
+      # Ключ подписи id_token создаётся при первом запуске и живёт здесь.
+      - sso_data:/data
+    ports:
+      - "127.0.0.1:8010:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      redis:
+        condition: service_healthy
+
   web:
     build: ./web
     restart: unless-stopped
@@ -245,6 +274,7 @@ networks:
 
 volumes:
   postgres_data:
+  sso_data:
   redis_data:
   media_data:
   certbot_www:

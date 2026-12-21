@@ -92,7 +92,8 @@ class UpdateProfile(BaseModel):
     @field_validator("username")
     @classmethod
     def username_valid(cls, v: str | None) -> str | None:
-        return None if v is None else normalize_username(v)
+        # Цензуру проверяет update_me: суперпользователей она не ограничивает.
+        return None if v is None else normalize_username(v, censor=False)
 
     @field_validator("email")
     @classmethod

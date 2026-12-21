@@ -25,12 +25,14 @@ vi.mock("../doors", () => ({ useDoorsStore: stub() }));
 vi.mock("../wallpaper", () => ({ useWallpaperStore: stub({ load: vi.fn() }) }));
 vi.mock("../unread", () => ({ useUnreadStore: stub({ replace: vi.fn() }) }));
 vi.mock("../call", () => ({ useCallStore: stub({ hangup: vi.fn() }) }));
+const wipe = vi.fn(() => Promise.resolve());
+vi.mock("../../auth/wipeKeys", () => ({ wipeDeviceKeys: wipe }));
 
 const user = { id: "u1", username: "Capitan" };
 
-function failure(status?: number) {
+function failure(status?: number, data: unknown = {}) {
   return new AxiosError(status ? "Request failed" : "Network Error", status ? "ERR_BAD_RESPONSE" : "ERR_NETWORK", undefined, undefined,
-    status ? ({ status, data: {} } as AxiosResponse) : undefined);
+    status ? ({ status, data } as AxiosResponse) : undefined);
 }
 
 async function start() {
@@ -45,6 +47,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   me.mockReset();
   connect.mockReset();
+  wipe.mockClear();
   memory.clear();
 });
 afterEach(() => vi.useRealTimers());
@@ -125,4 +128,21 @@ it("names the request whose 401 made the app sign out", async () => {
   await onError(err).catch(() => {});
   expect(http.delete).toHaveBeenLastCalledWith("/auth/devices/current", expect.objectContaining({
     params: { reason: "rejected", source: "POST /auth/device-pairing/invites/x/accept" } }));
+});
+
+it("wipes the encryption keys before signing out when the account was ejected", async () => {
+  const { EJECTED_DETAIL } = await import("../../auth/eject");
+  me.mockRejectedValue(failure(401, { detail: EJECTED_DETAIL }));
+  const store = await start();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(wipe).toHaveBeenCalledWith("u1");
+  expect(store.getState().token).toBeNull();
+});
+
+it("keeps the keys on an ordinary 401", async () => {
+  me.mockRejectedValue(failure(401, { detail: "Сессия завершена. Войдите снова" }));
+  const store = await start();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(wipe).not.toHaveBeenCalled();
+  expect(store.getState().token).toBeNull();
 });

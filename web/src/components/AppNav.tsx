@@ -32,6 +32,7 @@ import DesktopDownloadButton from "./DesktopDownloadButton";
 import { DesktopDownloadContext } from "./DesktopDownloadContext";
 import { useBackButton } from "../platform/backButton";
 import QuazarMark from "./brand/QuazarMark";
+import ExitButtons, { ExitDialog, type ExitKind } from "./exit/ExitButtons";
 
 const ITEMS: { id: AppTab; label: string; Icon: typeof IconChat }[] = [
   { id: "contacts", label: "Контакты", Icon: IconContacts },
@@ -56,6 +57,7 @@ export default function AppNav() {
     (mobileChatOpen && !!activeChatId) || (tab === "stars" && starChannelOpen);
   const user = useAuthStore((st) => st.user);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [exiting, setExiting] = useState<ExitKind | null>(null);
   const profileRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState<{ left: number; bottom: number } | null>(null);
@@ -219,12 +221,19 @@ export default function AppNav() {
                   >
                     Настройки статуса
                   </button>
+                  <ExitButtons
+                    onPick={(kind) => {
+                      setStatusOpen(false);
+                      setExiting(kind);
+                    }}
+                  />
                 </div>,
                 document.body
               )}
           </div>
         )}
       </aside>
+      {exiting && <ExitDialog kind={exiting} onClose={() => setExiting(null)} />}
       {!hideBottomNav && <nav className={s.bottom} data-tour="nav">{renderItems("bottom")}</nav>}
     </>
   );

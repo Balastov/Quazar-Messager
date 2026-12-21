@@ -17,6 +17,8 @@ class User(Base):
     phone: Mapped[str] = mapped_column(String(20), unique=True, nullable=False, index=True)
     phone_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     sessions_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # «Катапультирование»: все входы завершены, а устройства с прежними входами стирают ключи переписки.
+    ejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     phone_reminder_week_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Необязательные: почта (в нижнем регистре, уникальна) и имя для отображения на любом языке.
     email: Mapped[str | None] = mapped_column(String(254), nullable=True)

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usersApi } from "../../api/users";
 import { useAuthStore } from "../../store/auth";
+import { devicePrefsOf, setDeviceThemePrefs, useDeviceThemeStore } from "../../store/themeDevice";
 import type { User } from "../../api/types";
 import {
   activeBranch,
@@ -49,7 +50,10 @@ export default function AppearanceSection() {
   const textSize = textSizeChoice ?? standardSize;
   const textFill = ((textSize - TEXT_SIZE_MIN) / (TEXT_SIZE_MAX - TEXT_SIZE_MIN)) * 100;
   const user = useAuthStore((st) => st.user);
-  const prefs: ThemePrefs = user?.theme ? prefsOf(user) : { mode: "system", light: null, dark: null };
+  const device = useDeviceThemeStore();
+  const prefs: ThemePrefs = user?.theme
+    ? (devicePrefsOf(device, user.id) ?? prefsOf(user))
+    : { mode: "system", light: null, dark: null };
   const system = useSystemBranch();
   const active = activeBranch(prefs.mode, system);
   const premium = usePremiumActive();
@@ -68,21 +72,25 @@ export default function AppearanceSection() {
   }, [premium]);
   const shownNow = themeInfo(prefs[active] ?? (active === "light" ? "pulsar" : "quazar"));
 
-  /** Тема одна на аккаунт: включаем сразу, сохраняем на сервере; не вышло — возвращаем прежнее. */
+  /**
+   * Тема своя на каждом устройстве: включаем и запоминаем здесь сразу. В аккаунт тоже отправляем —
+   * с последнего выбора начнёт новое устройство; не сохранилось там — на этом устройстве всё равно стоит.
+   */
   const save = (patch: Pick<User, "theme" | "theme_mode" | "theme_light" | "theme_dark">) => {
-    const auth = useAuthStore.getState();
-    if (!auth.user) return;
-    const { theme, theme_mode, theme_light, theme_dark } = auth.user;
-    auth.setUser({ ...auth.user, ...patch });
-    void run(async () => {
-      try {
-        await usersApi.updateMe(patch);
-      } catch (err) {
+    const me = useAuthStore.getState().user;
+    if (!me) return;
+    const local: Partial<ThemePrefs> = {};
+    if (patch.theme_mode) local.mode = patch.theme_mode;
+    if (patch.theme_light) local.light = patch.theme_light;
+    if (patch.theme_dark) local.dark = patch.theme_dark;
+    setDeviceThemePrefs(me.id, { ...prefs, ...local });
+    usersApi
+      .updateMe(patch)
+      .then(() => {
         const now = useAuthStore.getState().user;
-        if (now) useAuthStore.getState().setUser({ ...now, theme, theme_mode, theme_light, theme_dark });
-        throw err;
-      }
-    });
+        if (now) useAuthStore.getState().setUser({ ...now, ...patch });
+      })
+      .catch(() => {});
   };
 
   const pickMode = (mode: ThemeMode) => {
@@ -224,7 +232,10 @@ export default function AppearanceSection() {
             </div>
           </div>
         ))}
-        <p className={s.hint}>Одна на все ваши устройства.</p>
+        <p className={s.hint}>
+          Запоминается на этом устройстве: на компьютере и телефоне может быть разной. Новое устройство начнёт с
+          последней выбранной.
+        </p>
       </section>
 
       <section className={s.card}>

@@ -348,6 +348,14 @@ class AdminTest(StarsTestBase):
             me = await db.get(User, self.uid("carol"))
             out = await users_api.update_me(UpdateProfile(first_name="Капитан", last_name="Квазар"), current_user=me, db=db)
         self.assertEqual((out.first_name, out.last_name), ("Капитан", "Квазар"))
+        # Ник тоже: цензура — нет, зарезервированные — да (ломают упоминания).
+        await self.expect_error(422, users_api.update_me, UpdateProfile(username="Quazar_Captain"), user="alice")
+        async with self.Session() as db:
+            me = await db.get(User, self.uid("carol"))
+            out = await users_api.update_me(UpdateProfile(username="Quazar_Captain"), current_user=me, db=db)
+        self.assertEqual(out.username, "Quazar_Captain")
+        with self.assertRaises(ValueError):
+            UpdateProfile(username="everyone")
 
     async def test_user_list_reports_presence(self):
         presence._people.local[self.uid("alice")] = {"status": presence.AWAY}

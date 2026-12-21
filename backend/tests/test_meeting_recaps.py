@@ -112,6 +112,7 @@ class MeetingRecapsTest(StarsTestBase):
         view = await self.call(recaps.get_recap, *args, user="bob", **opts)
         self.assertFalse(view.can_edit)
         self.assertEqual(view.task_statuses, {task_id: "open"})
+        self.assertEqual(view.task_bitrix, {})
         await self.call(star_tasks.update_task, self.star.id, task_id, star_tasks.UpdateTask(status="done"), user="bob")
         view = await self.call(recaps.get_recap, *args, user="alice", **opts)
         self.assertEqual(view.task_statuses, {task_id: "done"})

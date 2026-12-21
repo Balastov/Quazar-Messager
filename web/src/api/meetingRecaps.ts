@@ -1,5 +1,5 @@
 import { http } from "./client";
-import type { TaskStatus } from "./starTasks";
+import type { BitrixStatus, TaskStatus } from "./starTasks";
 
 export interface RecapAction {
   id: string;
@@ -32,6 +32,11 @@ export interface AiRecapDraft {
   error: string | null;
 }
 
+export interface RecapTaskBitrix {
+  status: BitrixStatus;
+  url: string | null;
+}
+
 interface MeetingRecapView {
   can_edit: boolean;
   /** Закрытая встреча и могу ли я её закрыть или открыть. */
@@ -41,6 +46,8 @@ interface MeetingRecapView {
   room_id: string | null;
   recap: MeetingRecap | null;
   task_statuses: Record<string, TaskStatus>;
+  /** Задачи Б24 по поручениям: статус выгрузки и ссылка, когда задача создана. */
+  task_bitrix?: Record<string, RecapTaskBitrix>;
   default_title: string;
   starts_at: string | null;
   ends_at: string | null;

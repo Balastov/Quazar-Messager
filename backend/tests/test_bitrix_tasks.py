@@ -176,6 +176,9 @@ class ServerBitrixTasksTest(BitrixTasksTest):
         task_id = published.actions[0]["task_id"]
         sent = await self.call(star_tasks.get_task, self.star.id, task_id, user="alice")
         self.assertEqual(sent.bitrix_status, "sent")
+        view = await self.call(meeting_recaps.get_recap, self.star.id, recap_id, user="alice", room_id=self.room.id)
+        self.assertEqual(view.task_bitrix[task_id].status, "sent")
+        self.assertEqual(view.task_bitrix[task_id].url, PORTAL + "/company/personal/user/5287/tasks/task/view/321/")
         output = "\n".join(logs.output)
         self.assertIn(f"Bitrix24 task {task_id} queued", output)
         self.assertIn(f"Bitrix24 task {task_id} sent", output)

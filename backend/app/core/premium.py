@@ -90,7 +90,7 @@ LIMITS: dict[str, tuple[int, int]] = {
     # Своя Звезда (по владельцу): участники, каналы игровой Звезды (постоянные; временные Планеты не в счёт), место под файлы (ГБ).
     "star_members": (50, 200),
     "gaming_satellites": (3, 10),
-    "gaming_planets": (5, 10),
+    "gaming_planets": (5, 15),
     "star_files_gb": (5, 25),
     "stickers": (10, 200),
     "emoji": (10, 200),

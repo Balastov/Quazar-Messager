@@ -71,6 +71,20 @@ export const MEMBER_GRANTABLE: StarPerm[] = ["invite"];
 
 export const GAMING_LIMITS = { satellite: 3, planet: 5 } as const;
 
+/** Лимит Спутников/Планет игровой Звезды — по Quazar Premium владельца (detail.limits);
+ * null — без ограничения (рабочая Звезда или Premium без лимита). */
+export function channelLimit(detail: StarDetail, kind: "satellite" | "planet"): number | null {
+  if (detail.kind !== "gaming") return null;
+  const name = kind === "satellite" ? "gaming_satellites" : "gaming_planets";
+  const fromServer = detail.limits?.[name];
+  return fromServer === undefined ? GAMING_LIMITS[kind] : fromServer;
+}
+
+/** Входит ли канал в лимит: временные Планеты и Зал ожидания — нет (как на сервере). */
+export function countsTowardLimit(c: { temporary?: boolean; room_kind?: string | null }): boolean {
+  return !c.temporary && c.room_kind !== "lobby";
+}
+
 export function can(detail: StarDetail | undefined, perm: StarPerm): boolean {
   return !!detail?.my_permissions.includes(perm);
 }

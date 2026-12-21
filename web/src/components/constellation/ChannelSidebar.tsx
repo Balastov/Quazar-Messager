@@ -9,7 +9,7 @@ import { IconContacts, IconGear, IconPlanet, IconSatellite, IconSovietStar } fro
 import { usePresenceStore } from "../../store/presence";
 import { useVoiceStore } from "../../store/voice";
 import { ActiveTime, activeSince } from "./ActiveTime";
-import { apiError, can, GAMING_LIMITS, HIDDEN_PEOPLE_HINT, initials, KIND_LABEL, latestPass, passUntil, presenceName, ROLE_LABEL, splitHidden } from "./rules";
+import { apiError, can, channelLimit, countsTowardLimit, HIDDEN_PEOPLE_HINT, initials, KIND_LABEL, latestPass, passUntil, presenceName, ROLE_LABEL, splitHidden } from "./rules";
 import { starsApi } from "../../api/stars";
 import { VoiceBar } from "./VoiceBar";
 import { placeNouns, roomWords } from "./words";
@@ -137,11 +137,12 @@ export default function ChannelSidebar({
           {kind === "satellite" ? <IconSatellite /> : <IconPlanet />}
           <span className={`${s.channelName} ${count ? s.channelUnread : ""}`}>
             {c.room_kind === "lobby" ? "🛋 " : ""}
+            {/* Временная — значок перед именем: длинное имя обрезается, и в конце его не видно. */}
+            {c.temporary ? "⏳ " : ""}
             {c.name}
             {c.room_kind !== "lobby" && (c.access === "invite" || c.access === "gathering") ? " 🔒" : ""}
             {c.room_kind !== "lobby" && c.access === "personal" ? " 🔑" : ""}
             {c.listen_only ? " 🎧" : ""}
-            {c.temporary ? " ⏳" : ""}
             {c.slow_mode_sec ? " 🐢" : ""}
             {c.announcement ? " 📢" : ""}
             {c.shared_from || c.shared_with?.length ? " 🔗" : ""}
@@ -256,14 +257,15 @@ export default function ChannelSidebar({
 
   const section = (kind: ChannelKind, title: string) => {
     const list = channels.filter((c) => c.kind === kind);
-    const limit = detail.kind === "gaming" ? GAMING_LIMITS[kind] : null;
-    const full = limit !== null && list.length >= limit;
+    const limit = channelLimit(detail, kind);
+    const used = list.filter(countsTowardLimit).length;
+    const full = limit !== null && used >= limit;
     return (
       <>
         <div className={s.section} data-tour={`star-section-${kind}`}>
           <span>
             {title}
-            {limit !== null ? ` · ${list.length}/${limit}` : ""}
+            {limit !== null ? ` · ${used}/${limit}` : ""}
           </span>
           {manage && (
             <button

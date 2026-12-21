@@ -3,6 +3,7 @@ import LogoutDialog from "./LogoutDialog";
 import PhoneVerificationSetting from "../profile/PhoneVerificationSetting";
 import SignInSettings from "../profile/SignInSettings";
 import PasskeysCard from "./PasskeysCard";
+import TrustedPhonesCard from "./TrustedPhonesCard";
 import { IconLogout } from "../icons";
 import s from "../SettingsView.module.css";
 
@@ -17,6 +18,7 @@ export default function AccountSection() {
         <SignInSettings />
       </section>
       <PasskeysCard />
+      <TrustedPhonesCard />
       <section className={s.card}>
         <h3 className={s.sectionTitle}>Выход</h3>
         <p className={s.hint}>

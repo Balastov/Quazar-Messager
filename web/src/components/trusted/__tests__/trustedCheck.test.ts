@@ -18,7 +18,7 @@ const attempt = (method: TrustedAttempt["method"]): TrustedAttempt => ({
 
 it("a call check says loudly that the trusted number must call, not yours", async () => {
   await act(async () => root.render(createElement(TrustedCheck, {
-    attempt: attempt("call"), check: vi.fn(async () => ({ state: "pending" as const })), onVerified: vi.fn(), onResend: vi.fn(), onRestart: vi.fn(),
+    attempt: attempt("call"), purpose: "login" as const, check: vi.fn(async () => ({ state: "pending" as const })), onVerified: vi.fn(), onResend: vi.fn(), onRestart: vi.fn(),
   })));
   const warning = host.querySelector("[role=note]");
   expect(warning?.textContent).toContain("Звонить должен доверенный номер, а не ваш!");
@@ -32,9 +32,10 @@ it("a bot code is checked once all six digits are typed", async () => {
   const check = vi.fn(async () => ({ state: "verified" as const }));
   const onVerified = vi.fn();
   await act(async () => root.render(createElement(TrustedCheck, {
-    attempt: attempt("bot"), check, onVerified, onResend: vi.fn(), onRestart: vi.fn(),
+    attempt: attempt("bot"), purpose: "login" as const, check, onVerified, onResend: vi.fn(), onRestart: vi.fn(),
   })));
-  expect(host.textContent).toContain("Quazar_Admin_bot");
+  const facts = host.querySelector("[role=note]")?.textContent ?? "";
+  for (const word of ["Кому пришёл", "Какой код", "Когда", "Зачем", "Куда передать", "Quazar_Admin_bot", "+7 (900) 111-22-33"]) expect(facts).toContain(word);
   const input = host.querySelector("input")!;
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   await act(async () => { setValue.call(input, "123 45"); input.dispatchEvent(new Event("input", { bubbles: true })); });

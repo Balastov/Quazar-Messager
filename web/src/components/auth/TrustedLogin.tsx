@@ -38,7 +38,7 @@ export default function TrustedLogin({ initialPhone, onToken }: { initialPhone: 
   const edit = () => { setMethods(null); setAttempt(null); setError(""); };
 
   if (attempt) return <div className={t.root}>
-    <TrustedCheck attempt={attempt} check={trustedLoginApi.check}
+    <TrustedCheck attempt={attempt} purpose="login" check={trustedLoginApi.check}
       onVerified={async result => { if (result.access_token) await onToken(result.access_token); }}
       onResend={async () => { if (method && account && helper) setAttempt(await trustedLoginApi.start(account, helper, method)); }}
       onRestart={edit} />

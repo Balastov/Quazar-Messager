@@ -95,7 +95,7 @@ export default function TrustedPhonesCard() {
         </div>
       ) : attempt ? (
         <>
-          <TrustedCheck attempt={attempt} check={trustedPhonesApi.check}
+          <TrustedCheck attempt={attempt} purpose="add" check={trustedPhonesApi.check}
             onVerified={result => {
               const added = result.trusted_phone;
               if (added) setList(rows => [...(rows ?? []), added]);

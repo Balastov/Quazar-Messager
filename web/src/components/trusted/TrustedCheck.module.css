@@ -102,3 +102,24 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* Кто, какой код, кому, когда, зачем, куда передать — таблицей внутри жёлтой рамки. */
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--qz-text-muted);
+  font-size: calc(13px * var(--qz-text-scale));
+  line-height: 1.6;
+}
+
+.facts dd { margin: 0; }
+
+@media (max-width: 420px) {
+  .facts { grid-template-columns: 1fr; gap: 2px; }
+  .facts dd { margin-bottom: 6px; }
+}

@@ -15,6 +15,7 @@ import hmac
 import logging
 import secrets
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from sqlalchemy import delete, func, select, text, update
@@ -38,6 +39,7 @@ DAILY_CODES = 10
 DAILY_FAILURES = 10
 # Цели проверки звонком (phone_verifications.purpose).
 CALL_PURPOSE = {"add": "trust", "login": "trusted-login"}
+MOSCOW = ZoneInfo("Europe/Moscow")
 NOT_TRUSTED = "Этот номер не указан доверенным для аккаунта с таким номером. Проверьте оба номера"
 
 
@@ -65,22 +67,34 @@ def who(user: User) -> str:
     return f"{name} (@{user.username})" if name and name != user.username else f"@{user.username}"
 
 
-def add_text(account: User, code: str) -> str:
+def clock(value: datetime) -> str:
+    return value.astimezone(MOSCOW).strftime("%H:%M")
+
+
+def add_text(account: User, code: str, sent_at: datetime) -> str:
     return (
-        f"{who(account)} хочет сделать ваш номер доверенным: через него можно будет вернуть доступ к аккаунту "
-        f"{who(account)}, если он будет потерян.\n\n"
-        f"Если вы согласны, сообщите код: **{code}**. Код действует 10 минут.\n"
-        "Если вы не знаете, о чём речь, ничего не делайте: без кода номер не добавится. "
-        "Ваш аккаунт это не затрагивает."
+        "**Вас просят стать доверенным номером**\n\n"
+        f"Кто просит: {who(account)}\n"
+        f"Код: **{code}**\n"
+        f"Когда: запрос в {clock(sent_at)} по Москве, код действует до {clock(sent_at + TTL)}\n"
+        f"Зачем: через ваш номер {who(account)} сможет вернуть доступ к своему аккаунту, если потеряет его. "
+        "Ваш аккаунт это не затрагивает\n"
+        f"Кому передать: только {who(account)} — лично или голосом. Код вводят в настройках Quazar, «Доверенные номера»\n\n"
+        "Если вы не знаете, о чём речь, ничего не делайте: без кода номер не добавится."
     )
 
 
-def login_text(account: User, code: str, device: str) -> str:
+def login_text(account: User, code: str, device: str, sent_at: datetime) -> str:
     return (
-        f"Через ваш номер восстанавливают доступ к аккаунту {who(account)}: вы указаны в нём доверенным номером.\n\n"
-        f"Код для входа: **{code}**. Вход запрошен на устройстве «{device}». Код действует 10 минут.\n"
-        "Сообщайте код, только если владелец аккаунта сам попросил вас — лично или голосом. "
-        "Мошенники пишут от имени знакомых. Если сомневаетесь, ничего не делайте: без кода войти нельзя."
+        "**Восстановление доступа через ваш номер**\n\n"
+        f"Кто просит: вход в аккаунт {who(account)} — ваш номер указан в нём доверенным\n"
+        f"Код: **{code}**\n"
+        f"Когда: запрос в {clock(sent_at)} по Москве с устройства «{device}», код действует до {clock(sent_at + TTL)}\n"
+        f"Зачем: войти в аккаунт {who(account)}, если владелец потерял к нему доступ\n"
+        f"Кому передать: только самому владельцу — лично или голосом, если он сам вас попросил. "
+        "Он вводит код на экране входа Quazar, «Войти через доверенный номер»\n\n"
+        "Мошенники пишут от имени знакомых: никому не пересылайте код в переписке. "
+        "Если сомневаетесь, ничего не делайте — без кода войти нельзя."
     )
 
 
@@ -190,7 +204,7 @@ async def start(db: AsyncSession, account: User, phone: str, purpose: str, metho
     row.code_hash = code_digest(row.id, code)
     await db.commit()
     try:
-        message = await support.bot_notice(db, target, add_text(account, code) if purpose == "add" else login_text(account, code, device))
+        message = await support.bot_notice(db, target, add_text(account, code, stamp) if purpose == "add" else login_text(account, code, device, stamp))
     except Exception:
         await db.rollback()
         await db.execute(update(TrustedPhoneCode).where(TrustedPhoneCode.id == row.id).values(state="failed"))

@@ -7,6 +7,7 @@ import settings from "../SettingsView.module.css";
 import s from "./TrustedCheck.module.css";
 
 export const TRUSTED_CODE_LENGTH = 6;
+const clock = (value: Date) => value.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
 
 /**
  * Подтверждение доверенного номера — при добавлении и при входе:
@@ -14,8 +15,10 @@ export const TRUSTED_CODE_LENGTH = 6;
  * - telegram: код пришёл в Telegram доверенного номера;
  * - call: с доверенного номера (не со своего!) звонят на проверочный номер — жёлтая рамка.
  */
-export default function TrustedCheck<R extends { state: TrustedState }>({ attempt, check, onVerified, onResend, onRestart }: {
+export default function TrustedCheck<R extends { state: TrustedState }>({ attempt, purpose, check, onVerified, onResend, onRestart }: {
   attempt: TrustedAttempt;
+  /** add — подтверждаем новый доверенный номер, login — вход через него. */
+  purpose: "add" | "login";
   check(token: string, code?: string): Promise<R>;
   onVerified(result: R): void | Promise<void>;
   onResend(): Promise<void>;
@@ -101,10 +104,22 @@ export default function TrustedCheck<R extends { state: TrustedState }>({ attemp
     {error && <p className={settings.statusErr} role="alert">{error}</p>}
   </div>;
 
+  const bot = attempt.method === "bot";
+  const sentAt = new Date(Date.parse(attempt.resend_at) - 60_000);
   return <div className={s.root} role="group" aria-label="Код для доверенного номера">
-    <p className={settings.hint}>{attempt.method === "bot"
-      ? <>Код из 6 цифр пришёл владельцу номера <b className={s.nowrap}>{trusted}</b> в Quazar от <b>Quazar_Admin_bot</b>. Попросите продиктовать его.</>
-      : <>Код из 6 цифр пришёл в Telegram номера <b className={s.nowrap}>{trusted}</b>. Попросите владельца продиктовать его.</>}</p>
+    <div className={s.warning} role="note">
+      <p className={s.warningTitle}>{purpose === "login" ? "Код для входа — у владельца доверенного номера" : "Код — у владельца доверенного номера"}</p>
+      <dl className={s.facts}>
+        <dt>Кому пришёл</dt>
+        <dd>владельцу номера <b className={s.nowrap}>{trusted}</b>, {bot ? <>в Quazar, чат <b>Quazar_Admin_bot</b></> : "в Telegram"}</dd>
+        <dt>Какой код</dt><dd>6 цифр</dd>
+        <dt>Когда</dt><dd>отправлен в {clock(sentAt)}, действует до {clock(new Date(attempt.expires_at))}</dd>
+        <dt>Зачем</dt>
+        <dd>{purpose === "login" ? "подтвердить, что вы — хозяин аккаунта, и войти" : "подтвердить, что владелец номера согласен стать доверенным"}</dd>
+        <dt>Куда передать</dt>
+        <dd>владелец номера диктует код <b>вам</b> — лично или голосом, а вы вводите его в поле ниже</dd>
+      </dl>
+    </div>
     <input ref={input} className={s.code} value={code} aria-label="Код от владельца доверенного номера" autoFocus
       placeholder={"•".repeat(TRUSTED_CODE_LENGTH)} inputMode="numeric" autoComplete="one-time-code" maxLength={TRUSTED_CODE_LENGTH + 2}
       disabled={busy}

@@ -96,8 +96,9 @@ class TrustedPhonesTest(StarsTestBase):
         self.assertEqual(start.headers["cache-control"], "no-store")
         token = start.json()["token"]
         text = (await self.messages_to(self.bob))[-1]
-        self.assertIn("@alice", text)
-        self.assertIn("доверенным", text)
+        self.assertIn("Кто просит: @alice", text)
+        for line in ("Код: **", "Когда: запрос в", "Зачем:", "Кому передать: только @alice"):
+            self.assertIn(line, text)
         code = await self.last_code(self.bob)
         wrong = await self.post("/users/me/trusted-phones/check", {"token": token, "code": f"{(int(code) + 1) % 10 ** 6:06d}"})
         self.assertEqual(wrong.status_code, 400)
@@ -160,7 +161,8 @@ class TrustedPhonesTest(StarsTestBase):
         start = await self.post("/auth/trusted-login/start", body, auth=False)
         self.assertEqual(start.status_code, 200, start.text)
         text = (await self.messages_to(self.bob))[-1]
-        self.assertIn("восстанавливают доступ", text)
+        self.assertIn("Восстановление доступа через ваш номер", text)
+        self.assertIn("Кому передать: только самому владельцу", text)
         self.assertIn("Chrome · Windows", text)
         code = await self.last_code(self.bob)
         done = await self.post("/auth/trusted-login/check", {"token": start.json()["token"], "code": code}, auth=False)

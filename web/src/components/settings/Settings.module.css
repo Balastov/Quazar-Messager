@@ -245,3 +245,12 @@
   justify-content: space-between;
   gap: 8px;
 }
+
+/* «Выйти» и «Катапультирование» — самым верхом, под заголовком «Настройки». */
+.exitRow {
+  margin-bottom: 12px;
+}
+
+.exitRow > div {
+  margin-top: 4px;
+}

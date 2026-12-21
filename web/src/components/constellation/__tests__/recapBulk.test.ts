@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RecapAction } from "../../../api/meetingRecaps";
 import type { StarDetail } from "../../../api/stars";
 import RecapBulkBar from "../RecapBulkBar";
-import { applyBulk, defaultDue, endOfMonth, nextFriday, plusDays, withDefaultDue } from "../recapBulk";
+import { applyBulk, defaultDue, endOfMonth, missingAssignees, nextFriday, plusDays, withDefaultDue } from "../recapBulk";
 
 const action = (id: string, fields: Partial<RecapAction> = {}): RecapAction =>
   ({ id, title: `Поручение ${id}`, assignee_id: null, due_on: null, task_id: null, ...fields });
@@ -47,6 +47,15 @@ describe("массовая правка", () => {
     const now = new Date(2026, 11, 17);
     expect(withDefaultDue([action("a"), action("b", { due_on: "2026-12-20" })], now).map((item) => item.due_on))
       .toEqual(["2026-12-31", "2026-12-20"]);
+  });
+});
+
+describe("публикация без исполнителей", () => {
+  it("мешают только поручения без исполнителя и без задачи", () => {
+    expect(missingAssignees([
+      action("a"), action("b", { assignee_id: "ivanov" }), action("c", { task_id: "t" }),
+    ])).toEqual(["a"]);
+    expect(missingAssignees([])).toEqual([]);
   });
 });
 

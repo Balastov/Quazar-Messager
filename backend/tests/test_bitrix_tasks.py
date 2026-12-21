@@ -161,6 +161,26 @@ class ServerBitrixTasksTest(BitrixTasksTest):
         self.assertEqual(sent.bitrix_status, "sent")
         self.assertEqual(sent.bitrix_url, PORTAL + "/company/personal/user/5287/tasks/task/view/321/")
 
+    async def test_publishing_a_recap_sends_its_actions_and_logs_without_the_webhook(self):
+        recap_id = str(uuid4())
+        satellite = next(channel for channel in self.star.channels if channel.kind == "satellite")
+        body = meeting_recaps.SaveRecap(version=0, title="Планёрка", actions=[
+            meeting_recaps.RecapAction(id=uuid4(), title="Уточнить сроки", assignee_id=self.users["alice"].id),
+        ])
+        await self.call(meeting_recaps.save_recap, self.star.id, recap_id, body, user="owner", room_id=self.room.id)
+        with self.assertLogs(bitrix_tasks.log, "WARNING") as logs:
+            published = await self.call(meeting_recaps.publish_recap, self.star.id, recap_id, meeting_recaps.PublishRecap(
+                version=1, channel_id=satellite.id), user="owner", room_id=self.room.id)
+            requests = await self.deliver()
+        self.assertEqual(len(requests), 1)
+        task_id = published.actions[0]["task_id"]
+        sent = await self.call(star_tasks.get_task, self.star.id, task_id, user="alice")
+        self.assertEqual(sent.bitrix_status, "sent")
+        output = "\n".join(logs.output)
+        self.assertIn(f"Bitrix24 task {task_id} queued", output)
+        self.assertIn(f"Bitrix24 task {task_id} sent", output)
+        self.assertNotIn("fake-secret", output)
+
     async def test_star_settings_win_and_still_get_tags(self):
         await self.configure()
         await self.create_from_recap()

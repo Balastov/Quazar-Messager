@@ -70,3 +70,11 @@ export function applyBulk(actions: RecapAction[], targets: ReadonlySet<string>, 
     return next;
   });
 }
+
+/**
+ * Поручения, которые не дают опубликовать итоги: задачи ещё нет, а ответственный не выбран.
+ * При публикации по каждому такому поручению создаётся задача (и задача в Б24), поэтому нужен ответственный.
+ */
+export function missingAssignees(actions: RecapAction[]): string[] {
+  return actions.filter((action) => !action.task_id && !action.assignee_id).map((action) => action.id);
+}

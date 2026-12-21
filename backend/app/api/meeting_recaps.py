@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import delete, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.star_tasks import CreateTask, TaskStatus, TaskTitle, new_task, task_assignment
+from app.api.star_tasks import BitrixStatus, CreateTask, TaskStatus, TaskTitle, new_task, task_assignment
 from app.api.stars import (
     _broadcast, _chat, _forbid, _mentions, assert_can_post, assert_clean_text,
     message_activity, prepare_message, publish_star_message, publish_star_message_edit, stage_star_message_edit,
@@ -52,6 +52,12 @@ class RecapOut(BaseModel):
     published_message_id: str | None
 
 
+class RecapTaskBitrix(BaseModel):
+    """Задача Б24 по поручению: статус выгрузки и ссылка, когда Б24 подтвердил создание."""
+    status: BitrixStatus
+    url: str | None = None
+
+
 class RecapView(BaseModel):
     can_edit: bool
     # Закрытая встреча и может ли этот человек её закрыть или открыть.
@@ -61,6 +67,7 @@ class RecapView(BaseModel):
     room_id: str | None = None
     recap: RecapOut | None = None
     task_statuses: dict[str, TaskStatus] = Field(default_factory=dict)
+    task_bitrix: dict[str, RecapTaskBitrix] = Field(default_factory=dict)
     default_title: str = "Итоги встречи"
     starts_at: datetime | None = None
     ends_at: datetime | None = None
@@ -231,11 +238,16 @@ def _check_version(recap: Recap | None, version: int) -> None:
 @room_router.get("/{rec_id}", response_model=RecapView)
 async def get_recap(star_id: str, rec_id: str, current_user: CurrentUser, db: Db, room_id: str | None = None):
     _, _, can_edit, recap, booking = await _recap_context(db, star_id, rec_id, current_user, room_id)
-    tasks = {}
+    tasks, bitrix = {}, {}
     if recap and (ids := [action["task_id"] for action in recap.actions if action.get("task_id")]):
-        tasks = dict((await db.execute(select(StarTask.id, StarTask.status).where(
+        rows = (await db.execute(select(StarTask.id, StarTask.status, StarTask.bitrix_status, StarTask.bitrix_url).where(
             StarTask.star_id == star_id, StarTask.id.in_(ids)
-        ))).all())
+        ))).all()
+        tasks = {task_id: status for task_id, status, _, _ in rows}
+        bitrix = {
+            task_id: RecapTaskBitrix(status=state, url=url if state == "sent" else None)
+            for task_id, _, state, url in rows if state
+        }
     meeting = recap if isinstance(recap, RoomMeetingRecap) else booking
     if room_id is None:
         rec = await db.get(RoomRecording, rec_id)
@@ -244,7 +256,7 @@ async def get_recap(star_id: str, rec_id: str, current_user: CurrentUser, db: Db
     else:
         hidden, room, can_hide = bool(recap and recap.hidden), room_id, can_edit
     return RecapView(
-        can_edit=can_edit, hidden=hidden, can_hide=can_hide, room_id=room, recap=RecapOut.model_validate(recap) if recap else None, task_statuses=tasks,
+        can_edit=can_edit, hidden=hidden, can_hide=can_hide, room_id=room, recap=RecapOut.model_validate(recap) if recap else None, task_statuses=tasks, task_bitrix=bitrix,
         default_title=booking.title if booking else "Итоги встречи",
         starts_at=meeting.starts_at if meeting else None, ends_at=meeting.ends_at if meeting else None,
     )

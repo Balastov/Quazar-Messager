@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { isAxiosError } from "axios";
-import { meetingRecapsApi, type MeetingRecap, type MeetingRecapDraft, type RecapAction } from "../../api/meetingRecaps";
+import { meetingRecapsApi, type MeetingRecap, type MeetingRecapDraft, type RecapAction, type RecapTaskBitrix } from "../../api/meetingRecaps";
 import type { TaskStatus } from "../../api/starTasks";
 import { socket } from "../../ws/socket";
 import { starsApi, type StarChannel, type StarDetail } from "../../api/stars";
 import { useStarsStore } from "../../store/stars";
+import BitrixTaskStatus from "./BitrixTaskStatus";
 import Dialog from "./Dialog";
 import { apiError } from "./rules";
 import { useStarDisplayName } from "./StarProfiles";
@@ -51,7 +52,7 @@ export default function MeetingRecapDialog(props: Props) {
   return createPortal(view
     ? <RecapEditor {...props} initial={view.recap} canEdit={view.can_edit} defaultTitle={view.default_title}
       initialHidden={view.hidden} canHide={view.can_hide} meetingRoomId={view.room_id}
-      initialStatuses={view.task_statuses} meetingStart={view.starts_at} meetingEnd={view.ends_at} onReload={refresh} />
+      initialStatuses={view.task_statuses} initialBitrix={view.task_bitrix ?? {}} meetingStart={view.starts_at} meetingEnd={view.ends_at} onReload={refresh} />
     : <Dialog title="Итоги встречи" onClose={onClose}>
       {error ? <>
         <div className={s.error} role="alert">{error}</div>
@@ -61,7 +62,7 @@ export default function MeetingRecapDialog(props: Props) {
 }
 
 function RecapEditor({
-  detail, recapId, roomId, initial, initialStatuses, defaultTitle, meetingStart, meetingEnd,
+  detail, recapId, roomId, initial, initialStatuses, initialBitrix, defaultTitle, meetingStart, meetingEnd,
   canEdit, initialHidden, canHide, meetingRoomId, onClose, onReload,
 }: Props & {
   initial: MeetingRecap | null;
@@ -69,6 +70,7 @@ function RecapEditor({
   canHide: boolean;
   meetingRoomId: string | null;
   initialStatuses: Record<string, TaskStatus>;
+  initialBitrix: Record<string, RecapTaskBitrix>;
   defaultTitle: string;
   meetingStart: string | null;
   meetingEnd: string | null;
@@ -79,6 +81,7 @@ function RecapEditor({
   const [saved, setSaved] = useState(initial);
   const [draft, setDraft] = useState(() => draftOf(initial, defaultTitle));
   const [statuses, setStatuses] = useState(initialStatuses);
+  const [bitrix, setBitrix] = useState(initialBitrix);
   const linkedTasks = draft.actions.flatMap((action) => action.task_id ?? []).join(",");
   useEffect(() => {
     if (!linkedTasks) return;
@@ -88,7 +91,10 @@ function RecapEditor({
       const current = ++request;
       try {
         const view = await meetingRecapsApi.get(detail.id, recapId, roomId);
-        if (active && current === request) setStatuses(view.task_statuses);
+        if (active && current === request) {
+          setStatuses(view.task_statuses);
+          setBitrix(view.task_bitrix ?? {});
+        }
       } catch {
         // При следующем событии или переподключении получим свежие статусы.
       }
@@ -374,6 +380,9 @@ function RecapEditor({
                   {action.task_id && statuses[action.task_id] && (
                     <span className={r.taskStatus} data-status={statuses[action.task_id]}>{TASK_STATUS[statuses[action.task_id]]}</span>
                   )}
+                  {action.task_id && bitrix[action.task_id] && <BitrixTaskStatus status={bitrix[action.task_id].status} />}
+                  {action.task_id && bitrix[action.task_id]?.url && <a className={s.secondary} href={bitrix[action.task_id].url!}
+                    target="_blank" rel="noopener noreferrer">Задача в Б24</a>}
                   {action.task_id ? <button type="button" className={s.secondary} disabled={busy}
                     onClick={() => openTask(action.task_id!)}>Открыть задачу</button>
                     : canEdit && <button type="button" className={s.secondary} disabled={busy || !ready}

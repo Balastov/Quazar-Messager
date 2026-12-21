@@ -1,0 +1,199 @@
+/* Аварийный жёлтый — один на всех темах, как знак «Опасно». */
+.row {
+  --eject-yellow: #ffd400;
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.logout,
+.eject {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: calc(13px * var(--qz-text-scale));
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.logout {
+  flex-grow: 0.8;
+  border: 1px solid var(--qz-border);
+  background: rgba(var(--qz-ink), 0.06);
+  color: var(--qz-text);
+}
+
+.logout:hover {
+  background: rgba(var(--qz-ink), 0.12);
+}
+
+.eject {
+  flex-grow: 1.2;
+  border: 2px solid #1a1a1a;
+  background: var(--eject-yellow);
+  color: #111;
+  font-weight: 800;
+  box-shadow: 0 0 0 1px var(--eject-yellow), 0 0 14px rgba(255, 212, 0, 0.45);
+}
+
+.eject:hover {
+  background: #ffe033;
+  box-shadow: 0 0 0 1px var(--eject-yellow), 0 0 22px rgba(255, 212, 0, 0.7);
+}
+
+.eject:focus-visible,
+.logout:focus-visible {
+  outline: 2px solid var(--qz-text);
+  outline-offset: 2px;
+}
+
+.dialog {
+  max-width: 360px;
+}
+
+.question {
+  margin: 0;
+  font-size: calc(15px * var(--qz-text-scale));
+  line-height: 1.5;
+}
+
+.answers {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.yes,
+.no,
+.ejectYes {
+  flex: 1 1 0;
+  min-height: 40px;
+  border-radius: 12px;
+  font: inherit;
+  font-size: calc(14px * var(--qz-text-scale));
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.yes {
+  border: none;
+  background: linear-gradient(135deg, var(--qz-fill-from), var(--qz-fill-to));
+  color: var(--qz-on-accent);
+}
+
+.no {
+  border: 1px solid var(--qz-border);
+  background: rgba(var(--qz-ink), 0.06);
+  color: var(--qz-text);
+}
+
+.yes:disabled,
+.no:disabled,
+.ejectYes:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+/* «Катапультирование» — тёмная панель с ярко-жёлтой рамкой и полосами «Опасно» на любой теме. */
+.ejectOverlay {
+  --eject-yellow: #ffd400;
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(10, 8, 0, 0.72);
+}
+
+.ejectDialog {
+  width: 100%;
+  max-width: 440px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  border: 3px solid var(--eject-yellow);
+  border-radius: 16px;
+  background: #15130c;
+  color: #fff8d6;
+  box-shadow: 0 0 0 1px #000, 0 0 36px rgba(255, 212, 0, 0.45), 0 24px 60px rgba(0, 0, 0, 0.6);
+  box-sizing: border-box;
+  animation: ejectIn 0.18s ease-out;
+}
+
+.stripes {
+  height: 14px;
+  background: repeating-linear-gradient(-45deg, var(--eject-yellow) 0 14px, #111 14px 28px);
+}
+
+.ejectBody {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px 20px;
+}
+
+.ejectTitle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--eject-yellow);
+  font-size: calc(19px * var(--qz-text-scale));
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ejectBody .question {
+  color: #fff8d6;
+}
+
+.ejectBody .no {
+  border-color: rgba(255, 248, 214, 0.35);
+  background: rgba(255, 248, 214, 0.08);
+  color: #fff8d6;
+}
+
+.ejectYes {
+  border: 2px solid #000;
+  background: var(--eject-yellow);
+  color: #111;
+  font-weight: 800;
+  box-shadow: 0 0 18px rgba(255, 212, 0, 0.55);
+}
+
+.ejectYes:hover:not(:disabled) {
+  background: #ffe033;
+}
+
+.warn {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--eject-yellow);
+  background: rgba(255, 212, 0, 0.1);
+  font-size: calc(13px * var(--qz-text-scale));
+  line-height: 1.45;
+}
+
+.error {
+  margin: 0;
+  color: #ff8a80;
+  font-size: calc(13px * var(--qz-text-scale));
+}
+
+@keyframes ejectIn {
+  from { transform: scale(0.96); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ejectDialog { animation: none; }
+}

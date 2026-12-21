@@ -415,6 +415,22 @@ async def revoke_others(me: Me, device: CurrentDevice, db: Db):
     return {"access_token": token}
 
 
+@router.post("/eject", status_code=204)
+async def eject(me: Me, device: CurrentDevice, db: Db):
+    """«Катапультирование»: завершить все входы, включая этот. Каждое устройство с прежним входом
+    при следующем обращении получит 401 с EJECTED_DETAIL и сотрёт у себя ключи переписки."""
+    user, row = await pairing.source(db, me.id, device.id)
+    at = sessions.now()
+    user.sessions_revoked_at = user.ejected_at = at
+    await db.execute(update(DeviceSession).where(DeviceSession.user_id == user.id, DeviceSession.revoked_at.is_(None))
+                     .values(revoked_at=at))
+    await db.commit()
+    await auth_log.record(db, "revoked", user_id=user.id, session_id=row.id, reason="eject",
+                          detail=f"Нажали на устройстве {row.name}")
+    # Открытые вкладки и приложения получат 4001, проверят сессию и увидят 401 «Катапультирования».
+    await sessions.close_connections(user.id)
+
+
 @router.delete("/devices/{session_id}", status_code=204)
 async def revoke(session_id: str, me: Me, device: CurrentDevice, db: Db):
     row = (await db.execute(select(DeviceSession).where(DeviceSession.id == session_id, DeviceSession.user_id == me.id).with_for_update())).scalar_one_or_none()

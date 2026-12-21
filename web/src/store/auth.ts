@@ -22,6 +22,7 @@ import { clearOfflineData } from "../offline/vault";
 import { resetOutbox } from "../offline/outbox";
 import { RECONNECT_EVENT } from "../offline/connection";
 import { clearVoiceTranscripts } from "../attachments/transcription";
+import { ejectedResponse, tokenOwner, wipeAfterEject } from "../auth/eject";
 
 interface AuthState {
   token: string | null;
@@ -36,7 +37,7 @@ interface AuthState {
 }
 
 /** Почему приложение выходит из аккаунта (коды — как в backend/app/core/auth_log.py). */
-export type LogoutReason = "button" | "forget_device" | "switch_account" | "device_connect" | "rejected" | "unknown";
+export type LogoutReason = "button" | "forget_device" | "ejected" | "switch_account" | "device_connect" | "rejected" | "unknown";
 
 /** «GET /users/me» — какой запрос получил 401 (без параметров). */
 function requestName(config: { method?: string; url?: string } | undefined): string {
@@ -49,10 +50,23 @@ http.interceptors.response.use(undefined, (err) => {
   const sentToken = axios.isAxiosError(err) && !!err.config?.headers?.Authorization;
   if (sentToken && axios.isAxiosError(err) && err.response?.status === 401 && useAuthStore.getState().token &&
       err.config?.headers?.Authorization === http.defaults.headers.common["Authorization"]) {
-    useAuthStore.getState().logout("rejected", requestName(err.config));
+    leaveRejected(err, requestName(err.config));
   }
   return Promise.reject(err);
 });
+
+/**
+ * Сервер отказал сессии: выходим. Если вход завершило «Катапультирование» — сначала стираем
+ * с устройства ключи переписки.
+ */
+function leaveRejected(err: unknown, source: string) {
+  const state = useAuthStore.getState();
+  if (!ejectedResponse(err)) { state.logout("rejected", source); return; }
+  const token = state.token;
+  void wipeAfterEject(state.user?.id ?? tokenOwner(token), () => {
+    if (useAuthStore.getState().token === token) useAuthStore.getState().logout("ejected");
+  });
+}
 
 function afterAuth(token: string, userId: string) {
   setNotificationUser(userId);
@@ -191,7 +205,7 @@ function restoreSession(token: string) {
       afterAuth(token, user.id);
     } catch (err) {
       if (!ours()) { stop(); return; }
-      if (sessionRejected(err)) { stop(); useAuthStore.getState().logout("rejected", "GET /users/me"); return; }
+      if (sessionRejected(err)) { stop(); leaveRejected(err, "GET /users/me"); return; }
       clearTimeout(timer);
       timer = setTimeout(() => void check(), RESTORE_RETRY_MS[Math.min(attempt++, RESTORE_RETRY_MS.length - 1)]);
     } finally {

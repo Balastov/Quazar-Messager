@@ -1,7 +1,5 @@
-import { forgetDrafts } from "../chat/drafts";
-import { clearAllTrustedKeys } from "../crypto/trust";
-import { forgetAccountKeys } from "../crypto/webcrypto";
 import { useAuthStore } from "../store/auth";
+import { wipeDeviceKeys } from "./wipeKeys";
 
 /**
  * Выход с чужого или общего компьютера: кроме сеанса, стираем ключи переписки аккаунта,
@@ -9,8 +7,6 @@ import { useAuthStore } from "../store/auth";
  * чтобы человек не ушёл, думая, что ключей здесь больше нет.
  */
 export async function logoutAndForgetDevice(userId: string): Promise<void> {
-  await forgetAccountKeys(userId);
-  await forgetDrafts(userId);
-  clearAllTrustedKeys();
+  await wipeDeviceKeys(userId);
   useAuthStore.getState().logout("forget_device");
 }

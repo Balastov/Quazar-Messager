@@ -10,11 +10,24 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import auth_log
-from app.core.security import create_access_token, token_claims, token_is_current
+from app.core.security import EJECTED_DETAIL, create_access_token, token_claims, token_is_current, token_predates_eject
 from app.core.config import settings
 from app.models.device import DeviceSession
 from app.models.user import User
 from app.ws.hub import manager
+
+
+async def reject_stale(db: AsyncSession, token: str, user: User, token_hash: str | None = None,
+                       session_id: str | None = None) -> None:
+    """Токен старше отсечки (пароль, «Выйти на других», «Катапультирование») — 401 с причиной."""
+    token_hash = token_hash or digest(token)
+    if token_predates_eject(token, user):
+        await auth_log.rejected(db, "ejected", token_hash=token_hash, user_id=user.id, session_id=session_id,
+                                detail=f"«Катапультирование» {auth_log.when(user.ejected_at)}")
+        raise HTTPException(status_code=401, detail=EJECTED_DETAIL)
+    reason, detail = auth_log.cutoff_reason(user)
+    await auth_log.rejected(db, reason, token_hash=token_hash, user_id=user.id, session_id=session_id, detail=detail)
+    raise HTTPException(status_code=401, detail="Сессия завершена. Войдите снова")
 
 
 def now() -> datetime:
@@ -59,9 +72,7 @@ async def ensure(db: AsyncSession, token: str, user: User, agent: str = "") -> D
         await auth_log.rejected(db, "bad_token", token_hash=token_hash, user_id=user.id)
         raise HTTPException(status_code=401, detail="Сессия завершена. Войдите снова")
     if not token_is_current(token, user):
-        reason, detail = auth_log.cutoff_reason(user)
-        await auth_log.rejected(db, reason, token_hash=token_hash, user_id=user.id, session_id=claims.get("sid"), detail=detail)
-        raise HTTPException(status_code=401, detail="Сессия завершена. Войдите снова")
+        await reject_stale(db, token, user, token_hash, claims.get("sid"))
     try:
         issued, expires = float(claims["iat"]), float(claims["exp"])
         if not math.isfinite(issued) or not math.isfinite(expires):

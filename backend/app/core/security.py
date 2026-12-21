@@ -59,6 +59,22 @@ def decode_token(token: str) -> Optional[str]:
     return payload.get("sub") if payload else None
 
 
+# Ответ 401 устройству, чей вход завершило «Катапультирование»: увидев его, приложение стирает ключи
+# переписки и выходит. Строка — договор с web/src/auth/eject.ts.
+EJECTED_DETAIL = "Катапультирование: ключи на устройстве удалены. Войдите снова"
+
+
+def token_predates_eject(token: str, user) -> bool:
+    """Токен выдан до «Катапультирования» аккаунта."""
+    ejected = getattr(user, "ejected_at", None)
+    if ejected is None:
+        return False
+    claims = token_claims(token, verify_exp=False)
+    issued = claims.get("iat") if claims else None
+    return (isinstance(issued, (int, float)) and not isinstance(issued, bool) and math.isfinite(issued)
+            and issued < ejected.timestamp())
+
+
 def token_is_current(token: str, user) -> bool:
     changed = max((value for value in (getattr(user, "password_changed_at", None),
         getattr(user, "sessions_revoked_at", None)) if value is not None), default=None)

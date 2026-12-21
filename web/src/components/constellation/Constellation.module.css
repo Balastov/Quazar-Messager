@@ -2735,3 +2735,8 @@
 .blockedMessage button:hover {
   color: var(--qz-text);
 }
+
+/* Временная Планета в списке — зеркальная иконка планеты. */
+.planetTemporary {
+  transform: scaleX(-1);
+}

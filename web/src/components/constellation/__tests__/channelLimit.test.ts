@@ -16,7 +16,7 @@ describe("лимит Планет и Спутников в сайдбаре", ()
 
   it("лимит берётся из Premium владельца, без него — базовый", () => {
     expect(channelLimit(star({}), "planet")).toBe(5);
-    expect(channelLimit(star({ limits: { gaming_planets: 15, gaming_satellites: 10 } }), "planet")).toBe(15);
+    expect(channelLimit(star({ limits: { gaming_planets: 10, gaming_satellites: 10 } }), "planet")).toBe(10);
     expect(channelLimit(star({ limits: { gaming_satellites: 10 } }), "satellite")).toBe(10);
     expect(channelLimit(star({ limits: { gaming_planets: null } }), "planet")).toBeNull();
     expect(channelLimit(star({ kind: "work" }), "planet")).toBeNull();

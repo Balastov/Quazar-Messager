@@ -20,7 +20,7 @@ const LIMIT_ROWS: { name: PremiumLimitName; label: string; unit?: (n: number) =>
   { name: "pinned_chats", label: "Закреплённые чаты" },
   { name: "star_members", label: "Участников в своей Звезде" },
   { name: "gaming_satellites", label: "Спутников в игровой Звезде" },
-  { name: "gaming_planets", label: "Планет в игровой Звезде" },
+  { name: "gaming_planets", label: "Постоянных Планет в игровой Звезде" },
   { name: "star_files_gb", label: "Место под файлы Звезды", unit: (n) => `${n} ГБ` },
   { name: "stickers", label: "Стикеров в своей Звезде" },
   { name: "emoji", label: "Эмодзи в своей Звезде" },

@@ -120,6 +120,7 @@ export default function ChannelSidebar({
           title={
             kind === "planet"
               ? [
+                  c.temporary ? "Временная Планета: исчезнет, когда все уйдут. В лимит Планет не входит." : "",
                   busy ? `Занято до ${hhmm(busy.ends_at)}: «${busy.title}»` : "",
                   sign ? `Табличка: ${sign.icon} ${sign.text}` : "",
                   pass ? `По гостевой ссылке до ${pass}` : "",
@@ -134,11 +135,14 @@ export default function ChannelSidebar({
                   : undefined
           }
         >
-          {kind === "satellite" ? <IconSatellite /> : <IconPlanet />}
+          {kind === "satellite" ? (
+            <IconSatellite />
+          ) : (
+            // Временная Планета — зеркальная иконка: видно сразу, что она не постоянная и в лимит не входит.
+            <IconPlanet className={c.temporary ? s.planetTemporary : undefined} />
+          )}
           <span className={`${s.channelName} ${count ? s.channelUnread : ""}`}>
             {c.room_kind === "lobby" ? "🛋 " : ""}
-            {/* Временная — значок перед именем: длинное имя обрезается, и в конце его не видно. */}
-            {c.temporary ? "⏳ " : ""}
             {c.name}
             {c.room_kind !== "lobby" && (c.access === "invite" || c.access === "gathering") ? " 🔒" : ""}
             {c.room_kind !== "lobby" && c.access === "personal" ? " 🔑" : ""}

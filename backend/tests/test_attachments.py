@@ -19,11 +19,12 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.api import attachments as api
 from app.api import chats as chats_api
 from app.api import messages as messages_api
-from app.core import attachments
+from app.core import attachments, premium
 from app.core.config import settings
 from app.core.database import Base
 from app.models.attachment import Attachment
 from app.models.chat import Chat, ChatMember
+from app.models.premium import PremiumGrant
 from app.models.user import User
 from app.schemas.chat import SetChatBackground
 from app.schemas.message import SendMessage
@@ -319,7 +320,18 @@ class AttachmentsTest(unittest.IsolatedAsyncioTestCase):
             )
             await db.commit()
 
+    async def make_premium(self, *names: str, until: datetime | None = None) -> None:
+        async with self.Session() as db:
+            for name in names:
+                user = await db.get(User, self.users[name].id)
+                user.premium_kind = "gift"
+                user.premium_until = until or datetime.now(timezone.utc) + timedelta(days=30)
+                await db.commit()
+                self.users[name] = user
+
     async def set_background(self, user: str, payload: str = "ENC2:bg") -> str:
+        if not premium.active(self.users[user]):
+            await self.make_premium(user)
         out = await self.upload(os.urandom(100), user=user)
         await self.call(
             chats_api.set_chat_background,
@@ -353,6 +365,7 @@ class AttachmentsTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(chat.background)
 
     async def test_outsider_and_foreign_attachment_cannot_set_background(self):
+        await self.make_premium("alice", "eve")
         out = await self.upload(os.urandom(100), user="bob")
         await self.expect_error(
             422,
@@ -382,6 +395,62 @@ class AttachmentsTest(unittest.IsolatedAsyncioTestCase):
         async with self.Session() as db:
             await attachments.sweep(db)
         self.assertEqual(self.stored_files(), [new])
+
+    async def test_own_background_needs_premium(self):
+        out = await self.upload(os.urandom(100), user="alice")
+        with self.assertRaises(HTTPException) as ctx:
+            await self.call(chats_api.set_chat_background, self.chat.id,
+                            SetChatBackground(payload="x", attachment_id=out.id), user="alice")
+        self.assertEqual(ctx.exception.status_code, 403)
+        self.assertIn("Premium", ctx.exception.detail)
+
+    async def test_background_goes_at_end_of_month_after_premium(self):
+        await self.make_premium("alice")
+        await self.set_background("alice")
+        # Premium действует — фон остаётся.
+        premium._backgrounds_checked = float("-inf")
+        async with self.Session() as db:
+            self.assertEqual(await premium.sweep_backgrounds(db), 0)
+        # Premium закончился 10 марта — фон живёт до 1 апреля (по Москве).
+        ended = datetime(2027, 3, 10, 12, tzinfo=timezone.utc)
+        async with self.Session() as db:
+            user = await db.get(User, self.users["alice"].id)
+            user.premium_until = ended
+            db.add(PremiumGrant(user_id=user.id, kind="gift", starts_at=ended - timedelta(days=30), ends_at=ended))
+            await db.commit()
+            self.users["alice"] = user
+        for at, removed in ((datetime(2027, 3, 31, 20, 59, tzinfo=timezone.utc), 0),
+                            (datetime(2027, 3, 31, 21, 0, tzinfo=timezone.utc), 1)):
+            premium._backgrounds_checked = float("-inf")
+            with mock.patch.object(premium, "now", return_value=at), \
+                    mock.patch("app.models.user.datetime") as clock:
+                clock.now.return_value = at
+                async with self.Session() as db:
+                    self.assertEqual(await premium.sweep_backgrounds(db), removed)
+        chat = await self.call(chats_api.get_chat, self.chat.id, user="bob")
+        self.assertIsNone(chat.background)
+
+    async def test_premium_files_are_kept_a_year(self):
+        await self.make_premium("alice")
+        kept = await self._sent_attachment_aged(40)
+        async with self.Session() as db:
+            self.assertEqual((await db.get(Attachment, kept)).keep_days, 365)
+            await attachments.sweep(db)
+        self.assertIn(kept, self.stored_files())
+        await self.age(kept, 366)
+        async with self.Session() as db:
+            await attachments.sweep(db)
+        self.assertNotIn(kept, self.stored_files())
+
+    async def test_file_size_follows_premium(self):
+        big = attachments.ENCRYPTION_OVERHEAD + 2 * 1024 * 1024
+        with mock.patch.dict(premium.LIMITS, {"file_mb": (1, 3)}):
+            with self.assertRaises(HTTPException) as ctx:
+                await self.upload(os.urandom(big))
+            self.assertEqual(ctx.exception.status_code, 413)
+            self.assertIn("С Quazar Premium — до 3 МБ", ctx.exception.detail)
+            await self.make_premium("alice")
+            self.assertEqual((await self.upload(os.urandom(big))).size, big)
 
     def test_attachment_path_rejects_traversal(self):
         with self.assertRaises(ValueError):

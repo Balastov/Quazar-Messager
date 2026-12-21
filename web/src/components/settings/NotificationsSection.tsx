@@ -9,29 +9,14 @@ import {
 import { playSoftChime } from "../../notifications/sound";
 import { requestNotifyPermission } from "../../notifications/notify";
 import { ensurePushSubscription } from "../../notifications/push";
-import { playStarSound, type StarSoundEvent } from "../../sounds/starSounds";
 import { useUiStore } from "../../store/ui";
-import ConnectionDiagnostics from "../ConnectionDiagnostics";
 import { useSettingsRun } from "./useSettingsRun";
 import { ANDROID_NOTIFY_HINT, inAndroidApp } from "../../platform/android";
 import { inIosApp, IOS_NOTIFY_HINT } from "../../platform/ios";
 import { androidPushPermission, androidPushPlugin, syncAndroidPush, type AndroidPushPermission } from "../../platform/androidPush";
 import s from "../SettingsView.module.css";
 
-const STAR_SOUNDS: [StarSoundEvent, string][] = [
-  ["enter", "Вход"],
-  ["leave", "Выход"],
-  ["peerJoin", "Кто-то вошёл"],
-  ["peerLeave", "Кто-то вышел"],
-  ["knock", "Стук"],
-  ["invite", "Приглашение"],
-  ["recordOn", "Включили запись"],
-  ["recordOff", "Запись остановлена"],
-];
-
 export default function NotificationsSection() {
-  const starSounds = useUiStore((st) => st.starSounds);
-  const setStarSounds = useUiStore((st) => st.setStarSounds);
   const [prefs, setPrefs] = useState<NotifyPrefs>(() => getNotifyPrefs());
   const [permission, setPermission] = useState(browserPermission);
   // Приложение для Android с уведомлениями (2.5.0+): разрешение даёт Android, а не браузер.
@@ -142,41 +127,15 @@ export default function NotificationsSection() {
       </section>
 
       <section className={s.card}>
-        <h3 className={s.sectionTitle}>Звуки Созвездия</h3>
-        <label className={s.toggle}>
-          <input
-            type="checkbox"
-            checked={starSounds}
-            onChange={(e) => {
-              setStarSounds(e.target.checked);
-              if (e.target.checked) void playStarSound("peerJoin", { force: true });
-            }}
-          />
-          <span className={s.toggleUi} />
-          <span className={s.toggleLabel}>Вход и выход, стук, приглашения</span>
-        </label>
-        <div className={s.rowBtns}>
-          {STAR_SOUNDS.map(([event, label]) => (
-            <button
-              key={event}
-              type="button"
-              className={`${s.secondary} ${s.soundBtn}`}
-              onClick={() => void playStarSound(event, { force: true })}
-              title="Прослушать"
-            >
-              ▶ {label}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section className={s.card}>
-        <h3 className={s.sectionTitle}>Проверка</h3>
         <p className={s.hint}>
-          Не приходят уведомления, не слышно звонка или вас не слышат — проверьте по шагам, что
-          доходит до этого устройства.
+          Не приходят уведомления или не слышно звонка — проверьте по шагам, что доходит до этого устройства.
+          Звуки Созвездия (вход, стук, приглашения) — в разделе «Звук и звонки».
         </p>
-        <ConnectionDiagnostics />
+        <div className={s.rowBtns}>
+          <button type="button" className={s.secondary} onClick={() => useUiStore.getState().setSettingsSection("about")}>
+            Проверить связь
+          </button>
+        </div>
       </section>
       {feedback}
     </>

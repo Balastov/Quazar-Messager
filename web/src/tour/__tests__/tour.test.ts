@@ -107,9 +107,13 @@ describe("settings tour", () => {
     }
   });
 
-  it("opens Security for its cards and does not push a recovery password", () => {
+  it("opens the section of each card and does not push a recovery password", () => {
     useUiStore.setState({ tab: "chats", settingsSection: null });
     SETTINGS_TOUR.steps.find((step) => step.target === "security-passkeys")!.prepare!();
+    expect(useUiStore.getState()).toMatchObject({ tab: "settings", settingsSection: "account" });
+    SETTINGS_TOUR.steps.find((step) => step.target === "security-devices")!.prepare!();
+    expect(useUiStore.getState()).toMatchObject({ tab: "settings", settingsSection: "devices" });
+    SETTINGS_TOUR.steps.find((step) => step.target === "security-more")!.prepare!();
     expect(useUiStore.getState()).toMatchObject({ tab: "settings", settingsSection: "security" });
     expect(SETTINGS_TOUR.steps.some((step) => step.target === "security-backup")).toBe(false);
   });

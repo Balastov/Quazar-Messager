@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select
 
-from app.api.later import MAX_PENDING_PER_USER, CurrentUser, Db, _check_time
+from app.api.later import CurrentUser, Db, _check_time, check_pending
 from app.api.stars import _chat, prepare_message
 from app.core.stars import MAX_MESSAGE_LENGTH
 from app.models.star import ScheduledStarMessage
@@ -76,14 +76,7 @@ async def schedule_message(
 ):
     send_at = _check_time(body.send_at)
     await prepare_message(db, star_id, channel_id, body.message(), current_user, check_slow_mode=False)
-    pending = (
-        await db.execute(
-            select(func.count()).select_from(ScheduledStarMessage)
-            .where(ScheduledStarMessage.sender_id == current_user.id)
-        )
-    ).scalar_one()
-    if pending >= MAX_PENDING_PER_USER:
-        raise HTTPException(status_code=429, detail="Слишком много отложенных сообщений")
+    await check_pending(db, current_user)
     item = ScheduledStarMessage(
         star_id=star_id,
         channel_id=channel_id,

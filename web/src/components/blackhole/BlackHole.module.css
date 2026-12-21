@@ -645,3 +645,88 @@
 .btnDanger {
   --qz-glow-rgb: var(--qz-danger-rgb);
 }
+
+/* «Оплата Quazar Premium»: QR-код и подсказка. */
+.payQr {
+  display: block;
+  width: 180px;
+  height: auto;
+  border-radius: 12px;
+  background: #fff;
+  padding: 8px;
+  box-sizing: border-box;
+}
+
+.payNote {
+  resize: vertical;
+  min-height: 72px;
+  font: inherit;
+}
+
+/* --- Обращения: ссылки, файлы, правка ответа --- */
+
+.link {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.fileRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--qz-border);
+  border-radius: 10px;
+  background: var(--qz-bg-soft);
+  color: var(--qz-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fileName {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.msgEdit {
+  align-self: flex-end;
+  padding: 2px 8px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(var(--qz-ink), 0.75);
+  font: inherit;
+  font-size: calc(12px * var(--qz-text-scale));
+  cursor: pointer;
+}
+
+.msgEdit:hover {
+  background: rgba(var(--qz-ink), 0.1);
+}
+
+.replyFiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.replyFile {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--qz-border);
+  border-radius: 999px;
+  background: var(--qz-bg-soft);
+  font-size: calc(12px * var(--qz-text-scale));
+  overflow-wrap: anywhere;
+}
+
+.replyFileRemove {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}

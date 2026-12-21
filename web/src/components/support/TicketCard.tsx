@@ -4,7 +4,13 @@ import { KIND_ICON, KIND_LABEL, STATUS_LABEL, type TicketCard as Ticket } from "
 import s from "./Support.module.css";
 
 export function TicketStatusChip({ status }: { status: Ticket["status"] }) {
-  const cls = status === "done" ? s.statusDone : status === "in_progress" ? s.statusWork : s.statusQueued;
+  const cls = {
+    queued: s.statusQueued,
+    in_progress: s.statusWork,
+    done: s.statusDone,
+    rejected: s.statusRejected,
+    obsolete: s.statusObsolete,
+  }[status];
   return <span className={`${s.status} ${cls}`}>{STATUS_LABEL[status]}</span>;
 }
 
@@ -13,11 +19,14 @@ export default function TicketCard({
   chatId,
   ticket,
   download,
+  onEdit,
 }: {
   chatId: string;
   ticket: Ticket;
   /** В «Чёрной дыре» картинки качаются через её адрес. */
   download?: (attachmentId: string) => Promise<Uint8Array>;
+  /** Автор в чате с ботом может исправить открытое обращение. */
+  onEdit?: () => void;
 }) {
   return (
     <div className={s.card}>
@@ -45,6 +54,20 @@ export default function TicketCard({
             />
           ))}
         </div>
+      )}
+      {onEdit && (
+        <button
+          type="button"
+          className={s.cardEdit}
+          onClick={(e) => {
+            e.stopPropagation();
+            onEdit();
+          }}
+          // Нажатие не открывает меню сообщения.
+          onContextMenu={(e) => e.stopPropagation()}
+        >
+          ✎ Изменить
+        </button>
       )}
     </div>
   );

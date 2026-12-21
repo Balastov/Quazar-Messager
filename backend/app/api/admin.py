@@ -977,3 +977,67 @@ async def delete_board_sound(sound_id: str, me: Super, db: Db):
     await db.delete(row)
     await db.commit()
     star_assets.delete(url)
+
+
+# --- Оплата Quazar Premium: QR-код и подсказка в окне «Купить» ---
+
+class PremiumPaymentOut(BaseModel):
+    qr_url: str | None
+    note: str
+
+
+class PremiumPaymentNoteIn(BaseModel):
+    note: str = Field("", max_length=premium.PAYMENT_NOTE_MAX)
+
+
+async def _payment_out(db: AsyncSession) -> PremiumPaymentOut:
+    value = await premium.payment(db) or {"qr_url": None, "note": ""}
+    return PremiumPaymentOut(**value)
+
+
+async def _save_payment(db: AsyncSession, **changes) -> str | None:
+    """Обновить server_settings.premium_payment; вернуть прежний адрес QR-кода."""
+    row = await db.get(ServerSettings, 1)
+    current = dict((row.premium_payment if row else None) or {})
+    old_qr = current.get("qr_url")
+    current.update(changes)
+    await db.execute(insert(ServerSettings).values(
+        id=1, recording_tracks_enabled=settings.RECORDING_TRACKS_ENABLED, premium_payment=current,
+    ).on_conflict_do_update(index_elements=[ServerSettings.id], set_={"premium_payment": current}))
+    await db.commit()
+    db.expire_all()
+    return old_qr
+
+
+@router.get("/premium-payment", response_model=PremiumPaymentOut)
+async def get_premium_payment(me: Super, db: Db):
+    return await _payment_out(db)
+
+
+@router.put("/premium-payment", response_model=PremiumPaymentOut)
+async def update_premium_payment(body: PremiumPaymentNoteIn, me: Super, db: Db):
+    await _save_payment(db, note=body.note.strip())
+    return await _payment_out(db)
+
+
+@router.put("/premium-payment/qr", response_model=PremiumPaymentOut)
+async def upload_premium_qr(file: Annotated[UploadFile, File()], me: Super, db: Db):
+    data = await file.read(premium.PAYMENT_QR_MAX_BYTES + 1)
+    if len(data) > premium.PAYMENT_QR_MAX_BYTES:
+        raise HTTPException(413, f"Картинка больше {premium.PAYMENT_QR_MAX_BYTES // (1024 * 1024)} МБ")
+    detected = star_assets.detect("image", data)
+    if not detected:
+        raise HTTPException(422, "Подойдёт картинка PNG, JPEG, GIF или WebP")
+    url = star_assets.save_premium_qr(str(uuid.uuid4()), data, detected[1])
+    old = await _save_payment(db, qr_url=url)
+    if old and old != url:
+        star_assets.delete(old)
+    return await _payment_out(db)
+
+
+@router.delete("/premium-payment/qr", response_model=PremiumPaymentOut)
+async def delete_premium_qr(me: Super, db: Db):
+    old = await _save_payment(db, qr_url=None)
+    if old:
+        star_assets.delete(old)
+    return await _payment_out(db)

@@ -378,6 +378,9 @@ class StarDetailOut(StarSummaryOut):
     floors: list[StarFloorOut] = []
     # Комнаты, видные мне по гостевым ссылкам: channel_id -> до какого времени.
     room_passes: dict[str, datetime] = {}
+    # Лимиты Звезды по Quazar Premium владельца (app.core.premium.star_limits); None — без ограничения.
+    limits: dict[str, int | None] = {}
+    owner_premium: bool = False
 
 
 class StarReplyOut(BaseModel):

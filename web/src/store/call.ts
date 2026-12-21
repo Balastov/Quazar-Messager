@@ -16,6 +16,7 @@ import { displayName } from "../utils/profile";
 import { useScreenAudio } from "./screenAudio";
 import { NO_SCREEN_AUDIO } from "../calls/screenCapture";
 import { hotkey } from "../voice/keys";
+import { playMicSound } from "../sounds/micSounds";
 
 type EndReason =
   | "hangup"
@@ -805,6 +806,7 @@ export const useCallStore = create<CallState>((set, get) => {
 
     toggleMute: () => {
       const next = !get().muted;
+      if (peer) playMicSound(!next);
       peer?.setMuted(next);
       set({ muted: next });
     },
@@ -868,7 +870,8 @@ export const useCallStore = create<CallState>((set, get) => {
         if (peer !== p) return;
         cameraBeforeScreen = false;
         // Человек сам закрыл окно выбора экрана — это не ошибка.
-        if (err instanceof DOMException && err.name === "NotAllowedError") return;
+        // Браузер отдаёт NotAllowedError, настольное приложение — AbortError.
+        if (err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "AbortError")) return;
         set({ error: "Не удалось показать экран" });
         return;
       }

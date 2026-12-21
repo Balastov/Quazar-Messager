@@ -18,12 +18,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import and_, case, cast, func, or_, select
+from sqlalchemy import and_, case, cast, false, func, not_, or_, select
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.core import room_chat, shares
+from app.core import blocks, room_chat, shares
 from app.models.star import Star, StarChannel, StarChannelRead, StarMember, StarMessage, StarThreadRead
 
 
@@ -62,6 +62,9 @@ async def unread_for(db: AsyncSession, user_id: str) -> list[ChannelUnread]:
                reply.sender_id == user_id)
     out: list[ChannelUnread] = []
     seen: set[str] = set()
+    # Сообщения тех, кого я заблокировал в Спутниках / в Планетах-Комнатах, не считаем.
+    muted_satellites = await blocks.blocked_ids(db, user_id, "satellites")
+    muted_rooms = await blocks.blocked_ids(db, user_id, "rooms")
     for star, member in rows:
         # Общий Спутник виден в двух Звёздах — считаем его один раз.
         channel_ids = [c for c in await _visible_channels(db, star, member) if c not in seen]
@@ -69,6 +72,18 @@ async def unread_for(db: AsyncSession, user_id: str) -> list[ChannelUnread]:
         if not channel_ids:
             continue
         since = func.coalesce(StarChannelRead.read_at, member.unread_since or member.joined_at)
+        muted = false()
+        if muted_satellites or muted_rooms:
+            kinds = dict((await db.execute(
+                select(StarChannel.id, StarChannel.kind).where(StarChannel.id.in_(channel_ids))
+            )).all())
+            room_ids = [c for c in channel_ids if kinds.get(c) == "planet"]
+            satellite_ids = [c for c in channel_ids if kinds.get(c) != "planet"]
+            # sender_id IS NOT NULL: иначе NULL в IN съел бы системные сообщения.
+            muted = and_(StarMessage.sender_id.is_not(None), or_(
+                and_(StarMessage.channel_id.in_(satellite_ids), StarMessage.sender_id.in_(muted_satellites)),
+                and_(StarMessage.channel_id.in_(room_ids), StarMessage.sender_id.in_(muted_rooms)),
+            ))
         counts = await db.execute(
             select(StarMessage.channel_id, func.count(), func.count(case((mine, 1))))
             .outerjoin(StarChannelRead, and_(StarChannelRead.channel_id == StarMessage.channel_id,
@@ -79,6 +94,7 @@ async def unread_for(db: AsyncSession, user_id: str) -> list[ChannelUnread]:
                 StarMessage.thread_id.is_(None),
                 or_(StarMessage.sender_id.is_(None), StarMessage.sender_id != user_id),
                 StarMessage.created_at > since,
+                not_(muted),
             )
             .group_by(StarMessage.channel_id)
         )

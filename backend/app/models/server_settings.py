@@ -16,3 +16,5 @@ class ServerSettings(Base):
     # (secret_box). NULL — в панели не сохраняли, берётся окружение (CLOUDFLARE_*).
     ai: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     stargazer: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Оплата Quazar Premium: {"qr_url": "/media/stars/premium/<id>.png" | None, "note": "…"}.
+    premium_payment: Mapped[dict | None] = mapped_column(JSON, nullable=True)

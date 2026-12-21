@@ -4,8 +4,8 @@ import { ttlLabel } from "../../chat/ttl";
 import { useAuthStore } from "../../store/auth";
 import { useUiStore } from "../../store/ui";
 import { useBlocksStore } from "../../store/blocks";
+import { useProfileStore } from "../../store/profile";
 import { useChatStore } from "../../store/chat";
-import { notifyInfo } from "../../notifications/notify";
 import MessageMenu, { type MenuAction } from "../messages/MessageMenu";
 import ReportDialog from "./ReportDialog";
 import NotifyDialog from "../NotifyDialog";
@@ -30,8 +30,6 @@ export default function ChatActions({ chat, className, title = "Ещё", extra =
   const myId = useAuthStore((st) => st.user?.id);
   const setShowE2ePanel = useChatStore((st) => st.setShowE2ePanel);
   const blockedIds = useBlocksStore((st) => st.ids);
-  const block = useBlocksStore((st) => st.block);
-  const unblock = useBlocksStore((st) => st.unblock);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [dialog, setDialog] = useState<"ttl" | "report" | "notify" | null>(null);
   const notifySettings = useNotifyStore((st) => st.settings);
@@ -42,18 +40,14 @@ export default function ChatActions({ chat, className, title = "Ещё", extra =
   const myRole = chat.members.find((m) => m.user.id === myId)?.role;
   const canChangeTtl = chat.type !== "group" || myRole === "owner" || myRole === "admin";
 
-  const toggleBlock = async () => {
+  // Что именно блокировать, выбирают в профиле.
+  const openBlock = () => {
     if (!peer) return;
-    if (!blocked && !window.confirm(`Заблокировать ${peer.username}? Сообщения и звонки от него перестанут приходить.`)) {
-      return;
-    }
-    try {
-      if (blocked) await unblock(peer.id);
-      else await block(peer.id);
-      notifyInfo({ title: peer.username, body: blocked ? "Разблокирован(а)" : "Заблокирован(а)" });
-    } catch {
-      notifyInfo({ title: peer.username, body: "Не получилось — попробуйте ещё раз" });
-    }
+    useProfileStore.getState().open({
+      userId: peer.id,
+      hint: { username: peer.username, display_name: peer.display_name, avatar_url: peer.avatar_url },
+      block: true,
+    });
   };
 
   const actions: MenuAction[] = [...extra];
@@ -72,7 +66,7 @@ export default function ChatActions({ chat, className, title = "Ещё", extra =
     actions.push({ label: "Новое обращение", onClick: () => useUiStore.getState().setFeedbackOpen(true) });
   }
   if (peer) {
-    actions.push({ label: blocked ? "Разблокировать" : "Заблокировать", danger: !blocked, onClick: () => void toggleBlock() });
+    actions.push({ label: blocked ? "Блокировка…" : "Заблокировать…", danger: !blocked, onClick: openBlock });
     actions.push({ label: "Пожаловаться", danger: true, onClick: () => setDialog("report") });
   }
 

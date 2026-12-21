@@ -14,6 +14,7 @@ import PeerVideo from "../components/constellation/PeerVideo";
 import { cameraErrorText } from "../calls/cameraErrors";
 import s from "./GuestPage.module.css";
 import QuazarMark from "../components/brand/QuazarMark";
+import { playMicSound } from "../sounds/micSounds";
 
 interface GuestInfo {
   star_name: string;
@@ -271,8 +272,10 @@ export default function GuestPage() {
               const isScreen = publication.source === lk.Track.Source.ScreenShareAudio || track.source === lk.Track.Source.ScreenShareAudio;
               const sharer = isScreen ? (participant?.identity ?? "") : null;
               audioTracks.current.set(audio, sharer);
-              if (sharer !== null || deafenedRef.current) audio.setVolume(volumeOf(sharer));
               audioRef.current?.appendChild(audio.attach());
+              // После attach: LiveKit переносит на новый элемент только ненулевую громкость,
+              // и при «не слышать» новый собеседник звучал бы на полную.
+              if (sharer !== null || deafenedRef.current) audio.setVolume(volumeOf(sharer));
             }
           }
           sync();
@@ -330,6 +333,7 @@ export default function GuestPage() {
     const room = roomRef.current;
     if (!room) return;
     const enable = !room.localParticipant.isMicrophoneEnabled;
+    playMicSound(enable);
     // Включили микрофон, никого не слыша, — возвращаем и звук.
     if (enable && deafenedRef.current) setDeafen(false);
     await room.localParticipant.setMicrophoneEnabled(enable).catch(() => {});

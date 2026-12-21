@@ -177,6 +177,9 @@ class TranscriptionTest(StarsTestBase):
         self.provider.assert_not_awaited(); self.prepare.assert_not_called()
 
     async def test_text_not_stored_and_quota_survives_new_session(self):
+        # Голосовые: личный лимит — по Quazar Premium (без него — LIMITS[...][0] минут в день).
+        from app.core import premium
+        self.enterContext(mock.patch.dict(premium.LIMITS, {"transcription_minutes": (1, 120)}))
         response = await self.post()
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json(), {"text": "Привет"})
@@ -223,7 +226,7 @@ class TranscriptionTest(StarsTestBase):
         day = datetime.now(timezone.utc).date()
         async with self.Session() as db:
             await db.execute(update(User).where(User.id == self.users["alice"].id).values(is_superuser=True))
-            for bucket in ("total", f"user:{self.users['alice'].id}"):
+            for bucket in ("total", f"voice:{self.users['alice'].id}"):
                 db.add(TranscriptionUsage(day=day, bucket=bucket, seconds=10800, requests=1000))
             await db.commit()
         # В объекте из HTTP dependency по-прежнему старая роль: reserve_usage берёт её из БД.

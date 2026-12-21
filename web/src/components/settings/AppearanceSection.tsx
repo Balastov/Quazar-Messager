@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { usersApi } from "../../api/users";
 import { useAuthStore } from "../../store/auth";
+import { devicePrefsOf, setDeviceThemePrefs, useDeviceThemeStore } from "../../store/themeDevice";
 import type { User } from "../../api/types";
 import {
   activeBranch,
   BRANCHES,
+  isPremiumTheme,
+  themeInfo,
   prefsOf,
   systemBranch,
   themesOf,
@@ -22,6 +25,13 @@ import { DEFAULT_GLASS_TRANSPARENCY } from "../../styles/glass";
 import { defaultTextSize, TEXT_SIZE_MAX, TEXT_SIZE_MIN } from "../../styles/textSize";
 import { prepareBackground } from "../../utils/wallpaper";
 import { useSettingsRun } from "./useSettingsRun";
+import { setThemePreview } from "../../styles/themeSync";
+import { premiumApi } from "../../api/premium";
+import PremiumBadge from "../premium/PremiumBadge";
+import PremiumLockDialog from "../premium/PremiumLockDialog";
+import PremiumPill from "../premium/PremiumPill";
+import { startPremiumTrial, usePremiumActive } from "../premium/trial";
+import p from "../premium/Premium.module.css";
 import m from "../MessageView.module.css";
 import s from "../SettingsView.module.css";
 
@@ -40,25 +50,47 @@ export default function AppearanceSection() {
   const textSize = textSizeChoice ?? standardSize;
   const textFill = ((textSize - TEXT_SIZE_MIN) / (TEXT_SIZE_MAX - TEXT_SIZE_MIN)) * 100;
   const user = useAuthStore((st) => st.user);
-  const prefs: ThemePrefs = user?.theme ? prefsOf(user) : { mode: "system", light: null, dark: null };
+  const device = useDeviceThemeStore();
+  const prefs: ThemePrefs = user?.theme
+    ? (devicePrefsOf(device, user.id) ?? prefsOf(user))
+    : { mode: "system", light: null, dark: null };
   const system = useSystemBranch();
   const active = activeBranch(prefs.mode, system);
+  const premium = usePremiumActive();
+  // Примерка темы Quazar Premium: показываем, пока открыты настройки, не сохраняя.
+  const [trying, setTrying] = useState<ThemeInfo | null>(null);
+  const [trialAvailable, setTrialAvailable] = useState(false);
+  const [locked, setLocked] = useState(false);
+  useEffect(() => () => setThemePreview(null), []);
+  useEffect(() => {
+    if (premium) {
+      setTrying(null);
+      setThemePreview(null);
+      return;
+    }
+    premiumApi.get().then((info) => setTrialAvailable(info.trial_available)).catch(() => {});
+  }, [premium]);
+  const shownNow = themeInfo(prefs[active] ?? (active === "light" ? "pulsar" : "quazar"));
 
-  /** Тема одна на аккаунт: включаем сразу, сохраняем на сервере; не вышло — возвращаем прежнее. */
+  /**
+   * Тема своя на каждом устройстве: включаем и запоминаем здесь сразу. В аккаунт тоже отправляем —
+   * с последнего выбора начнёт новое устройство; не сохранилось там — на этом устройстве всё равно стоит.
+   */
   const save = (patch: Pick<User, "theme" | "theme_mode" | "theme_light" | "theme_dark">) => {
-    const auth = useAuthStore.getState();
-    if (!auth.user) return;
-    const { theme, theme_mode, theme_light, theme_dark } = auth.user;
-    auth.setUser({ ...auth.user, ...patch });
-    void run(async () => {
-      try {
-        await usersApi.updateMe(patch);
-      } catch (err) {
+    const me = useAuthStore.getState().user;
+    if (!me) return;
+    const local: Partial<ThemePrefs> = {};
+    if (patch.theme_mode) local.mode = patch.theme_mode;
+    if (patch.theme_light) local.light = patch.theme_light;
+    if (patch.theme_dark) local.dark = patch.theme_dark;
+    setDeviceThemePrefs(me.id, { ...prefs, ...local });
+    usersApi
+      .updateMe(patch)
+      .then(() => {
         const now = useAuthStore.getState().user;
-        if (now) useAuthStore.getState().setUser({ ...now, theme, theme_mode, theme_light, theme_dark });
-        throw err;
-      }
-    });
+        if (now) useAuthStore.getState().setUser({ ...now, ...patch });
+      })
+      .catch(() => {});
   };
 
   const pickMode = (mode: ThemeMode) => {
@@ -69,7 +101,14 @@ export default function AppearanceSection() {
   };
 
   /** Тема другой ветки при постоянном режиме — переключаемся и на ветку: человек хочет её видеть. */
-  const pickTheme = (t: ThemeInfo) => {
+  const pickTheme = (t: ThemeInfo, force = false) => {
+    if (isPremiumTheme(t.id) && !premium && !force) {
+      setTrying(t);
+      setThemePreview(t.id);
+      return;
+    }
+    setTrying(null);
+    setThemePreview(null);
     const mode = prefs.mode === "system" ? "system" : t.branch;
     if (t.id === prefs[t.branch] && mode === prefs.mode) return;
     const patch: Parameters<typeof save>[0] = { [t.branch === "light" ? "theme_light" : "theme_dark"]: t.id };
@@ -80,6 +119,61 @@ export default function AppearanceSection() {
 
   return (
     <>
+      {trying && (
+        <div className={p.tryOn} role="status">
+          <div className={p.tryOnHead}>
+            <PremiumBadge size={24} />
+            <div>
+              <b>Примерка: тема «{trying.name}»</b>
+              <br />
+              <span>Это тема Quazar Premium. Когда закроете настройки, вернётся «{shownNow.name}».</span>
+            </div>
+          </div>
+          <div className={p.tryOnButtons}>
+            {trialAvailable ? (
+              <button
+                type="button"
+                className={p.lockPrimary}
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await startPremiumTrial();
+                    pickTheme(trying, true);
+                    setStatus("Пробный Quazar Premium подключён");
+                  })
+                }
+              >
+                Оставить — 1 месяц бесплатно
+              </button>
+            ) : (
+              <button type="button" className={p.lockPrimary} onClick={() => setLocked(true)}>
+                Оставить — с Premium
+              </button>
+            )}
+            <button
+              type="button"
+              className={p.lockSecondary}
+              onClick={() => {
+                setTrying(null);
+                setThemePreview(null);
+              }}
+            >
+              Вернуть «{shownNow.name}»
+            </button>
+          </div>
+        </div>
+      )}
+      {locked && trying && (
+        <PremiumLockDialog
+          title={`Тема «${trying.name}» — с Premium`}
+          text="С Quazar Premium доступны все 10 тем оформления, в светлой и тёмной ветке."
+          onClose={() => setLocked(false)}
+          onUpgraded={() => {
+            setLocked(false);
+            pickTheme(trying, true);
+          }}
+        />
+      )}
       <section className={s.card}>
         <div className={s.toggleLabel}>Тема</div>
         <div className={s.modeRow} role="radiogroup" aria-label="Оформление">
@@ -100,6 +194,7 @@ export default function AppearanceSection() {
           {prefs.mode === "system"
             ? `Сейчас в системе ${system === "light" ? "светлое" : "тёмное"} оформление. В каждой ветке включается тема, которую вы выбрали в ней последней.`
             : "В каждой ветке включается тема, которую вы выбрали в ней последней."}
+          {!premium && " Темы со значком Premium можно примерить — нажмите на любую."}
         </p>
         {BRANCHES.map((b) => (
           <div key={b.id} className={s.themeBranch}>
@@ -109,7 +204,8 @@ export default function AppearanceSection() {
             </div>
             <div className={s.themeGrid} role="radiogroup" aria-label={b.label}>
               {themesOf(b.id).map((t) => {
-                const checked = t.id === prefs[b.id];
+                const checked = trying ? t.id === trying.id : t.id === prefs[b.id];
+                const lockedTheme = !premium && isPremiumTheme(t.id);
                 return (
                   <button
                     key={t.id}
@@ -119,7 +215,8 @@ export default function AppearanceSection() {
                     className={checked ? `${s.themeOption} ${s.themeOptionActive}` : s.themeOption}
                     onClick={() => pickTheme(t)}
                   >
-                    <span className={s.themePreview} style={{ background: t.preview.background }} aria-hidden>
+                    <span className={s.themePreview} style={{ background: t.preview.background, position: "relative" }} aria-hidden>
+                      {lockedTheme && <PremiumPill className={p.pillCorner} />}
                       <span className={s.themeBubbleIn} style={{ background: t.preview.incoming, color: t.preview.text }}>
                         Привет!
                       </span>
@@ -135,7 +232,10 @@ export default function AppearanceSection() {
             </div>
           </div>
         ))}
-        <p className={s.hint}>Одна на все ваши устройства.</p>
+        <p className={s.hint}>
+          Запоминается на этом устройстве: на компьютере и телефоне может быть разной. Новое устройство начнёт с
+          последней выбранной.
+        </p>
       </section>
 
       <section className={s.card}>

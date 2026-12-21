@@ -32,7 +32,7 @@ from app.models.support import SupportMessage, SupportTicket
 from app.models.user import User
 from app.schemas.chat import CreateDirectChat, SetChatTtl
 from app.schemas.message import EditMessage, SendMessage
-from app.schemas.support import CreateTicket, TicketReply, TicketStatusBody
+from app.schemas.support import CreateTicket, EditTicket, EditTicketReply, TicketReply, TicketStatusBody
 
 DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+asyncpg://quazar:quazar@localhost:5432/quazar"
@@ -338,3 +338,138 @@ class SupportTest(unittest.IsolatedAsyncioTestCase):
             await self.expect_error(
                 429, api.create_ticket, CreateTicket(kind="bug", text="ещё"), user="alice"
             )
+
+    # --- Правка обращения человеком ---
+
+    async def test_author_edits_the_ticket_from_the_bot_chat(self):
+        chat = await self.call(api.open_support_chat, user="alice")
+        old_image = await self.upload(chat.id)
+        ticket = await self.ticket(images=[self.image(old_image)])
+        # Команда открыла — карточка прочитана.
+        await self.sup(api.get_ticket, ticket.id)
+        self.events.clear()
+
+        new_image = await self.upload(chat.id)
+        edited = await self.call(
+            api.edit_ticket, ticket.id,
+            EditTicket(kind="idea", text="Лучше: аватар грузится долго", images=[self.image(new_image)]),
+            user="alice",
+        )
+        self.assertEqual((edited.kind, edited.text), ("idea", "Лучше: аватар грузится долго"))
+        self.assertEqual([i["id"] for i in edited.images], [new_image])
+
+        card = (await self.chat_messages(chat.id))[0]
+        data = json.loads(card.payload.removeprefix(support.TICKET_PREFIX))
+        self.assertEqual((data["kind"], data["text"]), ("idea", "Лучше: аватар грузится долго"))
+        self.assertIsNotNone(card.edited_at)
+        # Команда видит правку как новое; у автора — снова «доставлено».
+        self.assertEqual(card.status, "delivered")
+        listed = (await self.sup(api.list_tickets, status_filter="open", kind=None, limit=100))[0]
+        self.assertEqual(listed.unread, 1)
+        edits = self.events_of("message_edited")
+        self.assertTrue(edits and edits[0][1]["edited_at"])
+        self.assertIn(self.uid("carol"), [uid for uid, _ in self.events_of("support_ticket")])
+        async with self.Session() as db:
+            self.assertEqual((await db.get(Attachment, new_image)).message_id, card.id)
+        # Прежняя версия — в истории правок.
+        revisions = await self.call(messages_api.list_revisions, chat.id, card.id, user="alice")
+        self.assertIn("Не грузится аватар", revisions[0].payload)
+
+        # Чужое и закрытое не исправить.
+        await self.expect_error(
+            404, api.edit_ticket, ticket.id, EditTicket(kind="bug", text="x"), user="bob"
+        )
+        await self.sup(api.set_ticket_status, ticket.id, TicketStatusBody(status="rejected"))
+        await self.expect_error(
+            409, api.edit_ticket, ticket.id, EditTicket(kind="bug", text="x"), user="alice"
+        )
+
+    async def test_editing_the_first_message_updates_a_free_question(self):
+        chat = await self.call(api.open_support_chat, user="alice")
+        first = await self.say(chat.id, "Как сменить тему?")
+        (ticket,) = await self.tickets()
+        await self.sup(api.get_ticket, ticket.id)
+        await self.call(
+            messages_api.edit_message, chat.id, first.id, EditMessage(payload="Как сменить тему на светлую?"),
+            user="alice",
+        )
+        (ticket,) = await self.tickets()
+        self.assertEqual(ticket.text, "Как сменить тему на светлую?")
+        listed = (await self.sup(api.list_tickets, status_filter="open", kind=None, limit=100))[0]
+        self.assertEqual(listed.unread, 1)
+
+    # --- Ответы команды: правка, файлы, нумерация ---
+
+    async def test_team_edits_own_replies_only(self):
+        ticket = await self.ticket()
+        numbered = "Сделали:\n1. Первое\n2. Второе\n3. Третье"
+        detail = await self.sup(api.reply_ticket, ticket.id, TicketReply(text=numbered))
+        reply = detail.messages[-1]
+        # Текст уходит как есть — с нумерацией.
+        self.assertEqual(reply.payload, numbered)
+        self.assertTrue(reply.editable)
+        # Сообщение о статусе не правится.
+        detail = await self.sup(api.set_ticket_status, ticket.id, TicketStatusBody(status="in_progress"))
+        notice = detail.messages[-1]
+        self.assertFalse(notice.editable)
+
+        self.events.clear()
+        detail = await self.sup(
+            api.edit_ticket_reply, ticket.id, reply.id, EditTicketReply(text="Сделали:\n1. Первое\n2. Второе")
+        )
+        fixed = next(m for m in detail.messages if m.id == reply.id)
+        self.assertEqual(fixed.payload, "Сделали:\n1. Первое\n2. Второе")
+        self.assertIsNotNone(fixed.edited_at)
+        self.assertIn(self.uid("alice"), [uid for uid, _ in self.events_of("message_edited")])
+
+        with self.assertRaises(HTTPException) as ctx:
+            await self.sup(api.edit_ticket_reply, ticket.id, notice.id, EditTicketReply(text="x"))
+        self.assertEqual(ctx.exception.status_code, 403)
+        # Ответ другого суперюзера чужой.
+        async with self.Session() as db:
+            dave = User(username="dave", phone="+79000000049", password_hash="x", is_superuser=True)
+            db.add(dave)
+            await db.commit()
+        async with self.Session() as db:
+            with self.assertRaises(HTTPException) as ctx:
+                await api.edit_ticket_reply(ticket.id, reply.id, EditTicketReply(text="x"), me=dave, db=db)
+        self.assertEqual(ctx.exception.status_code, 403)
+
+    async def test_team_attaches_files_to_a_reply(self):
+        ticket = await self.ticket()
+        async with self.Session() as db:
+            uploaded = await api.upload_ticket_attachment(
+                ticket.id, FakeRequest(b"\x00" * 100), me=self.users["carol"], db=db
+            )
+        payload = "FILE1:" + json.dumps({"id": uploaded.id, "key": "a2V5", "name": "отчёт.pdf", "mime": "application/pdf", "size": 60})
+        detail = await self.sup(api.reply_ticket, ticket.id, TicketReply(text=payload, attachment_ids=[uploaded.id]))
+        sent = detail.messages[-1]
+        self.assertEqual((sent.sender, sent.payload, sent.editable), ("bot", payload, False))
+        async with self.Session() as db:
+            self.assertEqual((await db.get(Attachment, uploaded.id)).message_id, sent.id)
+        # Человек скачивает файл из своего чата.
+        await self.call(attachments_api.download_attachment, ticket.chat_id, uploaded.id, user="alice")
+        # Вложение не исправить.
+        with self.assertRaises(HTTPException) as ctx:
+            await self.sup(api.edit_ticket_reply, ticket.id, sent.id, EditTicketReply(text="x"))
+        self.assertEqual(ctx.exception.status_code, 422)
+
+    # --- Новые статусы ---
+
+    async def test_rejected_and_obsolete_close_the_ticket(self):
+        chat = await self.call(api.open_support_chat, user="alice")
+        first = await self.ticket()
+        second = await self.ticket(kind="idea", body="Тёмная тема")
+        await self.sup(api.set_ticket_status, first.id, TicketStatusBody(status="rejected"))
+        await self.sup(api.set_ticket_status, second.id, TicketStatusBody(status="obsolete"))
+        messages = await self.chat_messages(chat.id)
+        texts = [m.payload for m in messages]
+        self.assertTrue(any("№1 отклонено" in t for t in texts))
+        self.assertTrue(any("№2 закрыто: потеряло актуальность" in t for t in texts))
+        # В «Не готовых» их нет, в своих фильтрах — есть.
+        self.assertEqual(await self.sup(api.list_tickets, status_filter="open", kind=None, limit=100), [])
+        rejected = await self.sup(api.list_tickets, status_filter="rejected", kind=None, limit=100)
+        self.assertEqual([t.number for t in rejected], [1])
+        # Дописка к закрытым не прилипает — новый вопрос.
+        await self.say(chat.id, "А ещё вопрос")
+        self.assertEqual(len(await self.tickets()), 3)

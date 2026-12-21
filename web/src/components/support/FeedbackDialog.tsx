@@ -4,7 +4,15 @@ import { useChatStore } from "../../store/chat";
 import { useToastStore } from "../../notifications/toastStore";
 import { AttachmentError } from "../../attachments/image";
 import { apiErrorText } from "../../utils/profile";
-import { KINDS, MAX_TICKET_IMAGES, TICKET_TEXT_MAX, type TicketKind } from "../../support/ticket";
+import {
+  KINDS,
+  MAX_TICKET_IMAGES,
+  TICKET_TEXT_MAX,
+  type TicketCard,
+  type TicketKind,
+} from "../../support/ticket";
+import type { ImageRef } from "../../attachments/image";
+import ChatImage from "../ChatImage";
 import c from "../constellation/Constellation.module.css";
 import s from "./Support.module.css";
 
@@ -18,11 +26,22 @@ const PLACEHOLDER: Record<TicketKind, string> = {
  * «Обратная связь»: предложение, вопрос или ошибка — команде Квазара. Обращение приходит
  * карточкой в чат с Quazar_Admin_bot, туда же — ответы и смена статуса. После отправки
  * чат не открывается сам: только всплывашка, по нажатию на неё — переход в чат.
+ *
+ * С editing — правка своего обращения из чата с ботом: тип, текст и картинки.
  */
-export default function FeedbackDialog({ onClose }: { onClose: () => void }) {
+export default function FeedbackDialog({
+  onClose,
+  editing,
+}: {
+  onClose: () => void;
+  editing?: { chatId: string; ticket: TicketCard };
+}) {
   const createTicket = useChatStore((st) => st.createTicket);
-  const [kind, setKind] = useState<TicketKind>("idea");
-  const [text, setText] = useState("");
+  const editTicket = useChatStore((st) => st.editTicket);
+  const [kind, setKind] = useState<TicketKind>(editing?.ticket.kind ?? "idea");
+  const [text, setText] = useState(editing?.ticket.text ?? "");
+  // Прежние картинки обращения, которые человек оставил.
+  const [kept, setKept] = useState<ImageRef[]>(editing?.ticket.images ?? []);
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,9 +59,10 @@ export default function FeedbackDialog({ onClose }: { onClose: () => void }) {
     }
     setError(null);
     setFiles((prev) => {
+      const room = MAX_TICKET_IMAGES - kept.length;
       const next = [...prev, ...images];
-      if (next.length > MAX_TICKET_IMAGES) setError(`Не больше ${MAX_TICKET_IMAGES} картинок`);
-      return next.slice(0, MAX_TICKET_IMAGES);
+      if (next.length > room) setError(`Не больше ${MAX_TICKET_IMAGES} картинок`);
+      return next.slice(0, Math.max(0, room));
     });
   };
 
@@ -51,6 +71,12 @@ export default function FeedbackDialog({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setError(null);
     try {
+      if (editing) {
+        await editTicket(editing.ticket.id, kind, text.trim(), kept, files);
+        onClose();
+        useToastStore.getState().push({ title: "Обращение исправлено", body: "Команда увидит новую версию" });
+        return;
+      }
       const ticket = await createTicket(kind, text.trim(), files);
       onClose();
       // В чат с ботом не переводим — человек остаётся там, где был. Всплывашка подтверждает
@@ -61,13 +87,17 @@ export default function FeedbackDialog({ onClose }: { onClose: () => void }) {
         chatId: ticket.chat_id,
       });
     } catch (err) {
-      setError(err instanceof AttachmentError ? err.message : apiErrorText(err, "Не удалось отправить — попробуйте ещё раз"));
+      setError(
+        err instanceof AttachmentError
+          ? err.message
+          : apiErrorText(err, editing ? "Не удалось сохранить — попробуйте ещё раз" : "Не удалось отправить — попробуйте ещё раз")
+      );
       setBusy(false);
     }
   };
 
   return (
-    <ChatDialog title="Обратная связь" onClose={onClose}>
+    <ChatDialog title={editing ? `Обращение №${editing.ticket.number}` : "Обратная связь"} onClose={onClose}>
       <div
         className={dragging ? `${s.form} ${s.formDrag}` : s.form}
         onPaste={(e) => {
@@ -90,10 +120,14 @@ export default function FeedbackDialog({ onClose }: { onClose: () => void }) {
           addFiles(Array.from(e.dataTransfer.files));
         }}
       >
-        <p className={s.intro}>
-          Расскажите команде Квазара, что улучшить, о чём спросить или что сломалось. Ответим в чате с{" "}
-          <b>Quazar_Admin_bot</b>.
-        </p>
+        {editing ? (
+          <p className={s.intro}>Исправьте обращение — команда увидит новую версию, прежняя останется в истории правок.</p>
+        ) : (
+          <p className={s.intro}>
+            Расскажите команде Квазара, что улучшить, о чём спросить или что сломалось. Ответим в чате с{" "}
+            <b>Quazar_Admin_bot</b>.
+          </p>
+        )}
         <div className={s.kinds} role="radiogroup" aria-label="Тип обращения">
           {KINDS.map((k) => (
             <button
@@ -124,6 +158,20 @@ export default function FeedbackDialog({ onClose }: { onClose: () => void }) {
           autoFocus
         />
         <div className={s.images}>
+          {editing &&
+            kept.map((img) => (
+              <div key={img.id} className={s.thumb}>
+                <ChatImage chatId={editing.chatId} image={img} fill />
+                <button
+                  type="button"
+                  className={s.thumbRemove}
+                  aria-label="Убрать картинку"
+                  onClick={() => setKept((prev) => prev.filter((k) => k.id !== img.id))}
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
           {previews.map((url, i) => (
             <div key={url} className={s.thumb}>
               <img src={url} alt="" />
@@ -137,7 +185,7 @@ export default function FeedbackDialog({ onClose }: { onClose: () => void }) {
               </button>
             </div>
           ))}
-          {files.length < MAX_TICKET_IMAGES && (
+          {kept.length + files.length < MAX_TICKET_IMAGES && (
             <button type="button" className={s.addImage} onClick={() => fileInputRef.current?.click()}>
               <span aria-hidden>＋</span> Картинка
             </button>
@@ -165,7 +213,7 @@ export default function FeedbackDialog({ onClose }: { onClose: () => void }) {
             Отмена
           </button>
           <button type="button" className={c.primary} disabled={busy || !text.trim()} onClick={() => void submit()}>
-            {busy ? "Отправляем…" : "Отправить"}
+            {editing ? (busy ? "Сохраняем…" : "Сохранить") : busy ? "Отправляем…" : "Отправить"}
           </button>
         </div>
       </div>

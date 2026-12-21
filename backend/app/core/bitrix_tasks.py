@@ -22,6 +22,9 @@ from app.models.star_bitrix_tasks import StarBitrixTasks
 from app.models.star_task import StarTask
 
 log = logging.getLogger(__name__)
+# Логи приложения уровня INFO в проде не выводятся (настроены только логгеры uvicorn), поэтому
+# события очереди пишутся как WARNING: их видно в `logs backend | grep -i bitrix`. Без URL вебхука.
+_event = log.warning
 _CLOUD_HOST = re.compile(r"[a-z0-9][a-z0-9-]*\.bitrix24\.(?:ru|com|de|eu|by|kz|cn|in|es|fr|pl|it|tr|ua|com\.br|mx)")
 _PROJECT = re.compile(r"/workgroups/group/([1-9][0-9]{0,8})(?:/.*)?")
 _PROFILE = re.compile(r"/company/personal/user/([1-9][0-9]{0,8})/?")
@@ -110,9 +113,11 @@ async def enqueue(db: AsyncSession, task: StarTask) -> None:
     if integration and integration.enabled:
         task.bitrix_status = "queued"
         task.bitrix_revision = integration.revision
+        _event("Bitrix24 task %s queued (star settings, star %s)", task.id, task.star_id)
     elif server_config() and await db.scalar(select(Star.kind).where(Star.id == task.star_id)) == "work":
         task.bitrix_status = "queued"
         task.bitrix_revision = SERVER_REVISION
+        _event("Bitrix24 task %s queued (server settings, star %s)", task.id, task.star_id)
 
 
 @dataclass(frozen=True)
@@ -194,11 +199,13 @@ async def _claim(db: AsyncSession) -> tuple[str, str, Delivery | None] | None:
     if integration is None:
         task.bitrix_status = None
         await db.commit()
+        _event("Bitrix24 task %s skipped: Bitrix24 settings were turned off or changed", task_id)
         return task_id, star_id, None
     if not webhook:
         task.bitrix_status = "failed"
         task.bitrix_error = "Сохраните входящий вебхук Б24 заново."
         await db.commit()
+        _event("Bitrix24 task %s failed: webhook cannot be read", task_id)
         return task_id, star_id, None
     deadline = None
     if task.due_on:
@@ -224,6 +231,7 @@ async def run_once(sessions: async_sessionmaker[AsyncSession]) -> bool:
         ).values(bitrix_status="failed", bitrix_error=_UNKNOWN).returning(StarTask.star_id)))
         if stale:
             await db.commit()
+            _event("Bitrix24 tasks without an answer for 2 minutes marked failed (stars: %s)", ", ".join(stale))
             for star_id in stale:
                 await _broadcast(db, star_id, {"type": "star_tasks_changed"})
         claim = await _claim(db)
@@ -235,8 +243,10 @@ async def run_once(sessions: async_sessionmaker[AsyncSession]) -> bool:
             try:
                 url = await send(delivery)
                 values = {"bitrix_status": "sent", "bitrix_url": url}
+                _event("Bitrix24 task %s sent: %s", task_id, url)
             except DeliveryError as exc:
                 values = {"bitrix_status": "failed", "bitrix_error": str(exc)}
+                _event("Bitrix24 task %s failed: %s", task_id, exc)
             await db.execute(update(StarTask).where(
                 StarTask.id == task_id, StarTask.bitrix_status == "sending"
             ).values(**values))

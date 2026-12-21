@@ -7,7 +7,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Identity, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Identity, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -43,7 +43,7 @@ class SupportTicket(Base):
     # Картинки — как в сообщении «IMG1:»: id вложения, ключ, тип и размеры. Файлы удаляются через
     # 30 дней (app.core.attachments), ссылки остаются — клиент пишет «Картинка удалена».
     images: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
-    # queued | in_progress | done
+    # queued | in_progress | done | rejected | obsolete
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
     # Последнее событие: сообщение в переписке или смена статуса.
@@ -65,3 +65,5 @@ class SupportMessage(Base):
     admin_id: Mapped[str | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    # Ответ команды (не сообщение о смене статуса) — автор может его исправить.
+    reply: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")

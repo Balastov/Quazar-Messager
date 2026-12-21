@@ -104,7 +104,6 @@ export default function MessengerPage() {
   const peerWide = useMediaQuery(PEER_WIDE_QUERY);
   const chatListWidth = useLayoutStore((st) => st.chatListWidth);
   const chatListCollapsed = useLayoutStore((st) => st.chatListCollapsed) && !phone;
-  const navCompact = useLayoutStore((st) => st.navCompact) && !phone;
   const quickSwitchOpen = useLayoutStore((st) => st.quickSwitchOpen);
   const wideFeed = useLayoutStore((st) => st.wideFeed);
   // Пока тянут край списка — ширина здесь, в хранилище — когда отпустили.
@@ -332,7 +331,7 @@ export default function MessengerPage() {
 
   return (
     <div
-      className={[s.root, callBeside ? s.callBeside : "", callMini ? s.callMini : "", navCompact ? s.navCompact : ""].filter(Boolean).join(" ")}
+      className={[s.root, callBeside ? s.callBeside : "", callMini ? s.callMini : ""].filter(Boolean).join(" ")}
       style={phone ? undefined : ({ "--qz-list-w": `${listWidth}px`, "--qz-feed-max": wideFeed ? "100%" : `${FEED_MAX}px` } as CSSProperties)}
     >
       <AppNav />

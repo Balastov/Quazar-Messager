@@ -8,6 +8,9 @@ import { auditText } from "./audit";
 import { useStarDisplayName } from "./StarProfiles";
 import s from "./Constellation.module.css";
 import g from "./Gaming.module.css";
+import PremiumBadge from "../premium/PremiumBadge";
+import PremiumLockDialog from "../premium/PremiumLockDialog";
+import p from "../premium/Premium.module.css";
 
 function useRun() {
   const [busy, setBusy] = useState(false);
@@ -225,6 +228,10 @@ function TagRow({ detail, tag }: { detail: StarDetail; tag: StarTag }) {
 }
 
 const KIND_TITLE: Record<AssetKind, string> = { sticker: "Стикеры", emoji: "Эмодзи", sound: "Звуки панели" };
+const KIND_LIMIT = { sticker: "stickers", emoji: "emoji", sound: "sounds" } as const;
+const KIND_WORD: Record<AssetKind, string> = { sticker: "стикеров", emoji: "эмодзи", sound: "звуков" };
+/** С Quazar Premium владельца (backend/app/core/premium.py: LIMITS). */
+const PREMIUM_ASSETS: Record<AssetKind, number> = { sticker: 200, emoji: 200, sound: 100 };
 const KIND_HINT: Record<AssetKind, string> = {
   sticker: "PNG, WebP, GIF или JPEG до 512 КБ — отправляются в Спутниках из панели 🙂.",
   emoji: "Маленькие картинки до 128 КБ; в тексте — :имя: (латиница, цифры, _).",
@@ -255,6 +262,12 @@ function AssetSection({ detail, kind, items }: { detail: StarDetail; kind: Asset
   const { busy, run, status } = useRun();
   const boardSounds = useStarsStore((st) => st.boardSounds);
   const loadBoardSounds = useStarsStore((st) => st.loadBoardSounds);
+  const [locked, setLocked] = useState(false);
+  // Лимит — по Quazar Premium владельца. Сверх лимита добавленное раньше остаётся.
+  const limit = detail.limits?.[KIND_LIMIT[kind]] ?? null;
+  const full = limit !== null && items.length >= limit;
+  const owner = detail.my_role === "owner";
+  const canGrow = full && !detail.owner_premium;
 
   useEffect(() => {
     if (kind === "sound") void loadBoardSounds(detail.id).catch(() => {});
@@ -269,7 +282,10 @@ function AssetSection({ detail, kind, items }: { detail: StarDetail; kind: Asset
   return (
     <section className={g.form}>
       <div className={g.cardTitle}>
-        {KIND_TITLE[kind]} · {items.length}
+        {KIND_TITLE[kind]} ·{" "}
+        <span className={limit !== null && items.length > limit ? p.until : undefined}>
+          {limit === null ? items.length : `${items.length} из ${limit}`}
+        </span>
       </div>
       <p className={s.hint}>{KIND_HINT[kind]}</p>
       <div className={g.assetGrid}>
@@ -314,8 +330,13 @@ function AssetSection({ detail, kind, items }: { detail: StarDetail; kind: Asset
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
-        <button type="button" className={`${s.secondary} ${s.small}`} disabled={busy} onClick={() => fileRef.current?.click()}>
-          Загрузить…
+        <button
+          type="button"
+          className={`${s.secondary} ${s.small}`}
+          disabled={busy || (full && !(owner && canGrow))}
+          onClick={() => (full ? setLocked(true) : fileRef.current?.click())}
+        >
+          {canGrow && <PremiumBadge size={13} filled />} Загрузить…
         </button>
         <input
           ref={fileRef}
@@ -329,6 +350,41 @@ function AssetSection({ detail, kind, items }: { detail: StarDetail; kind: Asset
           }}
         />
       </div>
+      {canGrow && limit !== null && (
+        <div className={p.limitNote}>
+          <PremiumBadge size={15} filled />
+          <div>
+            {owner ? (
+              <>
+                <b>Без Premium — до {limit} {KIND_WORD[kind]}.</b> С Quazar Premium — до {PREMIUM_ASSETS[kind]}.
+              </>
+            ) : (
+              <>
+                <b>Лимит Звезды — {limit} {KIND_WORD[kind]}.</b> Расширить его до {PREMIUM_ASSETS[kind]} может владелец
+                Звезды с Quazar Premium.
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      {full && limit !== null && (
+        <p className={p.limitSoft}>
+          {items.length > limit
+            ? `Добавлены раньше — остаются. Новые — когда станет меньше ${limit}${detail.owner_premium ? "" : " или с Premium"}.`
+            : "Чтобы добавить новый, можно удалить один из старых."}
+        </p>
+      )}
+      {locked && (
+        <PremiumLockDialog
+          title={`Больше ${KIND_WORD[kind]} — с Premium`}
+          text={`С Quazar Premium в ваших Звёздах — до ${PREMIUM_ASSETS[kind]} ${KIND_WORD[kind]}.`}
+          onClose={() => setLocked(false)}
+          onUpgraded={() => {
+            setLocked(false);
+            void useStarsStore.getState().refreshStar(detail.id);
+          }}
+        />
+      )}
       {status}
     </section>
   );

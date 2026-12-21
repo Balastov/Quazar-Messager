@@ -92,6 +92,34 @@
   color: #06281c;
 }
 
+.statusRejected {
+  background: rgba(var(--qz-danger-rgb), 0.22);
+  color: var(--qz-danger-text);
+}
+
+.statusObsolete {
+  background: rgba(var(--qz-ink), 0.08);
+  color: var(--qz-text-muted, var(--qz-text-strong));
+  font-weight: 600;
+}
+
+/* Исправить обращение — автору, пока оно не закрыто. */
+.cardEdit {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border: 1px solid rgba(var(--qz-ink), 0.22);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--qz-text-strong);
+  font: inherit;
+  font-size: calc(12px * var(--qz-text-scale));
+  cursor: pointer;
+}
+
+.cardEdit:hover {
+  background: rgba(var(--qz-ink), 0.1);
+}
+
 /* --- Форма «Обратная связь» --- */
 
 .form {

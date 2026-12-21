@@ -17,6 +17,7 @@ vi.mock("../../../store/wallpaper", () => ({
 
 const { default: AppearanceSection } = await import("../AppearanceSection");
 const { useAuthStore } = await import("../../../store/auth");
+const { useDeviceThemeStore } = await import("../../../store/themeDevice");
 
 let host: HTMLDivElement;
 let root: Root;
@@ -26,6 +27,8 @@ beforeEach(() => {
   // Оформление системы — светлое.
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("light"), addEventListener() {}, removeEventListener() {} }));
   updateMe.mockReset();
+  memory.clear();
+  useDeviceThemeStore.setState({ user: null, prefs: null });
   useAuthStore.setState({ token: "t", user: { id: "me", username: "bob", theme: "quazar", theme_mode: "dark", theme_light: null, theme_dark: "quazar" } as never });
   host = document.createElement("div");
   document.body.append(host);
@@ -40,6 +43,7 @@ afterEach(async () => {
 const radio = (group: string, name: string) =>
   [...host.querySelectorAll<HTMLButtonElement>(`[aria-label="${group}"] [role="radio"]`)].find((b) => b.textContent?.includes(name))!;
 const user = () => useAuthStore.getState().user!;
+const device = () => useDeviceThemeStore.getState();
 
 describe("Настройки → Оформление → Тема", () => {
   it("shows the mode switch and both branches with the last theme in each", async () => {
@@ -54,10 +58,11 @@ describe("Настройки → Оформление → Тема", () => {
     expect(radio("Светлые темы", "Пульсар").getAttribute("aria-checked")).toBe("false"); // в светлой ещё не выбирали
   });
 
-  it("switches the mode and saves it to the account", async () => {
+  it("switches the mode on this device and sends it to the account for new devices", async () => {
     updateMe.mockResolvedValue({});
     await act(async () => root.render(createElement(AppearanceSection)));
     await act(async () => radio("Оформление", "Как в системе").click());
+    expect(device()).toMatchObject({ user: "me", prefs: { mode: "system", light: null, dark: "quazar" } });
     expect(user().theme_mode).toBe("system");
     expect(updateMe).toHaveBeenCalledWith({ theme_mode: "system" }); // в светлой ветке выбирать нечего — выберет случайную
     expect(host.textContent).toContain("Сейчас в системе светлое оформление");
@@ -68,6 +73,7 @@ describe("Настройки → Оформление → Тема", () => {
     await act(async () => root.render(createElement(AppearanceSection)));
     await act(async () => radio("Светлые темы", "Пульсар").click());
     expect(updateMe).toHaveBeenCalledWith({ theme_light: "pulsar", theme_mode: "light", theme: "pulsar" });
+    expect(device().prefs).toEqual({ mode: "light", light: "pulsar", dark: "quazar" });
     expect(user()).toMatchObject({ theme_mode: "light", theme_light: "pulsar", theme_dark: "quazar", theme: "pulsar" });
     expect(radio("Оформление", "Светлая").getAttribute("aria-checked")).toBe("true");
   });
@@ -81,14 +87,20 @@ describe("Настройки → Оформление → Тема", () => {
     expect(user()).toMatchObject({ theme_mode: "system", theme_dark: "dark_matter", theme: "pulsar" });
   });
 
-  it("goes back to the previous choice when the server refuses", async () => {
+  it("keeps the choice on this device when the account save fails", async () => {
+    updateMe.mockRejectedValue(new Error("Нет сети"));
     await act(async () => root.render(createElement(AppearanceSection)));
-    let resolveFail!: (e: Error) => void;
-    updateMe.mockReturnValue(new Promise((_, reject) => (resolveFail = reject)));
     await act(async () => radio("Тёмные темы", "Тёмная материя").click());
-    expect(user().theme_dark).toBe("dark_matter"); // сразу, не дожидаясь сервера
-    await act(async () => resolveFail(new Error("Нет сети")));
-    expect(user()).toMatchObject({ theme: "quazar", theme_dark: "quazar", theme_mode: "dark" });
-    expect(host.textContent).toContain("Нет сети");
+    expect(device().prefs).toEqual({ mode: "dark", light: null, dark: "dark_matter" });
+    expect(radio("Тёмные темы", "Тёмная материя").getAttribute("aria-checked")).toBe("true");
+    expect(user()).toMatchObject({ theme: "quazar", theme_dark: "quazar" }); // аккаунт не изменился
+  });
+
+  it("shows this device's choice, not the account's", async () => {
+    useDeviceThemeStore.getState().set("me", { mode: "light", light: "aurora", dark: null });
+    await act(async () => root.render(createElement(AppearanceSection)));
+    expect(radio("Оформление", "Светлая").getAttribute("aria-checked")).toBe("true");
+    expect(radio("Светлые темы", "Аврора").getAttribute("aria-checked")).toBe("true");
+    expect(host.textContent).toContain("Запоминается на этом устройстве");
   });
 });

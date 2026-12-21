@@ -88,7 +88,7 @@ async def start_recording(star_id: str, channel_id: str, body: StartRecording, c
     unlimited = current_user.is_superuser or bool(
         (await db.execute(select(User.is_superuser).where(User.id == star.owner_id))).scalar_one_or_none()
     )
-    if not unlimited and await _used(db, star_id) + recordings.MIN_QUOTA_LEFT > _quota():
+    if not unlimited and await _used(db, star_id) + recordings.MIN_QUOTA_LEFT > _quota(await db.get(User, star.owner_id)):
         raise HTTPException(status_code=507, detail="В Звезде почти не осталось места под файлы — удалите старые")
     rec = RoomRecording(
         star_id=star_id, channel_id=channel_id, started_by=current_user.id, label=body.label.strip(),

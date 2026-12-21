@@ -19,6 +19,7 @@
  * Громкость собеседников — отдельно для микрофонов (calls/peerVolume).
  * Звук демонстрации управляется личными настройками screenAudio независимо от голосов.
  */
+import { isBlockedIn, useBlocksStore } from "./blocks";
 import type {
   LocalTrack,
   LocalTrackPublication,
@@ -56,11 +57,12 @@ import { startConnectionLostTone } from "../notifications/sound";
 import { SpeakingMonitor } from "../voice/speaking";
 import { socket } from "../ws/socket";
 import { hotkey, isTyping, loadVoiceKeys, saveVoiceKeys, type VoiceKeyPrefs } from "../voice/keys";
-import { captureScreen, NO_SCREEN_AUDIO, type ScreenMode } from "../calls/screenCapture";
+import { captureScreen, NO_SCREEN_AUDIO, screenQuality, type ScreenMode } from "../calls/screenCapture";
 import { useScreenAudio, screenAudioVolume } from "./screenAudio";
 import { setPresenting } from "../notifications/presenting";
 import { MIC_BACK, MIC_LOST, micNeedsSwitch, serial } from "../calls/micWatch";
 import { cameraErrorText } from "../calls/cameraErrors";
+import { playMicSound } from "../sounds/micSounds";
 export { cameraErrorText } from "../calls/cameraErrors";
 
 export type VoiceStatus = "idle" | "connecting" | "connected" | "reconnecting";
@@ -249,6 +251,45 @@ function audioContainer(): HTMLElement {
   return el;
 }
 
+/**
+ * Какой звук мы задали каждому элементу собеседника. Его могут снять в обход нас: LiveKit
+ * в startAudio (на iPhone — при каждом возврате в приложение) снимает muted со всех своих
+ * элементов. Тогда «Выключить звук» и громкость 0 переставали действовать. Возвращаем сразу.
+ */
+const wanted = new WeakMap<HTMLMediaElement, { volume: number; muted: boolean }>();
+const guarded = new WeakSet<HTMLMediaElement>();
+
+function enforce(el: HTMLMediaElement) {
+  const want = wanted.get(el);
+  if (!want) return;
+  if (el.muted !== want.muted) el.muted = want.muted;
+  // На iPhone громкость элемента только для чтения — не гоняем событие по кругу.
+  if (el.volume !== want.volume) {
+    try {
+      el.volume = want.volume;
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function setElement(el: HTMLMediaElement, volume: number, muted: boolean) {
+  wanted.set(el, { volume, muted });
+  if (!guarded.has(el) && typeof el.addEventListener === "function") {
+    guarded.add(el);
+    el.addEventListener("volumechange", () => enforce(el));
+    el.addEventListener("play", () => enforce(el));
+  }
+  el.volume = volume;
+  el.muted = muted;
+}
+
+/** Все элементы, через которые играет дорожка: наши и те, что LiveKit держит у себя. */
+function elementsOf(audio: PlayedAudio): HTMLMediaElement[] {
+  const attached = (audio.track as { attachedElements?: HTMLMediaElement[] }).attachedElements;
+  return [...new Set([...audio.elements, ...(Array.isArray(attached) ? attached : [])])];
+}
+
 /** Выставляет громкость. false — усилитель не заиграл без нажатия. */
 async function applyVolume(audio: PlayedAudio, volume: number): Promise<boolean> {
   const amplified = volume > 0 && needsAmplifier(volume);
@@ -258,20 +299,32 @@ async function applyVolume(audio: PlayedAudio, volume: number): Promise<boolean>
     audio.amp ??= new Amplifier(audio.track.mediaStreamTrack, audioContainer());
     audio.amp.setVolume(volume);
     // Исходный элемент играет беззвучно: без него Chrome не отдаёт звук в WebAudio.
-    for (const el of audio.elements) el.muted = true;
+    for (const el of elementsOf(audio)) setElement(el, 0, true);
     return audio.amp.play();
   }
   audio.amp?.close();
   audio.amp = null;
-  for (const el of audio.elements) {
-    el.volume = volume;
-    el.muted = volume === 0;
-  }
+  for (const el of elementsOf(audio)) setElement(el, volume, volume === 0);
   return true;
+}
+
+/** Убирает всё, через что играла дорожка: элементы и усилитель. */
+function releaseAudio(audio: PlayedAudio) {
+  audio.amp?.close();
+  audio.amp = null;
+  for (const el of audio.elements) {
+    wanted.delete(el);
+    el.muted = true;
+    el.remove();
+  }
 }
 
 function attachAudio(track: RemoteTrack, userId: string, volume: number, screen = false): Promise<boolean> {
   if (track.kind !== "audio" || !track.sid) return Promise.resolve(true);
+  // Та же дорожка пришла ещё раз (переподписка, переподключение): прежние элемент и усилитель
+  // иначе остались бы играть сами по себе — мимо громкости и «Выключить звук».
+  const previous = played.get(track.sid);
+  if (previous) releaseAudio(previous);
   const elements = track.attach();
   const list = (Array.isArray(elements) ? elements : [elements]) as HTMLMediaElement[];
   for (const el of list) {
@@ -284,10 +337,31 @@ function attachAudio(track: RemoteTrack, userId: string, volume: number, screen 
 }
 
 function detachAudio(track: RemoteTrack) {
+  // LiveKit мог уже отсоединить элементы сам (замена дорожки) — тогда detach() пуст,
+  // и убираем то, что запомнили при подключении.
   track.detach().forEach((el) => el.remove());
   if (!track.sid) return;
-  played.get(track.sid)?.amp?.close();
+  const audio = played.get(track.sid);
+  if (!audio || audio.track !== track) return;
+  releaseAudio(audio);
   played.delete(track.sid);
+}
+
+/** Элементы звука, которые не принадлежат ни одному собеседнику, — глушим и убираем. */
+function removeStrayAudio() {
+  const box = document.getElementById("quazar-voice-audio");
+  if (!box || typeof box.querySelectorAll !== "function") return;
+  const owned = new Set<HTMLMediaElement>();
+  for (const audio of played.values()) {
+    for (const el of elementsOf(audio)) owned.add(el);
+    if (audio.amp) owned.add(audio.amp.output);
+  }
+  box.querySelectorAll("audio").forEach((el) => {
+    if (owned.has(el)) return;
+    el.muted = true;
+    el.srcObject = null;
+    el.remove();
+  });
 }
 
 function peerOf(p: Participant, isLocal: boolean): VoicePeer {
@@ -540,11 +614,9 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       screenTracks.forEach((t) => t.stop());
       camera?.stop();
     }
-    for (const audio of played.values()) {
-      audio.amp?.close();
-      audio.elements.forEach((el) => el.remove());
-    }
+    for (const audio of played.values()) releaseAudio(audio);
     played.clear();
+    removeStrayAudio();
     closeAmplifiers();
     await releaseMic();
     set({
@@ -694,18 +766,23 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
     syncPeers();
   }
 
-  /** Громкость собеседника с учётом «оглушения». */
+  /** Громкость собеседника с учётом «оглушения» и блокировки в Планетах/Комнатах (тогда — ни голоса, ни звука экрана). */
   function volumeOf(userId: string, screen = false): number {
-    return get().deafened ? 0 : screen ? screenAudioVolume(userId) : (get().volumes[userId] ?? 1);
+    return get().deafened || isBlockedIn(userId, "rooms") ? 0 : screen ? screenAudioVolume(userId) : (get().volumes[userId] ?? 1);
   }
 
   /** Громкость всем, кто сейчас звучит (после разблокировки звука LiveKit снимает mute). */
   async function applyVolumes() {
+    removeStrayAudio();
     const results = await Promise.all(
       [...played.values()].map((audio) => applyVolume(audio, volumeOf(audio.userId, audio.screen)))
     );
     if (results.includes(false)) set({ needsAudioUnlock: true });
   }
+
+  useBlocksStore.subscribe((state, previous) => {
+    if (state.byUser !== previous.byUser) void applyVolumes();
+  });
 
   useScreenAudio.subscribe((state, previous) => {
     if (state.enabled !== previous.enabled || state.volume !== previous.volume || state.bySharer !== previous.bySharer) {
@@ -935,6 +1012,8 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
     toggleMic: async () => {
       const publication = mic?.publication;
       if (!publication || get().serverMuted) return;
+      // Звук сразу на нажатие, не дожидаясь сервера: выкл — ля, вкл — ля октавой выше.
+      playMicSound(publication.isMuted);
       if (publication.isMuted) {
         // Включили микрофон, будучи «оглушённым», — возвращаем и звук.
         if (get().deafened) {
@@ -1058,10 +1137,13 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
             source: track.kind === "audio" ? lk.Track.Source.ScreenShareAudio : lk.Track.Source.ScreenShare,
             dtx: track.kind !== "audio",
             ...(track.kind === "audio" ? { audioPreset: { maxBitrate: 128000 }, forceStereo: true } : {}),
-            screenShareEncoding: (mode === "motion" ? lk.ScreenSharePresets.h1080fps30 : lk.ScreenSharePresets.h1080fps15).encoding,
+            screenShareEncoding:
+              mode === "ultra"
+                ? { maxBitrate: screenQuality("ultra").maxBitrate, maxFramerate: screenQuality("ultra").fps }
+                : (mode === "motion" ? lk.ScreenSharePresets.h1080fps30 : lk.ScreenSharePresets.h1080fps15).encoding,
             // Текст на экране важнее плавности.
             // Текст — держим чёткость; игры — держим плавность.
-            degradationPreference: mode === "motion" ? "maintain-framerate" : "maintain-resolution",
+            degradationPreference: mode === "detail" ? "maintain-resolution" : "maintain-framerate",
           });
           published.push(track);
         }
@@ -1195,6 +1277,8 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
     toggleDeafen: async () => {
       const deafened = !get().deafened;
       set({ deafened });
+      // Звук гасим сразу, не дожидаясь микрофона: его выключение может задержаться или упасть.
+      const sound = applyVolumes();
       const publication = mic?.publication;
       if (publication && !get().serverMuted) {
         if (deafened) {
@@ -1204,7 +1288,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
           await publication.unmute();
         }
       }
-      await applyVolumes();
+      await sound;
       syncPeers();
     },
 

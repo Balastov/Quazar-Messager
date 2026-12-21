@@ -1,10 +1,7 @@
 import { version } from "../../../package.json";
 import { desktop } from "../../platform/desktop";
-import { useState } from "react";
 import { useUiStore } from "../../store/ui";
-import { linkApp, readLinkChoice, saveLinkChoice, type LinkChoice } from "../../platform/appLinks";
-import { inAndroidApp } from "../../platform/android";
-import { inIosApp } from "../../platform/ios";
+import ConnectionDiagnostics from "../ConnectionDiagnostics";
 import DesktopDownloadButton from "../DesktopDownloadButton";
 import s from "../SettingsView.module.css";
 
@@ -19,7 +16,14 @@ export default function AboutSection() {
         </p>
         <DesktopDownloadButton />
       </section>
-      {!bridge && !inAndroidApp() && !inIosApp() && linkApp(navigator) && <LinkChoiceSetting />}
+      <section className={s.card}>
+        <h3 className={s.sectionTitle}>Проверка связи</h3>
+        <p className={s.hint}>
+          Не приходят уведомления, не слышно звонка или вас не слышат — проверьте по шагам, что
+          доходит до этого устройства.
+        </p>
+        <ConnectionDiagnostics />
+      </section>
       <section className={s.card}>
         <h3 className={s.sectionTitle}>Обратная связь</h3>
         <p className={s.hint}>
@@ -32,22 +36,5 @@ export default function AboutSection() {
         </div>
       </section>
     </>
-  );
-}
-
-/** Как открывать ссылки на Quazar в этом браузере (выбор с экрана «Открыть в приложении Quazar?»). */
-function LinkChoiceSetting() {
-  const [choice, setChoice] = useState<LinkChoice>(readLinkChoice);
-  return (
-    <section className={s.card}>
-      <h3 className={s.sectionTitle}>Ссылки на Quazar</h3>
-      <p className={s.hint}>Приглашения, гостевые ссылки и ссылки из уведомлений, открытые в этом браузере.</p>
-      <select className={s.select} aria-label="Как открывать ссылки на Quazar" value={choice}
-        onChange={event => { const next = event.target.value as LinkChoice; saveLinkChoice(next); setChoice(next); }}>
-        <option value="ask">Спрашивать</option>
-        <option value="app">Открывать в приложении</option>
-        <option value="browser">Открывать в браузере</option>
-      </select>
-    </section>
   );
 }

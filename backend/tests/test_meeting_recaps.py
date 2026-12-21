@@ -112,6 +112,7 @@ class MeetingRecapsTest(StarsTestBase):
         view = await self.call(recaps.get_recap, *args, user="bob", **opts)
         self.assertFalse(view.can_edit)
         self.assertEqual(view.task_statuses, {task_id: "open"})
+        self.assertEqual(view.task_bitrix, {})
         await self.call(star_tasks.update_task, self.star.id, task_id, star_tasks.UpdateTask(status="done"), user="bob")
         view = await self.call(recaps.get_recap, *args, user="alice", **opts)
         self.assertEqual(view.task_statuses, {task_id: "done"})
@@ -165,3 +166,49 @@ class MeetingRecapsTest(StarsTestBase):
         self.assertIn(self.body.decisions, messages[0].text)
         self.assertIsNone(messages[0].recording)
         await self.expect_error(404, recaps.get_recap, *self.args, user="carol")
+
+    async def test_publication_requires_assignees_and_creates_a_task_per_action(self):
+        unassigned = recaps.RecapAction(id=uuid4(), title="Найти подрядчика")
+        body = self.body.model_copy(update={"actions": [self.action, unassigned]})
+        await self.call(recaps.save_recap, *self.args, body, user="alice")
+        publish = recaps.PublishRecap(version=1, channel_id=self.satellite.id)
+        error = await self.expect_error(422, recaps.publish_recap, *self.args, publish, user="alice")
+        self.assertEqual(error.detail, recaps.MISSING_ASSIGNEE)
+        view = await self.call(recaps.get_recap, *self.args, user="alice")
+        self.assertIsNone(view.recap.published_message_id)
+
+        fixed = self.body.model_copy(update={"version": 1, "actions": [
+            self.action, unassigned.model_copy(update={"assignee_id": self.users["alice"].id}),
+        ]})
+        await self.call(recaps.save_recap, *self.args, fixed, user="alice")
+        published = await self.call(recaps.publish_recap, *self.args, publish.model_copy(update={"version": 2}), user="alice")
+        task_ids = [action["task_id"] for action in published.actions]
+        self.assertTrue(all(task_ids))
+        self.assertEqual(len(set(task_ids)), 2)
+        for task_id, action in zip(task_ids, fixed.actions):
+            task = await self.call(star_tasks.get_task, self.star.id, task_id, user="bob")
+            self.assertEqual((task.title, task.assignee_id), (action.title, action.assignee_id))
+            self.assertEqual(task.source_message_id, published.published_message_id)
+        box = await self.call(inbox.list_inbox, user="bob", limit=20)
+        self.assertEqual([item.data["task_id"] for item in box.items if item.kind == "task_assigned"], [task_ids[0]])
+
+        retried = await self.call(recaps.publish_recap, *self.args, publish.model_copy(update={"version": 2}), user="alice")
+        self.assertEqual([action["task_id"] for action in retried.actions], task_ids)
+        page = await self.call(star_tasks.list_tasks, self.star.id, user="bob")
+        self.assertEqual(len(page.items), 2)
+
+    async def test_republishing_an_old_publication_creates_the_missing_tasks(self):
+        from app.models.meeting_recap import MeetingRecap
+
+        await self.call(recaps.save_recap, *self.args, self.body, user="alice")
+        publish = recaps.PublishRecap(version=1, channel_id=self.satellite.id)
+        published = await self.call(recaps.publish_recap, *self.args, publish, user="alice")
+        async with self.Session() as db:
+            # Итоги, опубликованные до автосоздания задач: поручение без задачи.
+            recap = await db.get(MeetingRecap, self.rec_id)
+            recap.actions = [{**action, "task_id": None} for action in recap.actions]
+            await db.commit()
+        again = await self.call(recaps.publish_recap, *self.args, publish, user="alice")
+        self.assertEqual(again.published_message_id, published.published_message_id)
+        self.assertIsNotNone(again.actions[0]["task_id"])
+        self.assertNotEqual(again.actions[0]["task_id"], published.actions[0]["task_id"])

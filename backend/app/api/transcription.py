@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.api.messages import _assert_member
-from app.core import attachments, transcription
+from app.core import attachments, premium, transcription
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.attachment import Attachment
@@ -50,6 +50,9 @@ async def transcribe_attachment(
         raise HTTPException(429, "Сервер обрабатывает другие записи. Попробуйте позже")
     async with _decoders:
         audio, seconds = await run_in_threadpool(transcription.prepare_audio, bytes(data))
-    await transcription.reserve_usage(db, current_user.id, seconds)
+    minutes = premium.limit(current_user, "transcription_minutes")
+    more = "" if premium.active(current_user) else f" С Quazar Premium — {premium.LIMITS['transcription_minutes'][1]} минут в день."
+    await transcription.reserve_usage(db, current_user.id, seconds, user_minutes=minutes,
+                                      limit_message=f"Сегодня расшифровано {minutes} минут — это дневной лимит.{more}")
     text = await transcription.transcribe(audio)
     return JSONResponse({"text": text}, headers={"Cache-Control": "no-store"})

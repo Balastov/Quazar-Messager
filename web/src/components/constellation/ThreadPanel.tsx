@@ -1,3 +1,5 @@
+import BlockedGate from "./BlockedGate";
+import { maxFileMb } from "../../attachments/file";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Bell, BellOff } from "lucide-react";
 import type { StarAsset, StarDetail, StarMessage } from "../../api/stars";
@@ -191,8 +193,8 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
   };
 
   const item = (msg: StarMessage) => (
+    <BlockedGate key={msg.id} senderId={msg.sender?.id} scope={channel?.kind === "planet" ? "rooms" : "satellites"}>
     <SatelliteMessage
-      key={msg.id}
       msg={msg}
       detail={detail}
       emoji={emoji}
@@ -204,6 +206,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
       onQuoteClick={(id) => revealMessage(listRef.current, id)}
       mention={mentionKind}
     />
+    </BlockedGate>
   );
 
   const attach = async (files: File[]) => {
@@ -352,7 +355,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
         </>
       )}
       {toolsAt && <MessageMenu at={toolsAt} reaction={null} actions={[
-        ...(!editing && !uploading ? [{ label: "📎 Файл (до 50 МБ)", onClick: () => fileRef.current?.click() }] : []),
+        ...(!editing && !uploading ? [{ label: `📎 Файл (до ${maxFileMb(!!useAuthStore.getState().user?.premium?.active)} МБ)`, onClick: () => fileRef.current?.click() }] : []),
         { label: formatOpen ? "Скрыть форматирование" : "Форматирование", onClick: toggleFormat },
       ]} onClose={() => setToolsAt(null)} />}
       {menu && (

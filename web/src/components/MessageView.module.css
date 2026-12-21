@@ -238,6 +238,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  /* Ширина ленты — для @container ниже: в узком окне пузыри без бокового зазора. */
+  container: feed / inline-size;
 }
 
 .hint {
@@ -255,6 +257,15 @@
   flex-direction: column;
   gap: 4px;
   word-break: break-word;
+}
+
+/* Узкое окно чата (лента ≤ 520 px): 78% оставляли пустую полосу сбоку — длинные
+   сообщения занимают всю ширину ленты, свои и чужие одинаково. */
+@container feed (max-width: 520px) {
+  .ownBubble,
+  .otherBubble {
+    max-width: 100%;
+  }
 }
 
 .otherBubble {

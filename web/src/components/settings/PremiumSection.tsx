@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { premiumApi, type PremiumInfo } from "../../api/premium";
+import { premiumApi, type PremiumInfo, type PremiumLimitName } from "../../api/premium";
 import { usersApi } from "../../api/users";
 import { useAuthStore } from "../../store/auth";
 import BuyPremiumDialog from "../premium/BuyPremiumDialog";
@@ -11,7 +11,23 @@ import s from "../SettingsView.module.css";
 
 type Column = "free" | "trial" | "premium";
 
-/** Quazar Premium: состояние, что даёт, пробный месяц и (пока недоступная) покупка. */
+/** Строки таблицы «Что даёт Premium»: лимит, подпись и как показать число. */
+const LIMIT_ROWS: { name: PremiumLimitName; label: string; unit?: (n: number) => string }[] = [
+  { name: "attachment_days", label: "Хранение файлов в чатах", unit: (n) => (n >= 365 ? "1 год" : `${n} дней`) },
+  { name: "file_mb", label: "Размер одного файла", unit: (n) => `${n} МБ` },
+  { name: "transcription_minutes", label: "Расшифровка голосовых в день", unit: (n) => `${n} мин` },
+  { name: "scheduled", label: "Отложенные и напоминания" },
+  { name: "pinned_chats", label: "Закреплённые чаты" },
+  { name: "star_members", label: "Участников в своей Звезде" },
+  { name: "gaming_satellites", label: "Спутников в игровой Звезде" },
+  { name: "gaming_planets", label: "Планет в игровой Звезде" },
+  { name: "star_files_gb", label: "Место под файлы Звезды", unit: (n) => `${n} ГБ` },
+  { name: "stickers", label: "Стикеров в своей Звезде" },
+  { name: "emoji", label: "Эмодзи в своей Звезде" },
+  { name: "sounds", label: "Звуков в своей Звезде" },
+];
+
+/** Quazar Premium: состояние, что даёт, пробный месяц и покупка по QR-коду. */
 export default function PremiumSection() {
   const [info, setInfo] = useState<PremiumInfo | null>(null);
   const [buying, setBuying] = useState(false);
@@ -84,6 +100,37 @@ export default function PremiumSection() {
               {cell("trial", String(limits.trial))}
               {cell("premium", String(limits.premium))}
             </tr>
+            {LIMIT_ROWS.map((row) => {
+              const value = info.limits?.[row.name];
+              if (!value) return null;
+              const show = (n: number) => (row.unit ? row.unit(n) : String(n));
+              return (
+                <tr key={row.name}>
+                  <td>{row.label}</td>
+                  {cell("free", show(value.free))}
+                  {cell("trial", show(value.premium))}
+                  {cell("premium", show(value.premium))}
+                </tr>
+              );
+            })}
+            <tr>
+              <td>Темы оформления</td>
+              {cell("free", "4")}
+              {cell("trial", "все 10")}
+              {cell("premium", "все 10")}
+            </tr>
+            <tr>
+              <td>Свой фон чата</td>
+              {cell("free", "—")}
+              {cell("trial", "есть")}
+              {cell("premium", "есть")}
+            </tr>
+            <tr>
+              <td>Экран в 1440p, 60 к/с</td>
+              {cell("free", "—")}
+              {cell("trial", "есть")}
+              {cell("premium", "есть")}
+            </tr>
             <tr>
               <td>Значок у имени</td>
               {cell("free", "—")}
@@ -99,14 +146,19 @@ export default function PremiumSection() {
           Значок Premium — зелёную звезду рядом с вашим именем — видят все.
         </p>
         <p className={s.hint}>
-          Когда Premium закончится, все ваши Звёзды останутся и продолжат работать — просто новую
-          не создать, пока своих больше {limits.free}. О конце пробного месяца напомнит
-          Quazar_news_bot за 3 дня и в последний день.
+          Лимиты своих Звёзд (участники, каналы, место, стикеры) считаются по Premium владельца —
+          им пользуются все участники Звезды.
+        </p>
+        <p className={s.hint}>
+          Когда Premium закончится, ничего не удалится: Звёзды, стикеры и файлы останутся, просто
+          новое сверх бесплатного лимита не добавить. Тема сменится на «Квазар» или «Пульсар» (и
+          вернётся с Premium), свой фон чата уберётся в конце месяца. О конце пробного месяца
+          напомнит Quazar_news_bot за 3 дня и в последний день.
         </p>
       </section>
       {feedback}
       {buying && (
-        <BuyPremiumDialog trialAvailable={info.trial_available} onTrial={startTrial} onClose={() => setBuying(false)} />
+        <BuyPremiumDialog info={info} trialAvailable={info.trial_available} onTrial={startTrial} onClose={() => setBuying(false)} />
       )}
     </>
   );

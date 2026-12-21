@@ -35,7 +35,7 @@ async def complete_recoveries(db, user, admin=None, *, phone_verified=False):
 
     tickets = (await db.execute(select(SupportTicket).where(
         SupportTicket.user_id == user.id, SupportTicket.recovery_login.is_not(None),
-        SupportTicket.status != "done", SupportTicket.password_reset_at.is_(None),
+        SupportTicket.status.not_in(support.CLOSED), SupportTicket.password_reset_at.is_(None),
     ).with_for_update())).scalars().all()
     if not tickets:
         return []

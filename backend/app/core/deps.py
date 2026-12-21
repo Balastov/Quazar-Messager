@@ -35,9 +35,7 @@ async def get_current_user(
         await auth_log.rejected(db, "blocked", token_hash=device_sessions.digest(token), user_id=user_id)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Аккаунт заблокирован")
     if not token_is_current(token, user):
-        reason, detail = auth_log.cutoff_reason(user)
-        await auth_log.rejected(db, reason, token_hash=device_sessions.digest(token), user_id=user_id, detail=detail)
-        raise HTTPException(status_code=401, detail="Сессия завершена. Войдите снова")
+        await device_sessions.reject_stale(db, token, user)
     session = await device_sessions.ensure(db, credentials.credentials, user, request.headers.get("user-agent", "") if request else "")
     if request is not None:
         request.state.device_session_id = session.id

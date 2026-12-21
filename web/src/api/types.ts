@@ -151,7 +151,16 @@ export type WsEvent =
   /** Исчезающие сообщения включили / выключили / поменяли срок. */
   | { type: "chat_ttl"; chat_id: string; ttl_seconds: number | null; changed_by: string }
   /** Я заблокировал или разблокировал кого-то (в том числе на другом устройстве). */
-  | { type: "blocks_changed"; user_id: string; blocked: boolean }
+  | {
+      type: "blocks_changed";
+      user_id: string;
+      blocked: boolean;
+      full?: boolean;
+      calls?: boolean;
+      dm?: boolean;
+      satellites?: boolean;
+      rooms?: boolean;
+    }
   /** Закреплённые чаты или контакты поменялись (в том числе на другом устройстве). */
   | { type: "pins_changed"; pins: Pinned }
   /** Новое уведомление в зелёном колокольчике и сколько теперь непрочитанных. */

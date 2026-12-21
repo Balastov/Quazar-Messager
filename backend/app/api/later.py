@@ -13,6 +13,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import premium
 from app.core.blocks import block_state, direct_peer
 from app.core.database import get_db
 from app.core.deps import get_current_user
@@ -33,6 +34,32 @@ Db = Annotated[AsyncSession, Depends(get_db)]
 MIN_DELAY = timedelta(seconds=30)
 MAX_DELAY = timedelta(days=365)
 MAX_PENDING_PER_USER = 100
+
+
+def pending_limit(user: User) -> int:
+    """Отложенные сообщения и напоминания, ждущие отправки (в чатах и Звёздах отдельно) — по Premium."""
+    return premium.limit(user, "scheduled")
+
+
+async def pending_count(db: AsyncSession, user_id: str) -> int:
+    """Всё, что ждёт своего часа: отложенные сообщения и напоминания — в чатах и в Звёздах."""
+    from app.models.star import ScheduledStarMessage
+
+    total = 0
+    for model, column in ((ScheduledMessage, ScheduledMessage.sender_id), (ScheduledStarMessage, ScheduledStarMessage.sender_id),
+                          (MessageReminder, MessageReminder.user_id), (StarMessageReminder, StarMessageReminder.user_id)):
+        total += (await db.execute(select(func.count()).select_from(model).where(column == user_id))).scalar_one()
+    return total
+
+
+async def check_pending(db: AsyncSession, user: User) -> None:
+    if await pending_count(db, user.id) >= pending_limit(user):
+        raise HTTPException(status_code=429, detail=pending_limit_text(user))
+
+
+def pending_limit_text(user: User) -> str:
+    more = "" if premium.active(user) else f" С Quazar Premium — до {premium.LIMITS['scheduled'][1]}."
+    return f"Отложить можно не больше {pending_limit(user)} сообщений и напоминаний сразу.{more}"
 
 
 def _now() -> datetime:
@@ -108,15 +135,7 @@ async def schedule_message(chat_id: str, body: ScheduleBody, current_user: Curre
         raise HTTPException(
             status_code=403, detail="Вы заблокировали пользователя — разблокируйте, чтобы писать"
         )
-    pending = (
-        await db.execute(
-            select(func.count())
-            .select_from(ScheduledMessage)
-            .where(ScheduledMessage.sender_id == current_user.id)
-        )
-    ).scalar_one()
-    if pending >= MAX_PENDING_PER_USER:
-        raise HTTPException(status_code=429, detail="Слишком много отложенных сообщений")
+    await check_pending(db, current_user)
     if body.reply_to_id:
         reply = (
             await db.execute(
@@ -253,6 +272,10 @@ async def set_reminder(body: ReminderBody, current_user: CurrentUser, db: Db):
     ).scalar_one_or_none()
     if not message:
         raise HTTPException(status_code=404, detail="Сообщение не найдено")
+    existing = (await db.execute(select(MessageReminder.id).where(
+        MessageReminder.user_id == current_user.id, MessageReminder.message_id == body.message_id))).first()
+    if not existing:
+        await check_pending(db, current_user)
     row = (
         await db.execute(
             insert(MessageReminder)
@@ -283,6 +306,10 @@ async def set_star_reminder(body: StarReminderBody, current_user: CurrentUser, d
     remind_at = _check_time(body.remind_at)
     star, _, channel = await _chat(db, body.star_id, body.channel_id, current_user.id)
     message = await _star_message(db, body.star_id, body.channel_id, body.message_id)
+    existing = (await db.execute(select(StarMessageReminder.id).where(
+        StarMessageReminder.user_id == current_user.id, StarMessageReminder.message_id == body.message_id))).first()
+    if not existing:
+        await check_pending(db, current_user)
     row = (
         await db.execute(
             insert(StarMessageReminder)

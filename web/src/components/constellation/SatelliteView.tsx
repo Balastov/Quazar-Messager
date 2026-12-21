@@ -1,3 +1,4 @@
+import BlockedGate from "./BlockedGate";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import UnreadBadge from "../chat/UnreadBadge";
 import PremiumBadge from "../premium/PremiumBadge";
@@ -38,7 +39,7 @@ import NotifyDialog from "../NotifyDialog";
 import { channelLevel, levelSummary, roomDefaultLevel, settingKey, starLevel, useNotifyStore } from "../../notifications/levels";
 import { useMentionSuggest } from "../messages/MentionSuggest";
 import { useStarMentions } from "./starMentions";
-import { MAX_FILE_BYTES } from "../../attachments/file";
+import { fileTooLargeText, maxFileBytes, maxFileMb } from "../../attachments/file";
 import c from "../chat/Chat.module.css";
 import type { MentionKind } from "../LinkifiedText";
 import { isStaff, mentionsMe } from "../../store/stars";
@@ -430,8 +431,9 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
     if (composer || editing) return;
     setError(null);
     for (const file of files) {
-      if (file.size > MAX_FILE_BYTES) {
-        setError(`«${file.name}» больше 50 МБ — такой не отправить`);
+      const premium = !!useAuthStore.getState().user?.premium?.active;
+      if (file.size > maxFileBytes(premium)) {
+        setError(fileTooLargeText(premium, file.name));
         continue;
       }
       setFileUpload({ name: file.name, share: 0 });
@@ -689,6 +691,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
         {messages.map((msg, index) => (
           <Fragment key={msg.id}>
             <MessageTimeDivider timestamp={msg.created_at} previousTimestamp={messages[index - 1]?.created_at} />
+            <BlockedGate senderId={msg.sender?.id} scope={room ? "rooms" : "satellites"}>
             <SatelliteMessage
               msg={msg}
               detail={detail}
@@ -710,6 +713,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
               reads={msg.sender?.id === myId && msg.kind !== "system" ? readCount(channelReads, msg) : null}
               onShowReaders={() => setReadersOf(msg)}
             />
+            </BlockedGate>
           </Fragment>
         ))}
       </div>
@@ -895,7 +899,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
           reaction={null}
           actions={[
             ...(editing ? [] : [
-              { label: "📎 Файл (до 50 МБ)", onClick: () => fileInputRef.current?.click() },
+              { label: `📎 Файл (до ${maxFileMb(!!useAuthStore.getState().user?.premium?.active)} МБ)`, onClick: () => fileInputRef.current?.click() },
               // Опросы и сборы живут внутри одной Звезды — в общем Спутнике их нет. В чате комнаты есть;
               // сбор — только участникам Звезды (посетитель по гостевой ссылке его не создаёт).
               ...(shared

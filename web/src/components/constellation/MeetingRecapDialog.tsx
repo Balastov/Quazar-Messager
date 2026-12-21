@@ -1,18 +1,19 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { isAxiosError } from "axios";
-import { meetingRecapsApi, type MeetingRecap, type MeetingRecapDraft, type RecapAction } from "../../api/meetingRecaps";
+import { meetingRecapsApi, type MeetingRecap, type MeetingRecapDraft, type RecapAction, type RecapTaskBitrix } from "../../api/meetingRecaps";
 import type { TaskStatus } from "../../api/starTasks";
 import { socket } from "../../ws/socket";
 import { starsApi, type StarChannel, type StarDetail } from "../../api/stars";
 import { useStarsStore } from "../../store/stars";
+import BitrixTaskStatus from "./BitrixTaskStatus";
 import Dialog from "./Dialog";
 import { apiError } from "./rules";
 import { useStarDisplayName } from "./StarProfiles";
 import { TASK_STATUS, taskDate } from "./StarTasksView";
 import RecapAiDraft from "./RecapAiDraft";
 import RecapBulkBar from "./RecapBulkBar";
-import { DUE_PRESETS, defaultDue, withDefaultDue } from "./recapBulk";
+import { DUE_PRESETS, defaultDue, missingAssignees, withDefaultDue } from "./recapBulk";
 import s from "./Constellation.module.css";
 import r from "./MeetingRecapDialog.module.css";
 
@@ -51,7 +52,7 @@ export default function MeetingRecapDialog(props: Props) {
   return createPortal(view
     ? <RecapEditor {...props} initial={view.recap} canEdit={view.can_edit} defaultTitle={view.default_title}
       initialHidden={view.hidden} canHide={view.can_hide} meetingRoomId={view.room_id}
-      initialStatuses={view.task_statuses} meetingStart={view.starts_at} meetingEnd={view.ends_at} onReload={refresh} />
+      initialStatuses={view.task_statuses} initialBitrix={view.task_bitrix ?? {}} meetingStart={view.starts_at} meetingEnd={view.ends_at} onReload={refresh} />
     : <Dialog title="Итоги встречи" onClose={onClose}>
       {error ? <>
         <div className={s.error} role="alert">{error}</div>
@@ -61,7 +62,7 @@ export default function MeetingRecapDialog(props: Props) {
 }
 
 function RecapEditor({
-  detail, recapId, roomId, initial, initialStatuses, defaultTitle, meetingStart, meetingEnd,
+  detail, recapId, roomId, initial, initialStatuses, initialBitrix, defaultTitle, meetingStart, meetingEnd,
   canEdit, initialHidden, canHide, meetingRoomId, onClose, onReload,
 }: Props & {
   initial: MeetingRecap | null;
@@ -69,6 +70,7 @@ function RecapEditor({
   canHide: boolean;
   meetingRoomId: string | null;
   initialStatuses: Record<string, TaskStatus>;
+  initialBitrix: Record<string, RecapTaskBitrix>;
   defaultTitle: string;
   meetingStart: string | null;
   meetingEnd: string | null;
@@ -79,6 +81,7 @@ function RecapEditor({
   const [saved, setSaved] = useState(initial);
   const [draft, setDraft] = useState(() => draftOf(initial, defaultTitle));
   const [statuses, setStatuses] = useState(initialStatuses);
+  const [bitrix, setBitrix] = useState(initialBitrix);
   const linkedTasks = draft.actions.flatMap((action) => action.task_id ?? []).join(",");
   useEffect(() => {
     if (!linkedTasks) return;
@@ -88,7 +91,10 @@ function RecapEditor({
       const current = ++request;
       try {
         const view = await meetingRecapsApi.get(detail.id, recapId, roomId);
-        if (active && current === request) setStatuses(view.task_statuses);
+        if (active && current === request) {
+          setStatuses(view.task_statuses);
+          setBitrix(view.task_bitrix ?? {});
+        }
       } catch {
         // При следующем событии или переподключении получим свежие статусы.
       }
@@ -107,6 +113,8 @@ function RecapEditor({
   const [notice, setNotice] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  // Пытались опубликовать, а у части поручений нет ответственного: подсветить их и объяснить зелёным.
+  const [askAssignees, setAskAssignees] = useState(false);
   const togglePicked = (id: string) => setPicked((current) => {
     const next = new Set(current);
     if (!next.delete(id)) next.add(id);
@@ -129,7 +137,11 @@ function RecapEditor({
   ];
   const selected = channels.find((channel) => channel.id === channelId);
   const publishedChannel = detail.channels.find((channel) => channel.id === saved?.published_channel_id);
-  const synced = hasPublication && !dirty && saved?.published_version === saved?.version;
+  const missing = missingAssignees(draft.actions);
+  const showMissing = askAssignees && missing.length > 0;
+  // Итоги, опубликованные до автосоздания задач: «Обновить публикацию» досоздаст задачи.
+  const tasksPending = !!saved?.actions.some((action) => !action.task_id);
+  const synced = hasPublication && !dirty && saved?.published_version === saved?.version && !tasksPending;
 
   const linkedCount = draft.actions.filter((action) => action.task_id).length;
   const replaceWarning = !saved && !dirty ? null : linkedCount
@@ -217,11 +229,24 @@ function RecapEditor({
     setNotice(`Создано задач: ${created}`);
   }, "Не удалось создать все задачи");
 
-  const publish = () => run(async () => {
-    const current = await persist();
-    accept(await meetingRecapsApi.publish(detail.id, recapId, channelId, current.version, roomId));
-    setNotice(hasPublication ? "Публикация обновлена" : "Итоги опубликованы");
-  }, "Не удалось опубликовать итоги");
+  const publish = () => {
+    if (missing.length) {
+      setAskAssignees(true);
+      setError(null);
+      setNotice(null);
+      document.querySelector<HTMLSelectElement>(`select[data-action-id="${missing[0]}"]`)?.focus();
+      return;
+    }
+    void run(async () => {
+      const current = await persist();
+      const before = current.actions.filter((action) => action.task_id).length;
+      const updated = await meetingRecapsApi.publish(detail.id, recapId, channelId, current.version, roomId);
+      accept(updated);
+      const created = updated.actions.filter((action) => action.task_id).length - before;
+      const done = hasPublication ? "Публикация обновлена" : "Итоги опубликованы";
+      setNotice(created > 0 ? `${done}. Создано задач: ${created}` : done);
+    }, "Не удалось опубликовать итоги");
+  };
 
   const toggleHidden = (next: boolean) => {
     if (roomId) {
@@ -296,7 +321,9 @@ function RecapEditor({
                 Добавить поручение
               </button>}
             </div>
-            {canEdit && draft.actions.length > 0 && <p className={s.hint}>Созданные задачи видны участникам рабочей Звезды.</p>}
+            {canEdit && draft.actions.length > 0 && <p className={s.hint}>
+              При публикации по каждому поручению создаётся задача, её видят участники рабочей Звезды.
+            </p>}
             {canEdit && draft.actions.length > 1 && <RecapBulkBar actions={draft.actions} members={detail.members} nameOf={nameOf}
               selected={picked} busy={busy} canCreate={ready} onSelectAll={(ids) => setPicked(new Set(ids))}
               onApply={(actions) => { setDraft((current) => ({ ...current, actions })); setNotice(null); }}
@@ -317,7 +344,9 @@ function RecapEditor({
                   </div>
                   <div className={r.fields}>
                     <label className={s.label}>Исполнитель
-                      <select className={s.input} aria-label={`Исполнитель поручения ${index + 1}`}
+                      <select className={`${s.input} ${showMissing && missing.includes(action.id) ? r.needsAssignee : ""}`}
+                        aria-label={`Исполнитель поручения ${index + 1}`} data-action-id={action.id}
+                        aria-invalid={showMissing && missing.includes(action.id) ? true : undefined}
                         value={action.assignee_id ?? ""} disabled={busy}
                         onChange={(event) => setAction(action.id, { assignee_id: event.target.value || null })}>
                         <option value="">Без исполнителя</option>
@@ -351,6 +380,9 @@ function RecapEditor({
                   {action.task_id && statuses[action.task_id] && (
                     <span className={r.taskStatus} data-status={statuses[action.task_id]}>{TASK_STATUS[statuses[action.task_id]]}</span>
                   )}
+                  {action.task_id && bitrix[action.task_id] && <BitrixTaskStatus status={bitrix[action.task_id].status} />}
+                  {action.task_id && bitrix[action.task_id]?.url && <a className={s.secondary} href={bitrix[action.task_id].url!}
+                    target="_blank" rel="noopener noreferrer">Задача в Б24</a>}
                   {action.task_id ? <button type="button" className={s.secondary} disabled={busy}
                     onClick={() => openTask(action.task_id!)}>Открыть задачу</button>
                     : canEdit && <button type="button" className={s.secondary} disabled={busy || !ready}
@@ -387,6 +419,10 @@ function RecapEditor({
               onClick={openPublication}>К публикации: {channelLabel(publishedChannel)}</button>}
           </section>}
 
+          {canEdit && showMissing && <div className={r.assigneeNotice} role="alert">
+            {missing.length === 1 ? "У одного поручения не выбран исполнитель." : `У ${missing.length} поручений не выбран исполнитель.`}
+            {" "}Выберите исполнителя или уберите такие поручения: при публикации по каждому поручению создаётся задача.
+          </div>}
           {error && <div className={s.error} role="alert">{error}{" "}
             {stale && <button type="button" className={s.secondary} onClick={() => { if (canLeave()) onReload(); }}>Загрузить свежую версию</button>}
           </div>}
@@ -395,7 +431,7 @@ function RecapEditor({
             <button type="button" className={s.secondary} disabled={busy || !ready || (!!saved && !dirty)}
               onClick={() => void save()}>Сохранить итоги</button>
             <button type="button" className={s.primary} disabled={busy || !ready || !canPublishText || !selected || synced}
-              onClick={() => void publish()}>{hasPublication ? "Обновить публикацию" : "Опубликовать"}</button>
+              onClick={publish}>{hasPublication ? "Обновить публикацию" : "Опубликовать"}</button>
           </div>}
         </>
       )}

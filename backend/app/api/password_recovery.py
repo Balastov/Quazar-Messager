@@ -95,7 +95,7 @@ async def forgot_password(body: ForgotPasswordBody, request: Request, db: Db):
             await db.execute(select(User.id).where(User.id == user.id).with_for_update())
             pending = (await db.execute(select(SupportTicket.id).where(SupportTicket.user_id == user.id,
                 SupportTicket.recovery_login.is_not(None), SupportTicket.password_reset_at.is_(None),
-                SupportTicket.status != "done").limit(1))).scalar_one_or_none()
+                SupportTicket.status.not_in(support.CLOSED)).limit(1))).scalar_one_or_none()
             if not pending:
                 await support.create_ticket(db, user, "bug",
                     f"Забыл пароль.\nУказанный логин: {body.login}\nЗапрос создан на экране входа без авторизации.", [],
@@ -114,7 +114,7 @@ async def assign_password(ticket_id: str, body: AssignPasswordBody, me: Super, d
                              .execution_options(populate_existing=True))).scalar_one_or_none()
     ticket = (await db.execute(select(SupportTicket).where(SupportTicket.id == ticket_id).with_for_update()
                                .execution_options(populate_existing=True))).scalar_one()
-    if ticket.password_reset_at or ticket.status == "done":
+    if ticket.password_reset_at or ticket.status in support.CLOSED:
         raise HTTPException(status_code=409, detail="Этот запрос восстановления уже завершён")
     if not user or user.is_official or not user.is_active or user.blocked_at:
         raise HTTPException(status_code=400, detail="Аккаунт недоступен для восстановления")
@@ -127,4 +127,4 @@ async def assign_password(ticket_id: str, body: AssignPasswordBody, me: Super, d
     await passwords.close_sessions(user.id)
     for changed in tickets:
         await support.notify_team(db, changed)
-    return AssignedPasswordOut(ticket=await _detail(db, ticket), access_token=token)
+    return AssignedPasswordOut(ticket=await _detail(db, ticket, me), access_token=token)

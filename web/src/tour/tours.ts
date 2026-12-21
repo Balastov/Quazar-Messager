@@ -1,5 +1,5 @@
 import type { TourId } from "../api/tutorials";
-import { useUiStore } from "../store/ui";
+import { useUiStore, type SettingsSection } from "../store/ui";
 import { useStarsStore } from "../store/stars";
 import { isPhoneLayout } from "../navigation/usePhoneLayout";
 import {
@@ -35,7 +35,7 @@ export interface Tour {
   id: TourId;
   /** «Поздравляем, вы теперь знаете <subject>». */
   subject: string;
-  /** В списке «Настройки → Обучение». */
+  /** В списке «Настройки → Обучение и справка». */
   title: string;
   description: string;
   /** Заголовок карточки-предложения. */
@@ -345,9 +345,13 @@ const showSettingsList = () => {
   if (ui.tab !== "settings") ui.setTab("settings");
   if (isPhoneLayout()) ui.setSettingsSection(null);
 };
-const openSecurity = () => {
-  if (useUiStore.getState().settingsSection !== "security") useUiStore.getState().openSettings("security");
+const openSection = (section: SettingsSection) => () => {
+  const ui = useUiStore.getState();
+  if (ui.tab !== "settings" || ui.settingsSection !== section) ui.openSettings(section);
 };
+const openAccount = openSection("account");
+const openDevices = openSection("devices");
+const openSecurity = openSection("security");
 const inSettings = () => useUiStore.getState().tab === "settings";
 
 export const SETTINGS_TOUR: Tour = {
@@ -368,38 +372,56 @@ export const SETTINGS_TOUR: Tour = {
     {
       target: "settings-profile",
       title: "Профиль",
-      text: "Фото, имя и статус — то, что видят о вас другие. Здесь же рабочее время для рабочих Звёзд: вне ваших часов стуки и приглашения придут без звука.",
+      text: "Разделы собраны в группы: «Я», «Общение», «Вид», «Защита» и «Ещё». В «Профиле» — фото, имя и никнейм: то, что видят о вас другие.",
       prepare: showSettingsList,
     },
     {
-      target: "settings-account",
-      title: "Аккаунт и вход",
-      text: "Номер телефона, способы входа — пароль и Яндекс ID — и выход из аккаунта.",
+      target: "settings-status",
+      title: "Статус и присутствие",
+      text: "Свой статус, «На встрече» и «Не беспокоить», когда считать, что вы отошли, и рабочее время для рабочих Звёзд: вне ваших часов стуки и приглашения придут без звука.",
       prepare: showSettingsList,
     },
     {
       target: "settings-notifications",
-      title: "Уведомления и звуки",
-      text: "О чём присылать уведомления и с каким звуком. Не приходят уведомления — «Проверка» подскажет, в чём дело. Ниже — «Звонки»: шумоподавление, микрофон и динамики.",
+      title: "Уведомления",
+      text: "О чём присылать уведомления и с каким звуком. Не приходят уведомления — «Проверка связи» в «Помощь и о приложении» подскажет, в чём дело.",
+      prepare: showSettingsList,
+    },
+    {
+      target: "settings-calls",
+      title: "Звук и звонки",
+      text: "Всё про звук в одном месте: шумоподавление, микрофон и динамики, горячие клавиши и звуки Созвездия.",
+      prepare: showSettingsList,
+    },
+    {
+      target: "settings-chats",
+      title: "Чаты и контакты",
+      text: "Кто из ваших контактов уже в Quazar и как открывать ссылки на Quazar.",
+      prepare: showSettingsList,
+    },
+    {
+      target: "settings-account",
+      title: "Вход в аккаунт",
+      text: "Номер телефона, способы входа — пароль, Яндекс ID, Face ID — и выход из аккаунта.",
       prepare: showSettingsList,
     },
     {
       target: "settings-privacy",
       title: "Конфиденциальность",
-      text: "Кто может найти вас по номеру телефона, показывать ли превью ссылок и кто из ваших контактов уже в Quazar.",
+      text: "Кто может найти вас по номеру телефона и показывать ли превью ссылок, которые вы отправляете.",
       prepare: showSettingsList,
     },
     {
       target: "security-passkeys",
       title: "Вход по Face ID",
       text: "Входите без звонков и кодов — по Face ID, отпечатку или Windows Hello. На новом телефоне войдёте одним касанием, и переписка откроется сама. Личные сообщения шифруются на ваших устройствах — даже Quazar их не видит, а делать для этого ничего не нужно.",
-      prepare: openSecurity,
+      prepare: openAccount,
     },
     {
       target: "security-devices",
       title: "Устройства",
       text: "Здесь можно подключить новое устройство — без номера и пароля, а ниже — все устройства, где вы вошли в Quazar. Незнакомое — завершите его сеанс; не уверены — «Завершить остальные сеансы».",
-      prepare: openSecurity,
+      prepare: openDevices,
     },
     {
       target: "security-more",
@@ -415,7 +437,7 @@ export const SETTINGS_TOUR: Tour = {
     },
     {
       target: "settings-learning",
-      title: "Обучение",
+      title: "Обучение и справка",
       text: "Здесь можно снова пройти любое обучение — по главному экрану, Созвездию, настройкам и AI-агентам.",
       prepare: showSettingsList,
     },
@@ -486,7 +508,7 @@ export const AGENTS_TOUR: Tour = {
   ],
 };
 
-/** Все обучения — по порядку в «Настройки → Обучение» (и в этом же порядке их предлагаем). */
+/** Все обучения — по порядку в «Настройки → Обучение и справка» (и в этом же порядке их предлагаем). */
 export const TOURS: Tour[] = [MAIN_TOUR, STARS_TOUR, STAR_TOUR, WORK_TOUR, GAME_TOUR, AGENTS_TOUR, SETTINGS_TOUR];
 
 /** Можно ли пройти обучение сейчас (есть ли нужная Звезда). */
@@ -499,7 +521,7 @@ export function tourById(id: TourId): Tour | undefined {
 }
 
 /** Где обучение можно пройти снова — в поздравлении. */
-export const REPLAY_PLACE = "«Настройки → Обучение»";
+export const REPLAY_PLACE = "«Настройки → Обучение и справка»";
 
 /** Есть ли шаг на этой раскладке. */
 export function stepApplies(step: TourStep, phone: boolean): boolean {

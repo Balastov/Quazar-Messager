@@ -6,6 +6,9 @@ import { E2EError } from "../crypto/errors";
 import { useChatStore } from "../store/chat";
 import s from "./ChatBackgroundDialog.module.css";
 import { useBackButton } from "../platform/backButton";
+import PremiumBadge from "./premium/PremiumBadge";
+import PremiumLockDialog from "./premium/PremiumLockDialog";
+import { usePremiumActive } from "./premium/trial";
 
 interface Props {
   chatId: string;
@@ -14,9 +17,14 @@ interface Props {
   onClose: () => void;
 }
 
-/** Общий фон чата: ставит любой участник, меняется сразу у всех. */
+const LOCK_TITLE = "Свой фон чата — с Premium";
+const LOCK_TEXT = "Поставьте свою картинку фоном этого чата. Её сразу увидят все участники.";
+
+/** Общий фон чата: ставит любой участник с Quazar Premium (убрать может любой), меняется сразу у всех. */
 export default function ChatBackgroundDialog({ chatId, isDirect, peerName, onClose }: Props) {
   const background = useChatStore((st) => st.backgrounds[chatId]);
+  const premium = usePremiumActive();
+  const [locked, setLocked] = useState(false);
   const setChatBackground = useChatStore((st) => st.setChatBackground);
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -59,6 +67,11 @@ export default function ChatBackgroundDialog({ chatId, isDirect, peerName, onClo
     }
   };
 
+  // Без Premium и без фона — сразу окно «Это с Quazar Premium»; фон, который уже стоит, убрать можно.
+  if (!premium && !background) {
+    return <PremiumLockDialog title={LOCK_TITLE} text={LOCK_TEXT} onClose={onClose} onUpgraded={() => {}} />;
+  }
+
   // В портале: стеклянные панели с backdrop-filter запирают position: fixed внутри себя.
   return createPortal(
     <div className={s.overlay} onClick={onClose}>
@@ -89,8 +102,9 @@ export default function ChatBackgroundDialog({ chatId, isDirect, peerName, onClo
             type="button"
             className={s.primary}
             disabled={busy}
-            onClick={() => fileRef.current?.click()}
+            onClick={() => (premium ? fileRef.current?.click() : setLocked(true))}
           >
+            {!premium && <PremiumBadge size={14} filled />}{" "}
             {busy ? "Сохраняем…" : background ? "Выбрать другую картинку" : "Выбрать картинку"}
           </button>
           {background && (
@@ -99,6 +113,8 @@ export default function ChatBackgroundDialog({ chatId, isDirect, peerName, onClo
             </button>
           )}
         </div>
+        {!premium && <p className={s.hint}>Поставить свой фон можно с Quazar Premium. Убрать нынешний может любой участник.</p>}
+        {locked && <PremiumLockDialog title={LOCK_TITLE} text={LOCK_TEXT} onClose={() => setLocked(false)} onUpgraded={() => setLocked(false)} />}
         <input
           ref={fileRef}
           aria-label="Картинка для фона чата"

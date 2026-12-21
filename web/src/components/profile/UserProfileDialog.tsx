@@ -19,6 +19,7 @@ import { presenceTone } from "../../utils/presence";
 import { formatPhoneDisplay } from "../../utils/phone";
 import { showOpenedChat } from "../../chat/showOpenedChat";
 import Dialog from "../constellation/Dialog";
+import BlockPanel from "./BlockPanel";
 import PremiumBadge from "../premium/PremiumBadge";
 import OfficialBadge from "../support/OfficialBadge";
 import CustomStatusBadge from "../status/CustomStatusBadge";
@@ -45,7 +46,7 @@ export default function UserProfileHost() {
 }
 
 function UserProfileDialog({ target, onClose }: { target: ProfileTarget; onClose: () => void }) {
-  const { userId, starId, hint } = target;
+  const { userId, starId, hint, block: openBlock } = target;
   const myId = useAuthStore((st) => st.user?.id);
   const openDirectChat = useChatStore((st) => st.openDirectChat);
   // Уже переписываемся с ним в открытом чате — «Написать» ни к чему.
@@ -60,7 +61,7 @@ function UserProfileDialog({ target, onClose }: { target: ProfileTarget; onClose
   const [user, setUser] = useState<User | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [calling, setCalling] = useState(false);
-  const blocked = useIsBlocked(userId);
+  const blocked = useIsBlocked(userId, "calls");
   const callBusy = useCallStore((st) => st.phase !== "idle" && st.phase !== "ended");
   // Я в Комнате/на Планете этой Звезды, а его там нет — «Позвать» прямо из профиля.
   const voiceStatus = useVoiceStore((st) => st.status);
@@ -128,7 +129,7 @@ function UserProfileDialog({ target, onClose }: { target: ProfileTarget; onClose
       setInviting(false);
     }
   };
-  const callTitle = blocked ? "Вы заблокировали этого человека" : callBusy ? "Сейчас идёт другой звонок" : undefined;
+  const callTitle = blocked ? "Вы заблокировали звонки с этим человеком" : callBusy ? "Сейчас идёт другой звонок" : undefined;
 
   return (
     <Dialog title="Профиль" onClose={onClose} className={s.dialog}>
@@ -236,6 +237,8 @@ function UserProfileDialog({ target, onClose }: { target: ProfileTarget; onClose
             : `Позвать ${placeNouns(star.kind).into} «${inviteRoom.name}»`}
         </button>
       )}
+
+      {!isMe && user && !user.is_official && <BlockPanel userId={userId} name={name} initiallyOpen={openBlock} />}
     </Dialog>
   );
 }

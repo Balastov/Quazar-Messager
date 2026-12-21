@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { activeBranch, applyTheme, cachedTheme, parseTheme, prefsOf, themeForBranch, THEMES, themesOf } from "../themes";
+import { activeBranch, applyTheme, cachedTheme, FREE_THEMES, isPremiumTheme, parseTheme, prefsOf, themeForBranch, THEMES, themesOf } from "../themes";
 
 const memory = new Map<string, string>();
 
@@ -84,5 +84,17 @@ describe("темы оформления", () => {
     const noDark = { mode: "dark" as const, light: null, dark: null };
     expect(themeForBranch(noDark, "dark", () => 0).id).toBe("quazar");
     expect(themeForBranch(noDark, "dark", () => 0.3).id).toBe("dark_matter");
+  });
+
+  it("without Quazar Premium a random theme comes only from the free ones", () => {
+    const empty = { mode: "dark" as const, light: null, dark: null };
+    for (const r of [0, 0.3, 0.6, 0.99]) {
+      expect(FREE_THEMES.has(themeForBranch(empty, "dark", () => r, false).id)).toBe(true);
+      expect(FREE_THEMES.has(themeForBranch(empty, "light", () => r, false).id)).toBe(true);
+    }
+    expect(themeForBranch(empty, "dark", () => 0.99, true).id).toBe("black_hole");
+    expect([...FREE_THEMES].sort()).toEqual(["aurora", "dark_matter", "pulsar", "quazar"]);
+    expect(isPremiumTheme("nebula")).toBe(true);
+    expect(isPremiumTheme("dark_matter")).toBe(false);
   });
 });

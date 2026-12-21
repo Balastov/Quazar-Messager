@@ -307,6 +307,7 @@ async def run_forever(session_factory: async_sessionmaker) -> None:
     from app.core.room_activities import tick as room_activities_tick
     from app.core.news import send_pending as send_release_news
     from app.core.premium import remind as remind_premium_trials
+    from app.core.premium import sweep_backgrounds as sweep_premium_backgrounds
     from app.core.device_pairing import cleanup as cleanup_pairings
     from app.core.device_sessions import cleanup as cleanup_device_sessions
     from app.core.auth_log import cleanup as cleanup_auth_log
@@ -333,6 +334,7 @@ async def run_forever(session_factory: async_sessionmaker) -> None:
             extend_booking_series,
             run_due_workflows,
             remind_premium_trials,
+            sweep_premium_backgrounds,
             send_release_news,
             cleanup_pairings,
             cleanup_device_sessions,

@@ -83,7 +83,8 @@ def ensure_free_space() -> None:
     if not media_ready():
         raise StorageFull
     free = shutil.disk_usage(files_dir()).free
-    if free < settings.MEDIA_MIN_FREE_MB * 1024 * 1024 + MAX_FILE_BYTES:
+    # Запас — под самый большой файл (с Quazar Premium — 500 МБ).
+    if free < settings.MEDIA_MIN_FREE_MB * 1024 * 1024 + 500 * 1024 * 1024:
         raise StorageFull
 
 

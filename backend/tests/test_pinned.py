@@ -40,14 +40,14 @@ class PinnedTest(StarsTestBase):
         # У другого — своё.
         self.assertEqual((await self.call(api.list_pins, user="bob")).chats, [])
 
-    async def test_premium_limit_is_ten(self):
+    async def test_premium_limit_is_fifty(self):
         async with self.Session() as db:
             alice = await db.get(type(self.users["alice"]), self.users["alice"].id)
             alice.premium_kind = "gift"
             alice.premium_until = datetime.now(timezone.utc) + timedelta(days=30)
             await db.commit()
             self.users["alice"] = alice
-        self.assertEqual((await self.call(api.list_pins, user="alice")).limit, 10)
+        self.assertEqual((await self.call(api.list_pins, user="alice")).limit, 50)
 
     async def test_only_own_chats_and_not_saved(self):
         foreign = await self.chat("direct", "bob", "carol")

@@ -24,6 +24,12 @@ class PremiumLimits(BaseModel):
     premium: int = premium.PREMIUM_STARS
 
 
+class PremiumPayment(BaseModel):
+    # QR-код для оплаты и подсказка — из «Чёрной дыры».
+    qr_url: str | None
+    note: str
+
+
 class PremiumInfo(BaseModel):
     active: bool
     kind: str | None
@@ -37,6 +43,12 @@ class PremiumInfo(BaseModel):
     star_limit: int | None
     owned_stars: int
     star_limits: PremiumLimits = PremiumLimits()
+    # Остальные лимиты «без Premium / с Premium» (app.core.premium.LIMITS) — для таблицы в настройках.
+    limits: dict[str, dict[str, int]] = {}
+    # Темы, которые доступны без Premium.
+    free_themes: list[str] = sorted(premium.FREE_THEMES)
+    # Как оплатить Premium; None — оплату ещё не настроили.
+    payment: PremiumPayment | None = None
 
 
 async def _info(db: AsyncSession, user: User) -> PremiumInfo:
@@ -45,7 +57,8 @@ async def _info(db: AsyncSession, user: User) -> PremiumInfo:
     owned = (await db.execute(select(func.count()).select_from(Star).where(Star.owner_id == user.id))).scalar_one()
     return PremiumInfo(active=current.active, kind=current.kind, forever=current.forever, until=current.until,
                        trial_available=reason is None, trial_unavailable_reason=reason,
-                       star_limit=premium.star_limit(user), owned_stars=owned)
+                       star_limit=premium.star_limit(user), owned_stars=owned, limits=premium.limits_table(),
+                       payment=await premium.payment(db))
 
 
 @router.get("", response_model=PremiumInfo)

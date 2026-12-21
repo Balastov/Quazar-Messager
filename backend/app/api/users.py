@@ -32,10 +32,10 @@ from app.core.phone import normalize_phone
 from app.core.security import verify_password
 from app.models.key_archive import KeyArchive
 from app.models.user import User
-from app.core.profile import name_violation
+from app.core.profile import name_violation, username_violation
 from app.schemas.user import NAME_LABELS, MeOut, UpdateProfile, UserOut, theme_branch
 from app.ws.hub import manager
-from app.core import presence
+from app.core import premium, presence
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -148,6 +148,9 @@ async def update_me(
     if "username" in fields and body.username is None:
         raise HTTPException(status_code=422, detail="Никнейм обязателен")
     if body.username and body.username != current_user.username:
+        # Цензура ника, как и имени, не ограничивает суперпользователей.
+        if not current_user.is_superuser and (problem := username_violation(body.username)):
+            raise HTTPException(status_code=422, detail=problem)
         if await username_taken(db, body.username, exclude_id=current_user.id):
             raise HTTPException(status_code=400, detail=TAKEN["username"])
         current_user.username = body.username
@@ -195,6 +198,9 @@ def _apply_theme_fields(user: User, body: UpdateProfile, fields: set[str]) -> No
     for field in THEME_FIELDS & fields:
         if getattr(body, field) is None:
             raise HTTPException(status_code=422, detail="Выберите тему")
+        # Темы Quazar Premium можно примерить (это делает сам клиент), а сохранить — только с Premium.
+        if field != "theme_mode" and not premium.theme_allowed(user, getattr(body, field)):
+            raise HTTPException(status_code=403, detail="Эта тема — с Quazar Premium")
     if "theme" in fields:
         user.theme = body.theme
         branch = theme_branch(body.theme)

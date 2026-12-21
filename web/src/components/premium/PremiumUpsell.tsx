@@ -67,7 +67,7 @@ export default function PremiumUpsell({ onUpgraded, onOpenSettings }: { onUpgrad
         </button>
       </div>
       {!info.trial_available && info.trial_unavailable_reason && <p className={base.hint}>{info.trial_unavailable_reason}</p>}
-      {buying && <BuyPremiumDialog trialAvailable={info.trial_available} onTrial={() => void startTrial()} onClose={() => setBuying(false)} />}
+      {buying && <BuyPremiumDialog info={info} trialAvailable={info.trial_available} onTrial={() => void startTrial()} onClose={() => setBuying(false)} />}
     </div>
   );
 }

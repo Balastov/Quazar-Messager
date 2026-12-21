@@ -48,13 +48,14 @@ import { encodeSticker, parseSticker } from "../stickers/format";
 import ChatBackgroundDialog from "./ChatBackgroundDialog";
 import { AttachmentError, MAX_ALBUM_IMAGES, parseAlbum } from "../attachments/image";
 import ChatAlbum from "./ChatAlbum";
-import { parseTicket } from "../support/ticket";
+import { KIND_LABEL, isClosed, parseTicket, type TicketCard as TicketData } from "../support/ticket";
 import TicketCard from "./support/TicketCard";
+import FeedbackDialog from "./support/FeedbackDialog";
 import SupportAvatar from "./support/SupportAvatar";
 import OfficialBadge from "./support/OfficialBadge";
 import f from "./support/Support.module.css";
 import { MIN_VOICE_SEC, parseVoice } from "../attachments/voice";
-import { parseFile } from "../attachments/file";
+import { maxFileMb, parseFile } from "../attachments/file";
 import ChatFile from "./chat/ChatFile";
 import { mentionPeople, useMentionSuggest } from "./messages/MentionSuggest";
 import { isAllWord } from "../chat/mentions";
@@ -80,7 +81,8 @@ import { reminderFor, useReminders } from "../store/reminders";
 import c from "./chat/Chat.module.css";
 import { formatAhead } from "../chat/when";
 import { timeLeft, ttlLabel } from "../chat/ttl";
-import { useBlocksStore, useIsBlocked } from "../store/blocks";
+import { useIsBlocked } from "../store/blocks";
+import { useProfileStore } from "../store/profile";
 import { notifyInfo } from "../notifications/notify";
 import { apiError } from "./constellation/rules";
 import type { Message } from "../api/types";
@@ -131,6 +133,14 @@ function isPlainText(payload: string): boolean {
     !parseTicket(payload) &&
     !isUnreadable(payload)
   );
+}
+
+/** Версия для истории правок: у обращения — тип и текст, а не служебный JSON карточки. */
+function revisionText(payload: string): string {
+  const ticket = parseTicket(payload);
+  if (!ticket) return payload;
+  const images = ticket.images.length ? `\n🖼 ${ticket.images.length}` : "";
+  return `${KIND_LABEL[ticket.kind]}: ${ticket.text}${images}`;
 }
 
 /** Реакции чата в виде, который понимает общая строка чипов. */
@@ -212,6 +222,8 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
   const [forwarding, setForwarding] = useState<Message | null>(null);
   /** Чью историю правок показать. */
   const [editsOf, setEditsOf] = useState<Message | null>(null);
+  // Своё обращение, открытое на правку (карточка в чате с ботом).
+  const [editingTicket, setEditingTicket] = useState<{ chatId: string; ticket: TicketData } | null>(null);
   const [readersFor, setReadersFor] = useState<string | null>(null);
   /** Окно «когда»: отложить отправку текста из поля или напомнить о сообщении. */
   const [whenFor, setWhenFor] = useState<{
@@ -286,7 +298,8 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
       ? (chat.members.find((m) => m.user.id !== currentUser?.id)?.user.id ?? null)
       : null;
   const peerPresenceRaw = usePresence(presencePeerId);
-  const peerBlocked = useIsBlocked(presencePeerId);
+  const peerBlocked = useIsBlocked(presencePeerId, "dm");
+  const peerCallsBlocked = useIsBlocked(presencePeerId, "calls");
 
   const openSchedule = () => {
     const value = text.trim();
@@ -410,7 +423,7 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
   const pinnedIds = new Set((pins ?? []).map((p) => p.id));
 
   const callBusy = callPhase !== "idle" && callPhase !== "ended";
-  const canCall = isDirect && !!peer.id && !callBusy && !peerBlocked;
+  const canCall = isDirect && !!peer.id && !callBusy && !peerCallsBlocked;
 
   const handleAudioCall = () => {
     if (!activeChatId || !peer.id || !canCall) return;
@@ -687,13 +700,24 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
     }
   };
 
+  /** Своё открытое обращение в чате с ботом — его можно исправить. */
+  const editableTicket = (msg: Message): TicketData | null => {
+    if (!isSupport || msg.sender_id !== currentUser?.id) return null;
+    const ticket = parseTicket(msg.payload);
+    return ticket && !isClosed(ticket.status) ? ticket : null;
+  };
+
   const menuActions = (msg: Message): MenuAction[] => {
     const own = msg.sender_id === currentUser?.id;
     const plain = isPlainText(msg.payload);
     const actions: MenuAction[] = [];
+    const ownTicket = editableTicket(msg);
     if (chat?.type === "group" && msg.sender_id) actions.push({ label: "Кто прочитал", onClick: () => setReadersFor(msg.id) });
     if (!inputDisabled) actions.push({ label: "Ответить", hint: altClickHint(), onClick: () => startReply(msg) });
     if (own && plain && !msg.forwarded_from && !inputDisabled) actions.push({ label: "Изменить", onClick: () => startEdit(msg) });
+    if (ownTicket) {
+      actions.push({ label: "Изменить обращение", onClick: () => setEditingTicket({ chatId: msg.chat_id, ticket: ownTicket }) });
+    }
     if (plain) {
       actions.push({
         label: "Копировать текст",
@@ -971,6 +995,10 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
               onQuoteClick={(id) => revealMessage(listRef.current, id)}
               mention={mentionKind}
               onShowEdits={() => setEditsOf(msg)}
+              onEditTicket={(() => {
+                const ownTicket = editableTicket(msg);
+                return ownTicket ? () => setEditingTicket({ chatId: msg.chat_id, ticket: ownTicket }) : undefined;
+              })()}
               onShowReaders={chat?.type === "group" && msg.sender_id === currentUser?.id ? () => setReadersFor(msg.id) : undefined}
               withDate={isDirect}
             />
@@ -1020,13 +1048,13 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
         <div className={f.banner} role="status">Здесь Quazar_news_bot рассказывает об обновлениях. Чат доступен только для чтения.</div>
       ) : peerBlocked ? (
         <div className={c.blockedBar}>
-          Вы заблокировали {peer.username}
+          Вы заблокировали личные сообщения от {peer.username}
           <button
             type="button"
             className={s.bannerAction}
-            onClick={() => void useBlocksStore.getState().unblock(peer.id!).catch(() => {})}
+            onClick={() => useProfileStore.getState().open({ userId: peer.id!, hint: { username: peer.username }, block: true })}
           >
-            Разблокировать
+            Изменить
           </button>
         </div>
       ) : (
@@ -1232,15 +1260,16 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
 
       {editsOf && activeChatId && (
         <EditHistory
-          current={{ text: editsOf.payload, at: editsOf.edited_at ?? editsOf.created_at }}
+          current={{ text: revisionText(editsOf.payload), at: editsOf.edited_at ?? editsOf.created_at }}
           load={async () => {
             const revs = await messagesApi.revisions(activeChatId, editsOf.id);
             const texts = await openRevisionPayloads(revs.map((r) => r.payload));
-            return revs.map((r, i) => ({ text: texts[i], at: r.written_at }));
+            return revs.map((r, i) => ({ text: revisionText(texts[i]), at: r.written_at }));
           }}
           onClose={() => setEditsOf(null)}
         />
       )}
+      {editingTicket && <FeedbackDialog editing={editingTicket} onClose={() => setEditingTicket(null)} />}
 
       {readersFor && activeChatId && currentUser && chat?.type === "group" && (() => {
         const target = msgs.find(msg => msg.id === readersFor && msg.sender_id);
@@ -1270,7 +1299,7 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
           actions={[
             ...(!editing ? [
               { label: "🖼 Фото", onClick: () => fileInputRef.current?.click() },
-              { label: "📎 Файл (до 50 МБ)", onClick: () => docInputRef.current?.click() },
+              { label: `📎 Файл (до ${maxFileMb(!!useAuthStore.getState().user?.premium?.active)} МБ)`, onClick: () => docInputRef.current?.click() },
             ] : []),
             ...(compactComposer ? [
               { label: formatOpen ? "Скрыть форматирование" : "Форматирование", onClick: toggleFormat },
@@ -1337,6 +1366,8 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
 
 interface ChatMessageProps {
   msg: Message;
+  /** Своё открытое обращение — кнопка «Изменить» на карточке. */
+  onEditTicket?: () => void;
   isOwn: boolean;
   /** В группе над чужим сообщением — имя автора. */
   showAuthor: boolean;
@@ -1391,6 +1422,7 @@ function ChatMessage({
   mention,
   onShowEdits,
   onShowReaders,
+  onEditTicket,
   withDate = false,
   queued,
 }: ChatMessageProps) {
@@ -1451,7 +1483,7 @@ function ChatMessage({
         />
       )}
       {ticket ? (
-        <TicketCard chatId={msg.chat_id} ticket={ticket} />
+        <TicketCard chatId={msg.chat_id} ticket={ticket} onEdit={onEditTicket} />
       ) : album ? (
         <>
           <ChatAlbum chatId={msg.chat_id} images={album.images} />

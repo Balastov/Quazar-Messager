@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { adminApi, type AdminTicket, type AdminTicketDetail, type AdminUser, type TicketFilter } from "../../api/admin";
 import { socket } from "../../ws/socket";
-import { parseAlbum } from "../../attachments/image";
+import { AttachmentError, decryptFile, parseAlbum } from "../../attachments/image";
+import { fileIcon, formatSize, parseFile, saveBytes, type FileRef } from "../../attachments/file";
+import FormattedText from "../messages/FormattedText";
+import { parseVoice } from "../../attachments/voice";
+import { parseSticker } from "../../stickers/format";
+import LinkifiedText from "../LinkifiedText";
+import { isReplyImage, sendTicketReply } from "../../support/adminReply";
 import { messagePreview } from "../../store/stickers";
 import { apiError } from "../constellation/rules";
 import ChatImage from "../ChatImage";
@@ -127,6 +133,12 @@ function TicketDetail({
 }) {
   const [detail, setDetail] = useState<AdminTicketDetail | null>(null);
   const [reply, setReply] = useState("");
+  // Картинки и файлы к ответу — уйдут вместе с ним.
+  const [files, setFiles] = useState<File[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  // Свой ответ, открытый на правку.
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const premium = useAuthStore((st) => !!st.user?.premium?.active);
   const [newPassword, setNewPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -167,15 +179,16 @@ function TicketDetail({
     };
   }, [ticket.id]);
 
-  const run = async (fn: () => Promise<AdminTicketDetail>) => {
+  const run = async (fn: () => Promise<AdminTicketDetail | null>) => {
     setBusy(true);
     setError(null);
     try {
-      setDetail(await fn());
+      const next = await fn();
+      if (next) setDetail(next);
       onChanged();
       return true;
     } catch (err) {
-      setError(apiError(err));
+      setError(err instanceof AttachmentError ? err.message : apiError(err));
       return false;
     } finally {
       setBusy(false);
@@ -184,6 +197,33 @@ function TicketDetail({
 
   const current = detail ?? ticket;
   const download = (attachmentId: string) => adminApi.ticketAttachment(ticket.id, attachmentId);
+  const saveFile = async (file: FileRef) => {
+    try {
+      const bytes = decryptFile(await download(file.id), file.key);
+      if (!bytes) throw new Error("Файл не расшифровать");
+      await saveBytes(bytes, file.name);
+    } catch (err) {
+      setError(err instanceof Error && !("response" in err) ? err.message : "Файл недоступен — возможно, удалён по сроку хранения");
+    }
+  };
+  const canSend = !busy && (!!reply.trim() || files.length > 0);
+  const send = () => {
+    if (!canSend) return;
+    void run(() => sendTicketReply(ticket.id, reply.trim(), files, premium)).then((ok) => {
+      if (ok) {
+        setReply("");
+        setFiles([]);
+      }
+    });
+  };
+  const addFiles = (list: File[]) => {
+    if (list.length) setFiles((prev) => [...prev, ...list].slice(0, 10));
+  };
+  const richText = (text: string) => (
+    <span className={s.msgText}>
+      <FormattedText text={text} leaf={(chunk, key) => <LinkifiedText key={key} text={chunk} linkClassName={s.link} />} />
+    </span>
+  );
 
   return (
     <div className={`${s.report} ${s.ticketOpen}`}>
@@ -240,13 +280,16 @@ function TicketDetail({
       <div className={s.thread}>
         {detail?.messages.map((m) => {
           const card = parseTicket(m.payload);
-          const album = parseAlbum(m.payload);
+          const album = card ? null : parseAlbum(m.payload);
+          const file = card || album ? null : parseFile(m.payload);
+          const isEditing = editing?.id === m.id;
           return (
             <div key={m.id} className={m.sender === "user" ? s.msgUser : s.msgBot}>
               <span className={s.msgWho}>
                 {m.sender === "user" ? who(current.author) : m.admin ? `Quazar_Admin_bot · ${who(m.admin)}` : "Quazar_Admin_bot"}
                 {" · "}
                 {stamp(m.created_at)}
+                {m.edited_at && ` · изменено ${stamp(m.edited_at)}`}
               </span>
               {card ? (
                 <TicketCard chatId={current.chat_id} ticket={card} download={download} />
@@ -255,10 +298,53 @@ function TicketDetail({
                   {album.images.map((image) => (
                     <ChatImage key={image.id} chatId={current.chat_id} image={image} download={() => download(image.id)} maxW={240} maxH={240} />
                   ))}
-                  {album.text && <span className={s.msgText}>{album.text}</span>}
+                  {album.text && richText(album.text)}
                 </>
-              ) : (
+              ) : file ? (
+                <button type="button" className={s.fileRow} onClick={() => void saveFile(file)} title="Скачать">
+                  <span aria-hidden>{fileIcon(file.name)}</span>
+                  <span className={s.fileName}>{file.name}</span>
+                  <span className={s.meta}>{formatSize(file.size)} · скачать</span>
+                </button>
+              ) : isEditing ? (
+                <>
+                  <textarea
+                    className={`${s.input} ${s.replyBox}`}
+                    aria-label="Исправить ответ"
+                    maxLength={TICKET_TEXT_MAX}
+                    value={editing.text}
+                    autoFocus
+                    onChange={(e) => setEditing({ id: m.id, text: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setEditing(null);
+                      if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && editing.text.trim() && !busy) {
+                        void run(() => adminApi.editTicketReply(ticket.id, m.id, editing.text.trim())).then((ok) => ok && setEditing(null));
+                      }
+                    }}
+                  />
+                  <span className={s.actions}>
+                    <button
+                      type="button"
+                      className={`${s.btn} ${s.btnPrimary}`}
+                      disabled={busy || !editing.text.trim()}
+                      onClick={() => void run(() => adminApi.editTicketReply(ticket.id, m.id, editing.text.trim())).then((ok) => ok && setEditing(null))}
+                    >
+                      Сохранить
+                    </button>
+                    <button type="button" className={s.btn} disabled={busy} onClick={() => setEditing(null)}>
+                      Отмена
+                    </button>
+                  </span>
+                </>
+              ) : parseVoice(m.payload) || parseSticker(m.payload) ? (
                 <span className={s.msgText}>{messagePreview(m.payload)}</span>
+              ) : (
+                richText(m.payload)
+              )}
+              {m.editable && !isEditing && (
+                <button type="button" className={s.msgEdit} onClick={() => setEditing({ id: m.id, text: m.payload })}>
+                  ✎ Изменить
+                </button>
               )}
             </div>
           );
@@ -268,25 +354,65 @@ function TicketDetail({
 
       <textarea
         className={`${s.input} ${s.replyBox}`}
-        placeholder="Ответ уйдёт человеку в чат с Quazar_Admin_bot"
+        placeholder="Ответ уйдёт человеку в чат с Quazar_Admin_bot. Можно вставить скриншот (Ctrl+V) или перетащить файл"
         maxLength={TICKET_TEXT_MAX}
         value={reply}
         onChange={(e) => setReply(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && reply.trim() && !busy) {
-            void run(() => adminApi.replyTicket(ticket.id, reply.trim())).then((ok) => ok && setReply(""));
+        onPaste={(e) => {
+          const pasted = Array.from(e.clipboardData.files);
+          if (pasted.length) {
+            e.preventDefault();
+            addFiles(pasted);
           }
+        }}
+        onDragOver={(e) => {
+          if (Array.from(e.dataTransfer.types).includes("Files")) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          if (!e.dataTransfer.files.length) return;
+          e.preventDefault();
+          addFiles(Array.from(e.dataTransfer.files));
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send();
+        }}
+      />
+      {files.length > 0 && (
+        <div className={s.replyFiles}>
+          {files.map((f, i) => (
+            <span key={`${f.name}-${i}`} className={s.replyFile}>
+              {isReplyImage(f) ? "🖼" : fileIcon(f.name)} {f.name}
+              <button
+                type="button"
+                className={s.replyFileRemove}
+                aria-label={`Убрать «${f.name}»`}
+                disabled={busy}
+                onClick={() => setFiles((prev) => prev.filter((_, j) => j !== i))}
+              >
+                ✕
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        hidden
+        aria-label="Файлы к ответу"
+        onChange={(e) => {
+          addFiles(Array.from(e.target.files ?? []));
+          e.target.value = "";
         }}
       />
       {error && <div className={s.error}>{error}</div>}
       <div className={s.actions}>
-        <button
-          type="button"
-          className={`${s.btn} ${s.btnPrimary}`}
-          disabled={busy || !reply.trim()}
-          onClick={() => void run(() => adminApi.replyTicket(ticket.id, reply.trim())).then((ok) => ok && setReply(""))}
-        >
-          Ответить
+        <button type="button" className={`${s.btn} ${s.btnPrimary}`} disabled={!canSend} onClick={send}>
+          {busy ? "Отправляем…" : "Ответить"}
+        </button>
+        <button type="button" className={s.btn} disabled={busy} onClick={() => fileInputRef.current?.click()}>
+          📎 Файл
         </button>
         <span className={s.statusSwitch} role="radiogroup" aria-label="Статус">
           {STATUSES.map((st) => (

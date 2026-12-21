@@ -662,7 +662,21 @@ export interface StarDetail extends StarSummary {
   work_hours?: WorkSchedule | null;
   /** Комнаты, видные мне по гостевым ссылкам: channel_id → до какого времени (ISO). */
   room_passes?: Record<string, string>;
+  /** Лимиты Звезды по Quazar Premium владельца: star_members, gaming_satellites, gaming_planets,
+   * stickers, emoji, sounds, star_files_gb. null — без ограничения. */
+  limits?: Partial<Record<StarLimitName, number | null>>;
+  /** У владельца Звезды есть Quazar Premium. */
+  owner_premium?: boolean;
 }
+
+export type StarLimitName =
+  | "star_members"
+  | "gaming_satellites"
+  | "gaming_planets"
+  | "stickers"
+  | "emoji"
+  | "sounds"
+  | "star_files_gb";
 
 export interface PlanetJoin {
   url: string;

@@ -20,7 +20,7 @@ const memory = new Map<string, string>();
 vi.stubGlobal("localStorage", { getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: string) => void memory.set(k, v), removeItem: (k: string) => void memory.delete(k) });
 vi.mock("../../../api/devices", () => ({ devicesApi: { list: vi.fn() } }));
 // Содержимое разделов проверяется отдельно — здесь только навигация.
-for (const name of ["Profile", "Premium", "Account", "Appearance", "Notifications", "Calls", "Privacy", "Security", "About"]) {
+for (const name of ["Profile", "Status", "Premium", "Account", "Devices", "Appearance", "Notifications", "Calls", "Chats", "Privacy", "Security", "About"]) {
   vi.doMock(`../${name}Section`, () => ({ default: () => createElement("p", null, `content:${name}`) }));
 }
 const { devicesApi } = await import("../../../api/devices");
@@ -67,10 +67,28 @@ it("shows sections side by side on a computer and remembers the open one", async
   expect(text()).not.toContain("Подтвердите вход на другом своём устройстве — и переписка откроется");
 });
 
+it("groups sections under headings in a fixed order", async () => {
+  phoneWidth(false);
+  await act(async () => root.render(createElement(SettingsView)));
+  const groups = [...document.querySelectorAll('[role="group"]')].map((group) => [
+    group.getAttribute("aria-label"),
+    [...group.querySelectorAll("[data-settings-section]")].map((node) => node.getAttribute("data-settings-section")),
+  ]);
+  expect(groups).toEqual([
+    ["Я", ["profile", "status"]],
+    ["Общение", ["notifications", "calls", "chats"]],
+    ["Вид", ["appearance"]],
+    ["Защита", ["account", "devices", "privacy", "security"]],
+    ["Ещё", ["premium", "agents", "learning", "about"]],
+  ]);
+  // Звезда Premium всегда зелёная, даже когда раздел не открыт.
+  expect(section("premium").querySelector("span")!.className).toMatch(/navIconPremium/);
+});
+
 it("opens a section as its own screen on a phone and goes back to the list", async () => {
   phoneWidth(true);
   await act(async () => root.render(createElement(SettingsView)));
-  expect(text()).toContain("Шумоподавление, микрофон, динамики и горячие клавиши");
+  expect(text()).toContain("Шумоподавление, микрофон, динамики, горячие клавиши, звуки Созвездия");
   expect(text()).not.toContain("content:");
   await act(async () => Simulate.click(section("calls")));
   expect(text()).toContain("content:Calls");

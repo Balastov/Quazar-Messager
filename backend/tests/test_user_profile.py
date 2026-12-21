@@ -124,6 +124,56 @@ class TestThemeBranches(StarsTestBase):
                 UpdateProfile(**bad)
 
 
+class TestPremiumThemes(StarsTestBase):
+    """Темы Quazar Premium: без Premium их не сохранить, а когда Premium кончается — показываются
+    «Квазар» или «Пульсар», выбор при этом хранится и возвращается с Premium."""
+
+    async def update(self, **body):
+        from app.schemas.user import MeOut, UpdateProfile
+
+        async with self.Session() as db:
+            user = await db.get(User, self.users["alice"].id)
+            return MeOut.model_validate(await api.update_me(UpdateProfile(**body), current_user=user, db=db))
+
+    async def set_premium(self, until):
+        async with self.Session() as db:
+            user = await db.get(User, self.users["alice"].id)
+            user.premium_kind, user.premium_until = ("gift", until) if until else (None, None)
+            await db.commit()
+
+    async def me(self):
+        from app.schemas.user import MeOut
+
+        async with self.Session() as db:
+            return MeOut.model_validate(await db.get(User, self.users["alice"].id))
+
+    async def test_free_themes_and_premium_ones(self):
+        from datetime import datetime, timedelta, timezone
+
+        from fastapi import HTTPException
+
+        me = await self.update(theme_mode="dark", theme_dark="dark_matter", theme_light="aurora")
+        self.assertEqual((me.theme_dark, me.theme_light), ("dark_matter", "aurora"))
+        for body in ({"theme_dark": "nebula"}, {"theme": "venus"}, {"theme_light": "ice_comet"}):
+            with self.assertRaises(HTTPException) as ctx:
+                await self.update(**body)
+            self.assertEqual(ctx.exception.status_code, 403)
+
+        await self.set_premium(datetime.now(timezone.utc) + timedelta(days=5))
+        me = await self.update(theme="mars", theme_light="venus")
+        self.assertEqual((me.theme, me.theme_dark, me.theme_light), ("mars", "mars", "venus"))
+
+        # Premium закончился: показываем тему ветки по умолчанию, выбор хранится.
+        await self.set_premium(datetime.now(timezone.utc) - timedelta(minutes=1))
+        me = await self.me()
+        self.assertEqual((me.theme, me.theme_dark, me.theme_light), ("quazar", "quazar", "pulsar"))
+        async with self.Session() as db:
+            stored = await db.get(User, self.users["alice"].id)
+            self.assertEqual((stored.theme_dark, stored.theme_light), ("mars", "venus"))
+        await self.set_premium(datetime.now(timezone.utc) + timedelta(days=5))
+        self.assertEqual((await self.me()).theme_dark, "mars")
+
+
 class TestThemeLists(unittest.TestCase):
     """Без базы: в каждой ветке по пять тем, чужая ветка не принимается."""
 

@@ -4,10 +4,11 @@
 и раздел «Обращения» для владельцев ресурса.
 """
 
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select, update
@@ -15,7 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.admin import AdminUserOut, _user_out
 from app.api.chats import _load_chat
-from app.core import attachments, support
+from app.api.attachments import AttachmentOut
+from app.core import attachments, premium, support
 from app.core.database import get_db
 from app.core.deps import get_current_user, get_superuser
 from app.models.attachment import Attachment
@@ -25,6 +27,8 @@ from app.models.user import User
 from app.schemas.chat import ChatOut
 from app.schemas.support import (
     CreateTicket,
+    EditTicket,
+    EditTicketReply,
     TicketKind,
     TicketOut,
     TicketReply,
@@ -64,6 +68,15 @@ async def create_ticket(body: CreateTicket, current_user: CurrentUser, db: Db):
     return await support.create_ticket(db, current_user, body.kind, body.text, body.images)
 
 
+@router.put("/tickets/{ticket_id}", response_model=TicketOut)
+async def edit_ticket(ticket_id: str, body: EditTicket, current_user: CurrentUser, db: Db):
+    """Человек исправляет своё обращение (кнопка «Изменить» на карточке в чате с ботом)."""
+    ticket = await db.get(SupportTicket, ticket_id)
+    if not ticket or ticket.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Обращение не найдено")
+    return await support.edit_ticket(db, current_user, ticket, body.kind, body.text, body.images)
+
+
 # --- «Чёрная дыра» ---------------------------------------------------------------------
 
 
@@ -84,6 +97,9 @@ class AdminTicketMessage(BaseModel):
     admin: AdminUserOut | None = None
     payload: str
     created_at: datetime
+    edited_at: datetime | None = None
+    # Свой текстовый ответ — его можно исправить.
+    editable: bool = False
 
 
 class AdminTicketDetail(AdminTicketOut):
@@ -136,14 +152,16 @@ async def _tickets_out(db: AsyncSession, tickets: list[SupportTicket]) -> list[A
 async def list_tickets(
     me: Super,
     db: Db,
-    status_filter: Literal["open", "all", "queued", "in_progress", "done"] = Query("open", alias="status"),
+    status_filter: Literal["open", "all", "queued", "in_progress", "done", "rejected", "obsolete"] = Query(
+        "open", alias="status"
+    ),
     kind: TicketKind | None = None,
     limit: int = Query(100, ge=1, le=200),
 ):
-    """Свежие сверху; «open» — всё, что ещё не готово."""
+    """Свежие сверху; «open» — всё, что ещё не закрыто (не готово, не отклонено, актуально)."""
     query = select(SupportTicket)
     if status_filter == "open":
-        query = query.where(SupportTicket.status != "done")
+        query = query.where(SupportTicket.status.not_in(support.CLOSED))
     elif status_filter != "all":
         query = query.where(SupportTicket.status == status_filter)
     if kind:
@@ -154,16 +172,23 @@ async def list_tickets(
     return await _tickets_out(db, tickets)
 
 
-async def _detail(db: AsyncSession, ticket: SupportTicket) -> AdminTicketDetail:
+async def _detail(db: AsyncSession, ticket: SupportTicket, me: User | None = None) -> AdminTicketDetail:
     rows = (
         await db.execute(
-            select(Message, SupportMessage.admin_id)
+            select(Message, SupportMessage.admin_id, SupportMessage.reply)
             .join(SupportMessage, SupportMessage.message_id == Message.id)
             .where(SupportMessage.ticket_id == ticket.id)
             .order_by(Message.created_at)
         )
     ).all()
-    admin_ids = {admin_id for _, admin_id in rows if admin_id}
+    admin_ids = {admin_id for _, admin_id, _ in rows if admin_id}
+    with_files = set(
+        (
+            await db.execute(
+                select(Attachment.message_id).where(Attachment.message_id.in_([m.id for m, _, _ in rows]))
+            )
+        ).scalars()
+    ) if rows else set()
     admins = {
         u.id: _user_out(u)
         for u in (await db.execute(select(User).where(User.id.in_(admin_ids)))).scalars()
@@ -175,8 +200,10 @@ async def _detail(db: AsyncSession, ticket: SupportTicket) -> AdminTicketDetail:
             admin=admins.get(admin_id) if admin_id else None,
             payload=m.payload,
             created_at=m.created_at,
+            edited_at=m.edited_at,
+            editable=bool(me and reply and admin_id == me.id and m.id not in with_files),
         )
-        for m, admin_id in rows
+        for m, admin_id, reply in rows
     ]
     (out,) = await _tickets_out(db, [ticket])
     return AdminTicketDetail(**out.model_dump(), messages=messages)
@@ -210,23 +237,61 @@ async def get_ticket(ticket_id: str, me: Super, db: Db):
                 ticket.user_id,
                 {"type": "message_status", "message_id": message_id, "status": "read", "updated_by": bot.id},
             )
-    return await _detail(db, ticket)
+    return await _detail(db, ticket, me)
 
 
 @admin_router.post("/{ticket_id}/reply", response_model=AdminTicketDetail)
 async def reply_ticket(ticket_id: str, body: TicketReply, me: Super, db: Db):
-    """Ответ человеку — сообщением бота в его чат поддержки."""
+    """Ответ человеку — сообщением бота в его чат поддержки: текст, картинки или файл."""
     ticket = await _ticket(db, ticket_id)
-    await support.bot_says(db, ticket, body.text, admin_id=me.id)
+    await support.bot_says(
+        db, ticket, body.text, admin_id=me.id, reply=True, attachment_ids=body.attachment_ids or None
+    )
     await support.notify_team(db, ticket)
-    return await _detail(db, ticket)
+    return await _detail(db, ticket, me)
+
+
+@admin_router.put("/{ticket_id}/messages/{message_id}", response_model=AdminTicketDetail)
+async def edit_ticket_reply(ticket_id: str, message_id: str, body: EditTicketReply, me: Super, db: Db):
+    """Исправить свой ответ: у человека он меняется с пометкой «изменено»."""
+    ticket = await _ticket(db, ticket_id)
+    await support.edit_reply(db, ticket, message_id, body.text, me)
+    return await _detail(db, ticket, me)
+
+
+@admin_router.post("/{ticket_id}/attachments", response_model=AttachmentOut, status_code=status.HTTP_201_CREATED)
+async def upload_ticket_attachment(ticket_id: str, request: Request, me: Super, db: Db):
+    """Картинка или файл к ответу: зашифрованные клиентом байты — во вложения чата поддержки
+    от имени бота. Ссылку и ключ клиент кладёт в ответ (IMG2:/FILE1:), как в обычном чате."""
+    ticket = await _ticket(db, ticket_id)
+    max_bytes = premium.file_bytes(me) + attachments.ENCRYPTION_OVERHEAD
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > max_bytes:
+        raise HTTPException(status_code=413, detail=premium.file_limit_text(me))
+    try:
+        attachments.ensure_free_space()
+    except attachments.StorageFull:
+        raise HTTPException(status_code=507, detail="Server storage is full") from None
+    attachment_id = str(uuid.uuid4())
+    try:
+        size = await attachments.save_stream(attachment_id, request.stream(), limit=max_bytes)
+    except attachments.AttachmentTooLarge:
+        raise HTTPException(status_code=413, detail=premium.file_limit_text(me)) from None
+    if size <= attachments.ENCRYPTION_OVERHEAD:
+        attachments.delete_file(attachment_id)
+        raise HTTPException(status_code=422, detail="Empty file")
+    bot = await support.bot_user(db)
+    db.add(Attachment(id=attachment_id, chat_id=ticket.chat_id, uploader_id=bot.id, size=size,
+                      keep_days=attachments.keep_days(premium.active(me))))
+    await db.commit()
+    return AttachmentOut(id=attachment_id, size=size)
 
 
 @admin_router.put("/{ticket_id}/status", response_model=AdminTicketDetail)
 async def set_ticket_status(ticket_id: str, body: TicketStatusBody, me: Super, db: Db):
     ticket = await _ticket(db, ticket_id)
     await support.set_status(db, ticket, body.status, me)
-    return await _detail(db, ticket)
+    return await _detail(db, ticket, me)
 
 
 @admin_router.get("/{ticket_id}/attachments/{attachment_id}")

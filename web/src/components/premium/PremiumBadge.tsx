@@ -8,11 +8,11 @@ const STAR = Array.from({ length: 10 }, (_, i) => {
 }).join(" ");
 
 /** Quazar Premium — фирменная зелёная звезда-контур с лёгким свечением рядом с именем. */
-export default function PremiumBadge({ size = 15 }: { size?: number }) {
+export default function PremiumBadge({ size = 15, filled = false }: { size?: number; filled?: boolean }) {
   return (
     <span className={s.badge} title="Quazar Premium" role="img" aria-label="Quazar Premium">
       <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
-        <polygon points={STAR} fill="none" stroke="var(--qz-online)" strokeWidth="2" strokeLinejoin="round" />
+        <polygon points={STAR} fill={filled ? "var(--qz-online)" : "none"} stroke="var(--qz-online)" strokeWidth="2" strokeLinejoin="round" />
       </svg>
     </span>
   );

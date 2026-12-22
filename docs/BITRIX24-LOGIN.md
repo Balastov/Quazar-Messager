@@ -57,6 +57,6 @@
 
 ## Дальше
 
-Это вход в Quazar. Единый вход для Open WebUI (Телескоп) через тот же Б24 — отдельный шаг из плана
-SSO (шлюз Б24 → OIDC): `user_identities` с `provider = bitrix24` и `subject = ID сотрудника в Б24`
-уже связывает аккаунт Quazar с сотрудником.
+Это вход в Quazar. Open WebUI входит через тот же Б24 по шлюзу Б24 → OIDC (docs/B24-SSO.md):
+`sub` у шлюза — ID сотрудника в Б24, как `subject` в `user_identities` с `provider = bitrix24`,
+поэтому OWUI и Quazar видят одного и того же человека.

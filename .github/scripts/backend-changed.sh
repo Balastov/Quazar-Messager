@@ -28,7 +28,7 @@ git cat-file -e "$base^{commit}" 2>/dev/null || decide true "base $base is not i
 git merge-base --is-ancestor "$base" HEAD || decide true "base $base is not an ancestor of HEAD"
 
 changed=$(git diff --name-only "$base" HEAD)
-backend=$( { printf '%s\n' "$changed" | grep -vE '^(web|docs|desktop|android|ios|mobile)/|\.md$' || true
+backend=$( { printf '%s\n' "$changed" | grep -vE '^(web|docs|desktop|android|ios|mobile|sso)/|\.md$' || true
              printf '%s\n' "$changed" | grep -xF 'web/package.json' || true; } | grep -v '^$' || true)
 if [ -n "$backend" ]; then
   printf 'Changed outside web/docs since %s:\n%s\n' "$base" "$backend" | head -40 || true

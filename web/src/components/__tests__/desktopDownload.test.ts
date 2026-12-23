@@ -3,9 +3,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { Simulate } from "react-dom/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopBridge } from "../../platform/desktop";
-import { ANDROID_OFFER_DELAY, ANDROID_PROMPT_KEY, ANDROID_RELEASE, DOWNLOAD_OFFER_DELAY, DOWNLOAD_PROMPT_KEY } from "../../platform/desktopDownloads";
+import { ANDROID_NEXT_PROMPT_KEY, ANDROID_NEXT_URL, ANDROID_OFFER_DELAY, ANDROID_PROMPT_KEY, ANDROID_RELEASE, DOWNLOAD_OFFER_DELAY, DOWNLOAD_PROMPT_KEY } from "../../platform/desktopDownloads";
 
-const state = vi.hoisted(() => ({ auth: { token: "test-session" as string | null }, call: { phase: "idle" }, voice: { status: "idle" } }));
+const state = vi.hoisted(() => ({ auth: { token: "test-session" as string | null }, call: { phase: "idle" }, voice: { status: "idle" }, admin: { isSuper: false } }));
+vi.mock("../../store/admin", () => ({ useAdminStore: (selector: (value: typeof state.admin) => unknown) => selector(state.admin) }));
 vi.mock("../../store/auth", () => ({ useAuthStore: (selector: (value: typeof state.auth) => unknown) => selector(state.auth) }));
 vi.mock("../../store/call", () => ({ useCallStore: (selector: (value: typeof state.call) => unknown) => selector(state.call) }));
 vi.mock("../../store/voice", () => ({ useVoiceStore: (selector: (value: typeof state.voice) => unknown) => selector(state.voice) }));
@@ -25,7 +26,7 @@ const render = async () => act(async () => root.render(createElement(DesktopDown
 const tick = async (ms = DOWNLOAD_OFFER_DELAY) => act(async () => vi.advanceTimersByTimeAsync(ms));
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-04T09:00:00Z")); memory.clear();
-  state.auth.token = "test-session"; state.call.phase = "idle"; state.voice.status = "idle";
+  state.auth.token = "test-session"; state.call.phase = "idle"; state.voice.status = "idle"; state.admin.isSuper = false;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("localStorage", { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => void memory.set(key, value) });
   vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", platform: "Win32" });
@@ -253,6 +254,21 @@ describe("Android", () => {
     expect(offer()?.querySelector("a")?.getAttribute("href")).toBe(`https://quazar-msg.ru/desktop-updates/android/Quazar-${ANDROID_RELEASE!.version}-android.apk`);
     expect(button("Не сейчас")).toBeDefined();
     expect(offer()?.textContent).toContain("Больше не показывать");
+  });
+
+  it("offers owners of the resource the new app, even after they declined the usual one", async () => {
+    state.admin.isSuper = true;
+    memory.set(ANDROID_PROMPT_KEY, JSON.stringify({ never: true, nextAt: 0 }));
+    await render(); await tick(ANDROID_OFFER_DELAY);
+    expect(offer()?.textContent).toContain("уведомлений и звонков ещё нет");
+    expect(offer()?.querySelector("a")?.getAttribute("href")).toBe(ANDROID_NEXT_URL);
+    await act(async () => offer()!.querySelector("a")!.click());
+    expect(JSON.parse(memory.get(ANDROID_NEXT_PROMPT_KEY)!)).toMatchObject({ never: true });
+    const dialog = document.querySelector('[role="dialog"][aria-label="Quazar Next для Android"]')!;
+    const [main, usual] = dialog.querySelectorAll("a");
+    expect(main.getAttribute("href")).toBe(ANDROID_NEXT_URL);
+    expect(usual.getAttribute("href")).toMatch(/desktop-updates\/android\/Quazar-[\d.]+-android\.apk$/);
+    await reopen(Date.now() + 1000 * HOURS); expect(offer()).toBeNull();
   });
 
   it("offers the APK version published on the server", async () => {

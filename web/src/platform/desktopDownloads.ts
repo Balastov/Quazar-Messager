@@ -21,6 +21,9 @@ export const ANDROID_RELEASE: { version: string } | null = { version: "3.2.0" };
 export function androidApkUrl(release: { version: string }): string {
   return `https://quazar-msg.ru/desktop-updates/android/Quazar-${release.version}-android.apk`;
 }
+// «Quazar Next» — новое нативное приложение (native/android). Пока его предлагаем только владельцам ресурса.
+// Адрес постоянный: файл заменяет .github/workflows/native.yml при каждой сборке из main.
+export const ANDROID_NEXT_URL = "https://github.com/Balastov/Quazar-Messager/releases/download/quazar-next/Quazar-Next.apk";
 export interface Installer { name: string; url: string }
 export interface DesktopInstallers { windows: Installer; macArm: Installer; macIntel: Installer }
 const INSTALLER_NAMES = { windows: "Windows x64", macArm: "Mac с чипом Apple (M1 и новее)", macIntel: "Mac с процессором Intel" };
@@ -86,6 +89,8 @@ export const DOWNLOAD_OFFER_DELAY = 20_000;
 
 // Предложение приложения для Android на сайте и в PWA: при открытии, «Не сейчас» — снова не раньше чем через 48 часов.
 export const ANDROID_PROMPT_KEY = "quazar.android-download-prompt.v1";
+/** Отказ от обычного приложения не относится к новому: владельцев спрашиваем о нём отдельно. */
+export const ANDROID_NEXT_PROMPT_KEY = "quazar.android-next-prompt.v1";
 export const ANDROID_OFFER_DELAY = 8_000;
 export const ANDROID_REMIND_MS = 48 * 60 * 60_000;
 export type AndroidAnswer = "download" | "later";

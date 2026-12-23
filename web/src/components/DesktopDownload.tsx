@@ -196,7 +196,8 @@ function AndroidChoice({ version, onDownload, onClose }: { version: string; onDo
       <a className={s.installer} href={ANDROID_NEXT_URL} download onClick={() => onDownload("next")}>
         <Smartphone size={20} aria-hidden /><span>Новое: Quazar Next<small>Пока только переписка, без звонков и уведомлений. Обновлять вручную.</small></span><span aria-hidden>↓</span>
       </a>
-      <p className={s.hint}>Можно поставить оба: они не мешают друг другу.</p>
+      <p className={s.hint}>Новое будет быстрее и круче. Сейчас это бета-версия, может содержать ошибки. Пишите о них в разделе обратной связи.<br />
+        Можно поставить оба: они не мешают друг другу.</p>
       <button type="button" className={s.secondary} onClick={onClose}>Назад</button>
     </div>
   </Dialog>;
@@ -209,13 +210,14 @@ function AndroidDownload({ next, version, onBack, onClose }: {
     <div className={s.choices}>
       <p>Скачиваем Quazar {next ? "Next" : version}. Когда файл загрузится, установите его:</p>
       <a className={s.installer} href={next ? ANDROID_NEXT_URL : androidApkUrl({ version })} download>
-        <Smartphone size={20} aria-hidden /><span>Скачать ещё раз</span><span aria-hidden>↓</span>
+        <Smartphone size={20} aria-hidden /><span>Скачать</span><span aria-hidden>↓</span>
       </a>
       <ol className={s.steps}>
         <li>Откройте скачанный файл {next ? "Quazar-Next.apk" : `Quazar-${version}-android.apk`}.</li>
         <li>Если Android спросит, разрешите браузеру устанавливать приложения.</li>
         <li>Если Android предупредит о приложении не из магазина, выберите «Подробнее» → «Всё равно установить».</li>
         <li>{next ? "Откройте Quazar Next и войдите. Обычное приложение останется на месте." : "Откройте Quazar, войдите и разрешите уведомления."}</li>
+        {next && <li>О найденных ошибках пишите в раздел обратной связи.</li>}
       </ol>
       <button type="button" className={s.secondary} onClick={onBack}>Назад</button>
     </div>

@@ -276,6 +276,7 @@ describe("Android", () => {
         await act(async () => link.click());
         expect(dialog(CHOICE)).toBeNull();
         expect(dialog(title)?.textContent).toContain(`Откройте скачанный файл ${file}.`);
+        expect(dialog(title)?.textContent?.includes("О найденных ошибках")).toBe(index === 1);
         await act(async () => button("Назад").click()); expect(dialog(CHOICE)).not.toBeNull();
       });
 

@@ -16,7 +16,7 @@ kotlin {
         commonMain.dependencies {
             api(libs.coroutines.core)
             api(libs.serialization.json)
-            implementation(libs.ktor.client.core)
+            api(libs.ktor.client.core)
             implementation(libs.ktor.client.websockets)
         }
         jvmMain.dependencies { implementation(libs.ktor.client.okhttp) }

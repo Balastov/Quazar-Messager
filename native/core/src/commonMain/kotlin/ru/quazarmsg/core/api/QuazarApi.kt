@@ -83,6 +83,11 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
 
     suspend fun me() = get<User>("/users/me")
     suspend fun searchUsers(query: String) = get<List<User>>("/users/search") { parameter("q", query) }
+    /** Картинка профиля. Адрес сервер даёт относительным; на чужой адрес не ходим. */
+    suspend fun avatar(path: String): ByteArray {
+        if (!path.startsWith("/") || path.startsWith("//")) throw ApiException(404, "Картинка недоступна")
+        return call(HttpMethod.Get, path, root = "").readRawBytes()
+    }
     suspend fun publicKey(userId: String) = get<PublicKey>("/users/${seg(userId)}/key").publicKey
     suspend fun uploadPublicKey(key: String) { call(HttpMethod.Put, "/users/me/key", json { put("public_key", key) }) }
     suspend fun keyBackup() = get<BackupBlob>("/users/me/key-backup").backup
@@ -155,12 +160,12 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
         catch (e: IllegalArgumentException) { throw ApiException(response.status.value, "Сервер ответил непонятно. Возможно, приложение пора обновить", e) }
 
     private suspend fun call(
-        method: HttpMethod, path: String, body: Any? = null, anonymous: Boolean = false, timeoutMs: Long? = null,
+        method: HttpMethod, path: String, body: Any? = null, anonymous: Boolean = false, timeoutMs: Long? = null, root: String = "/api",
         setup: HttpRequestBuilder.() -> Unit = {},
     ): HttpResponse {
         val sentToken = if (anonymous) null else token
         val response = try {
-            http.request("$server/api$path") {
+            http.request("$server$root$path") {
                 this.method = method
                 identify()
                 sentToken?.let { header(HttpHeaders.Authorization, "Bearer $it") }

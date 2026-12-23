@@ -432,6 +432,8 @@ class Account internal constructor(
         return Nacl.secretboxOpen(blob.copyOfRange(Nacl.NONCE_BYTES, blob.size), blob.copyOf(Nacl.NONCE_BYTES), key)
     }
 
+    suspend fun avatar(path: String): ByteArray = api.avatar(path)
+
     suspend fun edit(message: Message, text: String) {
         val chat = _chats.value.firstOrNull { it.id == message.chatId } ?: return
         val out = api.edit(chat.id, message.id, seal(chat, text.trim()))

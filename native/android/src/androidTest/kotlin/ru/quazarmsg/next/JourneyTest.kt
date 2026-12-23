@@ -1,0 +1,38 @@
+package ru.quazarmsg.next
+
+import android.graphics.Bitmap
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/** На эмуляторе, с настоящим Android Keystore. Снимки забирает native/tools/emulator.sh. */
+@RunWith(AndroidJUnit4::class)
+class JourneyTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun journey() = Journey(compose, ::shot).run()
+
+    @Test fun keystoreKeepsRecords() = runBlocking {
+        val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "store-test").apply { deleteRecursively() }
+        DeviceStore(dir).write("keys/1", ByteArray(300_000) { it.toByte() })
+        assertArrayEquals(ByteArray(300_000) { it.toByte() }, DeviceStore(dir).read("keys/1"))
+        assertNull(DeviceStore(dir).read("keys/2"))
+        dir.deleteRecursively()
+        Unit
+    }
+
+    private fun shot(name: String) {
+        compose.waitForIdle()
+        val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "screens").apply { mkdirs() }
+        InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.let { image ->
+            File(dir, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+}

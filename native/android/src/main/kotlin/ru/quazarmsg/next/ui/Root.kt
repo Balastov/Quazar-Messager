@@ -1,0 +1,95 @@
+package ru.quazarmsg.next.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
+import ru.quazarmsg.core.api.Chat
+import ru.quazarmsg.core.chat.Account
+import ru.quazarmsg.core.chat.ImageRef
+import ru.quazarmsg.core.chat.KeyStatus
+import ru.quazarmsg.core.chat.SessionState
+import ru.quazarmsg.next.BuildConfig
+import ru.quazarmsg.next.QuazarApp
+
+@Composable
+fun Root(app: QuazarApp) = Box(Modifier.fillMaxSize().background(colors.background)) {
+    val session by app.messenger.session.collectAsStateWithLifecycle()
+    when (val s = session) {
+        SessionState.Loading -> {}
+        is SessionState.SignedOut -> LoginRoute(viewModel { LoginModel(app.messenger) }, s.notice)
+        is SessionState.SignedIn -> key(s.account) { Home(app, s.account) }
+    }
+}
+
+/** Экраны — стопкой строк: переживает поворот и выгрузку приложения из памяти. */
+private const val NEW = "new"
+private const val SETTINGS = "settings"
+private const val KEYS = "keys"
+private const val CHAT = "chat/"
+
+@Composable
+private fun Home(app: QuazarApp, account: Account) {
+    var stack by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val saved = rememberSaveableStateHolder()
+    fun push(screen: String) { if (stack.lastOrNull() != screen) stack = stack + screen }
+    fun pop() { stack.lastOrNull()?.let { saved.removeState(it) }; stack = stack.dropLast(1) }
+    val pictures = remember {
+        object : PictureSource {
+            override fun cachedAvatar(path: String) = app.pictures.cachedAvatar(path)
+            override suspend fun avatar(path: String) = app.pictures.avatar(account, path)
+            override fun cachedPhoto(ref: ImageRef, side: Int) = app.pictures.cachedPhoto(ref, side)
+            override suspend fun photo(chatId: String, ref: ImageRef, side: Int) = app.pictures.photo(account, chatId, ref, side)
+        }
+    }
+    // Ключей на телефоне нет — один раз предлагаем открыть переписку сразу; дальше напоминает полоска.
+    val keys by account.keys.collectAsStateWithLifecycle()
+    var offered by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(keys) { if (keys is KeyStatus.NeedsKeys && !offered) { offered = true; if (stack.isEmpty()) push(KEYS) } }
+    val context = LocalContext.current
+    var crashed by remember { mutableStateOf(app.reports.fresh) }
+    fun sendReport() { crashed = false; app.reports.share(context, app.messenger.session.value) }
+
+    BackHandler(stack.isNotEmpty()) { pop() }
+    WithPictures(pictures) {
+        val screen = stack.lastOrNull() ?: "list"
+        saved.SaveableStateProvider(screen) {
+            when {
+                screen == NEW -> NewChatRoute(account, ::pop) { chat -> stack = listOf(CHAT + chat.id) }
+                screen == KEYS -> KeysRoute(account, viewModel(key = "keys/${account.hashCode()}") { KeysModel(account) }, ::pop)
+                screen == SETTINGS -> {
+                    val theme by app.appearance.theme.collectAsStateWithLifecycle()
+                    var leaving by remember { mutableStateOf(false) }
+                    SettingsScreen(account.user, theme, "${BuildConfig.VERSION_NAME}, сборка ${BuildConfig.VERSION_CODE}", leaving, app.appearance::choose, ::sendReport,
+                        { forget -> leaving = true; app.scope.launch { app.messenger.signOut(forget) } }, ::pop)
+                }
+                screen.startsWith(CHAT) -> {
+                    val id = screen.removePrefix(CHAT)
+                    ChatRoute(viewModel(key = "${account.hashCode()}/$screen") { ChatModel(account, id, app.scope) }, app.scope, ::pop) { push(KEYS) }
+                }
+                else -> ChatListRoute(account, crashed, object : ChatListActions {
+                    override fun open(chat: Chat) = push(CHAT + chat.id)
+                    override fun newChat() = push(NEW)
+                    override fun settings() = push(SETTINGS)
+                    override fun keys() = push(KEYS)
+                    override fun report() = sendReport()
+                    override fun dismissReport() { crashed = false; app.reports.markSeen() }
+                })
+            }
+        }
+    }
+}

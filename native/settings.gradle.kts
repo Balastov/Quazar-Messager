@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "quazar-native"
 include(":core")
+include(":android")

@@ -5,6 +5,7 @@ package ru.quazarmsg.core.chat
  * Реализация обязана шифровать содержимое ключом, который не покидает устройство (Android Keystore, Keychain).
  */
 interface SecretStore {
+    /** null — такой записи нет; KeyException — запись есть, но не открывается. */
     suspend fun read(name: String): ByteArray?
     /** Целиком или никак: обрыв посередине оставляет прежнее содержимое. */
     suspend fun write(name: String, value: ByteArray)

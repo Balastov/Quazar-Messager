@@ -28,7 +28,7 @@ sealed interface Content {
 
     /** Одна строка для списка чатов, цитаты и уведомления. */
     fun preview(): String = when (this) {
-        is Text -> text.replace('\n', ' ').trim()
+        is Text -> Markup.plain(text).replace('\n', ' ').trim()
         is Photos -> (if (images.size > 1) "📷 ${images.size} фото" else "📷 Фото") + if (caption.isBlank()) "" else " · ${caption.trim()}"
         is Voice -> "🎤 Голосовое ${duration(seconds)}"
         is File -> "📎 $name"

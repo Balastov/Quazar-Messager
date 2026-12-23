@@ -8,6 +8,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -139,8 +141,10 @@ class Journey(
             see("Борис Громов")
             shot("7-yandex")
         } catch (e: Throwable) {
+            // Снимок из CI не всегда под рукой; что было на экране, говорит и само сообщение.
+            val screen = runCatching { ui.onAllNodes(isRoot()).printToString(Int.MAX_VALUE) }.getOrElse { "экран не прочитан: $it" }
             runCatching { shot("failure") }
-            throw e
+            throw AssertionError("${e.message}\nНа экране:\n$screen", e)
         } finally { scope.cancel() }
     }
 

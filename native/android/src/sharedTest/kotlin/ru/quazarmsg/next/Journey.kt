@@ -56,6 +56,8 @@ class Journey(
     private val ui: AndroidComposeTestRule<*, MainActivity>,
     /** Robolectric сам не доставляет ссылку уже открытому экрану. */
     private val open: (Intent) -> Unit = { InstrumentationRegistry.getInstrumentation().targetContext.startActivity(it) },
+    /** Поворот: на эмуляторе — настоящий, туда и обратно. */
+    private val rotate: () -> Unit = { ui.activityRule.scenario().recreate() },
     private val shot: (String) -> Unit,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -112,8 +114,9 @@ class Journey(
 
             // Поворот: экран создаётся заново, чат и черновик остаются.
             ui.onNode(composer).performTextInput("черновик")
-            ui.activityRule.scenario().recreate()
+            rotate()
             see("Идём в восемь")
+            ui.waitUntil("после поворота экран снова от края до края", LONG) { ui.onAllNodes(isRoot())[0].fetchSemanticsNode().boundsInWindow.top == 0f }
             see("черновик")
             shot("4-recreated")
             ui.onNode(composer).performTextReplacement("")
@@ -201,6 +204,14 @@ class Journey(
         ui.waitUntil("сообщение отправлено", LONG) { ui.onAllNodes(hasContentDescription("Ждёт отправки")).fetchSemanticsNodes().isEmpty() }
         ui.waitForIdle()
         val all = ui.onAllNodes(hasText(text))
+        // Лента ещё едет (закрывается клавиатура, пришло сообщение) — нажатие попало бы в соседнее.
+        var last: Any? = null
+        var since = System.nanoTime()
+        ui.waitUntil("лента остановилась", LONG) {
+            val now = all.fetchSemanticsNodes().map { it.boundsInWindow }
+            if (now != last) { last = now; since = System.nanoTime() }
+            now.isNotEmpty() && System.nanoTime() - since > 500_000_000
+        }
         // Тот же текст бывает и в цитате; само сообщение ниже всех.
         val lowest = all.fetchSemanticsNodes().withIndex().maxBy { it.value.boundsInRoot.top }.index
         all[lowest].performTouchInput { longClick() }

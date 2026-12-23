@@ -1,5 +1,7 @@
 package ru.quazarmsg.next
 
+import android.app.UiAutomation
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -17,7 +19,7 @@ import java.io.File
 class JourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun journey() = Journey(compose, shot = ::shot).run()
+    @Test fun journey() = Journey(compose, rotate = ::rotate, shot = ::shot).run()
 
     @Test fun keystoreKeepsRecords() = runBlocking {
         val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "store-test").apply { deleteRecursively() }
@@ -26,6 +28,20 @@ class JourneyTest {
         assertNull(DeviceStore(dir).read("keys/2"))
         dir.deleteRecursively()
         Unit
+    }
+
+    private fun rotate() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        for (side in listOf(UiAutomation.ROTATION_FREEZE_90, UiAutomation.ROTATION_FREEZE_0)) {
+            check(automation.setRotation(side)) { "экран не повернулся" }
+            val wide = side == UiAutomation.ROTATION_FREEZE_90
+            compose.waitUntil("экран повернулся", 20_000) {
+                var turned = false
+                compose.activityRule.scenario.onActivity { turned = (it.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) == wide }
+                turned
+            }
+            compose.waitForIdle()
+        }
     }
 
     private fun shot(name: String) {

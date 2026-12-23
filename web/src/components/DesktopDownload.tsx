@@ -4,11 +4,10 @@ import { MonitorDown, Smartphone, X } from "lucide-react";
 import { desktop } from "../platform/desktop";
 import { androidShell, inAndroidApp } from "../platform/android";
 import { inIosApp } from "../platform/ios";
-import { ANDROID_NEXT_PROMPT_KEY, ANDROID_NEXT_URL, ANDROID_OFFER_DELAY, ANDROID_PROMPT_KEY, androidApkUrl, androidPreference, BUILT_IN_DOWNLOADS,
+import { ANDROID_NEXT_URL, ANDROID_OFFER_DELAY, ANDROID_PROMPT_KEY, androidApkUrl, androidPreference, BUILT_IN_DOWNLOADS,
   DOWNLOAD_OFFER_DELAY, publishedDownloads, type DesktopInstallers, type Downloads, DOWNLOAD_PROMPT_KEY, detectDownloadOS, downloadPreference, parseDownloadPreference,
   type AndroidAnswer, type DownloadAnswer, type DownloadOS, type DownloadPreference } from "../platform/desktopDownloads";
 import { useAuthStore } from "../store/auth";
-import { useAdminStore } from "../store/admin";
 import { useUiStore } from "../store/ui";
 import { useCallStore } from "../store/call";
 import { useVoiceStore } from "../store/voice";
@@ -40,7 +39,9 @@ export function usePublishedDownloads(enabled: boolean): Downloads {
   return downloads;
 }
 
-type Mode = { kind: "offer" | "choose" | "android"; automatic: boolean; started?: boolean } | null;
+/** Человек выбирает: новое приложение (Quazar Next) или обычное. */
+type AndroidApp = "next" | "usual";
+type Mode = { kind: "offer" | "choose" | "android"; automatic: boolean; started?: boolean; app?: AndroidApp } | null;
 
 export function DesktopDownloads({ children }: { children: ReactNode }) {
   const token = useAuthStore(st => st.token);
@@ -91,23 +92,20 @@ export function DesktopDownloads({ children }: { children: ReactNode }) {
   }, [insideDesktop, os, token, busy, mode, read]);
 
   // Android: предлагаем приложение при открытии сайта или PWA (и при возвращении в свёрнутую вкладку).
-  // Владельцам ресурса — новое приложение вместо обычного.
-  const next = useAdminStore(st => st.isSuper === true);
-  const androidKey = next ? ANDROID_NEXT_PROMPT_KEY : ANDROID_PROMPT_KEY;
-  const androidFallback = useRef<Record<string, DownloadPreference>>({});
+  const androidFallback = useRef<DownloadPreference | null>(null);
   // Когда открыли сайт или вернулись в него: только это — «открытие» (не конец звонка и не смена экрана).
   const openedAt = useRef(Date.now());
   const readAndroid = useCallback(() => {
-    try { return parseDownloadPreference(localStorage.getItem(androidKey)) ?? androidFallback.current[androidKey] ?? null; }
-    catch { return androidFallback.current[androidKey] ?? null; }
-  }, [androidKey]);
-  const answerAndroid = useCallback((value: AndroidAnswer) => {
+    try { return parseDownloadPreference(localStorage.getItem(ANDROID_PROMPT_KEY)) ?? androidFallback.current; }
+    catch { return androidFallback.current; }
+  }, []);
+  const answerAndroid = useCallback((value: AndroidAnswer, app?: AndroidApp) => {
     const preference = androidPreference(value, never);
-    androidFallback.current[androidKey] = preference;
-    try { localStorage.setItem(androidKey, JSON.stringify(preference)); } catch { /* Запоминаем до закрытия страницы. */ }
+    androidFallback.current = preference;
+    try { localStorage.setItem(ANDROID_PROMPT_KEY, JSON.stringify(preference)); } catch { /* Запоминаем до закрытия страницы. */ }
     setNever(false);
-    setMode(value === "download" ? { kind: "choose", automatic: true, started: true } : null);
-  }, [never, androidKey]);
+    setMode(value === "download" ? { kind: "choose", automatic: true, started: true, app } : null);
+  }, [never]);
   useEffect(() => {
     if (insideDesktop || os !== "android" || !androidVersion || !token || busy || mode) return;
     let timer: ReturnType<typeof setTimeout>;
@@ -159,19 +157,20 @@ export function DesktopDownloads({ children }: { children: ReactNode }) {
       <aside className={s.offer} role="dialog" aria-labelledby={titleId}>
         <button type="button" className={s.close} aria-label="Напомнить о приложении позже" onClick={() => answerAndroid("later")}><X size={16} /></button>
         <Smartphone size={26} className={s.symbol} aria-hidden />
-        <h2 id={titleId}>{next ? "Новое приложение для Android" : "Приложение Quazar для Android"}</h2>
-        <p>{next ? "Quazar Next пока умеет только переписку: уведомлений и звонков ещё нет. Ставится рядом с обычным приложением."
-          : "Уведомления о сообщениях и звонках, даже когда Quazar закрыт. Ставится с сайта и обновляется само."}</p>
+        <h2 id={titleId}>Приложение Quazar для Android</h2>
+        <p>Уведомления о сообщениях и звонках, даже когда Quazar закрыт. Ставится с сайта и обновляется само.</p>
         <div className={s.actions}>
-          <a className={s.primary} href={next ? ANDROID_NEXT_URL : androidApkUrl({ version: androidVersion })} download onClick={() => answerAndroid("download")}>Скачать</a>
+          <button type="button" className={s.primary} onClick={() => { answerAndroid("later"); setMode({ kind: "choose", automatic: false }); }}>Скачать</button>
           <button type="button" className={s.secondary} onClick={() => answerAndroid("later")}>Не сейчас</button>
         </div>
         <label className={s.checkbox}><input type="checkbox" checked={never} onChange={event => setNever(event.target.checked)} />Больше не показывать</label>
         <p className={s.cooldown}>«Не сейчас» — напомним при следующем открытии, но не раньше чем через 2 дня.</p>
       </aside>, document.body)}
     {!insideDesktop && mode?.kind === "choose" && createPortal(
-      os === "android" && androidVersion ? <AndroidDownload next={next} version={androidVersion} started={!!mode.started}
-        onDownload={() => mode.started || answer("yes")} onClose={() => setMode(null)} />
+      os === "android" && androidVersion && !mode.app ? <AndroidChoice version={androidVersion}
+        onDownload={app => answerAndroid("download", app)} onClose={() => setMode(null)} />
+        : os === "android" && androidVersion ? <AndroidDownload next={mode.app === "next"} version={androidVersion}
+        onBack={() => setMode({ kind: "choose", automatic: false })} onClose={() => setMode(null)} />
         : os === "mobile" || os === "android" ? <MobileDownloadNotice onClose={() => setMode(null)} />
         : <DownloadChoices os={os} installers={installers} never={never} onNever={setNever} onDownload={() => answer("yes")} onClose={() => answer("later")} />,
       document.body)}
@@ -188,17 +187,29 @@ function MobileDownloadNotice({ onClose }: { onClose(): void }) {
   </Dialog>;
 }
 
-function AndroidDownload({ next, version, started = false, onDownload, onClose }: {
-  next: boolean; version: string; started?: boolean; onDownload(): void; onClose(): void;
+function AndroidChoice({ version, onDownload, onClose }: { version: string; onDownload(app: AndroidApp): void; onClose(): void }) {
+  return <Dialog title="Какое приложение скачать?" onClose={onClose}>
+    <div className={s.choices}>
+      <a className={s.installer} href={androidApkUrl({ version })} download onClick={() => onDownload("usual")} autoFocus>
+        <Smartphone size={20} aria-hidden /><span>Обычное: Quazar {version}<small>Со звонками и уведомлениями. Обновляется само.</small></span><span aria-hidden>↓</span>
+      </a>
+      <a className={s.installer} href={ANDROID_NEXT_URL} download onClick={() => onDownload("next")}>
+        <Smartphone size={20} aria-hidden /><span>Новое: Quazar Next<small>Пока только переписка, без звонков и уведомлений. Обновлять вручную.</small></span><span aria-hidden>↓</span>
+      </a>
+      <p className={s.hint}>Можно поставить оба: они не мешают друг другу.</p>
+      <button type="button" className={s.secondary} onClick={onClose}>Назад</button>
+    </div>
+  </Dialog>;
+}
+
+function AndroidDownload({ next, version, onBack, onClose }: {
+  next: boolean; version: string; onBack(): void; onClose(): void;
 }) {
   return <Dialog title={next ? "Quazar Next для Android" : "Quazar для Android"} onClose={onClose}>
     <div className={s.choices}>
-      <p>{next ? (started ? "Скачиваем Quazar Next. Когда файл загрузится, установите его:"
-        : "Новое приложение, видно только владельцам ресурса. Пока в нём только переписка: уведомлений и звонков ещё нет. Новые сборки нужно скачивать здесь же.")
-        : started ? `Скачиваем Quazar ${version}. Когда файл загрузится, установите его:`
-        : `Тестовая версия ${version}. Устанавливается без магазина и сама предлагает обновиться, когда выходит новая версия.`}</p>
-      <a className={s.installer} href={next ? ANDROID_NEXT_URL : androidApkUrl({ version })} download onClick={onDownload} autoFocus={!started}>
-        <Smartphone size={20} aria-hidden /><span>{started ? "Скачать ещё раз" : "Скачать для Android"}</span><span aria-hidden>↓</span>
+      <p>Скачиваем Quazar {next ? "Next" : version}. Когда файл загрузится, установите его:</p>
+      <a className={s.installer} href={next ? ANDROID_NEXT_URL : androidApkUrl({ version })} download>
+        <Smartphone size={20} aria-hidden /><span>Скачать ещё раз</span><span aria-hidden>↓</span>
       </a>
       <ol className={s.steps}>
         <li>Откройте скачанный файл {next ? "Quazar-Next.apk" : `Quazar-${version}-android.apk`}.</li>
@@ -206,7 +217,7 @@ function AndroidDownload({ next, version, started = false, onDownload, onClose }
         <li>Если Android предупредит о приложении не из магазина, выберите «Подробнее» → «Всё равно установить».</li>
         <li>{next ? "Откройте Quazar Next и войдите. Обычное приложение останется на месте." : "Откройте Quazar, войдите и разрешите уведомления."}</li>
       </ol>
-      {next && <p className={s.hint}>Нужны звонки и уведомления? <a href={androidApkUrl({ version })} download onClick={onDownload}>Скачать обычное приложение</a></p>}
+      <button type="button" className={s.secondary} onClick={onBack}>Назад</button>
     </div>
   </Dialog>;
 }

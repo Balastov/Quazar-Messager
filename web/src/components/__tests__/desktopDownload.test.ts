@@ -3,10 +3,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { Simulate } from "react-dom/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopBridge } from "../../platform/desktop";
-import { ANDROID_NEXT_PROMPT_KEY, ANDROID_NEXT_URL, ANDROID_OFFER_DELAY, ANDROID_PROMPT_KEY, ANDROID_RELEASE, DOWNLOAD_OFFER_DELAY, DOWNLOAD_PROMPT_KEY } from "../../platform/desktopDownloads";
+import { ANDROID_NEXT_URL, ANDROID_OFFER_DELAY, ANDROID_PROMPT_KEY, ANDROID_RELEASE, DOWNLOAD_OFFER_DELAY, DOWNLOAD_PROMPT_KEY } from "../../platform/desktopDownloads";
 
-const state = vi.hoisted(() => ({ auth: { token: "test-session" as string | null }, call: { phase: "idle" }, voice: { status: "idle" }, admin: { isSuper: false } }));
-vi.mock("../../store/admin", () => ({ useAdminStore: (selector: (value: typeof state.admin) => unknown) => selector(state.admin) }));
+const state = vi.hoisted(() => ({ auth: { token: "test-session" as string | null }, call: { phase: "idle" }, voice: { status: "idle" } }));
 vi.mock("../../store/auth", () => ({ useAuthStore: (selector: (value: typeof state.auth) => unknown) => selector(state.auth) }));
 vi.mock("../../store/call", () => ({ useCallStore: (selector: (value: typeof state.call) => unknown) => selector(state.call) }));
 vi.mock("../../store/voice", () => ({ useVoiceStore: (selector: (value: typeof state.voice) => unknown) => selector(state.voice) }));
@@ -26,7 +25,7 @@ const render = async () => act(async () => root.render(createElement(DesktopDown
 const tick = async (ms = DOWNLOAD_OFFER_DELAY) => act(async () => vi.advanceTimersByTimeAsync(ms));
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-04T09:00:00Z")); memory.clear();
-  state.auth.token = "test-session"; state.call.phase = "idle"; state.voice.status = "idle"; state.admin.isSuper = false;
+  state.auth.token = "test-session"; state.call.phase = "idle"; state.voice.status = "idle";
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("localStorage", { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => void memory.set(key, value) });
   vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", platform: "Win32" });
@@ -144,12 +143,11 @@ it.each([
   await render(); await tick(60_000); expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(host.textContent).toBe("Скачать мобильное приложение");
   await act(async () => button("Скачать мобильное приложение").click());
-  const dialog = document.querySelector('[role="dialog"][aria-label="Quazar для Android"]')!;
+  const dialog = document.querySelector('[role="dialog"][aria-label="Какое приложение скачать?"]')!;
   const link = dialog.querySelector("a")!;
   expect(link.href).toMatch(/^https:\/\/quazar-msg\.ru\/desktop-updates\/android\/Quazar-\d+\.\d+\.\d+-android\.apk$/);
-  expect(dialog.textContent).toContain("Всё равно установить");
   await act(async () => link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
-  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.querySelector('[role="dialog"][aria-label="Quazar для Android"]')?.textContent).toContain("Всё равно установить");
 });
 
 it.each([
@@ -250,32 +248,56 @@ describe("Android", () => {
     await tick(ANDROID_OFFER_DELAY - 1); expect(offer()).toBeNull();
     await tick(1);
     expect(offer()?.textContent).toContain("Приложение Quazar для Android");
-    expect(offer()?.querySelector("a")?.textContent).toBe("Скачать");
-    expect(offer()?.querySelector("a")?.getAttribute("href")).toBe(`https://quazar-msg.ru/desktop-updates/android/Quazar-${ANDROID_RELEASE!.version}-android.apk`);
+    expect(button("Скачать")).toBeDefined();
     expect(button("Не сейчас")).toBeDefined();
     expect(offer()?.textContent).toContain("Больше не показывать");
   });
 
-  it("offers owners of the resource the new app, even after they declined the usual one", async () => {
-    state.admin.isSuper = true;
-    memory.set(ANDROID_PROMPT_KEY, JSON.stringify({ never: true, nextAt: 0 }));
-    await render(); await tick(ANDROID_OFFER_DELAY);
-    expect(offer()?.textContent).toContain("уведомлений и звонков ещё нет");
-    expect(offer()?.querySelector("a")?.getAttribute("href")).toBe(ANDROID_NEXT_URL);
-    await act(async () => offer()!.querySelector("a")!.click());
-    expect(JSON.parse(memory.get(ANDROID_NEXT_PROMPT_KEY)!)).toMatchObject({ never: true });
-    const dialog = document.querySelector('[role="dialog"][aria-label="Quazar Next для Android"]')!;
-    const [main, usual] = dialog.querySelectorAll("a");
-    expect(main.getAttribute("href")).toBe(ANDROID_NEXT_URL);
-    expect(usual.getAttribute("href")).toMatch(/desktop-updates\/android\/Quazar-[\d.]+-android\.apk$/);
-    await reopen(Date.now() + 1000 * HOURS); expect(offer()).toBeNull();
+  describe("choice of the app", () => {
+    const dialog = (label: string) => document.querySelector<HTMLElement>(`[role="dialog"][aria-label="${label}"]`);
+    const CHOICE = "Какое приложение скачать?";
+    const usual = `https://quazar-msg.ru/desktop-updates/android/Quazar-${ANDROID_RELEASE!.version}-android.apk`;
+    const choose = async () => { await act(async () => button("Скачать мобильное приложение").click()); return dialog(CHOICE)!; };
+    beforeEach(() => { memory.set(ANDROID_PROMPT_KEY, JSON.stringify({ never: true, nextAt: 0 })); });
+
+    it("the button opens a choice of two apps, Back and the cross close it", async () => {
+      await render();
+      expect([...(await choose()).querySelectorAll("a")].map(link => link.getAttribute("href"))).toEqual([usual, ANDROID_NEXT_URL]);
+      await act(async () => button("Назад").click()); expect(dialog(CHOICE)).toBeNull();
+      await choose();
+      await act(async () => dialog(CHOICE)!.querySelector<HTMLButtonElement>('[aria-label="Закрыть"]')!.click());
+      expect(dialog(CHOICE)).toBeNull();
+    });
+
+    it.each([[1, "Quazar Next для Android", "Quazar-Next.apk"], [0, "Quazar для Android", `Quazar-${ANDROID_RELEASE!.version}-android.apk`]])(
+      "after picking app %i shows how to install it and returns to the choice", async (index, title, file) => {
+        await render();
+        const link = (await choose()).querySelectorAll("a")[index];
+        await act(async () => link.click());
+        expect(dialog(CHOICE)).toBeNull();
+        expect(dialog(title)?.textContent).toContain(`Откройте скачанный файл ${file}.`);
+        await act(async () => button("Назад").click()); expect(dialog(CHOICE)).not.toBeNull();
+      });
+
+    it("the automatic offer leads to the same choice", async () => {
+      memory.delete(ANDROID_PROMPT_KEY);
+      await render(); await tick(ANDROID_OFFER_DELAY);
+      await act(async () => button("Скачать").click());
+      expect(dialog(CHOICE)).not.toBeNull();
+      // Закрыли, не выбрав, — сразу снова не спрашиваем.
+      await act(async () => button("Назад").click()); await tick(60_000); expect(offer()).toBeNull();
+      const link = (await choose()).querySelector("a")!;
+      await act(async () => link.click());
+      expect(androidPreference()).toMatchObject({ never: true });
+    });
   });
 
   it("offers the APK version published on the server", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/android/latest.json")
       ? new Response(JSON.stringify({ version: "9.0.5" })) : new Response("", { status: 404 })));
     await render(); await tick(ANDROID_OFFER_DELAY);
-    expect(offer()?.querySelector("a")?.getAttribute("href")).toBe("https://quazar-msg.ru/desktop-updates/android/Quazar-9.0.5-android.apk");
+    await act(async () => button("Скачать").click());
+    expect(document.querySelector('[role="dialog"] a')?.getAttribute("href")).toBe("https://quazar-msg.ru/desktop-updates/android/Quazar-9.0.5-android.apk");
   });
 
   it("'Not now' reminds on the next opening, but not before 48 hours", async () => {
@@ -307,7 +329,8 @@ describe("Android", () => {
 
   it("Download starts the file, shows how to install and stops offering", async () => {
     await render(); await tick(ANDROID_OFFER_DELAY);
-    await act(async () => offer()!.querySelector("a")!.click());
+    await act(async () => button("Скачать").click());
+    await act(async () => document.querySelector<HTMLAnchorElement>('[role="dialog"] a')!.click());
     expect(androidPreference()).toMatchObject({ never: true });
     expect(document.body.textContent).toContain(`Скачиваем Quazar ${ANDROID_RELEASE!.version}`);
     expect(document.body.textContent).toContain("Всё равно установить");

@@ -2,7 +2,7 @@ name: Native apps
 
 # Нативный Quazar (native/): проверки ядра и экранов, тестовый APK, полный сценарий на эмуляторе
 # самого старого поддерживаемого Android и свежего. APK лежит в файлах сборки; из main он после всех
-# проверок попадает ещё и в выпуск quazar-next — эту ссылку сайт показывает владельцам ресурса.
+# проверок попадает ещё и в выпуск quazar-next — эту ссылку сайт показывает на Android рядом с обычным приложением.
 on:
   workflow_dispatch:
   push:
@@ -162,7 +162,7 @@ jobs:
           path: native/android/build/emulator
 
   publish:
-    name: Ссылка для владельцев ресурса
+    name: Ссылка на Quazar Next
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [tests, apk, emulator]
     runs-on: ubuntu-latest

@@ -15,16 +15,19 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.SecureRandom
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Файлы, зашифрованные AES-256-GCM: 12 байт IV, затем шифротекст. Имя записи входит в проверку
  * подлинности, поэтому подменить один файл другим нельзя.
  */
-class DeviceStore(private val dir: File, private val key: () -> SecretKey = ::deviceKey) : SecretStore {
+class DeviceStore(private val dir: File, private val key: () -> SecretKey = DeviceKey(File(dir.path + ".key"))::get) : SecretStore {
     private val lock = Mutex()
 
     override suspend fun read(name: String): ByteArray? = locked {
@@ -61,26 +64,58 @@ class DeviceStore(private val dir: File, private val key: () -> SecretKey = ::de
 
     private fun file(name: String) = File(dir, URLEncoder.encode(name, "UTF-8"))
     private suspend fun <T> locked(block: () -> T): T = withContext(Dispatchers.IO) { lock.withLock { block() } }
-
-    private companion object {
-        const val AES = "AES/GCM/NoPadding"
-        const val IV = 12
-    }
 }
 
-private const val KEY_ALIAS = "quazar-store"
+private const val AES = "AES/GCM/NoPadding"
+private const val IV = 12
 
-/** Ключ создаётся внутри Android Keystore и оттуда не выходит. */
-@Synchronized
-private fun deviceKey(): SecretKey {
-    val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-    (keys.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
-    val spec = KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-        .setKeySize(256)
-        .build()
-    return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply { init(spec) }.generateKey()
+/**
+ * Ключ файлов: лежит рядом, завёрнутый ключом Android Keystore, который не покидает телефон. Сами файлы
+ * через Keystore не шифруем: на Android 8 он не открывает большие записи, и это медленно.
+ */
+class DeviceKey(private val file: File) {
+    private var ready: SecretKey? = null
+
+    @Synchronized
+    fun get(): SecretKey = ready ?: load().also { ready = it }
+
+    private fun load(): SecretKey {
+        val saved = AtomicFile(file)
+        val master = master()
+        if (master != null && (file.exists() || File(file.path + ".bak").exists())) {
+            val wrapped = saved.readFully()
+            try {
+                val cipher = Cipher.getInstance(AES).apply { init(Cipher.DECRYPT_MODE, master, GCMParameterSpec(128, wrapped, 0, IV)) }
+                return SecretKeySpec(cipher.doFinal(wrapped, IV, wrapped.size - IV), "AES")
+            } catch (_: AEADBadTagException) {
+                // Ключ Keystore другой: прежние записи уже не открыть никому, начинаем заново.
+                // Остальные ошибки Keystore временные — на них ничего не стираем.
+            }
+        }
+        val fresh = ByteArray(32).also(SecureRandom()::nextBytes)
+        val cipher = Cipher.getInstance(AES).apply { init(Cipher.ENCRYPT_MODE, master ?: createMaster()) }
+        val wrapped = cipher.iv + cipher.doFinal(fresh)
+        file.parentFile?.mkdirs()
+        val out = saved.startWrite()
+        try { out.write(wrapped); saved.finishWrite(out) } catch (e: Exception) { saved.failWrite(out); throw e }
+        return SecretKeySpec(fresh, "AES")
+    }
+
+    private fun master(): SecretKey? = KeyStore.getInstance(KEYSTORE).apply { load(null) }.getKey(ALIAS, null) as? SecretKey
+
+    private fun createMaster(): SecretKey {
+        val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE).apply { init(spec) }.generateKey()
+    }
+
+    private companion object {
+        const val KEYSTORE = "AndroidKeyStore"
+        const val ALIAS = "quazar-store"
+    }
 }
 
 /** Вложения в кэше: лежат зашифрованными, как на сервере. Место система освобождает сама. */

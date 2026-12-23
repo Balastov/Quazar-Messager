@@ -19,7 +19,10 @@ emulator=$!
 finish() {
   code=$?
   timeout 20 "$adb" logcat -d > "$out/logcat.txt" 2>/dev/null || true
+  echo "--- не отвечали ---"; grep -E "ANR in |FATAL EXCEPTION" -A2 "$out/logcat.txt" | head -30 || true
   if [ $code -ne 0 ]; then
+    echo "--- окно сверху ---"; timeout 10 "$adb" shell dumpsys window 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" || true
+    [ -f "$out/release.xml" ] && grep -oE '(text|package)="[^"]+"' "$out/release.xml" | sort -u | head -30
     echo "--- эмулятор ---"; tail -30 "$out/emulator.log"
     echo "--- приложение ---"; grep -E "AndroidRuntime|TestRunner|System.err|quazar" "$out/logcat.txt" | tail -80 || true
   fi
@@ -35,6 +38,9 @@ done
 [ "$(timeout 10 "$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { echo "Эмулятор не загрузился за 7 минут"; exit 1; }
 echo "Эмулятор загрузился"
 for scale in window_animation_scale transition_animation_scale animator_duration_scale; do "$adb" shell settings put global $scale 0; done
+# На медленной машине системные программы не успевают ответить, и окно «… не отвечает» закрывает наше приложение.
+# Прячем только окна: сами зависания и падения, наши тоже, печатает finish.
+"$adb" shell settings put global hide_error_dialogs 1
 "$adb" shell input keyevent 82
 
 # Проверки ставим и запускаем сами: Gradle после прогона удаляет приложение вместе со снимками.

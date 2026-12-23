@@ -9,12 +9,31 @@ cd "$(dirname "$0")/.."
 out=android/build/emulator; mkdir -p "$out"
 bin="$ANDROID_HOME/cmdline-tools/latest/bin"; adb="$ANDROID_HOME/platform-tools/adb"
 image="system-images;android-$api;google_apis;x86_64"
-yes | "$bin/sdkmanager" --install "$image" emulator platform-tools > /dev/null || true
+# avdmanager и эмулятор без этого ищут устройства в разных папках.
+export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"; mkdir -p "$ANDROID_AVD_HOME"
+yes 2>/dev/null | "$bin/sdkmanager" --install "$image" emulator platform-tools > /dev/null || true
 echo no | "$bin/avdmanager" create avd --force -n quazar -k "$image" -d pixel_5 > /dev/null
 "$ANDROID_HOME/emulator/emulator" -avd quazar -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$out/emulator.log" 2>&1 &
-trap '"$adb" logcat -d > "$out/logcat.txt" 2>/dev/null || true; "$adb" emu kill > /dev/null 2>&1 || true' EXIT
+emulator=$!
+# adb без устройства ждёт вечно, поэтому всё — с пределом времени.
+finish() {
+  code=$?
+  timeout 20 "$adb" logcat -d > "$out/logcat.txt" 2>/dev/null || true
+  if [ $code -ne 0 ]; then
+    echo "--- эмулятор ---"; tail -30 "$out/emulator.log"
+    echo "--- приложение ---"; grep -E "AndroidRuntime|TestRunner|System.err|quazar" "$out/logcat.txt" | tail -80 || true
+  fi
+  kill $emulator 2>/dev/null || true
+}
+trap finish EXIT
 echo "Эмулятор запускается"
-timeout 420 "$adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+for _ in $(seq 140); do
+  kill -0 $emulator 2>/dev/null || { echo "Эмулятор закрылся"; exit 1; }
+  [ "$(timeout 10 "$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+  sleep 3
+done
+[ "$(timeout 10 "$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { echo "Эмулятор не загрузился за 7 минут"; exit 1; }
+echo "Эмулятор загрузился"
 for scale in window_animation_scale transition_animation_scale animator_duration_scale; do "$adb" shell settings put global $scale 0; done
 "$adb" shell input keyevent 82
 

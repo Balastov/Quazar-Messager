@@ -1,5 +1,8 @@
 package ru.quazarmsg.next.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -15,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -43,6 +48,8 @@ private const val SETTINGS = "settings"
 private const val KEYS = "keys"
 private const val CHAT = "chat/"
 
+private tailrec fun Context.findActivity(): Activity? = this as? Activity ?: (this as? ContextWrapper)?.baseContext?.findActivity()
+
 @Composable
 private fun Home(app: QuazarApp, account: Account) {
     var stack by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -68,6 +75,9 @@ private fun Home(app: QuazarApp, account: Account) {
     BackHandler(stack.isNotEmpty()) { pop() }
     WithPictures(pictures) {
         val screen = stack.lastOrNull() ?: "list"
+        // Android 15 порой оставляет клавиатуру от закрытого чата: она сжимает следующий экран и прячет низ.
+        // Стоит до самого экрана: тот, которому клавиатура нужна сразу (новый чат), откроет её уже после.
+        LaunchedEffect(screen) { context.findActivity()?.window?.let { WindowCompat.getInsetsController(it, it.decorView).hide(WindowInsetsCompat.Type.ime()) } }
         saved.SaveableStateProvider(screen) {
             when {
                 screen == NEW -> NewChatRoute(account, ::pop) { chat -> stack = listOf(CHAT + chat.id) }

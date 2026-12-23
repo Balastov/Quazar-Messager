@@ -16,6 +16,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import android.content.Intent
 import androidx.core.net.toUri
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -124,7 +126,16 @@ class Journey(
             tap(hasContentDescription("Назад"))
             see("Чаты")
             shot("5-chats")
+            // Клавиатура от закрытого чата не должна сжимать следующие экраны. Бывало через раз, поэтому не единожды.
+            repeat(4) {
+                tap(hasText("Борис Громов"))
+                tap(composer)
+                ui.waitForIdle()
+                tap(hasContentDescription("Назад"))
+                noKeyboard()
+            }
             tap(hasContentDescription("Настройки"))
+            noKeyboard()
             shot("6-settings")
             tap(hasText("Выйти"))
             see("Выйти из аккаунта?")
@@ -193,6 +204,12 @@ class Journey(
         all[lowest].performTouchInput { longClick() }
         ui.waitUntilAtLeastOneExists(hasText("Ответить"), LONG)
         ui.waitForIdle()
+    }
+
+    private fun noKeyboard() = ui.waitUntil("клавиатура закрылась", LONG) {
+        var open = true
+        ui.activityRule.scenario().onActivity { open = ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true }
+        !open
     }
 
     private fun see(text: String) = ui.waitUntilAtLeastOneExists(hasText(text, substring = true), LONG)

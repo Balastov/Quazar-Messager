@@ -12,7 +12,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import android.content.Intent
+import androidx.core.net.toUri
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -31,14 +35,25 @@ import ru.quazarmsg.core.chat.SecretStore
 import ru.quazarmsg.core.chat.SessionState
 import ru.quazarmsg.core.crypto.JvmCrypto
 import ru.quazarmsg.core.okHttpEngine
+import ru.quazarmsg.core.TestLogin
+import ru.quazarmsg.core.api.QuazarApi
+import java.net.HttpURLConnection
+import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 
 /**
  * Весь первый этап руками человека на настоящем сервере (native/tools/test_server.py): вход, поиск,
  * переписка со вторым человеком, ответ, реакция, правка, удаление, поворот экрана, выход.
  */
 @OptIn(ExperimentalTestApi::class)
-class Journey(private val ui: AndroidComposeTestRule<*, MainActivity>, private val shot: (String) -> Unit) {
+class Journey(
+    private val ui: AndroidComposeTestRule<*, MainActivity>,
+    /** Robolectric сам не доставляет ссылку уже открытому экрану. */
+    private val open: (Intent) -> Unit = { InstrumentationRegistry.getInstrumentation().targetContext.startActivity(it) },
+    private val shot: (String) -> Unit,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     fun run() {
@@ -46,11 +61,12 @@ class Journey(private val ui: AndroidComposeTestRule<*, MainActivity>, private v
         try {
             tap(hasText("Номер телефона") and hasSetTextAction(), type = "9990000001")
             shot("1-login")
-            tap(hasText("Войти с паролем"))
-            tap(hasText("Пароль") and hasSetTextAction(), type = PASSWORD)
-            tap(hasText("Войти"))
+            val oldDevice = QuazarApi(okHttpEngine(), BuildConfig.SERVER, ClientInfo("web/test", "Mozilla/5.0 (Windows NT 10.0) Chrome/140")).apply { token = TestLogin.token(server, "+79990000001") }
+            runBlocking { oldDevice.me() }
+            tap(hasText("Получить код в Quazar"))
+            tap(hasText("Код из сообщения") and hasSetTextAction(), type = loginCode(oldDevice))
 
-            tap(hasText("Начать чат"))
+            tap(hasContentDescription("Новый чат"))
             tap(hasText("Имя, никнейм или номер") and hasSetTextAction(), type = "bob")
             tap(hasText("Борис Громов"))
             see("Чат зашифрован")
@@ -112,6 +128,16 @@ class Journey(private val ui: AndroidComposeTestRule<*, MainActivity>, private v
             see("Выйти из аккаунта?")
             ui.onAllNodesWithText("Выйти").let { all -> all[all.fetchSemanticsNodes().lastIndex].performClick() }
             see("Войти по звонку")
+
+            // Яндекс: браузер подменяем, остальное настоящее — сервер, возврат по quazar://, обмен кода.
+            val link = AtomicReference<String>()
+            app.openPage = { _, url, _ -> thread { link.set(redirects(url)) } }
+            tap(hasText("Войти с Яндекс ID"))
+            ui.waitUntil(20_000) { link.get() != null }
+            comeBack(link.get())
+            see("Чаты")
+            see("Борис Громов")
+            shot("7-yandex")
         } catch (e: Throwable) {
             runCatching { shot("failure") }
             throw e
@@ -119,6 +145,29 @@ class Journey(private val ui: AndroidComposeTestRule<*, MainActivity>, private v
     }
 
     private val composer = hasSetTextAction()
+    private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as QuazarApp
+
+    /** Код из сообщения Quazar_Admin_bot на другом устройстве. */
+    private fun loginCode(device: QuazarApi): String = wait("код входа") {
+        while (true) {
+            for (chat in device.chats()) Regex("(?<!\\d)\\d{5}(?!\\d)").find(chat.lastMessage?.payload.orEmpty())?.let { return@wait it.value }
+            delay(500)
+        }
+        @Suppress("UNREACHABLE_CODE") ""
+    }
+
+    /** Идёт по перенаправлениям, как браузер, до адреса приложения. */
+    private fun redirects(from: String): String {
+        var url = from
+        repeat(5) {
+            if (!url.startsWith("http")) return url
+            val call = (URI(url).toURL().openConnection() as HttpURLConnection).apply { instanceFollowRedirects = false }
+            url = call.getHeaderField("Location")?.let { URI(url).resolve(it).toString() } ?: error("Нет перенаправления: ${call.responseCode} $url")
+        }
+        return url
+    }
+
+    private fun comeBack(link: String) = open(Intent(Intent.ACTION_VIEW, link.toUri()).setPackage(app.packageName).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     private fun send(text: String) {
         ui.waitUntilAtLeastOneExists(composer, LONG)
@@ -155,7 +204,7 @@ class Journey(private val ui: AndroidComposeTestRule<*, MainActivity>, private v
     private fun signInBoris(): Account = runBlocking {
         val messenger = Messenger(okHttpEngine(), BuildConfig.SERVER, ClientInfo("android-native/test", "QuazarAndroid/test"), MemoryStore(), MemoryBlobs(), JvmCrypto, scope)
         messenger.restore()
-        messenger.signIn(messenger.login.loginPassword("+79990000002", PASSWORD))
+        messenger.signIn(TestLogin.token(BuildConfig.SERVER, "+79990000002"))
         val account = (messenger.session.value as SessionState.SignedIn).account
         withTimeout(LONG) { account.keys.first { it == KeyStatus.Ready } }
         account
@@ -182,7 +231,6 @@ class Journey(private val ui: AndroidComposeTestRule<*, MainActivity>, private v
     }
 
     private companion object {
-        const val PASSWORD = "quazar-test-1"
         const val LONG = 20_000L
     }
 }

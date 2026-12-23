@@ -1,5 +1,6 @@
 package ru.quazarmsg.next
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -19,6 +20,7 @@ class MainActivity : ComponentActivity() {
         val app = application as QuazarApp
         installSplashScreen().setKeepOnScreenCondition { app.messenger.session.value == SessionState.Loading }
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) accept(intent)
         enableEdgeToEdge()
         setContent {
             val theme by app.appearance.theme.collectAsStateWithLifecycle()
@@ -31,5 +33,16 @@ class MainActivity : ComponentActivity() {
             }
             QuazarTheme(dark) { Root(app) }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        accept(intent)
+    }
+
+    /** Возврат из браузера: quazar://auth/yandex или quazar://auth/bitrix24. */
+    private fun accept(intent: Intent) {
+        val link = intent.data ?: return
+        if (intent.action == Intent.ACTION_VIEW && link.scheme == "quazar" && link.host == "auth") (application as QuazarApp).returned(link)
     }
 }

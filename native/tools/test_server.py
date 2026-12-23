@@ -49,13 +49,30 @@ async def wipe():
 async def seed():
     from app.core.database import AsyncSessionLocal
     from app.core.security import hash_password
-    from app.models.user import User
+    from app.models.user import User, UserIdentity
 
     async with AsyncSessionLocal() as db:
+        people = {}
         for username, phone, first, last in PEOPLE:
-            db.add(User(username=username, phone=phone, first_name=first, last_name=last, phone_discoverable=True,
-                        password_hash=hash_password(PASSWORD)))
+            people[username] = User(username=username, phone=phone, first_name=first, last_name=last, phone_discoverable=True,
+                        password_hash=hash_password(PASSWORD))
+            db.add(people[username])
+        await db.flush()
+        db.add(UserIdentity(user_id=people["alice"].id, provider="yandex", subject="ya-alice"))
         await db.commit()
+
+
+def fake_yandex():
+    """Яндекс без Яндекса: страница входа сразу возвращает Алису. Остальной путь — настоящий."""
+    from app.core import yandex
+    from app.core.oauth_common import Profile
+
+    async def profile(code, verifier):
+        return Profile(id=code, login="alice", email=None, first_name="Алиса", last_name="Волкова", phone=None, avatar_id=None)
+
+    yandex.enabled = lambda: True
+    yandex.authorize_url = lambda state, verifier: f"/api/auth/yandex/callback?state={state}&code=ya-alice"
+    yandex.profile_from_code = profile
 
 
 async def main():
@@ -63,6 +80,8 @@ async def main():
         sys.exit("DATABASE_URL должен указывать на базу с именем *_native")
     await wipe()
     from app.main import app
+
+    fake_yandex()
 
     server = uvicorn.Server(uvicorn.Config(SitePrefix(app), host="127.0.0.1", port=int(sys.argv[1]) if len(sys.argv) > 1 else 8000,
                                            log_level="warning"))

@@ -2,10 +2,17 @@ package ru.quazarmsg.next.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -14,10 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
@@ -38,25 +48,34 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ru.quazarmsg.core.api.ApiException
+import ru.quazarmsg.core.api.LoginProviders
+import ru.quazarmsg.core.api.OAuthLogin
+import ru.quazarmsg.core.api.OAuthProvider
 import ru.quazarmsg.core.chat.Messenger
+import ru.quazarmsg.core.crypto.JvmCrypto
+import ru.quazarmsg.next.QuazarApp
 import java.time.Instant
 import java.time.OffsetDateTime
+
+private const val VERIFIER = "oauth-verifier"
 
 sealed interface LoginStep {
     data object Phone : LoginStep
@@ -65,10 +84,12 @@ sealed interface LoginStep {
     data object Telegram : LoginStep
     /** Код от Quazar_Admin_bot на другом своём устройстве. */
     data class Code(val resendAt: Instant) : LoginStep
-    data object Password : LoginStep
 }
 
-data class LoginState(val step: LoginStep = LoginStep.Phone, val phone: String = "", val busy: Boolean = false, val error: String? = null) {
+data class LoginState(
+    val step: LoginStep = LoginStep.Phone, val phone: String = "", val busy: Boolean = false, val error: String? = null,
+    val providers: LoginProviders = LoginProviders(),
+) {
     val e164: String? get() = Phone.e164(phone)
 }
 
@@ -76,13 +97,12 @@ interface LoginActions {
     fun phone(value: String)
     fun verify()
     fun codeLogin()
-    fun password()
+    fun oauth(provider: OAuthProvider)
     fun submitCode(code: String)
-    fun submitPassword(password: String)
     fun back()
 }
 
-class LoginModel(private val messenger: Messenger) : ViewModel(), LoginActions {
+class LoginModel(private val messenger: Messenger, private val saved: SavedStateHandle) : ViewModel(), LoginActions {
     private val api = messenger.login
     private val _state = MutableStateFlow(LoginState())
     val state: StateFlow<LoginState> = _state
@@ -125,9 +145,44 @@ class LoginModel(private val messenger: Messenger) : ViewModel(), LoginActions {
         show(LoginStep.Code(instant(login.resendAt)))
     }
 
-    override fun password() = run {
-        if (api.passwordAllowed(_state.value.e164 ?: return@run)) show(LoginStep.Password)
-        else _state.update { it.copy(busy = false, error = "Для этого номера вход по паролю недоступен") }
+    private val _browser = Channel<String>(Channel.CONFLATED)
+    /** Адрес, который надо открыть в браузере. */
+    val browser = _browser.receiveAsFlow()
+
+    init {
+        viewModelScope.launch {
+            // Без связи кнопок Яндекса и Битрикс24 нет, вход по номеру остаётся; пробуем, пока не ответит.
+            while (true) {
+                try { val on = api.loginProviders(); _state.update { it.copy(providers = on) }; break }
+                catch (e: CancellationException) { throw e } catch (_: Exception) { delay(5_000) }
+            }
+        }
+    }
+
+    override fun oauth(provider: OAuthProvider) {
+        if (_state.value.busy) return
+        val login = OAuthLogin.new(provider, JvmCrypto)
+        // Пока человек в браузере, система может выгрузить приложение: секрет переживёт это в её памяти.
+        saved[VERIFIER] = login.verifier
+        _state.update { it.copy(error = null) }
+        _browser.trySend(login.startUrl(api.server, JvmCrypto))
+    }
+
+    /** Браузер вернул человека: quazar://auth/<провайдер>#code=… или #error=…. */
+    fun returned(link: Uri) {
+        val provider = OAuthProvider.entries.firstOrNull { it.id == link.lastPathSegment } ?: return
+        val answer = "?${link.encodedFragment.orEmpty()}".toUri()
+        val code = answer.getQueryParameter("code")
+        val verifier = saved.remove<String>(VERIFIER)
+        if (code == null || verifier == null) { back(OAuthLogin.errorText(provider, answer.getQueryParameter("error"))); return }
+        work?.cancel()
+        _state.update { LoginState(phone = it.phone, providers = it.providers) }
+        run {
+            val result = api.oauthExchange(provider, code, verifier)
+            val session = result.accessToken
+            if (session != null) finish(session)
+            else back("Аккаунт Quazar с этой учётной записью ещё не связан. Войдите по номеру и привяжите её в настройках на сайте. Если аккаунта нет, создайте его на quazar-msg.ru")
+        }
     }
 
     override fun submitCode(code: String) = run {
@@ -138,16 +193,14 @@ class LoginModel(private val messenger: Messenger) : ViewModel(), LoginActions {
         } else finish(api.completeCodeLogin(current, code))
     }
 
-    override fun submitPassword(password: String) = run { finish(api.loginPassword(_state.value.e164 ?: return@run, password)) }
-
     override fun back() = back(null)
-    private fun back(error: String?) { if (error == null) work?.cancel(); token = null; _state.update { LoginState(phone = it.phone, error = error) } }
+    private fun back(error: String?) { if (error == null) work?.cancel(); token = null; _state.update { LoginState(phone = it.phone, error = error, providers = it.providers) } }
 
     private suspend fun finish(session: String) {
         _state.update { it.copy(busy = true) }
         messenger.signIn(session)
         token = null
-        _state.value = LoginState()
+        _state.update { LoginState(providers = it.providers) }
     }
 
     private fun show(step: LoginStep) = _state.update { it.copy(step = step, busy = false, error = null) }
@@ -169,8 +222,16 @@ class LoginModel(private val messenger: Messenger) : ViewModel(), LoginActions {
 }
 
 @Composable
-fun LoginRoute(model: LoginModel, notice: String?) {
+fun LoginRoute(app: QuazarApp, model: LoginModel, notice: String?) {
     val state by model.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val colorScheme = if (colors.dark) CustomTabsIntent.COLOR_SCHEME_DARK else CustomTabsIntent.COLOR_SCHEME_LIGHT
+    LaunchedEffect(model) {
+        model.browser.collect { url ->
+            try { app.openPage(context, url, colorScheme) } catch (_: ActivityNotFoundException) { Toast.makeText(context, "На телефоне нет браузера", Toast.LENGTH_LONG).show() }
+        }
+    }
+    LaunchedEffect(model) { app.returns.collect(model::returned) }
     BackHandler(state.step != LoginStep.Phone) { model.back() }
     LoginScreen(state, notice, model)
 }
@@ -194,7 +255,6 @@ fun LoginScreen(state: LoginState, notice: String?, act: LoginActions) = Column(
                 val wait = step.resendAt.epochSecond - now.epochSecond
                 LinkButton(if (wait > 0) "Новый код через $wait с" else "Отправить код ещё раз", act::codeLogin, enabled = wait <= 0 && !state.busy)
             }
-            LoginStep.Password -> PasswordStep(state, act)
         }
         if (state.step != LoginStep.Phone) LinkButton("Другой номер или способ", act::back)
     }
@@ -214,9 +274,22 @@ private fun PhoneStep(state: LoginState, notice: String?, act: LoginActions) {
         actions = KeyboardActions { if (ready) act.verify() }, visual = PhoneMask, style = TextStyle(fontSize = 20.sp),
     )
     val foreign = state.e164?.let(Phone::isForeign) == true
-    MainButton(if (foreign) "Войти с кодом из Telegram" else "Войти по звонку", act::verify, enabled = ready || state.busy, busy = state.busy)
+    MainButton(if (foreign && state.providers.telegramCodes) "Войти с кодом из Telegram" else "Войти по звонку", act::verify, enabled = ready || state.busy, busy = state.busy)
     SecondButton("Получить код в Quazar", act::codeLogin, enabled = ready)
-    LinkButton("Войти с паролем", act::password, enabled = ready)
+    if (state.providers.yandex || state.providers.bitrix24) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            HorizontalDivider(Modifier.weight(1f), color = colors.line)
+            Hint("или", color = colors.dim)
+            HorizontalDivider(Modifier.weight(1f), color = colors.line)
+        }
+        if (state.providers.bitrix24) SecondButton("Войти через Битрикс24", { act.oauth(OAuthProvider.Bitrix24) }, enabled = !state.busy) { Badge("Б24", Color(0xFF0B7FAB)) }
+        if (state.providers.yandex) SecondButton("Войти с Яндекс ID", { act.oauth(OAuthProvider.Yandex) }, enabled = !state.busy) { Badge("Я", Color(0xFFFC3F1D)) }
+    }
+}
+
+@Composable
+private fun Badge(text: String, color: Color) = Box(Modifier.background(color, CircleShape).defaultMinSize(26.dp, 26.dp).padding(horizontal = 6.dp), Alignment.Center) {
+    Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
 }
 
 @Composable
@@ -256,18 +329,4 @@ private fun CodeStep(state: LoginState, act: LoginActions, length: Int, label: S
         style = TextStyle(fontSize = 26.sp, letterSpacing = 8.sp, textAlign = TextAlign.Center),
     )
     MainButton("Войти", { act.submitCode(code) }, enabled = code.length == length || state.busy, busy = state.busy)
-}
-
-@Composable
-private fun PasswordStep(state: LoginState, act: LoginActions) {
-    var password by remember { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    Hint(Phone.display(state.e164.orEmpty()), center = true)
-    Field(
-        password, { password = it }, "Пароль", Modifier.focusRequester(focus).semantics { contentType = ContentType.Password }, error = state.error,
-        keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-        actions = KeyboardActions { if (password.isNotEmpty()) act.submitPassword(password) }, visual = PasswordVisualTransformation(),
-    )
-    MainButton("Войти", { act.submitPassword(password) }, enabled = password.isNotEmpty(), busy = state.busy)
 }

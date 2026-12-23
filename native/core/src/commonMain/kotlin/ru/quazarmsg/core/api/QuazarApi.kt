@@ -64,9 +64,9 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
 
     // --- вход ---
 
-    suspend fun passwordAllowed(phone: String) = post<PasswordOption>("/auth/phone-login/options", anonymous = true) { put("phone", phone) }.allowed
-    suspend fun loginPassword(phone: String, password: String) =
-        post<Token>("/auth/login", anonymous = true) { put("phone", phone); put("password", password) }.accessToken
+    suspend fun loginProviders() = decode<LoginProviders>(call(HttpMethod.Get, "/auth/providers", anonymous = true))
+    suspend fun oauthExchange(provider: OAuthProvider, code: String, verifier: String) =
+        post<OAuthResult>("/auth/${provider.id}/exchange", anonymous = true) { put("code", code); put("verifier", verifier) }
     suspend fun startPhoneLogin(phone: String) = post<PhoneCheck>("/auth/phone-login/start", anonymous = true) { put("phone", phone) }
     suspend fun phoneLoginStatus(token: String, code: String? = null) = post<PhoneCheck>("/auth/phone-login/status", anonymous = true) {
         put("verification_token", token)
@@ -192,7 +192,7 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     private fun errorText(status: Int, body: String): String {
         val detail = runCatching { (QuazarJson.parseToJsonElement(body) as? JsonObject)?.get("detail") }.getOrNull()
         return when {
-            status == 401 && (detail.text() == null || detail.text() == "Invalid credentials") -> "Неверный номер или пароль"
+            status == 401 && detail.text() == null -> "Вход больше не действует. Войдите ещё раз"
             detail.text() != null -> detail.text()!!
             detail is JsonArray -> detail.firstNotNullOfOrNull { ((it as? JsonObject)?.get("msg")).text() }?.removePrefix("Value error, ") ?: "Проверьте введённые данные"
             status == 429 -> "Слишком много попыток. Подождите немного"

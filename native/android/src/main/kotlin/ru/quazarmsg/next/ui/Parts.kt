@@ -132,13 +132,18 @@ fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 }
 
 @Composable
-fun SecondButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false) {
+fun SecondButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false, icon: (@Composable () -> Unit)? = null) {
     val shape = RoundedCornerShape(16.dp)
     Box(
         modifier.fillMaxWidth().heightIn(min = 52.dp).alpha(if (enabled) 1f else 0.45f).clip(shape).background(colors.surface).border(1.dp, colors.line, shape)
             .clickable(enabled, role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         Alignment.Center,
-    ) { Text(text, color = if (danger) colors.danger else colors.text, fontWeight = FontWeight.Medium, fontSize = 16.sp, textAlign = TextAlign.Center) }
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            icon?.invoke()
+            Text(text, color = if (danger) colors.danger else colors.text, fontWeight = FontWeight.Medium, fontSize = 16.sp, textAlign = TextAlign.Center)
+        }
+    }
 }
 
 @Composable

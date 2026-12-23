@@ -20,6 +20,7 @@ kotlin {
             implementation(libs.ktor.client.websockets)
         }
         jvmMain.dependencies { implementation(libs.ktor.client.okhttp) }
+        jvmTest { kotlin.srcDir("src/testSupport/kotlin") }
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.coroutines.test)

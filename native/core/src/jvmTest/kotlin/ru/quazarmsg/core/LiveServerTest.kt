@@ -52,7 +52,7 @@ class LiveServerTest {
         val messenger = Messenger(OkHttp.create(), server!!, ClientInfo("android-native/test", "QuazarAndroid/test Android"), store, MemoryBlobs(), JvmCrypto, scope)
         lateinit var token: String
         suspend fun signIn(who: String): Account {
-            token = messenger.login.loginPassword(phones.getValue(who), password)
+            token = TestLogin.token(server, phones.getValue(who))
             messenger.signIn(token)
             return account()
         }
@@ -67,7 +67,6 @@ class LiveServerTest {
     @Test fun wholeConversation() = runBlocking {
         if (server == null) { println("QUAZAR_TEST_SERVER не задан — пропуск"); return@runBlocking }
         val phone = Device(); val laptop = Device()
-        assertFailsWith<ApiException> { phone.messenger.login.loginPassword(phones.getValue("alice"), "не тот") }.let { assertEquals("Неверный номер или пароль", it.message) }
 
         val alice = phone.signIn("alice"); val bob = laptop.signIn("bob")
         alice.keys.until("ключ Алисы") { it == KeyStatus.Ready }

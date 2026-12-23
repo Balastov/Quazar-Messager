@@ -17,7 +17,7 @@ import java.io.File
 class JourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun journey() = Journey(compose, ::shot).run()
+    @Test fun journey() = Journey(compose, shot = ::shot).run()
 
     @Test fun keystoreKeepsRecords() = runBlocking {
         val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "store-test").apply { deleteRecursively() }

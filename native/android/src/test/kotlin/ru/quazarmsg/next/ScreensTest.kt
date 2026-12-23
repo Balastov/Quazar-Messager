@@ -22,6 +22,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import ru.quazarmsg.core.api.Chat
 import ru.quazarmsg.core.api.ChatMember
+import ru.quazarmsg.core.api.LoginProviders
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.api.Presence
 import ru.quazarmsg.core.api.Reaction
@@ -68,14 +69,13 @@ class ScreensTest {
         override fun phone(value: String) {}
         override fun verify() {}
         override fun codeLogin() {}
-        override fun password() {}
+        override fun oauth(provider: ru.quazarmsg.core.api.OAuthProvider) {}
         override fun submitCode(code: String) {}
-        override fun submitPassword(password: String) {}
         override fun back() {}
     }
 
-    @Test fun login() = shot("login") { LoginScreen(LoginState(phone = "9990000001"), null, NoLogin) }
-    @Test fun loginLight() = shot("login-light", false) { LoginScreen(LoginState(phone = "999", error = "Слишком много попыток. Подождите немного"), null, NoLogin) }
+    @Test fun login() = shot("login") { LoginScreen(LoginState(phone = "9990000001", providers = LoginProviders(true, true)), null, NoLogin) }
+    @Test fun loginLight() = shot("login-light", false) { LoginScreen(LoginState(phone = "999", providers = LoginProviders(true, true), error = "Слишком много попыток. Подождите немного"), null, NoLogin) }
     @Test fun loginCall() = shot("login-call") {
         LoginScreen(LoginState(LoginStep.Call("+78001234567", Instant.now().plusSeconds(290)), "9990000001"), null, NoLogin)
     }

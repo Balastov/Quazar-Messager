@@ -48,8 +48,8 @@ android {
 
     // Один и тот же сценарий идёт на эмуляторе и, для быстрой отладки, на компьютере (Robolectric).
     sourceSets {
-        getByName("test").kotlin.directories += "src/sharedTest/kotlin"
-        getByName("androidTest").kotlin.directories += "src/sharedTest/kotlin"
+        getByName("test").kotlin.directories += listOf("src/sharedTest/kotlin", "../core/src/testSupport/kotlin")
+        getByName("androidTest").kotlin.directories += listOf("src/sharedTest/kotlin", "../core/src/testSupport/kotlin")
     }
 
     buildFeatures { compose = true; buildConfig = true }
@@ -73,6 +73,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.lifecycle.compose)
     implementation(libs.androidx.lifecycle.viewmodel)
+    implementation(libs.androidx.browser)
     implementation(libs.androidx.exifinterface)
 
     testImplementation(platform(libs.compose.bom))

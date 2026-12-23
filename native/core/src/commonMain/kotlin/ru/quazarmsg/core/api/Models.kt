@@ -94,8 +94,18 @@ data class CodeLogin(
     @SerialName("resend_at") val resendAt: String,
 )
 
+/** Какие способы входа включены на сервере. */
 @Serializable
-data class PasswordOption(@SerialName("password_login_allowed") val allowed: Boolean = false)
+data class LoginProviders(
+    val yandex: Boolean = false,
+    val bitrix24: Boolean = false,
+    /** Номера других стран подтверждаются кодом в Telegram; нет — звонком. */
+    @SerialName("telegram_codes") val telegramCodes: Boolean = false,
+)
+
+/** status: login — вот вход; register — аккаунта с этой учётной записью ещё нет. */
+@Serializable
+data class OAuthResult(val status: String, @SerialName("access_token") val accessToken: String? = null)
 
 @Serializable
 data class PublicKey(@SerialName("public_key") val publicKey: String? = null)

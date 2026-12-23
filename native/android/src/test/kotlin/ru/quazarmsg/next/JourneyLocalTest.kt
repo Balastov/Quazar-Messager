@@ -1,7 +1,9 @@
 package ru.quazarmsg.next
 
+import android.content.Intent
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.test.platform.app.InstrumentationRegistry
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -31,5 +33,7 @@ class JourneyLocalTest {
         object : Statement() { override fun evaluate() { assumeTrue("нужен свой сервер", BuildConfig.SERVER.startsWith("http://")); base.evaluate() } }
     }).around(compose)
 
-    @Test fun journey() = Journey(compose) { name -> compose.onRoot().captureRoboImage("build/journey/$name.png") }.run()
+    private fun deliver(intent: Intent) = compose.activityRule.scenario.onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, intent) }.let {}
+
+    @Test fun journey() = Journey(compose, ::deliver) { name -> compose.onRoot().captureRoboImage("build/journey/$name.png") }.run()
 }

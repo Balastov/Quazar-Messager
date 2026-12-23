@@ -159,7 +159,10 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
         },
     )
 
-    menu?.let { data ->
+    // Сообщение ушло, пока меню открыто: «Не отправлять» уже неправда, а у отправленного меню другое.
+    val sent = menu?.let { open -> open.message == null && outbox.none { it.clientId == open.key } } == true
+    LaunchedEffect(sent) { if (sent) menu = null }
+    menu?.takeUnless { sent }?.let { data ->
         MessageMenu(
             data, chat, account.myId, onClose = { menu = null },
             onReact = { emoji -> data.message?.let { model.react(it, emoji) } },

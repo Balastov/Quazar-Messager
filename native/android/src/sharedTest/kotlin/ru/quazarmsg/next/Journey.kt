@@ -197,6 +197,8 @@ class Journey(
     }
 
     private fun menu(text: String) {
+        // У неотправленного меню другое, а собеседник порой видит сообщение раньше, чем приходит ответ сервера.
+        ui.waitUntil("сообщение отправлено", LONG) { ui.onAllNodes(hasContentDescription("Ждёт отправки")).fetchSemanticsNodes().isEmpty() }
         ui.waitForIdle()
         val all = ui.onAllNodes(hasText(text))
         // Тот же текст бывает и в цитате; само сообщение ниже всех.

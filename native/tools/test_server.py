@@ -1,0 +1,99 @@
+"""Настоящий сервер Quazar для проверки нативных клиентов: пустая база и три аккаунта с паролем.
+
+Запуск из корня репозитория (нужны PostgreSQL и Redis, адреса — в DATABASE_URL и REDIS_URL):
+    python native/tools/test_server.py [порт]
+Только для разработки: пароли известны, данные прежних запусков стираются. База обязана
+называться *_native, чтобы случайно не стереть чужую.
+"""
+import asyncio
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "backend"))
+os.chdir(ROOT / "backend")
+
+import uvicorn  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+
+from app.core.config import settings  # noqa: E402
+
+PEOPLE = [("alice", "+79990000001", "Алиса", "Волкова"), ("bob", "+79990000002", "Борис", "Громов"),
+          ("carol", "+79990000003", "Вера", "Седова")]
+PASSWORD = "quazar-test-1"
+
+
+class SitePrefix:
+    """Как nginx на сайте: /api/… → приложение без /api, /ws — как есть."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"].startswith("/api/"):
+            path = scope["path"][4:]
+            scope = {**scope, "path": path, "raw_path": path.encode()}
+        await self.app(scope, receive, send)
+
+
+async def wipe():
+    from app.core.database import engine
+
+    async with engine.begin() as conn:
+        await conn.execute(text("DROP SCHEMA public CASCADE"))
+        await conn.execute(text("CREATE SCHEMA public"))
+    await engine.dispose()
+
+
+async def seed():
+    from app.core.database import AsyncSessionLocal
+    from app.core.security import hash_password
+    from app.models.user import User, UserIdentity
+
+    async with AsyncSessionLocal() as db:
+        people = {}
+        for username, phone, first, last in PEOPLE:
+            people[username] = User(username=username, phone=phone, first_name=first, last_name=last, phone_discoverable=True,
+                        password_hash=hash_password(PASSWORD))
+            db.add(people[username])
+        await db.flush()
+        db.add(UserIdentity(user_id=people["alice"].id, provider="yandex", subject="ya-alice"))
+        await db.commit()
+
+
+def fake_yandex():
+    """Яндекс без Яндекса: страница входа сразу возвращает Алису. Остальной путь — настоящий."""
+    from app.core import yandex
+    from app.core.oauth_common import Profile
+
+    async def profile(code, verifier):
+        return Profile(id=code, login="alice", email=None, first_name="Алиса", last_name="Волкова", phone=None, avatar_id=None)
+
+    yandex.enabled = lambda: True
+    yandex.authorize_url = lambda state, verifier: f"/api/auth/yandex/callback?state={state}&code=ya-alice"
+    yandex.profile_from_code = profile
+
+
+async def main():
+    if not settings.DATABASE_URL.rsplit("/", 1)[-1].endswith("_native"):
+        sys.exit("DATABASE_URL должен указывать на базу с именем *_native")
+    await wipe()
+    from app.main import app
+
+    fake_yandex()
+
+    server = uvicorn.Server(uvicorn.Config(SitePrefix(app), host="127.0.0.1", port=int(sys.argv[1]) if len(sys.argv) > 1 else 8000,
+                                           log_level="warning"))
+    task = asyncio.create_task(server.serve())
+    while not server.started:
+        if task.done():
+            await task
+            return
+        await asyncio.sleep(0.1)
+    await seed()
+    print("ready", flush=True)
+    await task
+
+
+asyncio.run(main())

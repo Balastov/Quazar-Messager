@@ -1,0 +1,98 @@
+package ru.quazarmsg.core.chat
+
+import io.ktor.client.engine.HttpClientEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import ru.quazarmsg.core.api.ApiException
+import ru.quazarmsg.core.api.ClientInfo
+import ru.quazarmsg.core.api.QuazarApi
+import ru.quazarmsg.core.api.QuazarJson
+import ru.quazarmsg.core.api.User
+import ru.quazarmsg.core.crypto.PlatformCrypto
+
+sealed interface SessionState {
+    data object Loading : SessionState
+    /** notice — почему вышли, если не сами. */
+    data class SignedOut(val notice: String? = null) : SessionState
+    data class SignedIn(val account: Account) : SessionState
+}
+
+/** Точка входа в ядро: сохранённый вход, вход и выход. */
+class Messenger(
+    private val engine: HttpClientEngine,
+    private val server: String,
+    private val client: ClientInfo,
+    private val store: SecretStore,
+    private val blobs: BlobCache,
+    private val platform: PlatformCrypto,
+    private val scope: CoroutineScope,
+) {
+    @Serializable private data class Saved(val token: String, val user: User)
+
+    private val _session = MutableStateFlow<SessionState>(SessionState.Loading)
+    val session: StateFlow<SessionState> = _session
+    /** Запросы до входа. */
+    val login: QuazarApi = QuazarApi(engine, server, client)
+    private val lock = Mutex()
+    private var api: QuazarApi? = null
+    private var accountScope: CoroutineScope? = null
+
+    /** Поднять сохранённый вход. Связь для этого не нужна. */
+    suspend fun restore() = lock.withLock {
+        if (_session.value != SessionState.Loading) return@withLock
+        val saved = try { store.read(SESSION)?.let { QuazarJson.decodeFromString<Saved>(it.decodeToString()) } }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (saved == null) _session.value = SessionState.SignedOut() else open(saved)
+    }
+
+    /** Войти с токеном, который выдал один из способов входа. */
+    suspend fun signIn(token: String) = lock.withLock {
+        if (_session.value is SessionState.SignedIn) return@withLock
+        val user = QuazarApi(engine, server, client).also { it.token = token }.me()
+        val saved = Saved(token, user)
+        store.write(SESSION, QuazarJson.encodeToString(saved).encodeToByteArray())
+        open(saved)
+    }
+
+    private suspend fun open(saved: Saved) {
+        val live = QuazarApi(engine, server, client).also { it.token = saved.token }
+        live.onRejected = { scope.launch { leave(live, SessionState.SignedOut("Вход на этом устройстве завершён. Войдите снова"), forgetKeys = false) } }
+        val inner = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
+        val account = Account(saved.user, live, store, blobs, platform, inner)
+        api = live
+        accountScope = inner
+        account.start()
+        _session.value = SessionState.SignedIn(account)
+    }
+
+    /** forgetKeys — стереть и ключи переписки: без другого устройства или копии её будет не прочитать. */
+    suspend fun signOut(forgetKeys: Boolean) {
+        val live = api ?: return
+        live.onRejected = {}
+        try { live.endSession() } catch (_: ApiException) { /* Без связи выходим здесь; сеанс можно завершить с другого устройства. */ }
+        leave(live, SessionState.SignedOut(), forgetKeys)
+    }
+
+    private suspend fun leave(which: QuazarApi, next: SessionState, forgetKeys: Boolean) = lock.withLock {
+        // Запоздавший отказ по прежнему входу нового не касается.
+        if (api !== which) return@withLock
+        val account = (_session.value as? SessionState.SignedIn)?.account
+        store.delete(SESSION)
+        _session.value = next
+        account?.close(forgetKeys)
+        accountScope?.cancel()
+        api = null
+        accountScope = null
+    }
+
+    private companion object { const val SESSION = "session" }
+}

@@ -1,0 +1,209 @@
+package ru.quazarmsg.core.api
+
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.timeout
+import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.header
+import io.ktor.client.request.parameter
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.readRawBytes
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.contentType
+import io.ktor.http.encodeURLPathPart
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.add
+
+val QuazarJson = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
+
+/** Ошибка запроса с текстом для человека. status 0 — до сервера не достучались. */
+class ApiException(val status: Int, message: String, cause: Throwable? = null) : Exception(message, cause) {
+    val isNetwork get() = status == 0
+    /** Сервер временно не справился — запрос стоит повторить. */
+    val isTemporary get() = status == 0 || status == 408 || status == 429 || status >= 500
+}
+
+/** Кто обращается: попадает в журнал входов («android-native/0.1.0») и в список устройств. */
+data class ClientInfo(val name: String, val userAgent: String)
+
+class QuazarApi(engine: HttpClientEngine, val server: String, private val client: ClientInfo) {
+    /** Токен входа; null — не вошли. */
+    var token: String? = null
+    /** Сервер ответил 401 на запрос с этим токеном. */
+    var onRejected: (String) -> Unit = {}
+
+    internal val http = HttpClient(engine) {
+        expectSuccess = false
+        followRedirects = false
+        install(HttpTimeout) { connectTimeoutMillis = 15_000; requestTimeoutMillis = 30_000; socketTimeoutMillis = 30_000 }
+        install(WebSockets)
+    }
+
+    internal fun HttpRequestBuilder.identify() {
+        header("X-Quazar-Client", client.name)
+        header(HttpHeaders.UserAgent, client.userAgent)
+    }
+
+    // --- вход ---
+
+    suspend fun loginProviders() = decode<LoginProviders>(call(HttpMethod.Get, "/auth/providers", anonymous = true))
+    suspend fun oauthExchange(provider: OAuthProvider, code: String, verifier: String) =
+        post<OAuthResult>("/auth/${provider.id}/exchange", anonymous = true) { put("code", code); put("verifier", verifier) }
+    suspend fun startPhoneLogin(phone: String) = post<PhoneCheck>("/auth/phone-login/start", anonymous = true) { put("phone", phone) }
+    suspend fun phoneLoginStatus(token: String, code: String? = null) = post<PhoneCheck>("/auth/phone-login/status", anonymous = true) {
+        put("verification_token", token)
+        if (code != null) put("code", code)
+    }
+    suspend fun completePhoneLogin(token: String) =
+        post<Token>("/auth/phone-login/complete", anonymous = true) { put("verification_token", token) }.accessToken
+    suspend fun startCodeLogin(phone: String) = post<CodeLogin>("/auth/code-login/start", anonymous = true) { put("phone", phone) }
+    suspend fun completeCodeLogin(token: String, code: String) =
+        post<Token>("/auth/code-login/complete", anonymous = true) { put("login_token", token); put("code", code) }.accessToken
+    suspend fun endSession() { call(HttpMethod.Delete, "/auth/devices/current") }
+
+    // --- люди и ключи ---
+
+    suspend fun me() = get<User>("/users/me")
+    suspend fun searchUsers(query: String) = get<List<User>>("/users/search") { parameter("q", query) }
+    /** Картинка профиля. Адрес сервер даёт относительным; на чужой адрес не ходим. */
+    suspend fun avatar(path: String): ByteArray {
+        if (!path.startsWith("/") || path.startsWith("//")) throw ApiException(404, "Картинка недоступна")
+        return call(HttpMethod.Get, path, root = "").readRawBytes()
+    }
+    suspend fun publicKey(userId: String) = get<PublicKey>("/users/${seg(userId)}/key").publicKey
+    suspend fun uploadPublicKey(key: String) { call(HttpMethod.Put, "/users/me/key", json { put("public_key", key) }) }
+    suspend fun keyBackup() = get<BackupBlob>("/users/me/key-backup").backup
+    suspend fun keyArchives() = get<List<ArchiveBlob>>("/users/me/key-archive")
+    suspend fun uploadKeyArchive(forKey: String, blob: String) {
+        call(HttpMethod.Post, "/users/me/key-archive", json { put("for_key", forKey); put("blob", blob) })
+    }
+    suspend fun reportKey(key: String?) { call(HttpMethod.Put, "/auth/devices/current/key", json { put("public_key", key) }) }
+
+    // --- ключи с другого устройства ---
+
+    suspend fun requestKeys(publicKey: String, secret: String, deviceName: String, commitment: String) =
+        post<KeyRequest>("/auth/device-pairing/key-requests") {
+            put("public_key", publicKey); put("receiver_secret", secret); put("device_name", deviceName); put("commitment", commitment)
+        }.request
+    suspend fun keyRequestStatus(id: String, secret: String) =
+        post<ru.quazarmsg.core.crypto.PairView>("/auth/device-pairing/requests/${seg(id)}/status", anonymous = true) { put("receiver_secret", secret) }
+    suspend fun revealNonce(id: String, secret: String, nonce: String) =
+        post<ru.quazarmsg.core.crypto.PairView>("/auth/device-pairing/key-requests/${seg(id)}/reveal") { put("receiver_secret", secret); put("nonce", nonce) }
+    suspend fun consumeKeys(id: String, secret: String) =
+        post<KeyConsumption>("/auth/device-pairing/key-requests/${seg(id)}/consume") { put("receiver_secret", secret) }
+    suspend fun cancelKeyRequest(id: String, secret: String) {
+        call(HttpMethod.Post, "/auth/device-pairing/requests/${seg(id)}/cancel", json { put("receiver_secret", secret) }, anonymous = true)
+    }
+
+    // --- чаты ---
+
+    suspend fun chats() = get<List<Chat>>("/chats")
+    suspend fun chat(id: String) = get<Chat>("/chats/${seg(id)}")
+    suspend fun openDirect(userId: String) = post<Chat>("/chats/direct") { put("user_id", userId) }
+    suspend fun openSaved() = post<Chat>("/chats/saved") {}
+    suspend fun messages(chatId: String, beforeId: String? = null) =
+        get<List<Message>>("/chats/${seg(chatId)}/messages") { if (beforeId != null) parameter("before_id", beforeId) }
+
+    /** clientId — метка отправки: повтор с той же меткой не создаёт второго сообщения. */
+    suspend fun send(chatId: String, payload: String, clientId: String, replyToId: String? = null, attachmentId: String? = null) =
+        post<Message>("/chats/${seg(chatId)}/messages") {
+            put("payload", payload)
+            put("client_id", clientId)
+            if (replyToId != null) put("reply_to_id", replyToId)
+            if (attachmentId != null) putJsonArray("attachment_ids") { add(attachmentId) }
+        }
+
+    suspend fun edit(chatId: String, messageId: String, payload: String): Message =
+        decode(call(HttpMethod.Patch, "/chats/${seg(chatId)}/messages/${seg(messageId)}", json { put("payload", payload) }))
+    suspend fun delete(chatId: String, messageId: String) { call(HttpMethod.Delete, "/chats/${seg(chatId)}/messages/${seg(messageId)}") }
+    suspend fun hide(chatId: String, messageId: String) { call(HttpMethod.Post, "/chats/${seg(chatId)}/messages/${seg(messageId)}/hide") }
+    suspend fun react(chatId: String, messageId: String, payload: String?) {
+        val path = "/chats/${seg(chatId)}/messages/${seg(messageId)}/reaction"
+        if (payload == null) call(HttpMethod.Delete, path) else call(HttpMethod.Put, path, json { put("payload", payload) })
+    }
+
+    suspend fun upload(chatId: String, blob: ByteArray): String =
+        decode<Uploaded>(call(HttpMethod.Post, "/chats/${seg(chatId)}/attachments", blob, timeoutMs = TRANSFER_MS)).id
+    suspend fun download(chatId: String, attachmentId: String): ByteArray =
+        call(HttpMethod.Get, "/chats/${seg(chatId)}/attachments/${seg(attachmentId)}", timeoutMs = TRANSFER_MS).readRawBytes()
+
+    // --- запросы ---
+
+    private suspend inline fun <reified T> get(path: String, noinline setup: HttpRequestBuilder.() -> Unit = {}): T =
+        decode(call(HttpMethod.Get, path, setup = setup))
+
+    private suspend inline fun <reified T> post(path: String, anonymous: Boolean = false, noinline body: JsonObjectBuilder.() -> Unit): T =
+        decode(call(HttpMethod.Post, path, json(body), anonymous))
+
+    private fun json(build: JsonObjectBuilder.() -> Unit) = buildJsonObject(build)
+
+    private suspend inline fun <reified T> decode(response: HttpResponse): T =
+        try { QuazarJson.decodeFromString(response.bodyAsText()) }
+        catch (e: IllegalArgumentException) { throw ApiException(response.status.value, "Сервер ответил непонятно. Возможно, приложение пора обновить", e) }
+
+    private suspend fun call(
+        method: HttpMethod, path: String, body: Any? = null, anonymous: Boolean = false, timeoutMs: Long? = null, root: String = "/api",
+        setup: HttpRequestBuilder.() -> Unit = {},
+    ): HttpResponse {
+        val sentToken = if (anonymous) null else token
+        val response = try {
+            http.request("$server$root$path") {
+                this.method = method
+                identify()
+                sentToken?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+                when (body) {
+                    null -> {}
+                    is ByteArray -> { contentType(ContentType.Application.OctetStream); setBody(body) }
+                    else -> { contentType(ContentType.Application.Json); setBody(body.toString()) }
+                }
+                timeoutMs?.let { ms -> timeout { requestTimeoutMillis = ms; socketTimeoutMillis = 60_000 } }
+                setup()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw ApiException(0, "Нет связи с сервером Quazar", e)
+        }
+        val status = response.status.value
+        if (status in 200..299) return response
+        val text = runCatching { response.bodyAsText() }.getOrDefault("")
+        if (status == 401 && sentToken != null && sentToken == token) onRejected(sentToken)
+        throw ApiException(status, errorText(status, text))
+    }
+
+    private fun errorText(status: Int, body: String): String {
+        val detail = runCatching { (QuazarJson.parseToJsonElement(body) as? JsonObject)?.get("detail") }.getOrNull()
+        return when {
+            status == 401 && detail.text() == null -> "Вход больше не действует. Войдите ещё раз"
+            detail.text() != null -> detail.text()!!
+            detail is JsonArray -> detail.firstNotNullOfOrNull { ((it as? JsonObject)?.get("msg")).text() }?.removePrefix("Value error, ") ?: "Проверьте введённые данные"
+            status == 429 -> "Слишком много попыток. Подождите немного"
+            status >= 500 -> "Сервер Quazar временно не отвечает"
+            else -> "Не получилось выполнить запрос ($status)"
+        }
+    }
+
+    private fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.takeIf { it.isString && this !is JsonNull }?.contentOrNull
+
+    private fun seg(value: String) = value.encodeURLPathPart()
+
+    private companion object { const val TRANSFER_MS = 10 * 60_000L }
+}

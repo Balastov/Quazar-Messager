@@ -59,7 +59,7 @@ def stamp(user: User) -> str:
 
 
 def device_name(agent: str) -> str:
-    browser = next((name for marker, name in [("Electron", "Quazar Desktop"), ("Edg/", "Edge"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari")] if marker in agent), "Браузер")
+    browser = next((name for marker, name in [("QuazarAndroid/", "Приложение Quazar"), ("Electron", "Quazar Desktop"), ("Edg/", "Edge"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari")] if marker in agent), "Браузер")
     platform = next((name for marker, name in [("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"), ("Windows", "Windows"), ("Mac", "macOS"), ("Linux", "Linux")] if marker in agent), "")
     return f"{browser} · {platform}" if platform else browser
 

@@ -31,6 +31,7 @@
 .installer { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 12px;
   border: 1px solid var(--qz-border); border-radius: 12px; background: var(--qz-bg-soft); color: var(--qz-text); text-decoration: none; font-size: calc(14px * var(--qz-text-scale)); }
 .installer span:first-of-type { flex: 1; }
+.installer small { display: block; margin-top: 3px; font-size: calc(12px * var(--qz-text-scale)); line-height: 1.4; color: var(--qz-text-muted); }
 .installer:hover { color: var(--qz-online); border-color: var(--qz-online); }
 .choices .hint { font-size: calc(12px * var(--qz-text-scale)); }
 .mobileNotice { display:flex; flex-direction:column; align-items:center; gap:16px; padding:8px 0; text-align:center; }

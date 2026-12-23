@@ -1,0 +1,272 @@
+package ru.quazarmsg.next
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import android.content.Intent
+import androidx.core.net.toUri
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import ru.quazarmsg.core.api.ClientInfo
+import ru.quazarmsg.core.api.Message
+import ru.quazarmsg.core.chat.Account
+import ru.quazarmsg.core.chat.BlobCache
+import ru.quazarmsg.core.chat.Content
+import ru.quazarmsg.core.chat.KeyStatus
+import ru.quazarmsg.core.chat.Messenger
+import ru.quazarmsg.core.chat.Payloads
+import ru.quazarmsg.core.chat.SecretStore
+import ru.quazarmsg.core.chat.SessionState
+import ru.quazarmsg.core.crypto.JvmCrypto
+import ru.quazarmsg.core.okHttpEngine
+import ru.quazarmsg.core.TestLogin
+import ru.quazarmsg.core.api.QuazarApi
+import java.net.HttpURLConnection
+import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+
+/**
+ * Весь первый этап руками человека на настоящем сервере (native/tools/test_server.py): вход, поиск,
+ * переписка со вторым человеком, ответ, реакция, правка, удаление, поворот экрана, выход.
+ */
+@OptIn(ExperimentalTestApi::class)
+class Journey(
+    private val ui: AndroidComposeTestRule<*, MainActivity>,
+    /** Robolectric сам не доставляет ссылку уже открытому экрану. */
+    private val open: (Intent) -> Unit = { InstrumentationRegistry.getInstrumentation().targetContext.startActivity(it) },
+    /** Поворот: на эмуляторе — настоящий, туда и обратно. */
+    private val rotate: () -> Unit = { ui.activityRule.scenario().recreate() },
+    private val shot: (String) -> Unit,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    fun run() {
+        val boris = signInBoris()
+        try {
+            tap(hasText("Номер телефона") and hasSetTextAction(), type = "9990000001")
+            shot("1-login")
+            val oldDevice = QuazarApi(okHttpEngine(), BuildConfig.SERVER, ClientInfo("web/test", "Mozilla/5.0 (Windows NT 10.0) Chrome/140")).apply { token = TestLogin.token(server, "+79990000001") }
+            runBlocking { oldDevice.me() }
+            tap(hasText("Получить код в Quazar"))
+            tap(hasText("Код из сообщения") and hasSetTextAction(), type = loginCode(oldDevice))
+
+            tap(hasContentDescription("Новый чат"))
+            tap(hasText("Имя, никнейм или номер") and hasSetTextAction(), type = "bob")
+            tap(hasText("Борис Громов"))
+            see("Чат зашифрован")
+
+            send("Привет, **Борис**!")
+            val chat = wait("чат у собеседника") { boris.chats.first { it.isNotEmpty() }.first() }
+            runBlocking { boris.setActive(chat.id) }
+            val first = received(boris, chat.id) { it == "Привет, **Борис**!" }
+            see("Привет, Борис!")
+            wait("прочитано") { ui.waitUntilAtLeastOneExists(hasContentDescription("Прочитано"), LONG) }
+
+            runBlocking { boris.sendText(chat.id, "Привет! Идём?", first) }
+            see("Привет! Идём?")
+            runBlocking { boris.react(first, "🔥") }
+            see("🔥")
+            shot("2-chat")
+
+            menu("Привет! Идём?")
+            shot("3-menu")
+            tap(hasText("Ответить"))
+            send("Идём в семь")
+            val answer = received(boris, chat.id) { it == "Идём в семь" }
+            check(answer.replyTo?.payload == "Привет! Идём?") { "ответ потерял цитату: ${answer.replyTo}" }
+
+            menu("Идём в семь")
+            tap(hasText("Изменить"))
+            ui.onNode(composer).performTextReplacement("Идём в восемь")
+            tap(hasContentDescription("Сохранить"))
+            received(boris, chat.id) { it == "Идём в восемь" }
+            see("изменено")
+
+            menu("Идём в восемь")
+            tap(hasText("👍"))
+            wait("реакция у собеседника") { boris.history(chat.id).first { h -> h.messages.any { m -> m.reactions.any { it.payload == "👍" } } } }
+
+            runBlocking { boris.sendPhoto(chat.id, photo(), "image/jpeg", 480, 360) }
+            ui.waitUntilAtLeastOneExists(hasContentDescription("Фото"), LONG)
+            ui.waitUntil("фото расшифровалось", LONG) { ui.onAllNodes(hasText("Не загрузилось", substring = true)).fetchSemanticsNodes().isEmpty() }
+
+            // Поворот: экран создаётся заново, чат и черновик остаются.
+            ui.onNode(composer).performTextInput("черновик")
+            rotate()
+            see("Идём в восемь")
+            ui.waitUntil("после поворота экран снова от края до края", LONG) { ui.onAllNodes(isRoot())[0].fetchSemanticsNode().boundsInWindow.top == 0f }
+            see("черновик")
+            shot("4-recreated")
+            ui.onNode(composer).performTextReplacement("")
+
+            menu("Идём в восемь")
+            tap(hasText("Удалить у всех"))
+            tap(hasText("Удалить"))
+            wait("удалено у собеседника") { boris.history(chat.id).first { h -> h.messages.none { it.payload == "Идём в восемь" } } }
+
+            tap(hasContentDescription("Назад"))
+            see("Чаты")
+            shot("5-chats")
+            // Клавиатура от закрытого чата не должна сжимать следующие экраны. Бывало через раз, поэтому не единожды.
+            repeat(4) {
+                tap(hasText("Борис Громов"))
+                tap(composer)
+                ui.waitForIdle()
+                tap(hasContentDescription("Назад"))
+                noKeyboard()
+            }
+            tap(hasContentDescription("Настройки"))
+            noKeyboard()
+            shot("6-settings")
+            tap(hasText("Выйти"))
+            see("Выйти из аккаунта?")
+            ui.onAllNodesWithText("Выйти").let { all -> all[all.fetchSemanticsNodes().lastIndex].performClick() }
+            see("Войти по звонку")
+
+            // Яндекс: браузер подменяем, остальное настоящее — сервер, возврат по quazar://, обмен кода.
+            val link = AtomicReference<String>()
+            app.openPage = { _, url, _ -> thread { link.set(redirects(url)) } }
+            tap(hasText("Войти с Яндекс ID"))
+            ui.waitUntil(20_000) { link.get() != null }
+            comeBack(link.get())
+            see("Чаты")
+            see("Борис Громов")
+            shot("7-yandex")
+        } catch (e: Throwable) {
+            // Снимок из CI не всегда под рукой; что было на экране, говорит и само сообщение.
+            val screen = runCatching { ui.onAllNodes(isRoot()).printToString(Int.MAX_VALUE) }.getOrElse { "экран не прочитан: $it" }
+            runCatching { shot("failure") }
+            throw AssertionError("${e.message}\nНа экране:\n$screen", e)
+        } finally { scope.cancel() }
+    }
+
+    private val composer = hasSetTextAction()
+    private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as QuazarApp
+
+    /** Код из сообщения Quazar_Admin_bot на другом устройстве. */
+    private fun loginCode(device: QuazarApi): String = wait("код входа") {
+        while (true) {
+            for (chat in device.chats()) Regex("(?<!\\d)\\d{5}(?!\\d)").find(chat.lastMessage?.payload.orEmpty())?.let { return@wait it.value }
+            delay(500)
+        }
+        @Suppress("UNREACHABLE_CODE") ""
+    }
+
+    /** Идёт по перенаправлениям, как браузер, до адреса приложения. */
+    private fun redirects(from: String): String {
+        var url = from
+        repeat(5) {
+            if (!url.startsWith("http")) return url
+            val call = (URI(url).toURL().openConnection() as HttpURLConnection).apply { instanceFollowRedirects = false }
+            url = call.getHeaderField("Location")?.let { URI(url).resolve(it).toString() } ?: error("Нет перенаправления: ${call.responseCode} $url")
+        }
+        return url
+    }
+
+    private fun comeBack(link: String) = open(Intent(Intent.ACTION_VIEW, link.toUri()).setPackage(app.packageName).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    private fun send(text: String) {
+        ui.waitUntilAtLeastOneExists(composer, LONG)
+        ui.onNode(composer).performTextInput(text)
+        tap(hasContentDescription("Отправить"))
+    }
+
+    private fun tap(what: SemanticsMatcher, type: String? = null) {
+        ui.waitUntilAtLeastOneExists(what, LONG)
+        ui.waitForIdle()
+        ui.onNode(what).run { performClick(); if (type != null) performTextInput(type) }
+    }
+
+    private fun menu(text: String) {
+        // У неотправленного меню другое, а собеседник порой видит сообщение раньше, чем приходит ответ сервера.
+        ui.waitUntil("сообщение отправлено", LONG) { ui.onAllNodes(hasContentDescription("Ждёт отправки")).fetchSemanticsNodes().isEmpty() }
+        ui.waitForIdle()
+        val all = ui.onAllNodes(hasText(text))
+        // Лента ещё едет (закрывается клавиатура, пришло сообщение) — нажатие попало бы в соседнее.
+        var last: Any? = null
+        var since = System.nanoTime()
+        ui.waitUntil("лента остановилась", LONG) {
+            val now = all.fetchSemanticsNodes().map { it.boundsInWindow }
+            if (now != last) { last = now; since = System.nanoTime() }
+            now.isNotEmpty() && System.nanoTime() - since > 500_000_000
+        }
+        // Тот же текст бывает и в цитате; само сообщение ниже всех.
+        val lowest = all.fetchSemanticsNodes().withIndex().maxBy { it.value.boundsInRoot.top }.index
+        all[lowest].performTouchInput { longClick() }
+        ui.waitUntilAtLeastOneExists(hasText("Ответить"), LONG)
+        ui.waitForIdle()
+    }
+
+    private fun noKeyboard() = ui.waitUntil("клавиатура закрылась", LONG) {
+        var open = true
+        ui.activityRule.scenario().onActivity { open = ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true }
+        !open
+    }
+
+    private fun see(text: String) = ui.waitUntilAtLeastOneExists(hasText(text, substring = true), LONG)
+
+    private fun <T> wait(what: String, block: suspend () -> T): T =
+        try { runBlocking { withTimeout(LONG) { block() } } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError("Не дождались: $what", e) }
+
+    private fun received(who: Account, chatId: String, match: (String) -> Boolean): Message = wait("сообщение у собеседника") {
+        who.history(chatId).first { h -> h.messages.any { m -> (Payloads.open(m.payload).content as? Content.Text)?.let { match(it.text) } == true } }.messages.last { match(it.payload) }
+    }
+
+    /** Второй человек — то же ядро без экрана. */
+    private fun signInBoris(): Account = runBlocking {
+        val messenger = Messenger(okHttpEngine(), BuildConfig.SERVER, ClientInfo("android-native/test", "QuazarAndroid/test"), MemoryStore(), MemoryBlobs(), JvmCrypto, scope)
+        messenger.restore()
+        messenger.signIn(TestLogin.token(BuildConfig.SERVER, "+79990000002"))
+        val account = (messenger.session.value as SessionState.SignedIn).account
+        withTimeout(LONG) { account.keys.first { it == KeyStatus.Ready } }
+        account
+    }
+
+    private fun photo(): ByteArray {
+        val bitmap = android.graphics.Bitmap.createBitmap(480, 360, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(90, 60, 160)) }
+        return java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+    }
+
+    class MemoryStore : SecretStore {
+        private val data = ConcurrentHashMap<String, ByteArray>()
+        override suspend fun read(name: String) = data[name]
+        override suspend fun write(name: String, value: ByteArray) { data[name] = value }
+        override suspend fun delete(name: String) { data.remove(name) }
+        override suspend fun deleteAll(prefix: String) { data.keys.removeAll { it.startsWith(prefix) } }
+    }
+
+    private class MemoryBlobs : BlobCache {
+        private val data = ConcurrentHashMap<String, ByteArray>()
+        override suspend fun read(id: String) = data[id]
+        override suspend fun write(id: String, blob: ByteArray) { data[id] = blob }
+        override suspend fun clear() = data.clear()
+    }
+
+    private companion object {
+        const val LONG = 20_000L
+    }
+}
+
+private fun org.junit.rules.TestRule.scenario() = (this as androidx.test.ext.junit.rules.ActivityScenarioRule<*>).scenario

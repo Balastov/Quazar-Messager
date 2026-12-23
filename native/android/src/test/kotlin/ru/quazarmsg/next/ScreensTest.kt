@@ -1,0 +1,160 @@
+package ru.quazarmsg.next
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.text.input.TextFieldValue
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import ru.quazarmsg.core.api.Chat
+import ru.quazarmsg.core.api.ChatMember
+import ru.quazarmsg.core.api.LoginProviders
+import ru.quazarmsg.core.api.Message
+import ru.quazarmsg.core.api.Presence
+import ru.quazarmsg.core.api.Reaction
+import ru.quazarmsg.core.api.Reply
+import ru.quazarmsg.core.api.User
+import ru.quazarmsg.core.chat.History
+import ru.quazarmsg.core.chat.ImageRef
+import ru.quazarmsg.core.chat.KeyRequestState
+import ru.quazarmsg.core.chat.KeyStatus
+import ru.quazarmsg.core.chat.OutboxItem
+import ru.quazarmsg.core.chat.Payloads
+import ru.quazarmsg.next.ui.*
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+
+/** Рисует экраны на вымышленных данных; снимки — в build/screens (в CI — в файлах сборки). */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(application = android.app.Application::class, qualifiers = "ru-w411dp-h891dp-420dpi")
+class ScreensTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val me = User("u-me", "alice", "Алиса Волкова", "+79990000001")
+    private val boris = User("u-b", "bob", "Борис Громов")
+    private val vera = User("u-v", "vera", "Вера Седова")
+    private fun ago(minutes: Long) = Instant.now().minus(minutes, ChronoUnit.MINUTES).toString()
+    private fun message(id: String, from: User?, text: String, minutes: Long, status: String = Message.READ, reply: Reply? = null, reactions: List<Reaction> = emptyList(), edited: Boolean = false) =
+        Message(id, "c1", from?.id, text, status, createdAt = ago(minutes), editedAt = if (edited) ago(minutes) else null, replyTo = reply, reactions = reactions)
+    private fun direct(id: String, who: User, last: Message?, unread: Int = 0) =
+        Chat(id, "direct", createdAt = ago(9000), members = listOf(ChatMember(me), ChatMember(who)), lastMessage = last, unreadCount = unread)
+
+    private val photo = ImageRef("11111111-2222-3333-4444-555555555555", "k", "image/jpeg", 1200.0, 900.0)
+    private val source = object : PictureSource by PictureSource.None {
+        private val image = Class.forName("ru.quazarmsg.next.ScreensTest").getResourceAsStream("/photo.jpg")!!.use(BitmapFactory::decodeStream).asImageBitmap()
+        override fun cachedPhoto(ref: ImageRef, side: Int): ImageBitmap = image
+    }
+
+    private fun shot(name: String, dark: Boolean = true, content: @Composable () -> Unit) {
+        compose.setContent { QuazarTheme(dark) { WithPictures(source) { Box(Modifier.fillMaxSize().background(colors.background)) { content() } } } }
+        compose.onRoot().captureRoboImage("build/screens/$name.png")
+    }
+
+    private object NoLogin : LoginActions {
+        override fun phone(value: String) {}
+        override fun verify() {}
+        override fun codeLogin() {}
+        override fun oauth(provider: ru.quazarmsg.core.api.OAuthProvider) {}
+        override fun submitCode(code: String) {}
+        override fun back() {}
+    }
+
+    @Test fun login() = shot("login") { LoginScreen(LoginState(phone = "9990000001", providers = LoginProviders(true, true)), null, NoLogin) }
+    @Test fun loginLight() = shot("login-light", false) { LoginScreen(LoginState(phone = "999", providers = LoginProviders(true, true), error = "Слишком много попыток. Подождите немного"), null, NoLogin) }
+    @Test fun loginCall() = shot("login-call") {
+        LoginScreen(LoginState(LoginStep.Call("+78001234567", Instant.now().plusSeconds(290)), "9990000001"), null, NoLogin)
+    }
+    @Test fun loginCode() = shot("login-code", false) { LoginScreen(LoginState(LoginStep.Code(Instant.now().plusSeconds(40)), "9990000001"), null, NoLogin) }
+
+    private fun keys(state: KeysState): @Composable () -> Unit = { KeysScreen(KeyStatus.NeedsKeys(true), state, {}, {}, {}, {}, {}) }
+    @Test fun keysChoice() = shot("keys", content = keys(KeysState()))
+    @Test fun keysNumber() = shot("keys-number", content = keys(KeysState(KeyRequestState.Number(47))))
+
+    private object NoList : ChatListActions {
+        override fun open(chat: Chat) {}
+        override fun newChat() {}
+        override fun settings() {}
+        override fun keys() {}
+        override fun report() {}
+        override fun dismissReport() {}
+    }
+
+    private fun list(connected: Boolean = true, keys: KeyStatus = KeyStatus.Ready) = ChatListState(
+        me, listOf(
+            direct("c1", boris, message("1", boris, "Встречаемся в **семь** у входа, билеты у меня", 4), 2),
+            direct("c2", vera, message("2", me, "Посмотрю вечером и отвечу", 60 * 26)),
+            Chat("c3", "saved", createdAt = ago(9000), lastMessage = message("3", me, "Купить лампочки", 60 * 50)),
+            Chat("c4", "group", "Поход в горы", ago(9000), members = listOf(ChatMember(me), ChatMember(vera), ChatMember(boris)), lastMessage = message("4", vera, Payloads.encodeImage(photo), 60 * 24 * 9), unreadCount = 128),
+            Chat("c5", "news", createdAt = ago(9000), lastMessage = message("5", null, "Вышла версия 3.4.0", 60 * 24 * 20)),
+        ), true, connected, keys, mapOf(boris.id to Presence(boris.id, true)), mapOf("c2" to setOf(vera.id)),
+    )
+
+    @Test fun chats() = shot("chats") { ChatListScreen(list(), NoList) }
+    @Test fun chatsLight() = shot("chats-light", false) { ChatListScreen(list(false, KeyStatus.NeedsKeys(true)), NoList) }
+    @Test fun chatsEmpty() = shot("chats-empty") { ChatListScreen(list().copy(chats = emptyList(), crashed = true), NoList) }
+    @Test fun search() = shot("search") { NewChatScreen("бор", {}, listOf(boris, vera), null, {}, {}, {}) }
+
+    private object NoChat : ChatActions {
+        override fun back() {}
+        override fun keys() {}
+        override fun type(value: TextFieldValue) {}
+        override fun send() {}
+        override fun pickPhoto() {}
+        override fun cancelExtra() {}
+        override fun menu(data: BubbleData) {}
+        override fun react(message: Message, emoji: String) {}
+        override fun photo(ref: ImageRef) {}
+        override fun loadOlder() {}
+        override fun retryUpload() {}
+        override fun dropUpload() {}
+    }
+
+    private fun chat() = ChatState(
+        direct("c1", boris, null), me.id,
+        History(listOf(
+            message("0", boris, "Привет! Нашёл место на субботу: https://example.com/place", 60 * 24 + 5),
+            message("1", me, Payloads.encodeImage(photo), 50, reactions = listOf(Reaction(boris.id, "🔥"), Reaction(me.id, "🔥"))),
+            message("2", me, "Вот так там сейчас", 49),
+            message("3", boris, "Красота. Что взять:\n- **куртку**, вечером холодно\n- термос\n- `карту` офлайн", 30, edited = true),
+            message("4", me, "Куртка есть, термос возьму у Веры", 20, reply = Reply("3", boris.id, "Красота. Что взять: куртку")),
+            message("5", boris, "ENC2:zzz", 12),
+            message("6", boris, """VOC1:{"id":"11111111-2222-3333-4444-555555555555","key":"k","dur":14}""", 11),
+            message("7", me, "Договорились", 2, Message.DELIVERED),
+        ), complete = true),
+        listOf(OutboxItem("o1", "c1", "Выезжаем в семь?", ago(0)), OutboxItem("o2", "c1", "И ещё одно", ago(0), error = "Собеседник ещё не настроил шифрование")),
+        presence = Presence(boris.id, true),
+    )
+
+    @Test fun chatDark() = shot("chat") { ChatScreen(chat(), NoChat) }
+    @Test fun chatLight() = shot("chat-light", false) { ChatScreen(chat().let { it.copy(history = it.history.copy(messages = it.history.messages.take(5)), outbox = emptyList()) }.copy(draft = TextFieldValue("Да, в семь"), replyTo = chat().history.messages[3]), NoChat) }
+    @Test fun chatOffline() = shot("chat-offline") {
+        ChatScreen(chat().copy(history = History(), outbox = emptyList(), connected = false, keys = KeyStatus.NeedsKeys(false)), NoChat)
+    }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun chatSmallScreenLargeText() = shot("chat-small") { ChatScreen(chat(), NoChat) }
+    @Test fun menu() = shot("menu") {
+        val data = chat().history.messages[4].let { BubbleData(it.id, it.payload, true, it.createdAt, it.copy(reactions = listOf(Reaction(me.id, "👍")))) }
+        Box(Modifier.fillMaxWidth()) { MenuBody(data, chat().chat, me.id, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
+    }
+    @Test fun settings() = shot("settings", false) { SettingsScreen(me, ThemeChoice.Light, "4.0.0, сборка 1", false, {}, {}, {}, {}) }
+
+    @Test fun lockedMessageIsExplained() {
+        compose.setContent { QuazarTheme(true) { ChatScreen(chat(), NoChat) } }
+        compose.onNodeWithText("Сообщение пока не читается на этом телефоне").assertExists()
+        compose.onNodeWithText("ENC2", substring = true).assertDoesNotExist()
+    }
+}

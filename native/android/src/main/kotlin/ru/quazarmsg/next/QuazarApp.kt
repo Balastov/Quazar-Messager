@@ -1,0 +1,101 @@
+package ru.quazarmsg.next
+
+import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.Uri
+import android.os.Build
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.core.net.toUri
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
+import ru.quazarmsg.core.api.ClientInfo
+import ru.quazarmsg.core.chat.Account
+import ru.quazarmsg.core.chat.Messenger
+import ru.quazarmsg.core.chat.SecretStore
+import ru.quazarmsg.core.chat.SessionState
+import ru.quazarmsg.core.crypto.JvmCrypto
+import ru.quazarmsg.core.okHttpEngine
+import java.io.File
+
+/** То, что живёт дольше экранов: ядро, картинки, отчёты. */
+open class QuazarApp : Application() {
+    lateinit var reports: Reports private set
+    lateinit var messenger: Messenger private set
+    lateinit var pictures: Pictures private set
+    lateinit var appearance: Appearance private set
+
+    /** Сбой одной задачи не закрывает приложение, но попадает в отчёт. */
+    val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> reports.add("Сбой в фоне", e) }) }
+
+    private val _returns = Channel<Uri>(Channel.CONFLATED)
+    /** Возвраты из браузера после входа через Яндекс или Битрикс24. */
+    val returns = _returns.receiveAsFlow()
+    fun returned(link: Uri) {
+        // Вошедшему ссылка не нужна: иначе она дождалась бы выхода и показала бы ошибку.
+        if (messenger.session.value !is SessionState.SignedIn) _returns.trySend(link)
+    }
+
+    /** Страница входа — вкладкой браузера поверх приложения. Проверки подменяют. */
+    var openPage: (Context, String, Int) -> Unit = { context, url, scheme ->
+        CustomTabsIntent.Builder().setColorScheme(scheme).setShowTitle(true).build().launchUrl(context, url.toUri())
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        reports = Reports(File(filesDir, "errors.txt")).also(Reports::install)
+        appearance = Appearance(this)
+        pictures = Pictures()
+        messenger = Messenger(
+            okHttpEngine(), BuildConfig.SERVER,
+            ClientInfo("android-native/${BuildConfig.VERSION_NAME}", "QuazarAndroid/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE}; ${asciiModel()})"),
+            openStore(), FileBlobs(File(cacheDir, "blobs")), JvmCrypto, scope,
+        )
+        scope.launch { messenger.restore() }
+        scope.launch { messenger.session.collect { if (it is SessionState.SignedOut) pictures.clear() } }
+        followConnection()
+    }
+
+    /** Проверки на компьютере подменяют: там нет Android Keystore. */
+    protected open fun openStore(): SecretStore = DeviceStore(File(filesDir, "store"))
+
+    private val account: Account? get() = (messenger.session.value as? SessionState.SignedIn)?.account
+
+    /** На экране соединение держим всегда; в фоне отпускаем через полминуты. */
+    private fun followConnection() {
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            private var leaving: Job? = null
+            override fun onStart(owner: LifecycleOwner) {
+                val previous = leaving
+                scope.launch { previous?.cancel(); previous?.join(); account?.wake() }
+            }
+            override fun onStop(owner: LifecycleOwner) { leaving = scope.launch { delay(BACKGROUND_MS); account?.sleep() } }
+        })
+        (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
+            .registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    // Сеть появилась, пока приложение на экране: переподключаемся сразу, не дожидаясь паузы.
+                    if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) account?.wake()
+                }
+            })
+    }
+
+    /** Заголовок запроса — только латиница. */
+    private fun asciiModel() = Build.MODEL.filter { it in ' '..'~' && it != ')' && it != '(' }.ifBlank { "phone" }
+
+    private companion object { const val BACKGROUND_MS = 30_000L }
+}
+
+/** Как показать это устройство на другом при передаче ключей. */
+fun deviceName(): String = "Quazar на ${Build.MODEL}".take(64)

@@ -21,6 +21,9 @@ export const ANDROID_RELEASE: { version: string } | null = { version: "3.2.0" };
 export function androidApkUrl(release: { version: string }): string {
   return `https://quazar-msg.ru/desktop-updates/android/Quazar-${release.version}-android.apk`;
 }
+// «Quazar Next» — новое нативное приложение (native/android). Предлагаем на выбор рядом с обычным.
+// Адрес постоянный: файл заменяет .github/workflows/native.yml при каждой сборке из main.
+export const ANDROID_NEXT_URL = "https://github.com/Balastov/Quazar-Messager/releases/download/quazar-next/Quazar-Next.apk";
 export interface Installer { name: string; url: string }
 export interface DesktopInstallers { windows: Installer; macArm: Installer; macIntel: Installer }
 const INSTALLER_NAMES = { windows: "Windows x64", macArm: "Mac с чипом Apple (M1 и новее)", macIntel: "Mac с процессором Intel" };

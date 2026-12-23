@@ -1,0 +1,127 @@
+package ru.quazarmsg.core.api
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** Ответы сервера. Незнакомые поля пропускаем: сервер обновляется раньше приложения. */
+@Serializable
+data class User(
+    val id: String,
+    val username: String,
+    @SerialName("display_name") val displayName: String = "",
+    val phone: String? = null,
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    @SerialName("is_official") val isOfficial: Boolean = false,
+    @SerialName("is_premium") val isPremium: Boolean = false,
+) {
+    val title: String get() = displayName.ifBlank { username }
+}
+
+@Serializable
+data class ChatMember(val user: User, val role: String = "member")
+
+@Serializable
+data class Reply(val id: String, @SerialName("sender_id") val senderId: String? = null, val payload: String)
+
+@Serializable
+data class Reaction(@SerialName("user_id") val userId: String, val payload: String)
+
+@Serializable
+data class Message(
+    val id: String,
+    @SerialName("chat_id") val chatId: String,
+    @SerialName("sender_id") val senderId: String? = null,
+    val payload: String,
+    val status: String = SENT,
+    @SerialName("read_by_me") val readByMe: Boolean = false,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("edited_at") val editedAt: String? = null,
+    @SerialName("expires_at") val expiresAt: String? = null,
+    @SerialName("reply_to") val replyTo: Reply? = null,
+    val reactions: List<Reaction> = emptyList(),
+) {
+    companion object {
+        const val SENT = "sent"
+        const val DELIVERED = "delivered"
+        const val READ = "read"
+        fun rank(status: String) = when (status) { SENT -> 0; DELIVERED -> 1; READ -> 2; else -> -1 }
+    }
+}
+
+@Serializable
+data class Chat(
+    val id: String,
+    /** direct, group, saved («Записная книжка»), support, news. */
+    val type: String,
+    val name: String? = null,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("last_activity_at") val lastActivityAt: String? = null,
+    @SerialName("ttl_seconds") val ttlSeconds: Int? = null,
+    val members: List<ChatMember> = emptyList(),
+    @SerialName("last_message") val lastMessage: Message? = null,
+    @SerialName("unread_count") val unreadCount: Int = 0,
+) {
+    /** Сквозное шифрование — в личных чатах и «Записной книжке»; остальные сервер читает. */
+    val isEncrypted: Boolean get() = type == "direct" || type == "saved"
+    fun peer(myId: String): User? = if (type == "direct") members.firstOrNull { it.user.id != myId }?.user else null
+    fun title(myId: String): String = when (type) {
+        "saved" -> "Записная книжка"
+        "direct" -> peer(myId)?.title ?: "Удалённый аккаунт"
+        "support" -> name ?: "Поддержка Quazar"
+        "news" -> name ?: "Новости Quazar"
+        else -> name ?: "Группа"
+    }
+}
+
+@Serializable
+data class Token(@SerialName("access_token") val accessToken: String)
+
+/** Проверка номера: звонок (+7) или код в Telegram (другие страны). */
+@Serializable
+data class PhoneCheck(
+    val state: String,
+    val method: String? = null,
+    val phone: String,
+    @SerialName("call_phone") val callPhone: String? = null,
+    @SerialName("expires_at") val expiresAt: String,
+    @SerialName("verification_token") val token: String? = null,
+)
+
+@Serializable
+data class CodeLogin(
+    @SerialName("login_token") val token: String,
+    @SerialName("expires_at") val expiresAt: String,
+    @SerialName("resend_at") val resendAt: String,
+)
+
+@Serializable
+data class PasswordOption(@SerialName("password_login_allowed") val allowed: Boolean = false)
+
+@Serializable
+data class PublicKey(@SerialName("public_key") val publicKey: String? = null)
+
+@Serializable
+data class BackupBlob(val backup: String? = null)
+
+@Serializable
+data class ArchiveBlob(@SerialName("for_key") val forKey: String, val blob: String)
+
+@Serializable
+data class Uploaded(val id: String)
+
+@Serializable
+data class KeyRequest(val request: ru.quazarmsg.core.crypto.PairView, val code: String = "")
+
+@Serializable
+data class KeyConsumption(
+    val request: ru.quazarmsg.core.crypto.PairView,
+    @SerialName("encrypted_keys") val encryptedKeys: ru.quazarmsg.core.crypto.EncryptedDeviceKeys? = null,
+)
+
+@Serializable
+data class Presence(
+    @SerialName("user_id") val userId: String,
+    val online: Boolean = false,
+    val status: String? = null,
+    @SerialName("last_seen") val lastSeen: String? = null,
+)

@@ -1,0 +1,207 @@
+package ru.quazarmsg.core
+
+import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import ru.quazarmsg.core.api.*
+import ru.quazarmsg.core.chat.*
+import ru.quazarmsg.core.crypto.*
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.test.*
+
+/**
+ * Ядро против настоящего сервера (native/tools/test_server.py). Идёт, только если задан
+ * QUAZAR_TEST_SERVER, например http://127.0.0.1:8000. Аккаунты общие, поэтому это один сценарий.
+ */
+class LiveServerTest {
+    private val server = System.getenv("QUAZAR_TEST_SERVER")
+    private val password = "quazar-test-1"
+    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002")
+
+    private class MemoryStore : SecretStore {
+        val files = ConcurrentHashMap<String, ByteArray>()
+        override suspend fun read(name: String) = files[name]
+        override suspend fun write(name: String, value: ByteArray) { files[name] = value }
+        override suspend fun delete(name: String) { files.remove(name) }
+        override suspend fun deleteAll(prefix: String) { files.keys.removeIf { it.startsWith(prefix) } }
+    }
+
+    private class MemoryBlobs : BlobCache {
+        private val files = ConcurrentHashMap<String, ByteArray>()
+        override suspend fun read(id: String) = files[id]
+        override suspend fun write(id: String, blob: ByteArray) { files[id] = blob }
+        override suspend fun clear() = files.clear()
+    }
+
+    private inner class Device(val store: MemoryStore = MemoryStore()) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val messenger = Messenger(OkHttp.create(), server!!, ClientInfo("android-native/test", "QuazarAndroid/test Android"), store, MemoryBlobs(), JvmCrypto, scope)
+        lateinit var token: String
+        suspend fun signIn(who: String): Account {
+            token = messenger.login.loginPassword(phones.getValue(who), password)
+            messenger.signIn(token)
+            return account()
+        }
+        fun account() = (messenger.session.value as SessionState.SignedIn).account
+        /** Как закрытое приложение: без выхода. */
+        suspend fun kill() { scope.coroutineContext[Job]!!.let { scope.cancel(); it.join() } }
+    }
+
+    private suspend fun <T> Flow<T>.until(what: String, test: (T) -> Boolean): T =
+        try { withTimeout(15_000) { first(test) } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { fail("не дождались: $what") }
+
+    @Test fun wholeConversation() = runBlocking {
+        if (server == null) { println("QUAZAR_TEST_SERVER не задан — пропуск"); return@runBlocking }
+        val phone = Device(); val laptop = Device()
+        assertFailsWith<ApiException> { phone.messenger.login.loginPassword(phones.getValue("alice"), "не тот") }.let { assertEquals("Неверный номер или пароль", it.message) }
+
+        val alice = phone.signIn("alice"); val bob = laptop.signIn("bob")
+        alice.keys.until("ключ Алисы") { it == KeyStatus.Ready }
+        bob.keys.until("ключ Бориса") { it == KeyStatus.Ready }
+
+        // Текст: на сервере шифротекст, у собеседника — исходный.
+        val found = alice.search("bob").single { it.username == "bob" }
+        val chat = alice.openDirect(found.id)
+        assertEquals("Борис Громов", chat.title(alice.myId))
+        alice.setActive(chat.id)
+        alice.sendText(chat.id, "Привет, Борис! 👋")
+        val got = bob.chats.until("чат у Бориса") { list -> list.any { it.id == chat.id && it.lastMessage?.payload == "Привет, Борис! 👋" } }.single { it.id == chat.id }
+        assertEquals(1, got.unreadCount)
+        val raw = QuazarApi(OkHttp.create(), server, ClientInfo("t", "t")).also { it.token = phone.token }.messages(chat.id).single()
+        assertTrue(raw.payload.startsWith("ENC2:"))
+        alice.history(chat.id).until("доставлено") { h -> h.messages.singleOrNull()?.status == Message.DELIVERED }
+
+        // Открыл — прочитано у отправителя.
+        bob.setActive(chat.id)
+        alice.history(chat.id).until("прочитано") { h -> h.messages.single().status == Message.READ }
+        assertEquals(0, bob.chats.value.single { it.id == chat.id }.unreadCount)
+
+        // Ответ, реакция, правка, удаление.
+        val first = bob.history(chat.id).value.messages.single()
+        bob.sendText(chat.id, "И тебе привет", first)
+        val reply = alice.history(chat.id).until("ответ") { it.messages.size == 2 }.messages.last()
+        assertEquals("Привет, Борис! 👋", reply.replyTo?.payload)
+        alice.react(reply, "🔥")
+        bob.history(chat.id).until("реакция") { h -> h.messages.last().reactions.map { it.payload } == listOf("🔥") }
+        alice.react(alice.history(chat.id).value.messages.last(), "🔥")
+        bob.history(chat.id).until("реакция снята") { h -> h.messages.last().reactions.isEmpty() }
+        alice.edit(alice.history(chat.id).value.messages.first(), "Привет, Боря!")
+        bob.history(chat.id).until("правка") { h -> h.messages.first().let { it.payload == "Привет, Боря!" && it.editedAt != null } && h.messages.last().replyTo?.payload == "Привет, Боря!" }
+        alice.typing(chat.id)
+        bob.typing.until("печатает") { alice.myId in it[chat.id].orEmpty() }
+
+        // Фото.
+        val picture = JvmCrypto.random(200_000)
+        alice.sendPhoto(chat.id, picture, "image/jpeg", 640, 480)
+        val photo = bob.history(chat.id).until("фото") { it.messages.size == 3 }.messages.last()
+        val ref = (Payloads.open(photo.payload).content as Content.Photos).images.single()
+        assertContentEquals(picture, bob.image(chat.id, ref))
+        alice.delete(alice.history(chat.id).value.messages.last())
+        bob.history(chat.id).until("удаление") { it.messages.size == 2 }
+
+        // «Записная книжка».
+        val saved = alice.openSaved()
+        alice.setActive(saved.id)
+        alice.sendText(saved.id, "купить хлеб")
+        alice.history(saved.id).until("заметка") { it.messages.singleOrNull()?.payload == "купить хлеб" }
+
+        // Закрыли и открыли без сети: вход, чаты, лента и ключи — с устройства; написанное ждёт в очереди.
+        alice.setActive(chat.id)
+        kotlinx.coroutines.delay(1_000)
+        phone.kill()
+        val offline = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val dead = Messenger(OkHttp.create(), "http://127.0.0.1:9", ClientInfo("t", "t"), phone.store, MemoryBlobs(), JvmCrypto, offline)
+        dead.restore()
+        val away = (dead.session.value as SessionState.SignedIn).account
+        assertTrue(away.chats.value.any { it.id == chat.id })
+        away.setActive(chat.id)
+        assertEquals(listOf("Привет, Боря!", "И тебе привет"), away.history(chat.id).value.messages.map { it.payload })
+        away.sendText(chat.id, "написано без связи")
+        kotlinx.coroutines.delay(500)
+        assertNull(away.outbox.value.single().error)
+        offline.coroutineContext[Job]!!.let { offline.cancel(); it.join() }
+        val back = Device(phone.store)
+        back.messenger.restore()
+        val again = back.account()
+        bob.history(chat.id).until("ушло из очереди") { it.messages.lastOrNull()?.payload == "написано без связи" }
+        again.outbox.until("очередь пуста") { it.isEmpty() }
+
+        // Новый телефон: переписка закрыта, пока ключи не передали со старого.
+        val tablet = Device()
+        val second = tablet.signIn("alice")
+        assertEquals(KeyStatus.NeedsKeys(false), second.keys.until("нужны ключи") { it != KeyStatus.Checking })
+        second.setActive(chat.id)
+        assertEquals(Content.Locked, Payloads.open(second.history(chat.id).value.messages.first().payload).content)
+        val states = async { second.requestKeys("Планшет \"тест\" · Android").toList() }
+        val shown = Approver(phone.token, AccountKey(savedSeed(back.store))).approve()
+        val seen = withTimeout(20_000) { states.await() }
+        assertEquals(KeyRequestState.Done, seen.last(), seen.toString())
+        assertEquals(shown, seen.filterIsInstance<KeyRequestState.Number>().single().value)
+        second.history(chat.id).until("открылось") { it.messages.first().payload == "Привет, Боря!" }
+        assertEquals(KeyStatus.Ready, second.keys.value)
+
+        // Выход: данные стёрты, ключи — по выбору.
+        tablet.messenger.signOut(forgetKeys = true)
+        assertTrue(tablet.store.files.isEmpty(), tablet.store.files.keys.toString())
+        assertIs<SessionState.SignedOut>(tablet.messenger.session.value)
+        back.messenger.signOut(forgetKeys = false)
+        assertEquals(setOf("keys/${alice.myId}"), back.store.files.keys.toSet())
+        back.kill(); tablet.kill(); laptop.kill()
+    }
+
+    private fun savedSeed(store: MemoryStore) =
+        Json.parseToJsonElement(store.files.entries.single { it.key.startsWith("keys/") }.value.decodeToString()).jsonObject.getValue("current").jsonPrimitive.content.fromBase64()!!
+
+    /** Второе устройство, которое отдаёт ключи: шаги сайта (KeyNumberApproval.tsx, deviceTransfer.ts). */
+    private inner class Approver(private val token: String, private val account: AccountKey) {
+        private val http = OkHttpClient()
+        private val transfer = DeviceTransfer(JvmCrypto)
+        private val json = Json { ignoreUnknownKeys = true }
+
+        private fun call(method: String, path: String, body: JsonObject? = null): String {
+            val request = Request.Builder().url("$server/api/auth/device-pairing$path").header("Authorization", "Bearer $token")
+                .method(method, body?.toString()?.toRequestBody("application/json".toMediaType())).build()
+            return http.newCall(request).execute().use { r -> r.body.string().also { check(r.isSuccessful) { "$path: ${r.code} $it" } } }
+        }
+
+        suspend fun approve(): Int {
+            var id: String? = null; var key = ""; var commitment = ""
+            while (id == null) {
+                kotlinx.coroutines.delay(300)
+                (json.parseToJsonElement(call("GET", "/key-requests/pending")) as JsonArray).firstOrNull()?.jsonObject?.let {
+                    id = it.getValue("id").jsonPrimitive.content; key = it.getValue("receiver_public_key").jsonPrimitive.content; commitment = it.getValue("commitment").jsonPrimitive.content
+                }
+            }
+            val mine = AccountKey(JvmCrypto.random(32))
+            call("POST", "/claim", buildJsonObject { put("public_key", mine.publicKey); put("request_id", id); put("expected_key", key) })
+            call("POST", "/owned/$id/nonce", buildJsonObject { put("nonce", JvmCrypto.random(32).toBase64()) })
+            var flow: PairView
+            do { kotlinx.coroutines.delay(300); flow = json.decodeFromString(call("GET", "/owned/$id")) } while (flow.receiverNonce == null)
+            assertEquals(commitment, JvmCrypto.sha256("quazar-keys-commit-v1:$key:${flow.receiverNonce}".encodeToByteArray()).toHex())
+            val nonce = JvmCrypto.random(24)
+            val plain = buildJsonObject {
+                put("version", 1); put("request_id", id); put("user_id", flow.account!!.id); put("binding", transfer.binding(flow))
+                put("public_key", account.publicKey); put("seed", account.seed.toBase64()); putJsonArray("archived") {}
+            }.toString().encodeToByteArray()
+            call("POST", "/requests/$id/approve", buildJsonObject {
+                put("confirmed", true); put("binding", transfer.binding(flow)); put("allow_without_keys", false)
+                putJsonObject("encrypted_keys") { put("nonce", nonce.toBase64()); put("ciphertext", Nacl.box(plain, nonce, key.fromBase64()!!, mine.seed).toBase64()) }
+            })
+            return transfer.number(flow)
+        }
+    }
+}

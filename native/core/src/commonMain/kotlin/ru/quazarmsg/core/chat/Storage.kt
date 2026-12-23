@@ -1,0 +1,21 @@
+package ru.quazarmsg.core.chat
+
+/**
+ * Зашифрованное хранилище устройства: вход, ключи переписки, снимки чатов, очередь отправки.
+ * Реализация обязана шифровать содержимое ключом, который не покидает устройство (Android Keystore, Keychain).
+ */
+interface SecretStore {
+    suspend fun read(name: String): ByteArray?
+    /** Целиком или никак: обрыв посередине оставляет прежнее содержимое. */
+    suspend fun write(name: String, value: ByteArray)
+    suspend fun delete(name: String)
+    /** Удалить всё, что начинается с prefix. */
+    suspend fun deleteAll(prefix: String)
+}
+
+/** Кэш вложений: лежат зашифрованными, как на сервере; ключ — в самом сообщении. */
+interface BlobCache {
+    suspend fun read(id: String): ByteArray?
+    suspend fun write(id: String, blob: ByteArray)
+    suspend fun clear()
+}

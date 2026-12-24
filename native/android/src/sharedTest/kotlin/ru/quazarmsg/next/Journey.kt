@@ -780,6 +780,11 @@ class Journey(
         /** Голос дошёл до Бориса: звук приходит, даже если это тишина эмулятора. */
         fun heard() { if (sound) wait("голос доходит") { boris.rooms.voices.first { me.myId in it } } }
         val moderator = TestLogin.token(BuildConfig.SERVER, "+79990000002")
+        /** Голос порой слышно раньше, чем сервер узнал от LiveKit, что мы вошли; до этого и модератору нас не видно. */
+        fun moderate(room: Channel, what: String, body: String = "") {
+            wait("сервер видит нас в «${room.name}»") { boris.stars.stars.first { all -> all[office.id]?.people(room).orEmpty().any { it.userId == me.myId } } }
+            TestLogin.moderate(BuildConfig.SERVER, moderator, office.id, room.id, me.myId, what, body)
+        }
 
         tap(hasText("Чаты"))
         sit(meeting)
@@ -801,10 +806,10 @@ class Journey(
             wait("микрофон снова включён") { boris.rooms.open.first { it?.contains(me.myId) == true } }
             // Несколько раз подряд: каждый раз голос уходит и приходит новой дорожкой, и потеряться не должна ни одна.
             repeat(4) {
-                TestLogin.moderate(BuildConfig.SERVER, moderator, office.id, meeting.id, me.myId, "mute", """{"muted":true}""")
+                moderate(meeting, "mute", """{"muted":true}""")
                 see("Модератор выключил ваш микрофон")
                 wait("микрофон забрали") { me.rooms.now.first { it?.silenced == true } }
-                TestLogin.moderate(BuildConfig.SERVER, moderator, office.id, meeting.id, me.myId, "mute", """{"muted":false}""")
+                moderate(meeting, "mute", """{"muted":false}""")
                 wait("микрофон вернули") { me.rooms.now.first { it?.silenced == false } }
                 wait("старый голос стих") { boris.rooms.voices.first { me.myId !in it } }
                 tap(hasContentDescription("Включить микрофон"))
@@ -844,7 +849,7 @@ class Journey(
         inside(me, board, true)
         see("Комната, 2 из ${board.capacity}")
         if (sound) {
-            TestLogin.moderate(BuildConfig.SERVER, moderator, office.id, board.id, me.myId, "remove")
+            moderate(board, "remove")
             wait("нас вывели") { me.rooms.now.first { it == null } }
         } else { tap(hasContentDescription("Выйти из Комнаты")); inside(me, board, false) }
         see("Все этажи")

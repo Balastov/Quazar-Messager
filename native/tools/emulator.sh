@@ -13,12 +13,15 @@ image="system-images;android-$api;google_apis;x86_64"
 export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"; mkdir -p "$ANDROID_AVD_HOME"
 yes 2>/dev/null | "$bin/sdkmanager" --install "$image" emulator platform-tools > /dev/null || true
 echo no | "$bin/avdmanager" create avd --force -n quazar -k "$image" -d pixel_5 > /dev/null
-# Экран вчетверо меньше точек, но тех же размеров в dp: рисует его процессор, и вместе с записью с камеры
-# Android 15 не успевал или вовсе ронял эмулятор.
+# Стикеры (Lottie) на Android 15 роняют сам эмулятор, если OpenGL за видеокарту считает SwiftShader напрямую:
+# дважды подряд на открытии панели. Там рисуем через ANGLE.
+gpu=swiftshader_indirect; [ "$api" -ge 35 ] && gpu=swangle_indirect
+# Экран вчетверо меньше точек, но тех же размеров в dp: рисует его процессор, и запись с камеры на Android 15
+# порой не укладывалась во время.
 config="$ANDROID_AVD_HOME/quazar.avd/config.ini"
 sed -i -E '/^(hw\.lcd\.(width|height|density)|skin\.(name|path))[ =]/d' "$config"
 printf 'hw.lcd.width=540\nhw.lcd.height=1170\nhw.lcd.density=220\nskin.name=540x1170\nskin.path=540x1170\n' >> "$config"
-"$ANDROID_HOME/emulator/emulator" -avd quazar -no-window -no-audio -no-boot-anim -no-snapshot -camera-front emulated -camera-back emulated -gpu swiftshader_indirect > "$out/emulator.log" 2>&1 &
+"$ANDROID_HOME/emulator/emulator" -avd quazar -no-window -no-audio -no-boot-anim -no-snapshot -camera-front emulated -camera-back emulated -gpu "$gpu" > "$out/emulator.log" 2>&1 &
 emulator=$!
 # adb без устройства ждёт вечно, поэтому всё — с пределом времени.
 finish() {

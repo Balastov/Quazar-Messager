@@ -45,7 +45,10 @@ class Movie(context: Context, private val scope: CoroutineScope, val file: FileR
     private val audio = context.getSystemService(AudioManager::class.java)
     private val sound = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build()
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(sound).setOnAudioFocusChangeListener { if (it < 0) pause() }.build()
-    /** Экран скрыли, пока видео готовилось: само не заиграет. */
+    /**
+     * Заиграть, как только будут готовы и видео, и экран: подключать картинку к уже идущему видео
+     * плеер умеет плохо, может и встать. Если экран скрыли раньше — само не заиграет.
+     */
     private var autoplay = true
 
     private val opening = scope.launch(Dispatchers.Main) {
@@ -60,7 +63,7 @@ class Movie(context: Context, private val scope: CoroutineScope, val file: FileR
             if (fresh.videoWidth <= 0) throw IOException(UNSUPPORTED)
             fresh.setSurface(surface)
             _state.update { it.copy(ready = true, total = fresh.duration.coerceAtLeast(0) / 1000.0, width = fresh.videoWidth, height = fresh.videoHeight) }
-            if (autoplay) play()
+            if (autoplay && surface != null) play()
         } catch (e: CancellationException) { throw e }
         catch (_: OutOfMemoryError) { fail("Телефону не хватило памяти на такое большое видео") }
         catch (e: Exception) { fail(e.message ?: "Видео не открылось") }
@@ -71,6 +74,7 @@ class Movie(context: Context, private val scope: CoroutineScope, val file: FileR
         surface = next
         val live = player?.takeIf { _state.value.ready } ?: return
         live.setSurface(next)
+        if (next != null && autoplay) return play()
         // На паузе новый экран был бы чёрным: просим кадр заново.
         if (next != null && !live.isPlaying) live.seekTo(live.currentPosition.toLong(), MediaPlayer.SEEK_CLOSEST)
     }
@@ -81,6 +85,7 @@ class Movie(context: Context, private val scope: CoroutineScope, val file: FileR
         val live = player?.takeIf { _state.value.ready } ?: return
         if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
         if (_state.value.run { total > 0 && seconds >= total }) live.seekTo(0)
+        autoplay = false
         live.start()
         _state.update { it.copy(playing = true) }
         ticks?.cancel()

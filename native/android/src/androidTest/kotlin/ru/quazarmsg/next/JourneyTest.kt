@@ -10,8 +10,9 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -20,6 +21,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
 
 /** На эмуляторе, с настоящим Android Keystore. Снимки забирает native/tools/emulator.sh. */
 @RunWith(AndroidJUnit4::class)
@@ -30,9 +32,11 @@ class JourneyTest {
         allow(Manifest.permission.RECORD_AUDIO)
         allow(Manifest.permission.CAMERA)
         if (Build.VERSION.SDK_INT >= 33) allow(Manifest.permission.POST_NOTIFICATIONS)
+        val pushes = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as QuazarApp).pushes
+        val before = pushes.asked.get()
         Journey(compose, rotate = ::rotate, sound = true, shot = ::shot).run()
         // Адрес для уведомлений спрашивают при входе, а не по кругу: иначе садится батарея и нагружается сервер.
-        val asked = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as QuazarApp).pushes.asked.get()
+        val asked = pushes.asked.get() - before
         println("Адрес: у Firebase спросили $asked раз")
         assertTrue("адрес у Firebase спросили $asked раз", asked <= 10)
     }
@@ -42,7 +46,13 @@ class JourneyTest {
         assumeTrue(Build.VERSION.SDK_INT >= 35)
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as QuazarApp
         assertTrue("нет настроек Firebase", app.pushes.available)
-        val address = withTimeout(60_000) { app.pushes.address() }
+        // Только что включённый телефон Google узнаёт не сразу и до того отвечает отказом. Повторяем, как и приложение.
+        var refused: Exception? = null
+        val address = withTimeoutOrNull(120_000) {
+            var given: String? = null
+            while (given == null) try { given = app.pushes.address() } catch (e: IOException) { refused = e; println("Адрес: Firebase отказал: ${e.cause?.message ?: e.message}"); delay(5_000) }
+            given
+        } ?: throw AssertionError("Firebase не дал адрес за две минуты", refused)
         assertTrue("адрес: ${address.length} знаков", address.length >= 20)
     }
 

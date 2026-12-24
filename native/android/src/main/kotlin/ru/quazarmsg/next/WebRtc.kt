@@ -2,6 +2,8 @@ package ru.quazarmsg.next
 
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -100,21 +102,32 @@ class WebRtcLine(context: Context, servers: List<IceServer>, private val events:
         },
     ) ?: throw IOException("Звонок не начался. Перезапустите Quazar")
 
-    override suspend fun offer(restart: Boolean): String {
-        if (link.transceivers.isEmpty()) link.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO, RtpTransceiver.RtpTransceiverInit(direction)).attach()
-        return describe { link.createOffer(it, MediaConstraints().apply { if (restart) mandatory += MediaConstraints.KeyValuePair("IceRestart", "true") }) }
+    private var started = false
+
+    override suspend fun offer(restart: Boolean): String = noted("запрос") {
+        if (!started) link.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO, RtpTransceiver.RtpTransceiverInit(direction)).attach()
+        started = true
+        describe { link.createOffer(it, MediaConstraints().apply { if (restart) mandatory += MediaConstraints.KeyValuePair("IceRestart", "true") }) }
     }
 
-    override suspend fun answer(offer: String): String {
+    override suspend fun answer(offer: String): String = noted("ответ") {
         set { link.setRemoteDescription(it, SessionDescription(SessionDescription.Type.OFFER, offer)) }
+        // Каждое обращение к link.transceivers делает прежние объекты негодными вместе с их звуком: берём список один раз.
+        heard?.removeSink(sink)
+        heard = null
+        val all = link.transceivers
         // Первая звуковая — голос, вторая — звук чужого экрана.
-        val first = link.transceivers.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO }
-        for (one in link.transceivers) if (one !== first) one.direction = RtpTransceiver.RtpTransceiverDirection.INACTIVE
-        first?.apply { direction = this@WebRtcLine.direction; attach() }
-        return describe { link.createAnswer(it, MediaConstraints()) }
+        val first = all.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO }
+        for (one in all) one.setDirection(if (one === first) direction else RtpTransceiver.RtpTransceiverDirection.INACTIVE)
+        first?.attach()
+        describe { link.createAnswer(it, MediaConstraints()) }
     }
 
-    override suspend fun accept(answer: String) = set { link.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, answer)) }
+    override suspend fun accept(answer: String) = noted("чужой ответ") { set { link.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, answer)) } }
+
+    /** Человеку ядро скажет «не удалось соединиться», а причина останется в журнале телефона. */
+    private inline fun <T> noted(what: String, block: () -> T): T =
+        try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("QuazarCall", "Звонок, $what: не вышло", e); throw e }
 
     override fun candidate(candidate: IceCandidate) { link.addIceCandidate(RtcCandidate(candidate.sdpMid, candidate.sdpMLineIndex ?: 0, candidate.candidate)) }
 

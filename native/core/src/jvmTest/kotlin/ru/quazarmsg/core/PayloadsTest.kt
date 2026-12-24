@@ -1,0 +1,41 @@
+package ru.quazarmsg.core
+
+import ru.quazarmsg.core.chat.Content
+import ru.quazarmsg.core.chat.ImageRef
+import ru.quazarmsg.core.chat.Payloads
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class PayloadsTest {
+    private val id = "11111111-2222-3333-4444-555555555555"
+    private val thumb = """{"id":"$id","key":"k","mime":"image/jpeg","w":480,"h":270}"""
+    private fun file(video: String, name: String = "a.mp4") = (Payloads.open("""FILE1:{"id":"$id","key":"k","name":"$name","mime":"","size":5,"video":$video}""").content as Content.File).ref
+
+    @Test fun video() {
+        val ref = file("""{"w":1280,"h":720,"dur":4.5,"thumb":$thumb}""")
+        assertEquals(listOf(1280.0, 720.0, 4.5), ref.video!!.run { listOf(w, h, dur) })
+        assertEquals(480.0, ref.video!!.thumb!!.w)
+    }
+
+    /** Поле video приходит от собеседника: что бы там ни было, файл остаётся файлом. */
+    @Test fun brokenVideoIsStillFile() {
+        for (bad in listOf("null", "7", "[]", "{}", """{"w":"x","h":2}""", """{"w":0,"h":720}""", """{"w":1280,"h":99999}""")) assertNull(file(bad).video, bad)
+        val ref = file("""{"w":1280,"h":720,"dur":-3,"thumb":{"id":"../x","key":"k","mime":"text/html","w":1,"h":1}}""")
+        assertEquals(0.0, ref.video!!.dur)
+        assertNull(ref.video!!.thumb)
+    }
+
+    @Test fun oldVideoIsKnownByName() {
+        assertTrue(file("null", "Отпуск.MOV").isVideo)
+        assertTrue(!file("null", "смета.pdf").isVideo)
+    }
+
+    @Test fun album() {
+        val image = ImageRef(id, "k", "image/jpeg", 640.0, 480.0)
+        assertTrue(Payloads.encodeAlbum(listOf(image), "").startsWith("IMG1:"))
+        val sent = Content.Photos(listOf(image, image), "Отпуск")
+        assertEquals(sent, Payloads.open(Payloads.encodeAlbum(sent.images, sent.caption)).content)
+    }
+}

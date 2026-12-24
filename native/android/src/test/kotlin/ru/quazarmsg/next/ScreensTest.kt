@@ -5,14 +5,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
@@ -38,6 +41,8 @@ import ru.quazarmsg.core.chat.KeyRequestState
 import ru.quazarmsg.core.chat.KeyStatus
 import ru.quazarmsg.core.chat.OutboxItem
 import ru.quazarmsg.core.chat.Payloads
+import ru.quazarmsg.core.chat.PhotoFile
+import ru.quazarmsg.core.chat.VideoMeta
 import ru.quazarmsg.next.ui.*
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -132,7 +137,8 @@ class ScreensTest {
         override fun cancelExtra() {}
         override fun menu(data: BubbleData) {}
         override fun react(message: Message, emoji: String) {}
-        override fun photo(ref: ImageRef) {}
+        override fun photos(images: List<ImageRef>, index: Int) {}
+        override fun video(file: FileRef) {}
         override fun loadOlder() {}
         override fun retryUpload() {}
         override fun dropUpload() {}
@@ -172,6 +178,24 @@ class ScreensTest {
     private val playing = object : MediaSource by MediaSource.None { override val playback = MutableStateFlow<Playback?>(Playback(photo.id, 6.0, playing = true)) }
     @Test fun mediaDark() = shot("media") { WithPictures(source, playing) { ChatScreen(media().copy(recording = Recording(7.0, 0.5f)), NoChat) } }
     @Test fun mediaLight() = shot("media-light", false) { WithPictures(source, playing) { ChatScreen(media(), NoChat) } }
+    private fun films() = chat().run {
+        val film = FileRef(photo.id, "k", "Закат.mp4", "video/mp4", 8_400_000.0, VideoMeta(1280.0, 720.0, 42.0, photo))
+        copy(outbox = emptyList(), history = History(listOf(
+            message("1", boris, Payloads.encodeFile(film), 11),
+            message("2", me, Payloads.encodeFile(film.copy(video = VideoMeta(720.0, 1280.0, 7.0, photo))), 9),
+            message("3", boris, Payloads.encodeFile(film.copy(name = "Старое видео.mov", video = null)), 8),
+            message("4", me, Payloads.encodeAlbum(List(3) { photo }, "Вот так там сейчас"), 7, Message.DELIVERED),
+        ), complete = true))
+    }
+    @Test fun videos() = shot("videos") { ChatScreen(films(), NoChat) }
+    @Test fun videosLight() = shot("videos-light", false) { ChatScreen(films().copy(preparing = true), NoChat) }
+    private fun movie(state: MovieState): @Composable () -> Unit = { MoviePanel("Закат.mp4", state, {}, {}, {}, {}, {}) { Box(it.background(Color(0xFF5A3CA0))) } }
+    @Test fun movie() = shot("movie", content = movie(MovieState(true, false, 12.0, 42.0, 1280, 720)))
+    @Test fun movieFailed() = shot("movie-failed", content = movie(MovieState(error = Movie.UNSUPPORTED)))
+    @Test fun picked() = shot("picked") {
+        val file = PhotoFile(ScreensTest::class.java.getResourceAsStream("/photo.jpg")!!.readBytes(), "image/jpeg", 1200, 900)
+        Box(Modifier.padding(24.dp)) { PickedBody(listOf(Outgoing.Photos(List(4) { file })), "Отпуск", {}) }
+    }
     @Test fun menu() = shot("menu") {
         val data = chat().history.messages[4].let { BubbleData(it.id, it.payload, true, it.createdAt, it.copy(reactions = listOf(Reaction(me.id, "👍")))) }
         Box(Modifier.fillMaxWidth()) { MenuBody(data, chat().chat, me.id, {}, {}, {}, {}, {}, {}, {}, {}, {}) }

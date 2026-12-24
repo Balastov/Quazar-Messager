@@ -456,27 +456,49 @@ class Account internal constructor(
     suspend fun registerPush(address: String, version: String) = api.registerPush(address, version)
     suspend fun testPush(address: String) = api.testPush(address)
 
-    /** Фото уже подготовлено (уменьшено, JPEG). */
-    suspend fun sendPhoto(chatId: String, bytes: ByteArray, mime: String, width: Int, height: Int, replyTo: Message? = null) {
-        attach(chatId, bytes, replyTo) { id, key -> Payloads.encodeImage(ImageRef(id, key, mime, width.toDouble(), height.toDouble(), bytes.size.toDouble())) }
+    suspend fun sendPhoto(chatId: String, bytes: ByteArray, mime: String, width: Int, height: Int, replyTo: Message? = null) =
+        sendPhotos(chatId, listOf(PhotoFile(bytes, mime, width, height)), "", replyTo)
+
+    /** До шести фото одним сообщением, с подписью или без. Фото уже подготовлены (уменьшены, JPEG). */
+    suspend fun sendPhotos(chatId: String, photos: List<PhotoFile>, caption: String, replyTo: Message? = null) {
+        val images = photos.map { upload(chatId, it) }
+        post(chatId, Payloads.encodeAlbum(images, caption.trim()), images.map { it.id }, replyTo)
     }
 
     suspend fun sendFile(chatId: String, bytes: ByteArray, name: String, mime: String, replyTo: Message? = null) =
-        attach(chatId, bytes, replyTo) { id, key -> Payloads.encodeFile(FileRef(id, key, Payloads.fileName(name), mime, bytes.size.toDouble())) }
+        sendVideo(chatId, bytes, name, mime, null, null, replyTo)
 
-    suspend fun sendVoice(chatId: String, bytes: ByteArray, mime: String, seconds: Double, wave: List<Double>, replyTo: Message? = null) =
-        attach(chatId, bytes, replyTo) { id, key -> Payloads.encodeVoice(VoiceRef(id, key, mime, seconds, bytes.size.toDouble(), wave)) }
+    /** Видео — тот же файл, но с размерами, длительностью и обложкой; video = null — просто файл. */
+    suspend fun sendVideo(chatId: String, bytes: ByteArray, name: String, mime: String, video: VideoMeta?, cover: PhotoFile?, replyTo: Message? = null) {
+        val file = upload(chatId, bytes)
+        val thumb = if (video == null || cover == null) null else upload(chatId, cover)
+        val ref = FileRef(file.id, file.key, Payloads.fileName(name), mime, bytes.size.toDouble(), video?.copy(thumb = thumb))
+        post(chatId, Payloads.encodeFile(ref), listOfNotNull(file.id, thumb?.id), replyTo)
+    }
 
-    /** Вложение шифруем своим ключом, а ключ уходит в самом сообщении. */
-    private suspend fun attach(chatId: String, bytes: ByteArray, replyTo: Message?, payload: (id: String, key: String) -> String) {
-        val chat = _chats.value.firstOrNull { it.id == chatId } ?: throw KeyException("Чат недоступен")
+    suspend fun sendVoice(chatId: String, bytes: ByteArray, mime: String, seconds: Double, wave: List<Double>, replyTo: Message? = null) {
+        val file = upload(chatId, bytes)
+        post(chatId, Payloads.encodeVoice(VoiceRef(file.id, file.key, mime, seconds, bytes.size.toDouble(), wave)), listOf(file.id), replyTo)
+    }
+
+    private class Uploaded(val id: String, val key: String)
+
+    private suspend fun upload(chatId: String, photo: PhotoFile): ImageRef =
+        upload(chatId, photo.bytes).let { ImageRef(it.id, it.key, photo.mime, photo.width.toDouble(), photo.height.toDouble(), photo.bytes.size.toDouble()) }
+
+    /** Каждое вложение шифруем своим ключом, а ключ уходит в самом сообщении. */
+    private suspend fun upload(chatId: String, bytes: ByteArray): Uploaded {
         val key = platform.random(Nacl.KEY_BYTES)
         val nonce = platform.random(Nacl.NONCE_BYTES)
         val blob = nonce + Nacl.secretbox(bytes, nonce, key)
-        val clientId = platform.random(16).toHex()
         val id = api.upload(chatId, blob)
         if (blob.size <= CACHED_BLOB) blobs.write(id, blob)
-        insert(open(api.send(chatId, seal(chat, payload(id, key.toBase64())), clientId, replyTo?.id, id)))
+        return Uploaded(id, key.toBase64())
+    }
+
+    private suspend fun post(chatId: String, payload: String, attachments: List<String>, replyTo: Message?) {
+        val chat = _chats.value.firstOrNull { it.id == chatId } ?: throw KeyException("Чат недоступен")
+        insert(open(api.send(chatId, seal(chat, payload), platform.random(16).toHex(), replyTo?.id, attachments)))
     }
 
     /** null — вложение удалено по сроку хранения или повреждено. */

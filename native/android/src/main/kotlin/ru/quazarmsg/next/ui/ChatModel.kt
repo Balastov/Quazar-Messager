@@ -20,33 +20,47 @@ import kotlinx.coroutines.launch
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.Content
+import ru.quazarmsg.core.chat.FileRef
+import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.core.chat.Payloads
+import ru.quazarmsg.core.chat.PhotoFile
+import ru.quazarmsg.core.chat.VideoMeta
+import ru.quazarmsg.next.Movie
 import ru.quazarmsg.next.Pictures
 import ru.quazarmsg.next.PickedFile
-import ru.quazarmsg.next.PreparedPhoto
 import ru.quazarmsg.next.RecordedVoice
 import ru.quazarmsg.next.VoiceRecorder
 import java.io.IOException
 
 sealed interface Outgoing {
-    data class Photo(val photo: PreparedPhoto) : Outgoing
+    data class Photos(val photos: List<PhotoFile>, val caption: String = "") : Outgoing
+    data class Video(val file: PickedFile, val meta: VideoMeta, val cover: PhotoFile?) : Outgoing
     data class File(val file: PickedFile) : Outgoing
     data class Voice(val voice: RecordedVoice) : Outgoing
 }
 
-/** Отправка вложения: идёт, пока человек пишет дальше; не вышло — ждёт решения. */
-data class Upload(val what: Outgoing, val replyTo: Message?, val error: String? = null)
+/** Отправка вложений по порядку: идёт, пока человек пишет дальше; не вышло — остаток ждёт решения. */
+data class Upload(val what: List<Outgoing>, val replyTo: Message?, val error: String? = null)
 
 /** Запись голосового: level — громкость сейчас, 0…1; live — ещё пишем, иначе ждём решения. */
 data class Recording(val seconds: Double = 0.0, val level: Float = 0f, val live: Boolean = true)
 
+/** Альбом, открытый на весь экран. */
+data class Viewing(val images: List<ImageRef>, val index: Int)
+
 /** Что человек набирает и делает в одном чате. Черновик живёт, пока открыто приложение. */
-class ChatModel(val account: Account, val chatId: String, private val app: CoroutineScope) : ViewModel() {
+class ChatModel(val account: Account, val chatId: String, private val app: CoroutineScope, private val movie: (FileRef) -> Movie) : ViewModel() {
     var draft by mutableStateOf(TextFieldValue()); private set
     var replyTo by mutableStateOf<Message?>(null); private set
     var editing by mutableStateOf<Message?>(null); private set
-    /** Выбранное фото или файл, ещё не отправленные. */
-    var picked by mutableStateOf<Outgoing?>(null); private set
+    /** Выбранные фото, видео или файл, ещё не отправленные. */
+    var picked by mutableStateOf<List<Outgoing>>(emptyList()); private set
+    /** Выбранное ещё читаем и уменьшаем. */
+    var preparing by mutableStateOf(false); private set
+    var caption by mutableStateOf("")
+    /** Открытое на весь экран: здесь, чтобы пережить поворот телефона. */
+    var viewing by mutableStateOf<Viewing?>(null)
+    var watching by mutableStateOf<Movie?>(null); private set
     var upload by mutableStateOf<Upload?>(null); private set
     var recording by mutableStateOf<Recording?>(null); private set
     private var recorder: VoiceRecorder? = null
@@ -93,17 +107,48 @@ class ChatModel(val account: Account, val chatId: String, private val app: Corou
         app.launch { account.sendText(chatId, text, reply) }
     }
 
-    fun pick(resolver: ContentResolver, uri: Uri) = attempt { picked = Outgoing.Photo(Pictures.prepare(resolver, uri)) }
-    fun pickFile(resolver: ContentResolver, uri: Uri) = attempt { picked = Outgoing.File(PickedFile.of(resolver, uri)) }
-    fun dropPicked() { picked = null }
+    /** Фото уйдут одним альбомом, каждое видео — своим сообщением. */
+    fun pick(resolver: ContentResolver, uris: List<Uri>) = prepare {
+        val photos = ArrayList<PhotoFile>()
+        val videos = ArrayList<Outgoing>()
+        // Старые телефоны без системного выбора фото предела не знают.
+        if (uris.size > Payloads.ALBUM) _problems.send("За раз можно отправить ${Payloads.ALBUM}, остальные не взяли")
+        for (uri in uris.take(Payloads.ALBUM)) {
+            try { if (resolver.getType(uri)?.startsWith("video/") == true) videos += fileOrVideo(resolver, uri) else photos += Pictures.prepare(resolver, uri) }
+            catch (e: IOException) { _problems.send(e.message ?: "Не удалось открыть выбранное") }
+        }
+        if (photos.isNotEmpty()) caption = if (editing == null) draft.text else ""
+        picked = listOfNotNull(photos.takeIf { it.isNotEmpty() }?.let { Outgoing.Photos(it) }) + videos
+    }
+
+    fun pickFile(resolver: ContentResolver, uri: Uri) = prepare { picked = listOf(fileOrVideo(resolver, uri)) }
+
+    private suspend fun fileOrVideo(resolver: ContentResolver, uri: Uri): Outgoing {
+        val file = PickedFile.of(resolver, uri)
+        val (meta, cover) = (if (file.mime.startsWith("video/")) Movie.probe(resolver, uri) else null) ?: return Outgoing.File(file)
+        return Outgoing.Video(file, meta, cover)
+    }
+
+    private fun prepare(block: suspend () -> Unit) {
+        preparing = true
+        attempt { try { block() } finally { preparing = false } }
+    }
+
+    fun dropPicked() { picked = emptyList(); caption = "" }
 
     fun sendPicked() {
-        val what = picked ?: return
-        picked = null
+        val what = picked.map { if (it is Outgoing.Photos) it.copy(caption = caption.trim()) else it }
+        if (what.isEmpty()) return
+        // Набранное в поле сообщения стало подписью.
+        if (editing == null && what.any { it is Outgoing.Photos }) draft = TextFieldValue()
+        dropPicked()
         attach(what)
     }
 
-    private fun attach(what: Outgoing) {
+    fun watch(file: FileRef) { closeMovie(); watching = movie(file) }
+    fun closeMovie() { watching?.close(); watching = null }
+
+    private fun attach(what: List<Outgoing>) {
         upload(Upload(what, replyTo))
         replyTo = null
     }
@@ -124,11 +169,11 @@ class ChatModel(val account: Account, val chatId: String, private val app: Corou
         val done = recorder ?: return
         recorder = null
         recording = null
-        attempt { attach(Outgoing.Voice(done.finish() ?: throw IOException("Слишком коротко. Говорите и нажмите «Отправить»"))) }
+        attempt { attach(listOf(Outgoing.Voice(done.finish() ?: throw IOException("Слишком коротко. Говорите и нажмите «Отправить»")))) }
     }
 
     fun dropRecording() { recorder?.cancel(); recorder = null; recording = null }
-    override fun onCleared() = dropRecording()
+    override fun onCleared() { dropRecording(); closeMovie() }
 
     fun retryUpload() { upload?.let { upload(it.copy(error = null)) } }
     fun dropUpload() { if (upload?.error != null) upload = null }
@@ -136,16 +181,23 @@ class ChatModel(val account: Account, val chatId: String, private val app: Corou
     private fun upload(next: Upload) {
         upload = next
         app.launch(Dispatchers.Default) {
+            var left = next
             try {
-                when (val what = next.what) {
-                    is Outgoing.Photo -> what.photo.run { account.sendPhoto(chatId, bytes, mime, width, height, next.replyTo) }
-                    is Outgoing.File -> account.sendFile(chatId, what.file.read(), what.file.name, what.file.mime, next.replyTo)
-                    is Outgoing.Voice -> what.voice.run { account.sendVoice(chatId, bytes, mime, seconds, wave, next.replyTo) }
+                while (left.what.isNotEmpty()) {
+                    upload = left
+                    when (val what = left.what.first()) {
+                        is Outgoing.Photos -> account.sendPhotos(chatId, what.photos, what.caption, left.replyTo)
+                        is Outgoing.Video -> account.sendVideo(chatId, what.file.read(), what.file.name, what.file.mime, what.meta, what.cover, left.replyTo)
+                        is Outgoing.File -> account.sendFile(chatId, what.file.read(), what.file.name, what.file.mime, left.replyTo)
+                        is Outgoing.Voice -> what.voice.run { account.sendVoice(chatId, bytes, mime, seconds, wave, left.replyTo) }
+                    }
+                    // Ушедшее второй раз не отправляем, даже если дальше не получится.
+                    left = Upload(left.what.drop(1), null)
                 }
                 upload = null
             } catch (e: CancellationException) { throw e }
-            catch (_: OutOfMemoryError) { upload = next.copy(error = "телефону не хватило памяти") }
-            catch (e: Exception) { upload = next.copy(error = e.message ?: "попробуйте ещё раз") }
+            catch (_: OutOfMemoryError) { upload = left.copy(error = "телефону не хватило памяти") }
+            catch (e: Exception) { upload = left.copy(error = e.message ?: "попробуйте ещё раз") }
         }
     }
 

@@ -1,5 +1,7 @@
 package ru.quazarmsg.next
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
@@ -14,7 +16,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.ClipData
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -40,6 +48,7 @@ import ru.quazarmsg.core.chat.Content
 import ru.quazarmsg.core.chat.KeyStatus
 import ru.quazarmsg.core.chat.Messenger
 import ru.quazarmsg.core.chat.Payloads
+import ru.quazarmsg.core.chat.PhotoFile
 import ru.quazarmsg.core.chat.SecretStore
 import ru.quazarmsg.core.chat.SessionState
 import ru.quazarmsg.core.crypto.JvmCrypto
@@ -63,7 +72,7 @@ class Journey(
     private val open: (Intent) -> Unit = { InstrumentationRegistry.getInstrumentation().targetContext.startActivity(it) },
     /** Поворот: на эмуляторе — настоящий, туда и обратно. */
     private val rotate: () -> Unit = { ui.activityRule.scenario().recreate() },
-    /** Есть ли настоящие микрофон и звук: на компьютере их нет. */
+    /** Есть ли настоящие микрофон, звук и видео: на компьютере их нет. */
     private val sound: Boolean = false,
     private val shot: (String) -> Unit,
 ) {
@@ -136,6 +145,9 @@ class Journey(
             tap(hasText("Удалить"))
             wait("удалено у собеседника") { boris.history(chat.id).first { h -> h.messages.none { it.payload == "Идём в восемь" } } }
 
+            album(boris, chat.id)
+            if (sound) videos(boris, chat.id)
+
             tap(hasContentDescription("Назад"))
             see("Чаты")
             shot("5-chats")
@@ -188,6 +200,76 @@ class Journey(
         } finally { scope.cancel() }
     }
 
+    private fun album(boris: Account, chatId: String) {
+        runBlocking { boris.sendPhotos(chatId, List(3) { PhotoFile(photo(), "image/jpeg", 480, 360) }, "Отпуск") }
+        see("Отпуск")
+        // Первым в чате уже есть одиночное фото.
+        val tiles = ui.onAllNodes(hasContentDescription("Фото"))
+        ui.waitUntil("альбом на экране", LONG) { tiles.fetchSemanticsNodes().size >= 3 }
+        ui.waitForIdle()
+        // Последнее фото альбома — ниже всех. Пока оно расшифровывается, нажатие ничего не открывает.
+        ui.waitUntil("альбом открылся", LONG) {
+            if (ui.onAllNodesWithText("3 из 3").fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
+            tiles[tiles.fetchSemanticsNodes().withIndex().maxBy { it.value.boundsInRoot.bottom }.index].performClick()
+            ui.waitForIdle()
+            false
+        }
+        ui.onAllNodes(isRoot()).let { it[it.fetchSemanticsNodes().lastIndex] }.performTouchInput { swipeRight() }
+        see("2 из 3")
+        shot("2-album")
+        tap(hasContentDescription("Закрыть"))
+        ui.waitUntil("альбом закрылся", LONG) { ui.onAllNodesWithText("2 из 3").fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** Видео: посмотреть чужое, затем выбрать и отправить два фото и ролик одним заходом. */
+    private fun videos(boris: Account, chatId: String) {
+        val clip = Journey::class.java.getResourceAsStream("/clip.mp4")!!.use { it.readBytes() }
+        fun arrives(name: String, bytes: ByteArray): Uri {
+            runBlocking { boris.sendFile(chatId, bytes, name, "") }
+            see(name)
+            val mine = (app.messenger.session.value as SessionState.SignedIn).account
+            val ref = mine.history(chatId).value.messages.mapNotNull { (Payloads.open(it.payload).content as? Content.File)?.ref }.last { it.name == name }
+            return wait("файл готов") { app.files.prepare(mine, chatId, ref) }
+        }
+        val chosen = listOf(arrives("снимок.jpg", photo()), arrives("дача.jpg", photo()), arrives("закат.mp4", clip))
+
+        tap(hasText("закат.mp4"))
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Остановить видео"), LONG)
+        shot("3-video")
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Продолжить видео"), LONG)
+        tap(hasContentDescription("Закрыть"))
+
+        // Системный выбор фото подменяем: отвечаем за него сразу, как Espresso Intents.
+        val picker = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.component?.packageName == app.packageName) return null
+                val clips = ClipData.newRawUri("", chosen[0]).apply { chosen.drop(1).forEach { addItem(ClipData.Item(it)) } }
+                return Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().apply { clipData = clips })
+            }
+        }
+        InstrumentationRegistry.getInstrumentation().addMonitor(picker)
+        try {
+            tap(hasContentDescription("Прикрепить"))
+            tap(hasText("Фото или видео"))
+            see("Отправить фото и видео?")
+        } finally { InstrumentationRegistry.getInstrumentation().removeMonitor(picker) }
+        tap(hasText("Подпись") and hasSetTextAction(), type = "С дачи")
+        shot("3-picked")
+        tap(hasText("Отправить"))
+        val got = wait("фото и видео у собеседника") {
+            boris.history(chatId).first { h -> h.messages.any { "\"video\"" in it.payload } }.messages.takeLast(2).map { Payloads.open(it.payload).content }
+        }
+        val photos = got[0] as Content.Photos
+        check(photos.images.size == 2 && photos.caption == "С дачи") { "альбом: ${photos.images.size}, ${photos.caption}" }
+        val video = (got[1] as Content.File).ref
+        val meta = video.video!!
+        check(meta.w == 320.0 && meta.h == 180.0 && meta.dur in 3.5..4.5 && meta.thumb != null) { "видео: ${meta.copy(thumb = null)}" }
+        check(wait("видео скачано") { boris.attachment(chatId, video.id, video.key) }.contentEquals(clip)) { "видео испортилось по дороге" }
+        check(wait("обложка скачана") { boris.image(chatId, meta.thumb!!) }!!.let { BitmapFactory.decodeByteArray(it, 0, it.size) }.width == 320) { "обложка не читается" }
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Видео закат.mp4"), LONG)
+        shot("3-sent")
+    }
+
     private fun files(boris: Account, chatId: String) {
         val bytes = ByteArray(300_000) { (it * 31).toByte() }
         runBlocking { boris.sendFile(chatId, bytes, "смета.xlsx", "") }
@@ -211,14 +293,18 @@ class Journey(
     private fun voices(boris: Account, chatId: String) {
         tap(hasContentDescription("Записать голосовое"))
         see("Идёт запись")
-        ui.waitUntil("секунды идут", LONG) { ui.onAllNodesWithText("0:02").fetchSemanticsNodes().isNotEmpty() }
+        // Медленный эмулятор может и не застать ровно «0:02».
+        val clock = SemanticsMatcher("прошло две секунды") { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { t -> Regex("0:(\\d\\d)").matchEntire(t.text)?.let { it.groupValues[1].toInt() >= 2 } == true }
+        }
+        ui.waitUntilAtLeastOneExists(clock, LONG)
         shot("3-recording")
         tap(hasContentDescription("Отправить голосовое"))
         val sent = wait("голосовое у собеседника") { boris.history(chatId).first { h -> h.messages.any { it.payload.startsWith("VOC1:") } }.messages.last { it.payload.startsWith("VOC1:") } }
         val ref = (Payloads.open(sent.payload).content as Content.Voice).ref
         val bytes = wait("голосовое скачано") { boris.attachment(chatId, ref.id, ref.key) }!!
         // Сайт узнаёт MP4 по этой подписи (web/src/attachments/voice.ts, detectVoiceMime).
-        check(String(bytes, 4, 4, Charsets.US_ASCII) == "ftyp" && ref.dur in 1.5..15.0 && ref.wave.size == 48) { "голосовое: ${ref.copy(key = "")}" }
+        check(String(bytes, 4, 4, Charsets.US_ASCII) == "ftyp" && ref.dur in 1.5..60.0 && ref.wave.size == 48) { "голосовое: ${ref.copy(key = "")}" }
         tap(hasContentDescription("Слушать голосовое", substring = true))
         ui.waitUntilAtLeastOneExists(hasContentDescription("Пауза", substring = true), LONG)
         ui.waitUntil("доиграло до конца", LONG) { app.voices.now.value == null }

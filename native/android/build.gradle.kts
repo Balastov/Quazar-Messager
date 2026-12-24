@@ -48,6 +48,7 @@ android {
 
     // Один и тот же сценарий идёт на эмуляторе и, для быстрой отладки, на компьютере (Robolectric).
     sourceSets {
+        listOf("test", "androidTest").forEach { getByName(it).resources.directories += "src/sharedTest/resources" }
         getByName("test").kotlin.directories += listOf("src/sharedTest/kotlin", "../core/src/testSupport/kotlin")
         getByName("androidTest").kotlin.directories += listOf("src/sharedTest/kotlin", "../core/src/testSupport/kotlin")
     }

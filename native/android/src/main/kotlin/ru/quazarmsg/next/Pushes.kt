@@ -67,7 +67,7 @@ class Pushes(private val app: QuazarApp) {
      * Номер установки (FID): пришёл на смену прежним токенам Firebase. Сервер шлёт на него так же,
      * полем token: Google принимает там и то и другое, пока идёт переход.
      */
-    private suspend fun address(): String {
+    internal suspend fun address(): String {
         FirebaseMessaging.getInstance().register().await()
         return FirebaseInstallations.getInstance().id.await()
     }

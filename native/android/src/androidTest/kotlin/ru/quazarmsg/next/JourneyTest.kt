@@ -9,8 +9,11 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +30,15 @@ class JourneyTest {
             if (Build.VERSION.SDK_INT >= 33) uiAutomation.grantRuntimePermission(targetContext.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
         Journey(compose, rotate = ::rotate, sound = true, shot = ::shot).run()
+    }
+
+    /** Настоящий Firebase: настройки верны, и телефон получает адрес. На старом образе сервисы Google слишком старые. */
+    @Test fun firebaseGivesAnAddress() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= 35)
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as QuazarApp
+        assertTrue("нет настроек Firebase", app.pushes.available)
+        val address = withTimeout(60_000) { app.pushes.address() }
+        assertTrue("адрес: ${address.length} знаков", address.length >= 20)
     }
 
     @Test fun keystoreKeepsRecords() = runBlocking {

@@ -80,6 +80,7 @@ grep -q '^OK (' "$out/tests.txt" || { echo "::error title=Android $api::Сцен
 if [ "${SITE:-}" = 1 ]; then
   node tools/site_call.mjs "$out/site" > "$out/site.log" 2>&1 & site=$!
   for _ in $(seq 60); do grep -q 1-ready "$out/site.log" && break; kill -0 $site 2>/dev/null || break; sleep 1; done
+  grep -q 1-ready "$out/site.log" || { cat "$out/site.log"; echo "::error title=Android $api::Сайт для звонка не открылся"; exit 1; }
   timeout 240 "$adb" shell am instrument -w -e site 1 -e class ru.quazarmsg.next.JourneyTest#callsWithTheSite ru.quazarmsg.app.next.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/site-tests.txt" || true
   "$adb" pull /sdcard/Android/data/ru.quazarmsg.app.next/files/screens "$out/" || true
   grep -q '^OK (' "$out/site-tests.txt" && wait $site || { cat "$out/site.log"; echo "::error title=Android $api::Звонок между приложением и сайтом не прошёл"; exit 1; }

@@ -275,9 +275,12 @@ class Journey(
         tap(hasText("Подпись") and hasSetTextAction(), type = "С дачи")
         shot("3-picked")
         tap(hasText("Отправить"))
-        val got = wait("фото и видео у собеседника") {
+        val from = System.nanoTime()
+        // Три шифрования и загрузки подряд: виртуальному Android 8 двадцати секунд хватает не всегда.
+        val got = wait("фото и видео у собеседника", 60_000) {
             boris.history(chatId).first { h -> h.messages.any { "\"video\"" in it.payload } }.messages.takeLast(2).map { Payloads.open(it.payload).content }
         }
+        println("Фото и видео ушли за ${(System.nanoTime() - from) / 1_000_000} мс")
         val photos = got[0] as Content.Photos
         check(photos.images.size == 2 && photos.caption == "С дачи") { "альбом: ${photos.images.size}, ${photos.caption}" }
         val video = (got[1] as Content.File).ref
@@ -299,7 +302,7 @@ class Journey(
         ui.waitUntilAtLeastOneExists(twoSeconds, 60_000)
         shot("3-round-recording")
         tap(hasContentDescription("Отправить кружок"))
-        val sent = wait("кружок у собеседника") { boris.history(chatId).first { h -> h.messages.any { "\"round\":true" in it.payload } }.messages.last { "\"round\":true" in it.payload } }
+        val sent = wait("кружок у собеседника", 60_000) { boris.history(chatId).first { h -> h.messages.any { "\"round\":true" in it.payload } }.messages.last { "\"round\":true" in it.payload } }
         val ref = (Payloads.open(sent.payload).content as Content.File).ref
         val meta = ref.video!!
         check(meta.w == meta.h && meta.dur in 1.0..61.0 && meta.thumb != null) { "кружок: ${meta.copy(thumb = null)}" }
@@ -481,8 +484,8 @@ class Journey(
 
     private fun see(text: String) = ui.waitUntilAtLeastOneExists(hasText(text, substring = true), LONG)
 
-    private fun <T> wait(what: String, block: suspend () -> T): T =
-        try { runBlocking { withTimeout(LONG) { block() } } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError("Не дождались: $what", e) }
+    private fun <T> wait(what: String, limit: Long = LONG, block: suspend () -> T): T =
+        try { runBlocking { withTimeout(limit) { block() } } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError("Не дождались: $what", e) }
 
     private fun received(who: Account, chatId: String, match: (String) -> Boolean): Message = wait("сообщение у собеседника") {
         who.history(chatId).first { h -> h.messages.any { m -> (Payloads.open(m.payload).content as? Content.Text)?.let { match(it.text) } == true } }.messages.last { match(it.payload) }

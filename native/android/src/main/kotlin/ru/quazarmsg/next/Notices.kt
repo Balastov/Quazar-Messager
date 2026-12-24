@@ -14,6 +14,7 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
@@ -46,6 +47,12 @@ class Notices(private val app: QuazarApp) {
     private val changes = Mutex()
     /** Карточки, где ещё показываем отправленный ответ. */
     private val answering = HashSet<String>()
+    /**
+     * Что мы только что показали или убрали (null). Система делает это не сразу, и в первые мгновения
+     * спрашивать у неё рано: второе сообщение подряд затёрло бы первое. Менять только под changes.
+     */
+    private val fresh = HashMap<String, Fresh>()
+    private class Fresh(val card: Notification?) { val at = SystemClock.elapsedRealtime() }
 
     init {
         manager.createNotificationChannelsCompat(listOf(
@@ -96,14 +103,14 @@ class Notices(private val app: QuazarApp) {
             withContext(NonCancellable) {
                 changes.withLock {
                     // Пока показывали ответ, могло прийти новое сообщение (receive): такую карточку не трогаем.
-                    if (answering.remove(chatId)) manager.cancel(tag(chatId), ID)
+                    if (answering.remove(chatId)) hide(chatId)
                 }
             }
         }
     }
 
     /** Чаты прочитаны здесь или на другом устройстве. */
-    suspend fun read(chats: Set<String>) = changes.withLock { (chats - answering).forEach { manager.cancel(tag(it), ID) } }
+    suspend fun read(chats: Set<String>) = changes.withLock { (chats - answering).forEach(::hide) }
 
     /** С ответом что-то не так: та же карточка, тихо, с объяснением. */
     suspend fun explain(chatId: String, data: Map<String, String>, text: String?, why: String) = changes.withLock {
@@ -113,8 +120,10 @@ class Notices(private val app: QuazarApp) {
         }
     }
 
-    suspend fun cancel(chatId: String) = changes.withLock { manager.cancel(tag(chatId), ID) }
-    suspend fun cancelAll() = changes.withLock { manager.cancelAll() }
+    suspend fun cancel(chatId: String) = changes.withLock { hide(chatId) }
+    suspend fun cancelAll() = changes.withLock { fresh.keys.toList().forEach(::hide); manager.cancelAll() }
+
+    private fun hide(chatId: String) { fresh[chatId] = Fresh(null); manager.cancel(tag(chatId), ID) }
 
     /** Открывает чат по нажатию. */
     fun openIntent(chatId: String): Intent = Intent(app, MainActivity::class.java).setAction(OPEN).putExtra(CHAT, chatId)
@@ -133,7 +142,9 @@ class Notices(private val app: QuazarApp) {
 
     /** Что сейчас в карточке чата, без прежних объяснений. */
     private fun shown(chatId: String): NotificationCompat.MessagingStyle? {
-        val old = manager.activeNotifications.firstOrNull { it.tag == tag(chatId) && it.id == ID }?.notification ?: return null
+        fresh.values.removeAll { SystemClock.elapsedRealtime() - it.at > FRESH_MS }
+        val recent = fresh[chatId]
+        val old = (if (recent != null) recent.card else manager.activeNotifications.firstOrNull { it.tag == tag(chatId) && it.id == ID }?.notification) ?: return null
         return NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(old)?.also { style ->
             // По имени: ключ человека Android 8 не сохраняет.
             style.messages.removeAll { it.person?.name == OURSELVES }
@@ -158,7 +169,9 @@ class Notices(private val app: QuazarApp) {
         )
         // Исчезающее сообщение не должно пережить свой срок в шторке.
         expires?.let { builder.setTimeoutAfter((time(it) - System.currentTimeMillis()).coerceAtLeast(1)) }
-        show(tag(chatId), builder.build())
+        val card = builder.build()
+        fresh[chatId] = Fresh(card)
+        show(tag(chatId), card)
     }
 
     private fun base(channel: String) = NotificationCompat.Builder(app, channel)
@@ -213,6 +226,7 @@ class Notices(private val app: QuazarApp) {
         private const val FETCH_MS = 6_000L
         private const val FACE_MS = 2_000L
         private const val ANSWER_MS = 1_500L
+        private const val FRESH_MS = 2_000L
         fun tag(chatId: String) = "chat:$chatId"
     }
 }

@@ -84,7 +84,7 @@ open class QuazarApp : Application() {
         scope.launch { messenger.session.collect { if (it is SessionState.SignedOut) { pictures.clear(); files.clear(); withContext(Dispatchers.Main) { voices.stop() } } } }
         scope.launch { pushes.follow() }
         scope.launch {
-            messenger.session.collectLatest { s -> (s as? SessionState.SignedIn)?.account?.read?.collect { chats -> chats.forEach { notices.cancel(it) } } }
+            messenger.session.collectLatest { s -> (s as? SessionState.SignedIn)?.account?.read?.collect(notices::read) }
         }
         followConnection()
     }

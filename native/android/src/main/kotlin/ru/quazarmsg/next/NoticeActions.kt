@@ -43,7 +43,7 @@ class NoticeActions : BroadcastReceiver() {
         try { withTimeoutOrNull(REPLY_MS) { val left = account.answer(chatId, text); sent = left == null; refusal = left?.error } }
         catch (e: CancellationException) { throw e } catch (e: Exception) { refusal = e.message ?: "откройте чат" }
         when {
-            sent -> { read(account, chatId, data); app.notices.answered(chatId, data, text) }
+            sent -> app.notices.answered(chatId, data, text) { read(account, chatId, data) }
             refusal != null -> app.notices.explain(chatId, data, null, "Не отправлено: $refusal")
             // Нет связи или не успели: ответ уже в очереди на диске.
             else -> { OutboxJob.schedule(app); app.notices.explain(chatId, data, text, "Нет связи. Отправится само, когда появится") }

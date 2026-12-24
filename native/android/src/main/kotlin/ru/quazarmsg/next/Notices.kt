@@ -23,9 +23,11 @@ import androidx.core.app.RemoteInput
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.IconCompat
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.chat.Account
@@ -42,6 +44,8 @@ import java.time.OffsetDateTime
 class Notices(private val app: QuazarApp) {
     private val manager = NotificationManagerCompat.from(app)
     private val changes = Mutex()
+    /** Карточки, где ещё показываем отправленный ответ. */
+    private val answering = HashSet<String>()
 
     init {
         manager.createNotificationChannelsCompat(listOf(
@@ -85,11 +89,21 @@ class Notices(private val app: QuazarApp) {
     }
 
     /** Ответ из шторки ушёл: показываем его и убираем карточку. Сразу нельзя — система ещё крутит «отправляется». */
-    suspend fun answered(chatId: String, data: Map<String, String>, text: String) {
-        changes.withLock { repost(chatId, data) { addMessage(text, System.currentTimeMillis(), null as Person?) } }
-        delay(ANSWER_MS)
-        cancel(chatId)
+    suspend fun answered(chatId: String, data: Map<String, String>, text: String, markRead: suspend () -> Unit) {
+        changes.withLock { answering += chatId; repost(chatId, data) { addMessage(text, System.currentTimeMillis(), null as Person?) } }
+        try { markRead(); delay(ANSWER_MS) } finally {
+            withContext(NonCancellable) {
+                changes.withLock {
+                    answering -= chatId
+                    // Пока показывали ответ, могло прийти новое сообщение: такую карточку не трогаем.
+                    if (shown(chatId)?.messages?.lastOrNull()?.person == null) manager.cancel(tag(chatId), ID)
+                }
+            }
+        }
     }
+
+    /** Чаты прочитаны здесь или на другом устройстве. */
+    suspend fun read(chats: Set<String>) = changes.withLock { (chats - answering).forEach { manager.cancel(tag(it), ID) } }
 
     /** С ответом что-то не так: та же карточка, тихо, с объяснением. */
     suspend fun explain(chatId: String, data: Map<String, String>, text: String?, why: String) = changes.withLock {

@@ -7,11 +7,14 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.printToString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.delay
@@ -28,6 +31,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import ru.quazarmsg.core.TestLogin
 import ru.quazarmsg.core.call.CallPhase
+import ru.quazarmsg.core.chat.KeyStatus
 import java.io.File
 import java.io.IOException
 
@@ -83,7 +87,9 @@ class JourneyTest {
         runBlocking { app.messenger.signIn(TestLogin.token(BuildConfig.SERVER, "+79990000001")) }
         val account = app.account!!
         val chat = runBlocking { account.openDirect(account.search("carol").single().id) }
-        fun see(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 60_000)
+        fun see(text: String) = try { compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 60_000) } catch (e: ComposeTimeoutException) {
+            throw AssertionError("Не видно «$text». На экране:\n${compose.onAllNodes(isRoot()).printToString()}", e)
+        }
         fun tap(label: String) { compose.waitUntilAtLeastOneExists(hasContentDescription(label), 60_000); compose.onNode(hasContentDescription(label)).performClick() }
         fun talking() {
             compose.waitUntilAtLeastOneExists(hasContentDescription("Выключить микрофон"), 60_000)
@@ -94,6 +100,11 @@ class JourneyTest {
             runBlocking { withTimeout(30_000) { line.voices.first { it.peer > 0.06f }; while (line.packets().let { minOf(it.first, it.second) } < 50) delay(200) } }
         }
 
+        // Новому телефону приложение один раз предлагает открыть переписку: закрываем, чтобы потом увидеть чаты.
+        if (runBlocking { withTimeout(30_000) { account.keys.first { it != KeyStatus.Checking } } } is KeyStatus.NeedsKeys) {
+            see("Личная переписка")
+            tap("Назад")
+        }
         compose.activityRule.scenario.onActivity { app.center.call(it, account, chat.id, chat.peer(account.myId)!!.id) }
         talking()
         // Сайт включает камеру первым, мы — следом.

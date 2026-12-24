@@ -229,7 +229,7 @@ class Journey(
             val ref = mine.history(chatId).value.messages.mapNotNull { (Payloads.open(it.payload).content as? Content.File)?.ref }.last { it.name == name }
             return wait("файл готов") { app.files.prepare(mine, chatId, ref) }
         }
-        val chosen = arrayListOf(arrives("снимок.jpg", photo()), arrives("закат.mp4", clip))
+        val chosen = listOf(arrives("снимок.jpg", photo()), arrives("дача.jpg", photo()), arrives("закат.mp4", clip))
 
         tap(hasText("закат.mp4"))
         ui.waitUntilAtLeastOneExists(hasContentDescription("Остановить видео"), LONG)
@@ -241,7 +241,7 @@ class Journey(
         val picker = object : Instrumentation.ActivityMonitor() {
             override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
                 if (intent.component?.packageName == app.packageName) return null
-                val clips = ClipData.newRawUri("", chosen[0]).apply { addItem(ClipData.Item(chosen[1])); addItem(ClipData.Item(chosen[0])) }
+                val clips = ClipData.newRawUri("", chosen[0]).apply { chosen.drop(1).forEach { addItem(ClipData.Item(it)) } }
                 return Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().apply { clipData = clips })
             }
         }

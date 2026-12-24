@@ -37,6 +37,7 @@ finish() {
     echo "--- окно сверху ---"; timeout 10 "$adb" shell dumpsys window 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" || true
     [ -f "$out/release.xml" ] && grep -oE '(text|package)="[^"]+"' "$out/release.xml" | sort -u | head -30
     echo "--- звук и видео ---"; grep -E "NuPlayer|MediaPlayer|MediaCodec|CCodec|AudioTrack|AudioFlinger|MediaFocusControl" "$out/logcat.txt" | tail -60 | cut -c1-200 || true
+    echo "--- падение в библиотеках ---"; grep -E " F (DEBUG|libc) " "$out/logcat.txt" | head -40 | cut -c1-200 || true
     echo "--- звонки ---"; grep -E "QuazarCall" "$out/logcat.txt" | tail -30 | cut -c1-240 || true
     echo "--- эмулятор ---"; tail -30 "$out/emulator.log"
     echo "--- приложение ---"; grep -E "AndroidRuntime|TestRunner|System.err|quazar" "$out/logcat.txt" | tail -80 || true

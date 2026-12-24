@@ -19,6 +19,8 @@ import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpTransceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
+import org.webrtc.SoftwareVideoDecoderFactory
+import org.webrtc.SoftwareVideoEncoderFactory
 import org.webrtc.audio.JavaAudioDeviceModule
 import ru.quazarmsg.core.call.CallLine
 import ru.quazarmsg.core.call.CallLines
@@ -66,7 +68,9 @@ class WebRtcLine(context: Context, servers: List<IceServer>, private val events:
             override fun onWebRtcAudioRecordError(message: String?) = events.broken(NO_MICROPHONE)
         })
         .createAudioDeviceModule()
-    private val factory = PeerConnectionFactory.builder().setAudioDeviceModule(device).createPeerConnectionFactory()
+    // Видео не показываем, но сайт предлагает его всегда, а без единого кодека WebRTC на таком предложении роняет приложение.
+    private val factory = PeerConnectionFactory.builder().setAudioDeviceModule(device)
+        .setVideoDecoderFactory(SoftwareVideoDecoderFactory()).setVideoEncoderFactory(SoftwareVideoEncoderFactory()).createPeerConnectionFactory()
     private val source = if (microphone) factory.createAudioSource(MediaConstraints()) else null
     private val voice = source?.let { factory.createAudioTrack("voice", it) }
     private var heard: AudioTrack? = null

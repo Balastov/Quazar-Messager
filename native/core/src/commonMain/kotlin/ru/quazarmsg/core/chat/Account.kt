@@ -26,6 +26,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
+import ru.quazarmsg.core.call.CallLines
+import ru.quazarmsg.core.call.Calls
 import ru.quazarmsg.core.crypto.PasskeyBackup
 import ru.quazarmsg.core.api.Passkey
 import ru.quazarmsg.core.api.ApiException
@@ -86,11 +88,13 @@ class Account internal constructor(
     private val blobs: BlobCache,
     private val platform: PlatformCrypto,
     private val scope: CoroutineScope,
+    lines: CallLines? = null,
 ) {
     val myId: String get() = user.id
     private val keyring = Keyring(user.id, api, store, platform)
     private val envelope = Envelope(platform)
     private val realtime = Realtime(api, scope)
+    val calls = Calls(user.id, api, realtime, lines, scope)
 
     private val _keys = MutableStateFlow<KeyStatus>(KeyStatus.Checking)
     val keys: StateFlow<KeyStatus> = _keys
@@ -149,6 +153,7 @@ class Account internal constructor(
     internal suspend fun sleep() { realtime.stop() }
 
     internal suspend fun close(forgetKeys: Boolean) = withContext(NonCancellable) {
+        calls.quit()
         realtime.stop()
         writes.withLock {
             closed = true
@@ -675,6 +680,7 @@ class Account internal constructor(
                 val changed = QuazarJson.decodeFromJsonElement<User>(e.getValue("user"))
                 _chats.update { list -> list.map { c -> c.copy(members = c.members.map { if (it.user.id == changed.id) it.copy(user = changed) else it }) } }
             }
+            else -> if (type.startsWith("call_")) calls.onEvent(type, e)
         }
     }
 

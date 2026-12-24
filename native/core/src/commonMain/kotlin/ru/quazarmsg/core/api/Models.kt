@@ -181,3 +181,21 @@ data class PasskeyLogin(
     @SerialName("user_id") val userId: String,
     @SerialName("key_backup") val keyBackup: String? = null,
 )
+
+@Serializable
+data class CallRecord(
+    val id: String,
+    @SerialName("chat_id") val chatId: String,
+    @SerialName("caller_id") val callerId: String? = null,
+    @SerialName("callee_id") val calleeId: String? = null,
+    val media: String = "audio",
+    /** ringing, active, ended, missed, rejected, busy, failed. */
+    val status: String,
+    @SerialName("started_at") val startedAt: String,
+    @SerialName("duration_sec") val seconds: Int? = null,
+) {
+    fun outgoing(myId: String) = callerId == myId
+    fun peerId(myId: String) = if (outgoing(myId)) calleeId else callerId
+    /** Мне звонили, а я не ответил. busy — звонили, пока я говорил с другим. */
+    fun missed(myId: String) = !outgoing(myId) && (status == "missed" || status == "busy")
+}

@@ -1,0 +1,208 @@
+package ru.quazarmsg.next
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.webrtc.AudioTrack
+import org.webrtc.AudioTrackSink
+import org.webrtc.DataChannel
+import org.webrtc.IceCandidate as RtcCandidate
+import org.webrtc.MediaConstraints
+import org.webrtc.MediaStream
+import org.webrtc.MediaStreamTrack
+import org.webrtc.PeerConnection
+import org.webrtc.PeerConnectionFactory
+import org.webrtc.RtpTransceiver
+import org.webrtc.SdpObserver
+import org.webrtc.SessionDescription
+import org.webrtc.SoftwareVideoDecoderFactory
+import org.webrtc.SoftwareVideoEncoderFactory
+import org.webrtc.audio.JavaAudioDeviceModule
+import ru.quazarmsg.core.call.CallLine
+import ru.quazarmsg.core.call.CallLines
+import ru.quazarmsg.core.call.IceCandidate
+import ru.quazarmsg.core.call.IceServer
+import ru.quazarmsg.core.call.LineEvents
+import ru.quazarmsg.core.call.Link
+import ru.quazarmsg.core.call.Voices
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.math.sqrt
+
+/** Звук звонков через WebRTC. microphone = false — только слушать: так вторая сторона в проверках не спорит за микрофон. */
+class WebRtc(private val context: Context, private val microphone: Boolean = true) : CallLines {
+    override fun open(servers: List<IceServer>, events: LineEvents): WebRtcLine {
+        if (ready.compareAndSet(false, true)) PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context.applicationContext).createInitializationOptions())
+        return WebRtcLine(context.applicationContext, servers, events, microphone).also { last = it }
+    }
+
+    /** Последний открытый звонок: на него смотрят проверки. */
+    @Volatile internal var last: WebRtcLine? = null
+
+    private companion object { val ready = AtomicBoolean() }
+}
+
+/**
+ * Одна звуковая дорожка в каждую сторону. Видео и экран, которые предлагает сайт, отклоняем
+ * (inactive): по этому он понимает, что здесь их пока нет (web/src/calls/peer.ts, canSendVideo).
+ */
+class WebRtcLine(context: Context, servers: List<IceServer>, private val events: LineEvents, microphone: Boolean) : CallLine {
+    override val voices = MutableStateFlow(Voices())
+    private val mine = Meter { level -> voices.update { it.copy(mine = level) } }
+    private val theirs = Meter { level -> voices.update { it.copy(peer = level) } }
+    @Volatile private var muted = false
+
+    private val device = JavaAudioDeviceModule.builder(context)
+        .setSamplesReadyCallback { samples -> mine.hear(ByteBuffer.wrap(samples.data).order(ByteOrder.LITTLE_ENDIAN), quiet = muted) }
+        .setAudioRecordErrorCallback(object : JavaAudioDeviceModule.AudioRecordErrorCallback {
+            override fun onWebRtcAudioRecordInitError(message: String?) = events.broken(NO_MICROPHONE)
+            override fun onWebRtcAudioRecordStartError(code: JavaAudioDeviceModule.AudioRecordStartErrorCode?, message: String?) = events.broken(NO_MICROPHONE)
+            override fun onWebRtcAudioRecordError(message: String?) = events.broken(NO_MICROPHONE)
+        })
+        .createAudioDeviceModule()
+    // Видео не показываем, но сайт предлагает его всегда, а без единого кодека WebRTC на таком предложении роняет приложение.
+    private val factory = PeerConnectionFactory.builder().setAudioDeviceModule(device)
+        .setVideoDecoderFactory(SoftwareVideoDecoderFactory()).setVideoEncoderFactory(SoftwareVideoEncoderFactory()).createPeerConnectionFactory()
+    private val source = if (microphone) factory.createAudioSource(MediaConstraints()) else null
+    private val voice = source?.let { factory.createAudioTrack("voice", it) }
+    private var heard: AudioTrack? = null
+    private val sink = AudioTrackSink { data, bits, _, _, _, _ -> if (bits == 16) theirs.hear(data.order(ByteOrder.LITTLE_ENDIAN)) }
+
+    private val link: PeerConnection = factory.createPeerConnection(
+        PeerConnection.RTCConfiguration(servers.map { s ->
+            PeerConnection.IceServer.builder(s.urls).setUsername(s.username.orEmpty()).setPassword(s.credential.orEmpty()).createIceServer()
+        }).apply {
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            // Телефон перешёл с Wi-Fi на мобильную сеть: новый путь ищем сразу, не дожидаясь обрыва.
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+        },
+        object : PeerConnection.Observer {
+            override fun onIceCandidate(found: RtcCandidate) = events.candidate(IceCandidate(found.sdp, found.sdpMid, found.sdpMLineIndex))
+            override fun onConnectionChange(state: PeerConnection.PeerConnectionState) {
+                when (state) {
+                    PeerConnection.PeerConnectionState.CONNECTED -> events.link(Link.Connected)
+                    PeerConnection.PeerConnectionState.DISCONNECTED -> events.link(Link.Lost)
+                    PeerConnection.PeerConnectionState.FAILED -> events.link(Link.Failed)
+                    else -> {}
+                }
+            }
+            override fun onSignalingChange(state: PeerConnection.SignalingState?) {}
+            override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {}
+            override fun onIceConnectionReceivingChange(receiving: Boolean) {}
+            override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) {}
+            override fun onIceCandidatesRemoved(gone: Array<out RtcCandidate>?) {}
+            override fun onAddStream(stream: MediaStream?) {}
+            override fun onRemoveStream(stream: MediaStream?) {}
+            override fun onDataChannel(channel: DataChannel?) {}
+            override fun onRenegotiationNeeded() {}
+        },
+    ) ?: throw IOException("Звонок не начался. Перезапустите Quazar")
+
+    private var started = false
+
+    override suspend fun offer(restart: Boolean): String = noted("запрос") {
+        if (!started) link.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO, RtpTransceiver.RtpTransceiverInit(direction)).attach()
+        started = true
+        describe { link.createOffer(it, MediaConstraints().apply { if (restart) mandatory += MediaConstraints.KeyValuePair("IceRestart", "true") }) }
+    }
+
+    override suspend fun answer(offer: String): String = noted("ответ") {
+        set { link.setRemoteDescription(it, SessionDescription(SessionDescription.Type.OFFER, offer)) }
+        // Каждое обращение к link.transceivers делает прежние объекты негодными вместе с их звуком: берём список один раз.
+        heard?.removeSink(sink)
+        heard = null
+        val all = link.transceivers
+        // Первая звуковая — голос, вторая — звук чужого экрана.
+        val first = all.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO }
+        for (one in all) one.setDirection(if (one === first) direction else RtpTransceiver.RtpTransceiverDirection.INACTIVE)
+        first?.attach()
+        describe { link.createAnswer(it, MediaConstraints()) }
+    }
+
+    override suspend fun accept(answer: String) = noted("чужой ответ") { set { link.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, answer)) } }
+
+    /** Человеку ядро скажет «не удалось соединиться», а причина останется в журнале телефона. */
+    private inline fun <T> noted(what: String, block: () -> T): T =
+        try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("QuazarCall", "Звонок, $what: не вышло", e); throw e }
+
+    override fun candidate(candidate: IceCandidate) { link.addIceCandidate(RtcCandidate(candidate.sdpMid, candidate.sdpMLineIndex ?: 0, candidate.candidate)) }
+
+    override fun mute(on: Boolean) { muted = on; voice?.setEnabled(!on) }
+
+    override fun close() {
+        heard?.removeSink(sink)
+        link.dispose()
+        voice?.dispose()
+        source?.dispose()
+        factory.dispose()
+        device.release()
+    }
+
+    /** Сколько звуковых пакетов отправлено и получено: по ним проверки видят, что голос и правда идёт. */
+    internal suspend fun packets(): Pair<Long, Long> = suspendCancellableCoroutine { waiting ->
+        link.getStats { report ->
+            fun sum(type: String, name: String) = report.statsMap.values.filter { it.type == type && it.members["kind"] == "audio" }.sumOf { (it.members[name] as? Number)?.toLong() ?: 0 }
+            waiting.resume(sum("outbound-rtp", "packetsSent") to sum("inbound-rtp", "packetsReceived"))
+        }
+    }
+
+    private val direction = if (microphone) RtpTransceiver.RtpTransceiverDirection.SEND_RECV else RtpTransceiver.RtpTransceiverDirection.RECV_ONLY
+
+    private fun RtpTransceiver.attach() {
+        if (voice != null && sender.track() == null) sender.setTrack(voice, false)
+        if (heard == null) heard = (receiver.track() as? AudioTrack)?.also { it.addSink(sink) }
+    }
+
+    private suspend fun describe(make: (SdpObserver) -> Unit): String {
+        val made = suspendCancellableCoroutine { waiting ->
+            make(object : Quiet() {
+                override fun onCreateSuccess(description: SessionDescription) = waiting.resume(description)
+                override fun onCreateFailure(why: String?) = waiting.resumeWithException(IOException(why))
+            })
+        }
+        set { link.setLocalDescription(it, made) }
+        return made.description
+    }
+
+    private suspend fun set(apply: (SdpObserver) -> Unit): Unit = suspendCancellableCoroutine { waiting ->
+        apply(object : Quiet() {
+            override fun onSetSuccess() = waiting.resume(Unit)
+            override fun onSetFailure(why: String?) = waiting.resumeWithException(IOException(why))
+        })
+    }
+
+    private abstract class Quiet : SdpObserver {
+        override fun onCreateSuccess(description: SessionDescription) {}
+        override fun onSetSuccess() {}
+        override fun onCreateFailure(why: String?) {}
+        override fun onSetFailure(why: String?) {}
+    }
+
+    private companion object { const val NO_MICROPHONE = "Микрофон не включился. Возможно, он занят другим приложением" }
+}
+
+/** Громкость голоса: звук приходит сотню раз в секунду, экрану хватает десяти. */
+private class Meter(private val tell: (Float) -> Unit) {
+    private var sum = 0.0
+    private var count = 0
+    private var toldAt = 0L
+
+    fun hear(sound: ByteBuffer, quiet: Boolean = false) {
+        val samples = sound.asShortBuffer()
+        if (!quiet) for (i in 0 until samples.remaining() step 4) { val s = samples.get(i) / 32768.0; sum += s * s }
+        count += (samples.remaining() + 3) / 4
+        val now = SystemClock.elapsedRealtime()
+        if (now - toldAt < 100 || count == 0) return
+        // Обычная речь — около 0,1 от предела; растягиваем, чтобы её было видно.
+        tell((sqrt(sum / count) * 5).toFloat().coerceIn(0f, 1f))
+        toldAt = now; sum = 0.0; count = 0
+    }
+}

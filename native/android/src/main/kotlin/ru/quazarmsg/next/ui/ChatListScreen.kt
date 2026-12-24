@@ -83,7 +83,7 @@ interface ChatListActions {
     fun open(chat: Chat)
     fun openPerson(user: User)
     fun newChat()
-    fun settings()
+    fun tab(tab: Tab)
     fun keys()
     fun report()
     fun dismissReport()
@@ -113,7 +113,7 @@ fun ChatListRoute(account: Account, crashed: Boolean, act: ChatListActions) {
         override fun open(chat: Chat) { query = null; act.open(chat) }
         override fun openPerson(user: User) { query = null; act.openPerson(user) }
         override fun newChat() { query = null; act.newChat() }
-        override fun settings() { query = null; act.settings() }
+        override fun tab(tab: Tab) { query = null; act.tab(tab) }
     }
     ChatListScreen(ChatListState(account.user, chats, loaded, connected, keys, presence, typing, outbox, crashed, query, filter, found), leaving, { query = it }, { filter = it })
 }
@@ -163,7 +163,7 @@ fun ChatListScreen(state: ChatListState, act: ChatListActions, onQuery: (String?
             Text("Написать", color = colors.buttonText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
     }
-    BottomMenu(Tab.Chats, state.unread) { act.settings() }
+    BottomMenu(Tab.Chats, state.unread, act::tab)
 }
 
 @Composable
@@ -231,7 +231,7 @@ private fun Results(state: ChatListState, act: ChatListActions) {
 }
 
 @Composable
-private fun Chip(text: String, chosen: Boolean, onClick: () -> Unit) {
+fun Chip(text: String, chosen: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(if (chosen) 18.dp else 10.dp)
     Box(Modifier.heightIn(min = 48.dp).selectable(chosen, remember { MutableInteractionSource() }, null, role = Role.RadioButton, onClick = onClick), Alignment.Center) {
         Text(
@@ -300,7 +300,7 @@ fun StatusMark(status: String, readColor: Color) = when (status) {
 
 /** Кому написать: «Записная книжка», контакты и поиск по всему Quazar. */
 @Composable
-fun NewChatRoute(account: Account, onBack: () -> Unit, onOpen: (Chat) -> Unit) {
+fun NewChatRoute(account: Account, onBack: () -> Unit, calling: Boolean = false, onOpen: (Chat) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val found = search(account, query)
     val chats by account.chats.collectAsStateWithLifecycle()
@@ -321,21 +321,21 @@ fun NewChatRoute(account: Account, onBack: () -> Unit, onOpen: (Chat) -> Unit) {
             try { onOpen(find()) } catch (e: CancellationException) { throw e } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не получилось открыть чат", Toast.LENGTH_LONG).show() } finally { opening = false }
         }
     }
-    NewChatScreen(query, { query = it }, contacts, presence, found, onBack, { open { account.openDirect(it.id) } }, { open { account.openSaved() } })
+    NewChatScreen(query, { query = it }, contacts, presence, found, onBack, { open { account.openDirect(it.id) } }, { open { account.openSaved() } }.takeUnless { calling })
 }
 
 @Composable
 fun NewChatScreen(
     query: String, onQuery: (String) -> Unit, contacts: List<Contact>, presence: Map<String, Presence>, found: Found,
-    onBack: () -> Unit, onPerson: (User) -> Unit, onSaved: () -> Unit,
+    onBack: () -> Unit, onPerson: (User) -> Unit, onSaved: (() -> Unit)?,
 ) = Column(Modifier.fillMaxSize().imePadding()) {
-    TopBar(onBack, { Title("Новый чат") })
+    TopBar(onBack, { Title(if (onSaved == null) "Кому позвонить" else "Новый чат") })
     SearchField(query, onQuery, "Имя, никнейм или номер", Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
     val text = query.trim()
     val known = contacts.filter { text.isEmpty() || it.title.contains(text, true) || it.user.title.contains(text, true) || it.user.username.contains(text.removePrefix("@"), true) }
     val people = found.people?.filter { person -> known.none { it.user.id == person.id } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-        if (text.isEmpty()) item("saved") {
+        if (text.isEmpty() && onSaved != null) item("saved") {
             Row(Modifier.fillMaxWidth().clickable(onClick = onSaved).heightIn(min = 60.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).background(colors.selected, RoundedCornerShape(14.dp)), Alignment.Center) { Icon(Icons.Notes, null, Modifier.size(22.dp), colors.onSelected) }
                 Column {

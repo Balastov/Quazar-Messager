@@ -3,6 +3,7 @@ package ru.quazarmsg.next
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -30,12 +31,15 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import ru.quazarmsg.core.api.CallRecord
 import ru.quazarmsg.core.api.Chat
 import ru.quazarmsg.core.api.ChatMember
 import ru.quazarmsg.core.api.Contact
@@ -48,6 +52,10 @@ import ru.quazarmsg.core.api.Reply
 import ru.quazarmsg.core.api.StickerInfo
 import ru.quazarmsg.core.api.StickerPack
 import ru.quazarmsg.core.api.User
+import ru.quazarmsg.core.call.Call
+import ru.quazarmsg.core.call.CallPhase
+import ru.quazarmsg.core.call.Lost
+import ru.quazarmsg.core.call.Voices
 import ru.quazarmsg.core.chat.Content
 import ru.quazarmsg.core.chat.FileRef
 import ru.quazarmsg.core.chat.History
@@ -124,7 +132,7 @@ class ScreensTest {
         override fun open(chat: Chat) {}
         override fun openPerson(user: User) {}
         override fun newChat() {}
-        override fun settings() {}
+        override fun tab(tab: Tab) {}
         override fun keys() {}
         override fun report() {}
         override fun dismissReport() {}
@@ -151,6 +159,7 @@ class ScreensTest {
 
     private object NoChat : ChatActions {
         override fun back() {}
+        override fun call() {}
         override fun keys() {}
         override fun type(value: TextFieldValue) {}
         override fun send() {}
@@ -292,6 +301,46 @@ class ScreensTest {
         val data = chat().history.messages[4].let { BubbleData(it.id, it.payload, true, it.createdAt, it.copy(reactions = listOf(Reaction(me.id, "👍")))) }
         Box(Modifier.fillMaxWidth()) { MenuBody(data, chat().chat, me.id, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
     }
+    private object NoCall : CallActs {
+        override fun accept() {}
+        override fun hangUp() {}
+        override fun reply(text: String) {}
+        override fun mute(on: Boolean) {}
+        override fun speaker(on: Boolean) {}
+        override fun chat() {}
+        override fun again() {}
+        override fun minimize() {}
+    }
+    private fun call(phase: CallPhase, voices: Voices = Voices(), speaker: Boolean = false, change: Call.() -> Call = { this }): @Composable () -> Unit = {
+        CallScreen(CallView(Call("1", "c1", boris.id, phase, since = if (phase == CallPhase.Active) Clock.System.now() - 247.seconds else null).change(), boris.title, null, me, speaker), MutableStateFlow(voices), NoCall)
+    }
+    @Test fun callIncoming() = shot("call-incoming", content = call(CallPhase.Incoming))
+    @Test fun callOutgoing() = shot("call-outgoing", content = call(CallPhase.Outgoing) { copy(ringing = true) })
+    @Test fun callTalk() = shot("call-talk", content = call(CallPhase.Active, Voices(peer = 0.6f), speaker = true))
+    @Test fun callLost() = shot("call-lost", content = call(CallPhase.Active) { copy(muted = true, lost = Lost.Peer, lostUntil = Clock.System.now() + 7.seconds) })
+    @Test fun callEnded() = shot("call-ended", content = call(CallPhase.Ended) { copy(end = "Звонок завершён", talked = 860.seconds) })
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun callIncomingSmall() = shot("call-incoming-small", content = call(CallPhase.Incoming) { copy(video = true) })
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun callTalkSmall() = shot("call-talk-small", content = call(CallPhase.Active, Voices(0.3f, 0.4f)) { copy(lost = Lost.Me, lostUntil = Clock.System.now() + 7.seconds) })
+    @Test fun callCapsule() = shot("call-capsule") {
+        Column { CallCapsule(boris.title, null, Call("1", "c1", boris.id, CallPhase.Active, since = Clock.System.now() - 247.seconds), {}, {}); Box(Modifier.weight(1f)) { ChatListScreen(list(), NoList, {}, {}) } }
+    }
+
+    private object NoCalls : CallsActs {
+        override fun call(chat: Chat) {}
+        override fun open(chat: Chat) {}
+        override fun pick() {}
+        override fun filter(missed: Boolean) {}
+        override fun tab(tab: Tab) {}
+    }
+    private fun calls() = CallsState(me.id, listOf(
+        CallRecord("1", "c1", me.id, boris.id, "audio", "ended", ago(12), 247), CallRecord("2", "c2", vera.id, me.id, "audio", "missed", ago(80)),
+        CallRecord("3", "c1", me.id, boris.id, "audio", "missed", ago(60 * 25)), CallRecord("4", "c2", vera.id, me.id, "audio_video", "ended", ago(60 * 26), 3_720),
+        CallRecord("5", "c2", me.id, vera.id, "audio", "busy", ago(60 * 27)), CallRecord("6", "gone", null, me.id, "audio", "rejected", ago(60 * 24 * 5)),
+    ), list().chats, 3)
+    @Test fun callsList() = shot("calls") { CallsScreen(calls(), NoCalls) }
+    @Test fun callsLight() = shot("calls-light", false) { CallsScreen(calls().copy(missedOnly = true), NoCalls) }
+    @Test fun callsEmpty() = shot("calls-empty") { CallsScreen(calls().copy(records = emptyList()), NoCalls) }
+
     @Test fun settings() = shot("settings", false) { Settings(ThemeChoice.Light) }
     @Test fun settingsDark() = shot("settings-dark") { Settings(ThemeChoice.Dark) }
     @Composable private fun Settings(theme: ThemeChoice) =

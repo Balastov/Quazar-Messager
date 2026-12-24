@@ -272,9 +272,9 @@ fun SearchField(
 fun Subtitle(text: String, modifier: Modifier = Modifier) =
     Text(text, modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp), colors.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
 
-enum class Tab(val title: String, val icon: ImageVector) { Chats("Чаты", Icons.Chats), Settings("Настройки", Icons.Settings) }
+enum class Tab(val title: String, val icon: ImageVector) { Chats("Чаты", Icons.Chats), Calls("Звонки", Icons.Phone), Settings("Настройки", Icons.Settings) }
 
-/** Нижнее меню. Здесь только готовые разделы: «Звонки» и «Созвездие» появятся вместе со своими экранами. */
+/** Нижнее меню. Здесь только готовые разделы: «Созвездие» появится вместе со своим экраном. */
 @Composable
 fun BottomMenu(now: Tab, unread: Int, onTab: (Tab) -> Unit) = Column(Modifier.background(colors.surface)) {
     Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))

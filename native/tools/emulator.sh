@@ -37,10 +37,12 @@ finish() {
     echo "--- окно сверху ---"; timeout 10 "$adb" shell dumpsys window 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" || true
     [ -f "$out/release.xml" ] && grep -oE '(text|package)="[^"]+"' "$out/release.xml" | sort -u | head -30
     echo "--- звук и видео ---"; grep -E "NuPlayer|MediaPlayer|MediaCodec|CCodec|AudioTrack|AudioFlinger|MediaFocusControl" "$out/logcat.txt" | tail -60 | cut -c1-200 || true
+    echo "--- падение в библиотеках ---"; grep -E " F (DEBUG|libc) " "$out/logcat.txt" | head -40 | cut -c1-200 || true
+    echo "--- звонки ---"; grep -E "QuazarCall" "$out/logcat.txt" | tail -30 | cut -c1-240 || true
     echo "--- эмулятор ---"; tail -30 "$out/emulator.log"
     echo "--- приложение ---"; grep -E "AndroidRuntime|TestRunner|System.err|quazar" "$out/logcat.txt" | tail -80 || true
   fi
-  kill $emulator 2>/dev/null || true
+  kill $emulator ${site:-} 2>/dev/null || true
 }
 trap finish EXIT
 echo "Эмулятор запускается"
@@ -69,14 +71,26 @@ for app in $extra; do "$adb" shell pm disable-user --user 0 $app > /dev/null 2>&
 # Проверки ставим и запускаем сами: Gradle после прогона удаляет приложение вместе со снимками.
 "$adb" install -r -t android/build/outputs/apk/debug/android-debug.apk
 "$adb" install -r -t android/build/outputs/apk/androidTest/debug/android-debug-androidTest.apk
-timeout 480 "$adb" shell am instrument -w ru.quazarmsg.app.next.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt" || true
+timeout 600 "$adb" shell am instrument -w ru.quazarmsg.app.next.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt" || true
 grep -E "System.out: .*(Кружок:|Адрес:|ушли за|Долго:|  в )" "$out/logcat.txt" || true
 "$adb" pull /sdcard/Android/data/ru.quazarmsg.app.next/files/screens "$out/" || true
 # am instrument выходит с нулём и при упавших проверках.
 grep -q '^OK (' "$out/tests.txt" || { echo "::error title=Android $api::Сценарий на эмуляторе не прошёл"; exit 1; }
 
+# Звонки с сайтом: SITE=1, собранный сайт на порту 3000 и Chrome (см. site_call.mjs).
+if [ "${SITE:-}" = 1 ]; then
+  node tools/site_call.mjs "$out/site" > "$out/site.log" 2>&1 & site=$!
+  for _ in $(seq 60); do grep -q 1-ready "$out/site.log" && break; kill -0 $site 2>/dev/null || break; sleep 1; done
+  grep -q 1-ready "$out/site.log" || { cat "$out/site.log"; echo "::error title=Android $api::Сайт для звонка не открылся"; exit 1; }
+  timeout 240 "$adb" shell am instrument -w -e site 1 -e class ru.quazarmsg.next.JourneyTest#callsWithTheSite ru.quazarmsg.app.next.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/site-tests.txt" || true
+  "$adb" pull /sdcard/Android/data/ru.quazarmsg.app.next/files/screens "$out/" || true
+  grep -q '^OK (' "$out/site-tests.txt" && wait $site || { cat "$out/site.log"; echo "::error title=Android $api::Звонок между приложением и сайтом не прошёл"; exit 1; }
+  cat "$out/site.log"
+fi
+
 # Та сборка, которую получат люди: ставится, открывается, показывает вход.
-if [ -n "$apk" ]; then
+# WebRTC в ней только для ARM, как у телефонов; эмулятор x86_64 умеет такое на новых Android.
+if [ -n "$apk" ] && [ "$api" -ge 35 ]; then
   "$adb" uninstall ru.quazarmsg.app.next > /dev/null
   "$adb" install "$apk"
   "$adb" shell am start -W -n ru.quazarmsg.app.next/ru.quazarmsg.next.MainActivity

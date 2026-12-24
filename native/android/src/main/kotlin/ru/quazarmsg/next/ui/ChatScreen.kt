@@ -122,6 +122,7 @@ data class ChatState(
 
 interface ChatActions {
     fun back()
+    fun call()
     fun keys()
     fun type(value: TextFieldValue)
     fun send()
@@ -149,7 +150,7 @@ interface ChatActions {
 }
 
 @Composable
-fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys: () -> Unit) {
+fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onCall: (Chat) -> Unit, onKeys: () -> Unit) {
     val account = model.account
     val chats by account.chats.collectAsStateWithLifecycle()
     val chat = chats.firstOrNull { it.id == model.chatId }
@@ -211,6 +212,7 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
         ),
         object : ChatActions {
             override fun back() = onBack()
+            override fun call() { model.pauseRecording(); media.stop(); model.closeMovie(); onCall(chat) }
             override fun keys() = onKeys()
             override fun type(value: TextFieldValue) = model.type(value)
             override fun send() = model.send()
@@ -332,7 +334,10 @@ fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize
             }
             if (subtitle.isNotEmpty()) Text(subtitle, color = if (live || (state.connected && state.presence?.online == true)) colors.online else colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-    }, colors.surface) { IconAction(Icons.Search, "Поиск в чате", { act.search("") }, tint = colors.muted) }
+    }, colors.surface) {
+        if (peer != null) IconAction(Icons.Phone, "Позвонить", act::call, tint = colors.muted)
+        IconAction(Icons.Search, "Поиск в чате", { act.search("") }, tint = colors.muted)
+    }
     Column(Modifier.weight(1f).sky()) {
         Box(Modifier.weight(1f)) {
             // Лента остаётся под найденным: закончил искать — она на том же месте.

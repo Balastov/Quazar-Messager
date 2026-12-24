@@ -7,11 +7,17 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertNull
@@ -20,10 +26,13 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import ru.quazarmsg.core.TestLogin
+import ru.quazarmsg.core.call.CallPhase
 import java.io.File
 import java.io.IOException
 
 /** На эмуляторе, с настоящим Android Keystore. Снимки забирает native/tools/emulator.sh. */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class JourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
@@ -63,6 +72,39 @@ class JourneyTest {
         assertNull(DeviceStore(dir).read("keys/2"))
         dir.deleteRecursively()
         Unit
+    }
+
+    /** Звонки с сайтом в настоящем Chrome: он работает рядом с эмулятором (native/tools/site_call.mjs) и подаёт писк вместо микрофона. */
+    @Test fun callsWithTheSite() {
+        assumeTrue("нужен сайт", InstrumentationRegistry.getArguments().getString("site") == "1")
+        allow(Manifest.permission.RECORD_AUDIO)
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as QuazarApp
+        runBlocking { app.messenger.signIn(TestLogin.token(BuildConfig.SERVER, "+79990000001")) }
+        val account = app.account!!
+        val chat = runBlocking { account.openDirect(account.search("carol").single().id) }
+        fun see(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 60_000)
+        fun tap(label: String) { compose.waitUntilAtLeastOneExists(hasContentDescription(label), 60_000); compose.onNode(hasContentDescription(label)).performClick() }
+        fun talking() {
+            compose.waitUntilAtLeastOneExists(hasContentDescription("Выключить микрофон"), 60_000)
+            // Пока не соединились, last — ещё прошлый звонок.
+            runBlocking { withTimeout(30_000) { account.calls.now.first { it?.phase == CallPhase.Active } } }
+            val line = (app.lines as WebRtc).last!!
+            // Писк слышен, а не просто приходят пакеты.
+            runBlocking { withTimeout(30_000) { line.voices.first { it.peer > 0.06f }; while (line.packets().let { minOf(it.first, it.second) } < 50) delay(200) } }
+        }
+
+        compose.activityRule.scenario.onActivity { app.center.call(it, account, chat.id, chat.peer(account.myId)!!.id) }
+        talking()
+        shot("site-1-talking")
+        Thread.sleep(2_000) // Сайт за это время убеждается, что слышит нас.
+        tap("Завершить звонок")
+        see("Звонок завершён")
+        // Теперь звонит сайт, и он же кладёт трубку.
+        tap("Принять")
+        talking()
+        shot("site-2-answered")
+        see("Звонок завершён")
+        shot("site-3-ended")
     }
 
     /** Командой, а не grantRuntimePermission: того на Android 8 ещё нет. */

@@ -21,10 +21,12 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.quazarmsg.core.api.ClientInfo
+import ru.quazarmsg.core.call.CallLines
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.Messenger
 import ru.quazarmsg.core.chat.PasskeyDevice
@@ -45,6 +47,10 @@ open class QuazarApp : Application() {
     lateinit var voices: Voices private set
     lateinit var notices: Notices private set
     lateinit var pushes: Pushes private set
+    lateinit var center: CallCenter private set
+
+    /** Звук звонков. Проверки на компьютере подменяют: там нет WebRTC. */
+    open val lines: CallLines by lazy { WebRtc(this) }
 
     /** Сбой одной задачи не закрывает приложение, но попадает в отчёт. */
     val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> reports.add("Сбой в фоне", e) }) }
@@ -83,16 +89,18 @@ open class QuazarApp : Application() {
             ClientInfo("android-native/${BuildConfig.VERSION_NAME}", "QuazarAndroid/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE}; ${asciiModel()})"),
             openStore(), FileBlobs(File(cacheDir, "blobs")), JvmCrypto, scope,
             // Нас могло разбудить уведомление: соединяемся, только когда приложение на экране.
-            awake = false,
+            awake = false, lines = { servers, events -> lines.open(servers, events) },
         )
         files = Files(this)
         voices = Voices(this)
         notices = Notices(this)
         pushes = Pushes(this)
+        center = CallCenter(this)
         scope.launch { files.clear() }
         scope.launch { messenger.restore() }
         scope.launch { messenger.session.collect { if (it is SessionState.SignedOut) { pictures.clear(); files.clear(); withContext(Dispatchers.Main) { voices.stop() } } } }
         scope.launch { pushes.follow() }
+        scope.launch { center.follow() }
         scope.launch {
             messenger.session.collectLatest { s -> (s as? SessionState.SignedIn)?.account?.read?.collect(notices::read) }
         }
@@ -102,7 +110,7 @@ open class QuazarApp : Application() {
     /** Проверки на компьютере подменяют: там нет Android Keystore. */
     protected open fun openStore(): SecretStore = DeviceStore(File(filesDir, "store"))
 
-    private val account: Account? get() = (messenger.session.value as? SessionState.SignedIn)?.account
+    val account: Account? get() = (messenger.session.value as? SessionState.SignedIn)?.account
 
     /** На экране соединение держим всегда; в фоне отпускаем через полминуты. */
     private fun followConnection() {
@@ -116,6 +124,8 @@ open class QuazarApp : Application() {
                 leaving = scope.launch {
                     if (account?.outbox?.value.orEmpty().any { it.error == null }) OutboxJob.schedule(this@QuazarApp)
                     delay(BACKGROUND_MS)
+                    // Разговор идёт и в фоне.
+                    account?.calls?.now?.first { it == null }
                     messenger.sleep()
                 }
             }

@@ -442,7 +442,14 @@ class Journey(
     private fun send(text: String) {
         ui.waitUntilAtLeastOneExists(composer, LONG)
         ui.onNode(composer).performTextInput(text)
-        tap(hasContentDescription("Отправить"))
+        // Клавиатура на медленном эмуляторе выезжает прямо во время касания, и кнопка уходит из-под пальца.
+        // Нажимаем ещё раз, только если текст остался в поле: значит, касание до кнопки не дошло.
+        var tapped = 0L
+        ui.waitUntil("сообщение ушло из поля ввода", LONG) {
+            val sent = ui.onAllNodes(composer and hasText(text)).fetchSemanticsNodes().isEmpty()
+            if (!sent && System.nanoTime() - tapped > 3_000_000_000) { tap(hasContentDescription("Отправить")); tapped = System.nanoTime() }
+            sent
+        }
     }
 
     private fun tap(what: SemanticsMatcher, type: String? = null) {

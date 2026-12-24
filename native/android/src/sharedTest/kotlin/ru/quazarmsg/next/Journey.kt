@@ -306,11 +306,7 @@ class Journey(
         // У неотправленного меню другое, а собеседник порой видит сообщение раньше, чем приходит ответ сервера.
         ui.waitUntil("сообщение отправлено", LONG) { ui.onAllNodes(hasContentDescription("Ждёт отправки")).fetchSemanticsNodes().isEmpty() }
         // На медленном эмуляторе клавиатура выезжает через секунду после касания поля и сдвигает ленту прямо под пальцем.
-        ui.activityRule.scenario().onActivity {
-            it.window.decorView.findFocus()?.clearFocus()
-            WindowCompat.getInsetsController(it.window, it.window.decorView).hide(WindowInsetsCompat.Type.ime())
-        }
-        noKeyboard()
+        noKeyboard(hide = true)
         ui.waitForIdle()
         val all = ui.onAllNodes(hasText(text))
         // Лента ещё едет (закрывается клавиатура, пришло сообщение) — нажатие попало бы в соседнее.
@@ -328,9 +324,12 @@ class Journey(
         ui.waitForIdle()
     }
 
-    private fun noKeyboard() = ui.waitUntil("клавиатура закрылась", LONG) {
+    private fun noKeyboard(hide: Boolean = false) = ui.waitUntil("клавиатура закрылась", LONG) {
         var open = true
-        ui.activityRule.scenario().onActivity { open = ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true }
+        ui.activityRule.scenario().onActivity {
+            open = ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            if (hide) WindowCompat.getInsetsController(it.window, it.window.decorView).hide(WindowInsetsCompat.Type.ime())
+        }
         !open
     }
 

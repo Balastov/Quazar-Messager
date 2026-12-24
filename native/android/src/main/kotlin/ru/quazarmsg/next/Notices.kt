@@ -78,6 +78,7 @@ class Notices(private val app: QuazarApp) {
             val sender = Person.Builder().setName(data["sender"] ?: data["title"] ?: "Quazar").setKey(data["senderId"] ?: "?").setIcon(face).build()
             val style = shown(chatId) ?: newStyle(data)
             style.addMessage(message?.let(::words) ?: UNREAD, time(data["sentAt"]), sender)
+            answering -= chatId
             post(chatId, data, style, quiet = false, expires = message?.expiresAt)
         }
     }
@@ -94,9 +95,8 @@ class Notices(private val app: QuazarApp) {
         try { markRead(); delay(ANSWER_MS) } finally {
             withContext(NonCancellable) {
                 changes.withLock {
-                    answering -= chatId
-                    // Пока показывали ответ, могло прийти новое сообщение: такую карточку не трогаем.
-                    if (shown(chatId)?.messages?.lastOrNull()?.person == null) manager.cancel(tag(chatId), ID)
+                    // Пока показывали ответ, могло прийти новое сообщение (receive): такую карточку не трогаем.
+                    if (answering.remove(chatId)) manager.cancel(tag(chatId), ID)
                 }
             }
         }
@@ -109,7 +109,7 @@ class Notices(private val app: QuazarApp) {
     suspend fun explain(chatId: String, data: Map<String, String>, text: String?, why: String) = changes.withLock {
         repost(chatId, data) {
             text?.let { addMessage(it, System.currentTimeMillis(), null as Person?) }
-            addMessage(why, System.currentTimeMillis(), Person.Builder().setName("Quazar").setKey(OURSELVES).build())
+            addMessage(why, System.currentTimeMillis(), Person.Builder().setName(OURSELVES).build())
         }
     }
 
@@ -135,7 +135,8 @@ class Notices(private val app: QuazarApp) {
     private fun shown(chatId: String): NotificationCompat.MessagingStyle? {
         val old = manager.activeNotifications.firstOrNull { it.tag == tag(chatId) && it.id == ID }?.notification ?: return null
         return NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(old)?.also { style ->
-            style.messages.removeAll { it.person?.key == OURSELVES }
+            // По имени: ключ человека Android 8 не сохраняет.
+            style.messages.removeAll { it.person?.name == OURSELVES }
         }
     }
 
@@ -205,7 +206,7 @@ class Notices(private val app: QuazarApp) {
         const val MESSAGES = "messages"
         private const val GENERAL = "general"
         private const val UNREAD = "Новое сообщение"
-        private const val OURSELVES = "quazar"
+        private const val OURSELVES = "Quazar Next"
         private const val ID = 1
         private const val ACCENT = 0xFFA855F7.toInt()
         /** На всё про всё Android даёт разбуженному приложению секунд двадцать, старый — десять. */

@@ -224,7 +224,9 @@ class Journey(
             return message
         }
         // Система показывает карточку не сразу.
-        fun shows(vararg texts: String) = ui.waitUntil("в карточке ${texts.toList()}", LONG) { lines() == texts.toList() }
+        fun shows(what: String, test: (List<String>) -> Boolean) =
+            try { ui.waitUntil(what, LONG) { test(lines()) } } catch (e: Throwable) { throw AssertionError("$what, а там ${lines()}", e) }
+        fun shows(vararg texts: String) = shows("в карточке ${texts.toList()}") { it == texts.toList() }
         fun press(title: String, text: String? = null) {
             val action = (0 until 2).map { NotificationCompat.getAction(card()!!, it)!! }.single { it.title == title }
             val intent = Intent()
@@ -244,7 +246,7 @@ class Journey(
         wasRead(asked)
         // Новое сообщение сразу после ответа: карточка с ответом уходит, а новое остаётся.
         val second = arrives("Ждём")
-        ui.waitUntil("новое сообщение в карточке", LONG) { lines().lastOrNull() == "Ждём" }
+        shows("новое сообщение в карточке") { it.lastOrNull() == "Ждём" }
         Thread.sleep(2_500)
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
         check(lines().lastOrNull() == "Ждём") { "новое сообщение пропало вместе с ответом: ${lines()}" }

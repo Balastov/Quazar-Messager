@@ -27,6 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import ru.quazarmsg.core.TestLogin
+import ru.quazarmsg.core.call.CallPhase
 import java.io.File
 import java.io.IOException
 
@@ -85,6 +86,8 @@ class JourneyTest {
         fun tap(label: String) { compose.waitUntilAtLeastOneExists(hasContentDescription(label), 60_000); compose.onNode(hasContentDescription(label)).performClick() }
         fun talking() {
             compose.waitUntilAtLeastOneExists(hasContentDescription("Выключить микрофон"), 60_000)
+            // Пока не соединились, last — ещё прошлый звонок.
+            runBlocking { withTimeout(30_000) { account.calls.now.first { it?.phase == CallPhase.Active } } }
             val line = (app.lines as WebRtc).last!!
             // Писк слышен, а не просто приходят пакеты.
             runBlocking { withTimeout(30_000) { line.voices.first { it.peer > 0.06f }; while (line.packets().let { minOf(it.first, it.second) } < 50) delay(200) } }

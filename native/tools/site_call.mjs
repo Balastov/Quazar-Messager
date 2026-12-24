@@ -61,7 +61,11 @@ try {
   await page.getByLabel("Принять", { exact: true }).dispatchEvent("click", {}, { timeout: 120_000 });
   await talking();
   await step("2-answered");
-  await page.getByRole("button", { name: "Перезвонить" }).dispatchEvent("click", {}, { timeout: 60_000 });
+  const again = page.getByRole("button", { name: "Перезвонить" });
+  await again.waitFor({ timeout: 60_000 });
+  // Приложение успевает показать итог, а сайт свой ещё не убрал.
+  await page.waitForTimeout(3_000);
+  await again.dispatchEvent("click");
 
   // Сайт перезванивает и кладёт трубку сам.
   await step("3-calling");

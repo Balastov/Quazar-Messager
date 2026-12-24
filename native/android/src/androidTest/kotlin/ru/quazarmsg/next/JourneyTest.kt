@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
@@ -17,6 +18,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.printToString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.livekit.android.LiveKit
+import io.livekit.android.util.LKLog
+import io.livekit.android.util.LoggingLevel
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -32,8 +38,6 @@ import org.junit.runner.RunWith
 import ru.quazarmsg.core.TestLogin
 import ru.quazarmsg.core.call.CallPhase
 import ru.quazarmsg.core.chat.KeyStatus
-import java.io.File
-import java.io.IOException
 
 /** На эмуляторе, с настоящим Android Keystore. Снимки забирает native/tools/emulator.sh. */
 @OptIn(ExperimentalTestApi::class)
@@ -45,6 +49,9 @@ class JourneyTest {
         allow(Manifest.permission.RECORD_AUDIO)
         allow(Manifest.permission.CAMERA)
         if (Build.VERSION.SDK_INT >= 33) allow(Manifest.permission.POST_NOTIFICATIONS)
+        // О чём жалуется LiveKit, видно в журнале сборки: иначе пропавший голос не разобрать.
+        LiveKit.loggingLevel = LoggingLevel.WARN
+        LiveKit.logger = object : LKLog.Logger { override fun log(priority: LoggingLevel, t: Throwable?, message: String) { Log.w("LiveKit", message, t) } }
         val pushes = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as QuazarApp).pushes
         val before = pushes.asked.get()
         Journey(compose, rotate = ::rotate, sound = true, shot = ::shot).run()

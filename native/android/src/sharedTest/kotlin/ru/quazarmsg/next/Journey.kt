@@ -799,14 +799,18 @@ class Journey(
         description("Выключить микрофон")
         if (sound) {
             wait("микрофон снова включён") { boris.rooms.open.first { it?.contains(me.myId) == true } }
-            TestLogin.moderate(BuildConfig.SERVER, moderator, office.id, meeting.id, me.myId, "mute", """{"muted":true}""")
-            see("Модератор выключил ваш микрофон")
-            TestLogin.moderate(BuildConfig.SERVER, moderator, office.id, meeting.id, me.myId, "mute", """{"muted":false}""")
-            wait("микрофон вернули") { me.rooms.now.first { it?.silenced == false } }
-            wait("старый голос стих") { boris.rooms.voices.first { me.myId !in it } }
-            tap(hasContentDescription("Включить микрофон"))
-            description("Выключить микрофон")
-            heard()
+            // Несколько раз подряд: каждый раз голос уходит и приходит новой дорожкой, и потеряться не должна ни одна.
+            repeat(4) {
+                TestLogin.moderate(BuildConfig.SERVER, moderator, office.id, meeting.id, me.myId, "mute", """{"muted":true}""")
+                see("Модератор выключил ваш микрофон")
+                wait("микрофон забрали") { me.rooms.now.first { it?.silenced == true } }
+                TestLogin.moderate(BuildConfig.SERVER, moderator, office.id, meeting.id, me.myId, "mute", """{"muted":false}""")
+                wait("микрофон вернули") { me.rooms.now.first { it?.silenced == false } }
+                wait("старый голос стих") { boris.rooms.voices.first { me.myId !in it } }
+                tap(hasContentDescription("Включить микрофон"))
+                description("Выключить микрофон")
+                heard()
+            }
         }
 
         // Комната свёрнута: полоска над чатами. Нам звонят — из Комнаты выходим.

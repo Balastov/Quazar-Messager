@@ -117,6 +117,15 @@ class JourneyTest {
         shot("site-2-screen")
         see("Звонок завершён")
         shot("site-3-ended")
+        // Сайт заходит в Комнату первым — мы видим это над чатами и идём следом.
+        see("Вера там")
+        compose.onNode(hasText("Вера там", substring = true)).performClick()
+        see("Комната, 2 из")
+        val her = chat.peer(account.myId)!!.id
+        runBlocking { withTimeout(30_000) { account.rooms.voices.first { (it[her] ?: 0f) > 0.06f } } }
+        shot("site-4-room")
+        Thread.sleep(5_000) // Сайт за это время слышит нас.
+        tap("Выйти из Комнаты")
     }
 
     /** Командой, а не grantRuntimePermission: того на Android 8 ещё нет. */

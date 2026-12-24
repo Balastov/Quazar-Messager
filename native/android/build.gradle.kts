@@ -86,8 +86,9 @@ dependencies {
     // До Android 14 ключи доступа хранят сервисы Google.
     implementation(libs.androidx.credentials.play)
     implementation(libs.lottie.compose)
-    // Звук звонков: сборка WebRTC от Google, которую поддерживает LiveKit.
-    implementation(libs.webrtc)
+    // Комнаты Звёзд. Внутри — сборка WebRTC, на ней же и личные звонки: вторая прибавила бы к APK 25 МБ.
+    // Звуком управляет CallAudio, поэтому audioswitch (он лежит только на JitPack) не нужен.
+    implementation(libs.livekit) { exclude(group = "com.github.davidliu", module = "audioswitch") }
     implementation(libs.firebase.messaging)
 
     testImplementation(platform(libs.compose.bom))

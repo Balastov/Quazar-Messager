@@ -72,6 +72,12 @@ import ru.quazarmsg.core.chat.PhotoFile
 import ru.quazarmsg.core.chat.Search
 import ru.quazarmsg.core.chat.VideoMeta
 import ru.quazarmsg.core.chat.VoiceRef
+import ru.quazarmsg.core.room.DoorKind
+import ru.quazarmsg.core.room.MyKnock
+import ru.quazarmsg.core.room.OpenDoor
+import ru.quazarmsg.core.room.Stay
+import ru.quazarmsg.core.room.StayPhase
+import ru.quazarmsg.core.room.Visitor
 import ru.quazarmsg.core.star.Channel
 import ru.quazarmsg.core.star.Floor
 import ru.quazarmsg.core.star.Occupant
@@ -253,7 +259,45 @@ class ScreensTest {
     @Test fun starsEmpty() = shot("stars-empty") { StarsScreen(StarsState(emptyList()), NoStars) }
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun starsSmall() = shot("stars-small") { StarsScreen(sky(), NoStars) }
     @Test fun floors() = shot("floors") { FloorsScreen(office, {}, {}) }
-    @Test fun room() = shot("room") { RoomBody(office, office.rooms.first(), 3) {} }
+    @Test fun room() = shot("room") { RoomBody(office, office.rooms.first(), 3, Way.Open, {}, {}) }
+    @Test fun roomClosed() = shot("room-closed", false) { RoomBody(office, office.rooms.first { it.access == "invite" }, 0, Way.Knock, {}, {}) }
+
+    private object NoRoom : RoomActs {
+        override fun mute(on: Boolean) {}
+        override fun deaf(on: Boolean) {}
+        override fun speaker(on: Boolean) {}
+        override fun chat() {}
+        override fun leave() {}
+        override fun minimize() {}
+    }
+    /** В Переговорной столько людей; говорит Борис, у Веры микрофон выключен. */
+    private fun voices(people: Int, loud: Map<String, Float> = mapOf(boris.id to 0.6f), change: Stay.() -> Stay = { this }): @Composable () -> Unit = {
+        val names = listOf("Игорь Петров", "Ольга Ким", "Константин Александровский", "Мария Соколова", "Павел Ежов", "Нина Белова", "Глеб Котов", "Анна Лис")
+        val all = listOf(Occupant(boris.id), Occupant(vera.id, silenced = true)) + List(16) { Occupant("p$it", names[it % names.size]) }
+        val star = office.copy(voice = mapOf("r1" to all.take(people - 1) + Occupant(me.id)))
+        RoomScreen(RoomView(Stay("s1", "r1", "Переговорная", phase = StayPhase.Inside).change(), star, me, setOf(boris.id) + List(16) { "p$it" }, unread = 2), MutableStateFlow(loud), NoRoom)
+    }
+    @Test fun roomVoices() = shot("room-voices", content = voices(4))
+    @Test fun roomAlone() = shot("room-alone", content = voices(1) { copy(phase = StayPhase.Entering) })
+    @Test fun roomSix() = shot("room-six", content = voices(6, mapOf(me.id to 0.5f)))
+    @Test fun roomCrowd() = shot("room-crowd", content = voices(14) { copy(muted = true, silenced = true) })
+    @Test fun roomDeaf() = shot("room-deaf", content = voices(3) { copy(deaf = true, phase = StayPhase.Lost) })
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun roomVoicesSmall() = shot("room-voices-small", content = voices(4) { copy(muted = true, trouble = "Микрофон не разрешён, вы только слушаете") })
+
+    private val doors = listOf(
+        DoorNews.Open(OpenDoor("s1", "r1", "Переговорная", office.name, DoorKind.Invited, "Вера Седова", Clock.System.now())),
+        DoorNews.Knocking(Visitor("k", "s1", "r1", boris.id, "Борис Громов", "Дирекция", false, Clock.System.now())),
+    )
+    @Composable private fun Doors(news: List<DoorNews>) = news.forEach { DoorCard(it, {}, {}, { _, _ -> }, {}) }
+    private fun strips(dark: Boolean) = shot(if (dark) "room-strips" else "room-strips-light", dark) {
+        Column {
+            RoomCapsule(Stay("s1", "r1", "Переговорная", phase = StayPhase.Inside), {}, {})
+            Doors(doors + DoorNews.Mine(MyKnock("k", "s1", "r1", "Дирекция")) + DoorNews.Open(OpenDoor("s1", "r1", "Дирекция", office.name, DoorKind.Free, until = Clock.System.now())))
+        }
+    }
+    @Test fun roomStrips() = strips(true)
+    @Test fun roomStripsLight() = strips(false)
+    @Test fun chatsLiveRoom() = shot("chats-live") { ChatListScreen(list(), NoList, {}, {}) { LiveRoomCard(office, office.rooms.first(), {}) } }
 
     private fun said(id: String, from: User?, text: String, minutes: Long, kind: String = "text", bot: String? = null, reply: StarReply? = null, reactions: List<StarReaction> = emptyList()) =
         StarMessage(id, "s1", "t1", from, text, kind, botName = bot, createdAt = ago(minutes), replyTo = reply, reactions = reactions)

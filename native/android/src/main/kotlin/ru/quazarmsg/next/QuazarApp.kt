@@ -21,6 +21,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -34,6 +35,7 @@ import ru.quazarmsg.core.chat.SecretStore
 import ru.quazarmsg.core.chat.SessionState
 import ru.quazarmsg.core.crypto.JvmCrypto
 import ru.quazarmsg.core.okHttpEngine
+import ru.quazarmsg.core.room.RoomLines
 import java.io.File
 
 /** То, что живёт дольше экранов: ядро, картинки, отчёты. */
@@ -52,6 +54,9 @@ open class QuazarApp : Application() {
     /** Звук звонков. Проверки на компьютере подменяют: там нет WebRTC. */
     open val lines: CallLines by lazy { WebRtc(this) }
 
+    /** Голос в Комнатах. */
+    open val roomLines: RoomLines by lazy { LiveKitRooms(this) }
+
     /** Сбой одной задачи не закрывает приложение, но попадает в отчёт. */
     val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> reports.add("Сбой в фоне", e) }) }
 
@@ -67,6 +72,11 @@ open class QuazarApp : Application() {
     /** Чаты, которые просят открыть нажатием на уведомление. */
     val opens = _opens.receiveAsFlow()
     fun openChat(id: String) { _opens.trySend(id) }
+
+    private val _roomAsked = Channel<Unit>(Channel.CONFLATED)
+    /** Нажали на уведомление о Комнате, в которой мы сейчас. */
+    val roomAsked = _roomAsked.receiveAsFlow()
+    fun openRoom() { _roomAsked.trySend(Unit) }
 
     /** Чем поделились из другого приложения и ещё не отдали в чат. */
     val shared = MutableStateFlow<Shared?>(null)
@@ -89,7 +99,7 @@ open class QuazarApp : Application() {
             ClientInfo("android-native/${BuildConfig.VERSION_NAME}", "QuazarAndroid/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE}; ${asciiModel()})"),
             openStore(), FileBlobs(File(cacheDir, "blobs")), JvmCrypto, scope,
             // Нас могло разбудить уведомление: соединяемся, только когда приложение на экране.
-            awake = false, lines = { servers, events -> lines.open(servers, events) },
+            awake = false, lines = { servers, events -> lines.open(servers, events) }, roomLines = { events -> roomLines.open(events) },
         )
         files = Files(this)
         voices = Voices(this)
@@ -125,7 +135,7 @@ open class QuazarApp : Application() {
                     if (account?.outbox?.value.orEmpty().any { it.error == null }) OutboxJob.schedule(this@QuazarApp)
                     delay(BACKGROUND_MS)
                     // Разговор идёт и в фоне.
-                    account?.calls?.now?.first { it == null }
+                    account?.run { combine(calls.now, rooms.now) { call, room -> call == null && room == null }.first { it } }
                     messenger.sleep()
                 }
             }

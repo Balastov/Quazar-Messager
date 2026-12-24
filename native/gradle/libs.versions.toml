@@ -14,7 +14,7 @@ browser = "1.10.0"
 camera = "1.7.0"
 lottie = "6.7.1"
 credentials = "1.6.0"
-webrtc = "150.7871.10"
+livekit = "2.32.0"
 firebase-messaging = "26.0.3"
 robolectric = "4.18.1"
 roborazzi = "1.82.0"
@@ -23,7 +23,7 @@ androidx-runner = "1.7.0"
 junit = "4.13.2"
 
 [libraries]
-webrtc = { module = "io.github.webrtc-sdk:android", version.ref = "webrtc" }
+livekit = { module = "io.livekit:livekit-android", version.ref = "livekit" }
 androidx-credentials = { module = "androidx.credentials:credentials", version.ref = "credentials" }
 androidx-credentials-play = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "credentials" }
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }

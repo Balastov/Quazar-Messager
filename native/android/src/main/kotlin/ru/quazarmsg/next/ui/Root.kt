@@ -71,6 +71,8 @@ private const val CALLS = "calls"
 private const val DIAL = "dial"
 private const val STARS = "stars"
 private const val FLOORS = "floors"
+/** Комната, в которой мы сейчас. */
+private const val ROOM = "room"
 private const val CHAT = "chat/"
 /** Звезда и Спутник: satellite/<звезда>/<спутник>. */
 private const val SATELLITES = "satellite/"
@@ -98,6 +100,7 @@ private fun Home(app: QuazarApp, account: Account) {
     fun go(tab: Tab) { stack.forEach(saved::removeState); stack = when (tab) { Tab.Chats -> emptyList(); Tab.Stars -> listOf(STARS); Tab.Calls -> listOf(CALLS); Tab.Settings -> listOf(SETTINGS) } }
     val pictures = remember { pictures(app, account) }
     val dial = rememberDialer(app, account)
+    val entrance = rememberEntrance(account) { push(ROOM) }
     val media = remember {
         object : MediaSource {
             override val busy get() = app.files.busy
@@ -122,6 +125,8 @@ private fun Home(app: QuazarApp, account: Account) {
     var offered by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(keys) { if (keys is KeyStatus.NeedsKeys && !offered) { offered = true; if (stack.isEmpty()) push(KEYS) } }
     LaunchedEffect(Unit) { app.opens.collect { chatId -> stack = listOf(CHAT + chatId) } }
+    LaunchedEffect(Unit) { app.roomAsked.collect { if (account.rooms.now.value != null) push(ROOM) } }
+    RoomNews(account, entrance)
     AskForNotices(app, stack.isEmpty() && keys == KeyStatus.Ready)
     val context = LocalContext.current
     var crashed by remember { mutableStateOf(app.reports.fresh) }
@@ -140,6 +145,7 @@ private fun Home(app: QuazarApp, account: Account) {
         // Стоит до самого экрана: тот, которому клавиатура нужна сразу (новый чат), откроет её уже после.
         LaunchedEffect(screen) { context.findActivity()?.window?.let { WindowCompat.getInsetsController(it, it.decorView).hide(WindowInsetsCompat.Type.ime()) } }
         val call by account.calls.now.collectAsStateWithLifecycle()
+        val room by account.rooms.now.collectAsStateWithLifecycle()
         val fresh by account.stars.unread.collectAsStateWithLifecycle()
         CompositionLocalProvider(LocalMentions provides fresh.values.sumOf { it.mentions }) { Column(Modifier.fillMaxSize()) {
             val running = call?.takeIf { it.phase != CallPhase.Ended }
@@ -147,15 +153,21 @@ private fun Home(app: QuazarApp, account: Account) {
                 val person = app.center.person(running)
                 CallCapsule(app.center.name(running), person?.avatarUrl, running, { app.center.open(context) }, account.calls::hangUp, Modifier.statusBarsPadding())
             }
-            // Полоска звонка уже отступила от строки состояния: экрану под ней отступать не нужно.
-            Box(Modifier.weight(1f).then(if (running != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
+            val stay = room?.takeIf { running == null && screen != ROOM }
+            if (stay != null) RoomCapsule(stay, { push(ROOM) }, account.rooms::leave, Modifier.statusBarsPadding())
+            val capped = running != null || stay != null
+            val news = doorNews(account)
+            if (news.isNotEmpty()) DoorCards(news, account, entrance, if (capped) Modifier else Modifier.statusBarsPadding())
+            // Полоски уже отступили от строки состояния: экрану под ними отступать не нужно.
+            Box(Modifier.weight(1f).then(if (capped || news.isNotEmpty()) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
                 saved.SaveableStateProvider(screen) {
                     when {
                         screen == NEW -> NewChatRoute(account, ::pop) { chat -> stack = listOf(CHAT + chat.id) }
                         screen == CALLS -> CallsRoute(account, dial, { push(CHAT + it.id) }, { push(DIAL) }, ::go)
-                        screen == STARS -> StarsRoute(account, { push(FLOORS) }, { star, channel -> push("$SATELLITES$star/${channel.id}") }, ::go)
-                        screen == FLOORS -> FloorsRoute(account, ::pop) { star, channel -> push("$SATELLITES$star/${channel.id}") }
+                        screen == STARS -> StarsRoute(account, entrance, { push(FLOORS) }, { star, channel -> push("$SATELLITES$star/${channel.id}") }, ::go)
+                        screen == FLOORS -> FloorsRoute(account, entrance, ::pop) { star, channel -> push("$SATELLITES$star/${channel.id}") }
                         screen.startsWith(SATELLITES) -> screen.removePrefix(SATELLITES).split('/').let { (star, channel) -> SatelliteRoute(account, star, channel, app.scope, ::pop) }
+                        screen == ROOM -> RoomRoute(app, account, ::pop) { star, channel -> push("$SATELLITES$star/$channel") }
                         screen == DIAL -> NewChatRoute(account, ::pop, calling = true) { chat -> pop(); dial(chat) }
                         screen == KEYS -> KeysRoute(app, account, viewModel(key = "keys/${account.hashCode()}") { KeysModel(account) }, ::pop)
                         screen == PASSKEYS -> PasskeysRoute(app, account, viewModel(key = "passkeys/${account.hashCode()}") { PasskeysModel(account) }, ::pop)
@@ -198,7 +210,7 @@ private fun Home(app: QuazarApp, account: Account) {
                             override fun keys() = push(KEYS)
                             override fun report() = sendReport()
                             override fun dismissReport() { crashed = false; app.reports.markSeen() }
-                        })
+                        }) { LiveRoom(account, entrance) }
                     }
                 }
             }

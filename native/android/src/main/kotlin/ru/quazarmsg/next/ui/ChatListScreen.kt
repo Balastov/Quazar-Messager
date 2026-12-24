@@ -97,7 +97,7 @@ enum class ChatFilter(val title: String, val empty: String, val match: (Chat) ->
 }
 
 @Composable
-fun ChatListRoute(account: Account, crashed: Boolean, act: ChatListActions) {
+fun ChatListRoute(account: Account, crashed: Boolean, act: ChatListActions, live: @Composable () -> Unit = {}) {
     val chats by account.chats.collectAsStateWithLifecycle()
     val loaded by account.chatsLoaded.collectAsStateWithLifecycle()
     val connected by account.connected.collectAsStateWithLifecycle()
@@ -115,7 +115,7 @@ fun ChatListRoute(account: Account, crashed: Boolean, act: ChatListActions) {
         override fun newChat() { query = null; act.newChat() }
         override fun tab(tab: Tab) { query = null; act.tab(tab) }
     }
-    ChatListScreen(ChatListState(account.user, chats, loaded, connected, keys, presence, typing, outbox, crashed, query, filter, found), leaving, { query = it }, { filter = it })
+    ChatListScreen(ChatListState(account.user, chats, loaded, connected, keys, presence, typing, outbox, crashed, query, filter, found), leaving, { query = it }, { filter = it }, live)
 }
 
 /** Итог поиска людей на сервере; people — null, пока искать нечего или ответа ещё нет. */
@@ -134,7 +134,7 @@ private fun search(account: Account, query: String): Found {
 }
 
 @Composable
-fun ChatListScreen(state: ChatListState, act: ChatListActions, onQuery: (String?) -> Unit, onFilter: (ChatFilter) -> Unit) = Column(Modifier.fillMaxSize()) {
+fun ChatListScreen(state: ChatListState, act: ChatListActions, onQuery: (String?) -> Unit, onFilter: (ChatFilter) -> Unit, live: @Composable () -> Unit = {}) = Column(Modifier.fillMaxSize()) {
     Box(Modifier.weight(1f)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             val place = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
@@ -152,7 +152,7 @@ fun ChatListScreen(state: ChatListState, act: ChatListActions, onQuery: (String?
                 LaunchedEffect(Unit) { focus.requestFocus() }
                 SearchField(state.query, onQuery, placeholder, place.focusRequester(focus), { onQuery(null) }) { QuazarMark(28.dp) }
             }
-            if (state.query.isNullOrBlank()) Chats(state, act, onFilter) else Results(state, act)
+            if (state.query.isNullOrBlank()) Chats(state, act, onFilter, live) else Results(state, act)
         }
         if (state.query.isNullOrBlank()) Row(
             Modifier.align(Alignment.BottomEnd).padding(16.dp).shadow(8.dp, RoundedCornerShape(18.dp)).background(colors.button).clickable(role = Role.Button, onClick = act::newChat)
@@ -167,13 +167,14 @@ fun ChatListScreen(state: ChatListState, act: ChatListActions, onQuery: (String?
 }
 
 @Composable
-private fun Chats(state: ChatListState, act: ChatListActions, onFilter: (ChatFilter) -> Unit) {
+private fun Chats(state: ChatListState, act: ChatListActions, onFilter: (ChatFilter) -> Unit, live: @Composable () -> Unit) {
     if (state.crashed) Notice("В прошлый раз приложение закрылось с ошибкой. В отчёте нет сообщений и номеров.", "Отправить отчёт", act::report, act::dismissReport)
     when (state.keys) {
         is KeyStatus.NeedsKeys -> Notice("Личные сообщения на этом телефоне пока не читаются.", "Открыть переписку", act::keys)
         is KeyStatus.Failed -> Notice("Не получилось проверить ключи переписки.", "Подробнее", act::keys)
         else -> {}
     }
+    live()
     when {
         state.chats.isNotEmpty() -> {
             Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {

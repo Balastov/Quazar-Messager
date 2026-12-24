@@ -20,7 +20,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Куда идёт звук разговора. Подключены наушники — в них, иначе к уху; «Динамик» включает громкую связь.
+ * Куда идёт звук разговора. Подключены наушники — в них, иначе к уху, а в Комнате — вслух: её слушают часами.
+ * «Динамик» включает громкую связь.
  * У уха экран гаснет. Всё — на главном потоке.
  */
 class CallAudio(context: Context) {
@@ -44,7 +45,7 @@ class CallAudio(context: Context) {
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) = route()
     }
 
-    fun begin() {
+    fun begin(aloud: Boolean = false) {
         if (running) return
         running = true
         video = false
@@ -54,6 +55,7 @@ class CallAudio(context: Context) {
         // Сразу после регистрации система перечислит все устройства, и путь выберется.
         audio.registerAudioDeviceCallback(devices, Handler(Looper.getMainLooper()))
         route()
+        if (aloud && !headset) speaker(true)
     }
 
     fun end() {

@@ -46,9 +46,12 @@ class MainActivity : ComponentActivity() {
         if (intent.action == Notices.OPEN && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             intent.getStringExtra(Notices.CHAT)?.let((application as QuazarApp)::openChat)
         }
+        if (intent.action == ROOM) (application as QuazarApp).openRoom()
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Shared.of(intent)?.let { (application as QuazarApp).shared.value = it }
         // Возврат из браузера: quazar://auth/yandex или quazar://auth/bitrix24.
         val link = intent.data ?: return
         if (intent.action == Intent.ACTION_VIEW && link.scheme == "quazar" && link.host == "auth") (application as QuazarApp).returned(link)
     }
+
+    companion object { const val ROOM = "ru.quazarmsg.next.ROOM" }
 }

@@ -110,8 +110,8 @@ private val REPLIES = listOf(
     "На встрече" to "Я на встрече, перезвоню позже",
 )
 
-private val EndRed = Color(0xFFDC2F4B)
-private const val SPEAKS = 0.06f
+internal val EndRed = Color(0xFFDC2F4B)
+internal const val SPEAKS = 0.06f
 
 /**
  * Личный звонок — «Двойная звезда»: собеседник и вы на общей орбите, у говорящего вспыхивает зелёная корона.
@@ -181,7 +181,7 @@ private fun Pair(view: CallView, levels: Voices, act: CallActs, film: Films) = B
     val peerLost = call.lost == Lost.Peer || call.lost == Lost.Unknown
     val speaks = levels.peer > SPEAKS && call.lost == null
     Column(Modifier.align(Alignment.TopCenter).offset(y = maxHeight * 0.1f).alpha(if (peerLost) 0.55f else 1f).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Star(view.name, call.peerId, view.face, peer, if (call.lost != null) 0f else levels.peer)
+        Crowned(view.name, call.peerId, view.face, peer, if (call.lost != null) 0f else levels.peer)
         Text(view.name, Modifier.padding(top = peer * 0.16f), fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(
             when { peerLost -> "нет связи"; call.since == null -> status(call); speaks -> "говорит"; else -> "" },
@@ -190,7 +190,7 @@ private fun Pair(view: CallView, levels: Voices, act: CallActs, film: Films) = B
     }
     Column(Modifier.offset(maxWidth * 0.72f - mine / 2, maxHeight * if (films) 0.68f else 0.74f).alpha(if (call.lost == Lost.Me) 0.55f else 1f), horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
-            Star(view.me.title, view.me.id, view.me.avatarUrl, mine, if (call.muted || call.lost != null) 0f else levels.mine)
+            Crowned(view.me.title, view.me.id, view.me.avatarUrl, mine, if (call.muted || call.lost != null) 0f else levels.mine)
             if (films) {
                 film(true, Fit.Fill, Modifier.size(mine).clip(CircleShape))
                 FlipCamera(act, Modifier.align(Alignment.TopEnd).offset(14.dp, (-14).dp))
@@ -230,8 +230,8 @@ private fun Controls(view: CallView, act: CallActs) = Row(
     Dock(if (call.muted) Icons.MicOff else Icons.Mic, "Микрофон", if (call.muted) "Включить микрофон" else "Выключить микрофон", if (call.muted) white else colors.surfaceHigh, if (call.muted) colors.background else colors.text, Modifier.weight(1f)) { act.mute(!call.muted) }
     Dock(if (call.camera) Icons.Camera else Icons.CameraOff, "Камера", if (call.camera) "Выключить камеру" else "Включить камеру", if (call.camera) colors.selected else colors.surfaceHigh, if (call.camera) colors.onSelected else colors.text, Modifier.weight(1f)) { act.camera(!call.camera) }
     Dock(Icons.Speaker, "Динамик", if (view.speaker) "Выключить динамик" else "Включить динамик", if (view.speaker) colors.selected else colors.surfaceHigh, if (view.speaker) colors.onSelected else colors.text, Modifier.weight(1f)) { act.speaker(!view.speaker) }
-    Dock(Icons.Chats, "Чат", "Открыть чат", colors.surfaceHigh, colors.text, Modifier.weight(1f), act::chat)
-    Dock(Icons.PhoneOff, "Завершить", "Завершить звонок", EndRed, Color.White, Modifier.weight(1f), act::hangUp)
+    Dock(Icons.Chats, "Чат", "Открыть чат", colors.surfaceHigh, colors.text, Modifier.weight(1f), onClick = act::chat)
+    Dock(Icons.PhoneOff, "Завершить", "Завершить звонок", EndRed, Color.White, Modifier.weight(1f), onClick = act::hangUp)
 }
 
 private fun status(call: Call) = when {
@@ -255,7 +255,7 @@ private fun Orbit(together: Boolean) {
 
 /** Аватарка с короной: чем громче голос, тем она шире. */
 @Composable
-private fun Star(name: String, id: String, face: String?, size: Dp, level: Float) {
+internal fun Crowned(name: String, id: String, face: String?, size: Dp, level: Float) {
     val speaks = level > SPEAKS
     val crown by animateFloatAsState(if (speaks) 0.5f + level / 2 else 0f, tween(160), label = "корона")
     val light = colors.online
@@ -269,8 +269,8 @@ private fun Star(name: String, id: String, face: String?, size: Dp, level: Float
 }
 
 @Composable
-private fun Dock(icon: ImageVector, text: String, label: String, back: Color, tint: Color, modifier: Modifier, onClick: () -> Unit) =
-    Column(modifier.clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = label, role = Role.Button, onClick = onClick).padding(vertical = 2.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+internal fun Dock(icon: ImageVector, text: String, label: String, back: Color, tint: Color, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) =
+    Column(modifier.clip(RoundedCornerShape(20.dp)).clickable(enabled, onClickLabel = label, role = Role.Button, onClick = onClick).padding(vertical = 2.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
         Box(Modifier.size(52.dp).background(back, CircleShape), Alignment.Center) { Icon(icon, label, Modifier.size(24.dp), tint) }
         // Крупный шрифт на узком экране: самая длинная подпись всё равно помещается в пятую часть ряда.
         val fits = (LocalWindowInfo.current.containerDpSize.width - 36.dp) / 5 / 6f

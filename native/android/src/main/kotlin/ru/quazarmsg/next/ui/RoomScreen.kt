@@ -1,0 +1,410 @@
+package ru.quazarmsg.next.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import ru.quazarmsg.core.api.User
+import ru.quazarmsg.core.chat.Account
+import ru.quazarmsg.core.room.DoorKind
+import ru.quazarmsg.core.room.KnockReply
+import ru.quazarmsg.core.room.MyKnock
+import ru.quazarmsg.core.room.OpenDoor
+import ru.quazarmsg.core.room.Stay
+import ru.quazarmsg.core.room.StayPhase
+import ru.quazarmsg.core.room.Visitor
+import ru.quazarmsg.core.room.isFull
+import ru.quazarmsg.core.room.opens
+import ru.quazarmsg.core.star.Channel
+import ru.quazarmsg.core.star.Star
+import ru.quazarmsg.next.QuazarApp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** Вход в Комнаты с любого экрана: сначала спрашивает микрофон. */
+class Entrance(val enter: (starId: String, channelId: String) -> Unit, val knock: (starId: String, channelId: String) -> Unit)
+
+@Composable
+fun rememberEntrance(account: Account, onInside: () -> Unit): Entrance {
+    val context = LocalContext.current
+    // Строкой, чтобы пережить выгрузку, пока открыт вопрос Android.
+    var waiting by rememberSaveable { mutableStateOf<String?>(null) }
+    fun go(starId: String, channelId: String, speak: Boolean) { account.rooms.enter(starId, channelId, speak); onInside() }
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // Не разрешили — слушать это не мешает.
+        waiting?.split('/')?.let { (star, channel) -> go(star, channel, granted) }
+        waiting = null
+    }
+    return Entrance({ star, channel ->
+        val quiet = account.stars.stars.value[star]?.channels?.firstOrNull { it.id == channel }?.listenOnly == true
+        when {
+            account.rooms.now.value?.channelId == channel -> onInside()
+            quiet || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> go(star, channel, true)
+            else -> { waiting = "$star/$channel"; microphone.launch(Manifest.permission.RECORD_AUDIO) }
+        }
+    }, account.rooms::knock)
+}
+
+/** Новости о Комнатах, пока Quazar на экране: что случилось — словами, а впустили — сразу входим. */
+@Composable
+fun RoomNews(account: Account, entrance: Entrance) {
+    val context = LocalContext.current
+    val notice by account.rooms.notice.collectAsStateWithLifecycle()
+    LaunchedEffect(notice) { notice?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show(); account.rooms.noted() } }
+    val doors by account.rooms.doors.collectAsStateWithLifecycle()
+    val asked = doors.firstOrNull { it.kind == DoorKind.Admitted || it.kind == DoorKind.Lobby }
+    LaunchedEffect(asked) { if (asked != null) { account.rooms.dismiss(asked); entrance.enter(asked.starId, asked.channelId) } }
+}
+
+/** star — null, пока её подробности не пришли; unread — в чате Комнаты. */
+data class RoomView(val stay: Stay, val star: Star?, val me: User, val open: Set<String>? = null, val speaker: Boolean = true, val unread: Int = 0)
+
+interface RoomActs {
+    fun mute(on: Boolean)
+    fun deaf(on: Boolean)
+    fun speaker(on: Boolean)
+    fun chat()
+    fun leave()
+    fun minimize()
+}
+
+@Composable
+fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onChat: (starId: String, channelId: String) -> Unit) {
+    val rooms = account.rooms
+    val stay by rooms.now.collectAsStateWithLifecycle()
+    var seen by remember { mutableStateOf(false) }
+    LaunchedEffect(stay == null) {
+        if (stay != null) { seen = true; return@LaunchedEffect }
+        // Экран открывается одновременно со входом и может его опередить.
+        if (!seen) delay(1_500)
+        onBack()
+    }
+    val stars by account.stars.stars.collectAsStateWithLifecycle()
+    val open by rooms.open.collectAsStateWithLifecycle()
+    val unread by account.stars.unread.collectAsStateWithLifecycle()
+    val speaker by app.center.audio.speaker.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) rooms.mute(false) else Toast.makeText(context, "Без микрофона вас не услышат. Разрешить его можно в настройках Android", Toast.LENGTH_LONG).show()
+    }
+    LightStatusIcons()
+    // Как и звонок, Комната — всегда космос.
+    QuazarTheme(true) {
+        Box(Modifier.fillMaxSize().background(colors.background)) {
+            val now = stay ?: return@Box
+            RoomScreen(RoomView(now, stars[now.starId], account.user, open, speaker, unread[now.channelId]?.count ?: 0), rooms.voices, object : RoomActs {
+                override fun mute(on: Boolean) {
+                    if (on || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) rooms.mute(on)
+                    else microphone.launch(Manifest.permission.RECORD_AUDIO)
+                }
+                override fun deaf(on: Boolean) = rooms.deaf(on)
+                override fun speaker(on: Boolean) = app.center.audio.speaker(on)
+                override fun chat() = onChat(now.starId, now.channelId)
+                override fun leave() = rooms.leave()
+                override fun minimize() = onBack()
+            })
+        }
+    }
+}
+
+/** Экран тёмный и в светлой теме: значки в строке состояния на это время светлые. */
+@Composable
+private fun LightStatusIcons() {
+    val window = LocalContext.current.findActivity()?.window ?: return
+    DisposableEffect(window) {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        val before = bars.isAppearanceLightStatusBars to bars.isAppearanceLightNavigationBars
+        bars.isAppearanceLightStatusBars = false
+        bars.isAppearanceLightNavigationBars = false
+        onDispose { bars.isAppearanceLightStatusBars = before.first; bars.isAppearanceLightNavigationBars = before.second }
+    }
+}
+
+/** Человек в Комнате, каким его показываем. name — null, если скрыто. */
+private class Soul(val id: String, val name: String?, val face: String?, val level: Float, val quiet: Boolean, val status: String, val me: Boolean = false)
+
+@Composable
+fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomActs) = Column(Modifier.fillMaxSize().sky(70)) {
+    val stay = view.stay
+    val levels by voices.collectAsStateWithLifecycle()
+    val star = view.star
+    val room = star?.rooms?.firstOrNull { it.id == stay.channelId }
+    val here = stay.phase == StayPhase.Inside
+    val others = if (star == null || room == null) emptyList() else star.people(room).filter { it.userId != view.me.id }.map { who ->
+        val level = if (here) levels[who.userId] ?: 0f else 0f
+        // Кто с выключенным микрофоном, знаем только внутри.
+        val quiet = who.silenced || here && view.open?.contains(who.userId) == false
+        Soul(who.userId, star.nameOf(who), star.faceOf(who), level, quiet, when { level > SPEAKS -> "говорит"; who.guestName != null -> "гость"; else -> "слушает" })
+    }
+    val me = Soul(view.me.id, "Вы", view.me.avatarUrl, if (stay.speaks) levels[view.me.id] ?: 0f else 0f, !stay.speaks, when {
+        !here -> ""
+        stay.deaf -> "звук выключен"
+        stay.listenOnly -> "слушаете"
+        !stay.speaks -> "вас не слышно"
+        (levels[view.me.id] ?: 0f) > SPEAKS -> "говорите"
+        else -> "вас слышно"
+    }, me = true)
+    Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconAction(Icons.Back, "Свернуть", act::minimize)
+        Column(Modifier.weight(1f).padding(start = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+            Text(room?.name ?: stay.name, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val kind = if (stay.work) "Комната" else "Планета"
+            val inside = others.size + 1
+            Text(
+                when (stay.phase) { StayPhase.Entering -> "Соединяем…"; StayPhase.Lost -> "Переподключаемся…"; StayPhase.Inside -> "$kind, $inside" + (room?.capacity?.let { " из $it" } ?: "") },
+                color = if (stay.phase == StayPhase.Lost) EjectYellow else colors.muted, fontSize = 13.sp, lineHeight = 17.sp,
+            )
+        }
+        if (room?.isLobby == false) Box {
+            IconAction(Icons.Chats, if (stay.work) "Чат Комнаты" else "Чат Планеты", act::chat)
+            if (view.unread > 0) Counter(view.unread, Modifier.align(Alignment.TopEnd), small = true)
+        }
+    }
+    Box(Modifier.weight(1f).fillMaxWidth().alpha(if (stay.phase == StayPhase.Lost) 0.5f else 1f)) { Souls(stay.channelId, others, me) }
+    val trouble = when {
+        stay.listenOnly -> "Здесь только слушают: микрофоны выключены у всех"
+        stay.silenced -> "Модератор выключил ваш микрофон"
+        else -> stay.trouble
+    }
+    if (trouble != null) Hint(
+        trouble, Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 16.dp).background(colors.surfaceHigh, RoundedCornerShape(18.dp)).padding(horizontal = 18.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        center = true,
+    )
+    Row(
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp).background(colors.surface, RoundedCornerShape(28.dp)).border(1.dp, colors.line, RoundedCornerShape(28.dp)).padding(horizontal = 6.dp, vertical = 12.dp),
+        Arrangement.SpaceEvenly, Alignment.Top,
+    ) {
+        val off = Color(0xFFF4F1FF)
+        val locked = stay.silenced || stay.listenOnly
+        Dock(if (stay.speaks) Icons.Mic else Icons.MicOff, "Микрофон", if (stay.speaks) "Выключить микрофон" else "Включить микрофон", if (stay.speaks || locked) colors.surfaceHigh else off, if (stay.speaks) colors.text else if (locked) colors.muted else colors.background, Modifier.weight(1f), enabled = !locked) { act.mute(stay.speaks) }
+        Dock(if (stay.deaf) Icons.SoundOff else Icons.Sound, "Звук", if (stay.deaf) "Включить звук" else "Выключить звук", if (stay.deaf) off else colors.surfaceHigh, if (stay.deaf) colors.background else colors.text, Modifier.weight(1f)) { act.deaf(!stay.deaf) }
+        Dock(Icons.Speaker, "Динамик", if (view.speaker) "Выключить динамик" else "Включить динамик", if (view.speaker) colors.selected else colors.surfaceHigh, if (view.speaker) colors.onSelected else colors.text, Modifier.weight(1f)) { act.speaker(!view.speaker) }
+        Dock(Icons.Exit, "Выйти", if (stay.work) "Выйти из Комнаты" else "Покинуть Планету", EndRed, Color.White, Modifier.weight(1f), onClick = act::leave)
+    }
+}
+
+/** Люди на орбите вокруг Комнаты, вы — внизу. Когда на орбите тесно, встают рядами. */
+@Composable
+private fun Souls(room: String, others: List<Soul>, me: Soul) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val count = others.size + 1
+    val text = with(LocalDensity.current) { 40.sp.toDp() }
+    val face = minOf(maxWidth * 0.22f, maxHeight * 0.17f, 92.dp)
+    val cell = maxWidth / 3.1f
+    // Полный круг держит столько людей, сколько их подписей помещается по высоте.
+    val fits = if (maxHeight < 300.dp) 1 else (2 * (maxHeight / (face + text + 8.dp)).toInt() - 1).coerceIn(1, 6)
+    if (count > fits) return@BoxWithConstraints LazyVerticalGrid(
+        GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) { items(others + me, { it.id }) { Box(Modifier.fillMaxWidth(), Alignment.TopCenter) { One(it, 68.dp, 104.dp) } } }
+    val tall = maxHeight - face - text - 24.dp
+    val orbit = Size((maxWidth - cell).value * 0.46f, tall.value / 2)
+    val middle = 16.dp + face / 2 + tall / 2
+    val ring = colors.ring
+    Canvas(Modifier.fillMaxSize()) {
+        val at = Offset(size.width / 2, middle.toPx())
+        val half = Size(orbit.width.dp.toPx(), orbit.height.dp.toPx())
+        drawOval(ring.copy(alpha = 0.4f), at - Offset(half.width, half.height), Size(half.width * 2, half.height * 2), style = Stroke(1.5.dp.toPx()))
+        val outer = Size(half.width + 48.dp.toPx(), half.height + 40.dp.toPx())
+        drawOval(ring.copy(alpha = 0.14f), at - Offset(outer.width, outer.height), Size(outer.width * 2, outer.height * 2), style = Stroke(1.5.dp.toPx()))
+    }
+    val planet = minOf(maxWidth * 0.4f, tall * 0.42f, 180.dp)
+    Box(Modifier.offset((maxWidth - planet) / 2, middle - planet * 0.36f)) { Planet(room, planet, true) }
+    (listOf(me) + others).forEachIndexed { i, soul ->
+        val angle = PI / 2 + 2 * PI * i / count
+        One(soul, face, cell, Modifier.offset(maxWidth / 2 + (orbit.width * cos(angle)).dp - cell / 2, middle + (orbit.height * sin(angle)).dp - face / 2))
+    }
+}
+
+@Composable
+private fun One(soul: Soul, size: Dp, width: Dp, modifier: Modifier = Modifier) = Column(modifier.width(width).semantics(true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+    Box {
+        if (soul.name == null) Box(Modifier.size(size).background(colors.surfaceHigh, CircleShape), Alignment.Center) { Icon(Icons.Person, null, Modifier.size(size * 0.45f), colors.muted) }
+        else Crowned(soul.name, soul.id, soul.face, size, if (soul.quiet) 0f else soul.level)
+        if (soul.quiet) Box(Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp).size(26.dp).background(colors.surfaceHigh, CircleShape).border(2.dp, colors.background, CircleShape), Alignment.Center) {
+            Icon(Icons.MicOff, if (soul.me) null else "Микрофон выключен", Modifier.size(13.dp), colors.danger)
+        }
+    }
+    val speaks = !soul.quiet && soul.level > SPEAKS
+    Text(soul.name ?: "Имя скрыто", Modifier.padding(top = 10.dp), if (soul.name == null) colors.muted else colors.text, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(soul.status, color = if (speaks) colors.online else colors.muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+// --- полоски над остальными экранами ---
+
+/** Мы в Комнате, а смотрим другое. */
+@Composable
+fun RoomCapsule(stay: Stay, onOpen: () -> Unit, onLeave: () -> Unit, modifier: Modifier = Modifier) = Row(
+    modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).clip(CircleShape).background(colors.surfaceHigh).border(1.dp, colors.online.copy(alpha = 0.5f), CircleShape)
+        .clickable(onClickLabel = if (stay.work) "Вернуться в Комнату" else "Вернуться на Планету", role = Role.Button, onClick = onOpen).padding(6.dp),
+    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    Box(Modifier.padding(start = 6.dp)) { Planet(stay.channelId, 44.dp, true) }
+    Column(Modifier.weight(1f)) {
+        Text(stay.name.ifBlank { if (stay.work) "Комната" else "Планета" }, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val live = stay.phase == StayPhase.Inside
+        Text(
+            when { stay.phase == StayPhase.Entering -> "Соединяем…"; !live -> "Переподключаемся…"; stay.speaks -> "Вас слышно"; else -> "Вас не слышно" },
+            color = if (live && stay.speaks) colors.online else colors.muted, fontSize = 13.sp, lineHeight = 18.sp,
+        )
+    }
+    Box(Modifier.size(48.dp).clip(CircleShape).background(EndRed).clickable(onClickLabel = "Выйти", role = Role.Button, onClick = onLeave), Alignment.Center) {
+        Icon(Icons.Exit, if (stay.work) "Выйти из Комнаты" else "Покинуть Планету", Modifier.size(21.dp), Color.White)
+    }
+}
+
+/** Плашка над чатами: в Звезде, которую вы смотрели последней, сейчас разговаривают, и к ним можно войти. */
+@Composable
+fun LiveRoom(account: Account, entrance: Entrance) {
+    val stars by account.stars.stars.collectAsStateWithLifecycle()
+    val list by account.stars.list.collectAsStateWithLifecycle()
+    val place by account.stars.place.collectAsStateWithLifecycle()
+    val stay by account.rooms.now.collectAsStateWithLifecycle()
+    if (stay != null) return
+    val star = stars[place.star?.takeIf { id -> list?.any { it.id == id } == true } ?: list?.firstOrNull()?.id] ?: return
+    val room = star.liveliest(account.myId) ?: return
+    LiveRoomCard(star, room) { entrance.enter(star.id, room.id) }
+}
+
+/** Где людей больше всего и куда пустят без стука. */
+internal fun Star.liveliest(myId: String): Channel? =
+    rooms.filter { room -> people(room).any { it.userId != myId && !it.hidden } && opens(room, myId) && !isFull(room, myId) }.maxByOrNull { people(it).size }
+
+@Composable
+fun LiveRoomCard(star: Star, room: Channel, onEnter: () -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).clip(RoundedCornerShape(20.dp)).background(colors.surface).border(1.dp, colors.line, RoundedCornerShape(20.dp))
+        .clickable(onClickLabel = if (star.isWork) "Войти в Комнату" else "Отправиться на Планету", role = Role.Button, onClick = onEnter).padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    Planet(room.id, 52.dp, true)
+    Column(Modifier.weight(1f)) {
+        Text(room.name, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(present(star.people(room).map { star.nameOf(it)?.substringBefore(' ') }), color = colors.online, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    Text("Войти", Modifier.background(colors.selected, CircleShape).padding(horizontal = 18.dp, vertical = 9.dp), colors.onSelected, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+}
+
+/** «Игорь там», «Игорь, Мария и Ольга там», «Игорь, Мария и ещё 4 там». */
+internal fun present(names: List<String?>): String {
+    val known = names.filterNotNull()
+    val shown = known.take(if (names.size > 3) 2 else 3)
+    val rest = names.size - shown.size
+    val all = if (rest > 0) shown + "ещё $rest" else shown
+    return (if (all.size > 1) all.dropLast(1).joinToString(", ") + " и " + all.last() else all.firstOrNull().orEmpty()) + " там"
+}
+
+// --- двери ---
+
+/** Чего ждут от человека у дверей: его зовут, к нему стучатся или он стучится сам. */
+sealed interface DoorNews {
+    data class Open(val door: OpenDoor) : DoorNews
+    data class Knocking(val visitor: Visitor) : DoorNews
+    data class Mine(val knock: MyKnock) : DoorNews
+}
+
+@Composable
+fun doorNews(account: Account): List<DoorNews> {
+    val doors by account.rooms.doors.collectAsStateWithLifecycle()
+    val visitors by account.rooms.visitors.collectAsStateWithLifecycle()
+    val knock by account.rooms.knock.collectAsStateWithLifecycle()
+    val stay by account.rooms.now.collectAsStateWithLifecycle()
+    // Впустили — входим сами (RoomNews), спрашивать не о чем.
+    return doors.filter { (it.kind == DoorKind.Invited || it.kind == DoorKind.Free) && it.channelId != stay?.channelId }.map(DoorNews::Open) +
+        visitors.map(DoorNews::Knocking) + listOfNotNull(knock?.let(DoorNews::Mine))
+}
+
+@Composable
+fun DoorCards(news: List<DoorNews>, account: Account, entrance: Entrance, modifier: Modifier = Modifier) = Column(modifier.fillMaxWidth()) {
+    // Больше двух закрыли бы экран; остальные покажутся следом.
+    news.take(2).forEach { DoorCard(it, account.rooms::dismiss, { d -> entrance.enter(d.starId, d.channelId) }, account.rooms::answer, account.rooms::cancelKnock) }
+}
+
+@Composable
+fun DoorCard(news: DoorNews, onDismiss: (OpenDoor) -> Unit, onEnter: (OpenDoor) -> Unit, onAnswer: (Visitor, KnockReply) -> Unit, onCancel: () -> Unit) = Column(
+    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(20.dp)).background(colors.surfaceHigh).border(1.dp, colors.accent.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+        .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+) {
+    @Composable fun Words(title: String, more: String) {
+        Text(title, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(more, color = colors.muted, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    when (news) {
+        is DoorNews.Open -> {
+            val door = news.door
+            if (door.kind == DoorKind.Free) Words("«${door.room}» освободилась", "Можно войти · ${door.star}") else Words(door.from?.let { "$it зовёт в «${door.room}»" } ?: "Вас зовут в «${door.room}»", door.star)
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { LinkButton("Войти", { onEnter(door) }); LinkButton("Не сейчас", { onDismiss(door) }) }
+        }
+        is DoorNews.Knocking -> {
+            val who = news.visitor
+            Words("${who.name} стучится в «${who.room}»", if (who.waiting) "Ждёт в зале ожидания" else "Впустить?")
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                LinkButton("Впустить", { onAnswer(who, KnockReply.Admit) })
+                if (!who.waiting) LinkButton("Подождать", { onAnswer(who, KnockReply.Wait) })
+                LinkButton("Отказать", { onAnswer(who, KnockReply.Deny) })
+            }
+        }
+        is DoorNews.Mine -> {
+            Words("Вы постучались в «${news.knock.room}»", if (news.knock.waiting) "Попросили подождать, вас впустят" else "Ждём ответа")
+            LinkButton("Отменить", onCancel)
+        }
+    }
+}

@@ -33,12 +33,17 @@ data class Channel(
     val id: String, val kind: String, val name: String, val position: Int = 0,
     val capacity: Int? = null,
     @SerialName("room_kind") val roomKind: String? = null,
-    /** open, invite — по приглашениям, personal — кабинет. */
+    /** open, invite — по приглашениям, personal — кабинет, gathering — для сбора группы. */
     val access: String = "open",
     /** Пишут только владелец и админы. */
     val announcement: Boolean = false,
     @SerialName("floor_id") val floorId: String? = null,
     @SerialName("shared_from") val sharedFrom: SharedStar? = null,
+    /** Говорить здесь нельзя: только слушать. */
+    @SerialName("listen_only") val listenOnly: Boolean = false,
+    @SerialName("cabinet_owner_id") val cabinetOwnerId: String? = null,
+    @SerialName("gathering_members") val gatheringMembers: List<String>? = null,
+    @SerialName("gathering_admins") val gatheringAdmins: List<String>? = null,
 ) {
     val isRoom get() = kind == "planet"
     val isLobby get() = roomKind == "lobby"
@@ -55,6 +60,9 @@ data class Occupant(
     @SerialName("guest_name") val guestName: String? = null,
     @SerialName("avatar_url") val avatarUrl: String? = null,
     val hidden: Boolean = false,
+    /** Модератор выключил микрофон. */
+    @SerialName("server_muted") val silenced: Boolean = false,
+    @SerialName("is_host") val host: Boolean = false,
 )
 
 @Serializable
@@ -67,6 +75,8 @@ data class Star(
     val members: List<StarMember> = emptyList(),
     val voice: Map<String, List<Occupant>> = emptyMap(),
     val floors: List<Floor> = emptyList(),
+    /** Комнаты, куда нас пустили гостевой ссылкой. */
+    @SerialName("room_passes") val passes: Map<String, String> = emptyMap(),
     @SerialName("rules_text") val rules: String? = null,
     @SerialName("rules_accepted") val rulesAccepted: Boolean = true,
 ) {

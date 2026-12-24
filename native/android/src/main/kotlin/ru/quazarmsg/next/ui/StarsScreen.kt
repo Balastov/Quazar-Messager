@@ -63,6 +63,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.quazarmsg.core.api.Presence
 import ru.quazarmsg.core.chat.Account
+import ru.quazarmsg.core.room.isFull
+import ru.quazarmsg.core.room.opens
 import ru.quazarmsg.core.star.Channel
 import ru.quazarmsg.core.star.Floor
 import ru.quazarmsg.core.star.Occupant
@@ -102,7 +104,7 @@ private fun starsState(account: Account): StarsState {
 }
 
 @Composable
-fun StarsRoute(account: Account, onFloors: () -> Unit, onOpen: (starId: String, channel: Channel) -> Unit, onTab: (Tab) -> Unit) {
+fun StarsRoute(account: Account, entrance: Entrance, onFloors: () -> Unit, onOpen: (starId: String, channel: Channel) -> Unit, onTab: (Tab) -> Unit) {
     val state = starsState(account)
     val presence by account.presence.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
@@ -120,16 +122,16 @@ fun StarsRoute(account: Account, onFloors: () -> Unit, onOpen: (starId: String, 
     val star = state.star
     if (picking) Sheet({ picking = false }) { StarPicker(state.list.orEmpty(), star?.id, state.unread) { picking = false; account.stars.choose(it) } }
     if (listing && star != null) Sheet({ listing = false }) { Members(star, presence) }
-    RoomSheet(star, shown, state.unread, { shown = null }) { star?.let { s -> onOpen(s.id, it) } }
+    RoomSheet(account, star, shown, state.unread, entrance, { shown = null }) { star?.let { s -> onOpen(s.id, it) } }
 }
 
 @Composable
-fun FloorsRoute(account: Account, onBack: () -> Unit, onOpen: (starId: String, channel: Channel) -> Unit) {
+fun FloorsRoute(account: Account, entrance: Entrance, onBack: () -> Unit, onOpen: (starId: String, channel: Channel) -> Unit) {
     val state = starsState(account)
     var room by rememberSaveable { mutableStateOf<String?>(null) }
     val star = state.star ?: return LaunchedEffect(Unit) { onBack() }
     FloorsScreen(star, onBack) { room = it.id }
-    RoomSheet(star, room, state.unread, { room = null }) { onOpen(star.id, it) }
+    RoomSheet(account, star, room, state.unread, entrance, { room = null }) { onOpen(star.id, it) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -137,9 +139,22 @@ fun FloorsRoute(account: Account, onBack: () -> Unit, onOpen: (starId: String, c
 private fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) = ModalBottomSheet(onClose, containerColor = colors.surface) { Box(Modifier.navigationBarsPadding()) { content() } }
 
 @Composable
-private fun RoomSheet(star: Star?, id: String?, unread: Map<String, StarUnread>, onClose: () -> Unit, onChat: (Channel) -> Unit) {
+private fun RoomSheet(account: Account, star: Star?, id: String?, unread: Map<String, StarUnread>, entrance: Entrance, onClose: () -> Unit, onChat: (Channel) -> Unit) {
     val room = star?.rooms?.firstOrNull { it.id == id } ?: return
-    Sheet(onClose) { RoomBody(star, room, unread[room.id]?.count ?: 0) { onClose(); onChat(room) } }
+    val stay by account.rooms.now.collectAsStateWithLifecycle()
+    val knock by account.rooms.knock.collectAsStateWithLifecycle()
+    val way = when {
+        stay?.channelId == room.id -> Way.Inside
+        star.isFull(room, account.myId) -> Way.Full
+        star.opens(room, account.myId) -> Way.Open
+        knock?.channelId == room.id -> Way.Knocking
+        else -> Way.Knock
+    }
+    Sheet(onClose) {
+        RoomBody(star, room, unread[room.id]?.count ?: 0, way, { onClose(); onChat(room) }) {
+            when (way) { Way.Knock -> { onClose(); entrance.knock(star.id, room.id) }; Way.Knocking -> account.rooms.cancelKnock(); else -> { onClose(); entrance.enter(star.id, room.id) } }
+        }
+    }
 }
 
 @Composable
@@ -309,16 +324,19 @@ fun FloorsScreen(star: Star, onBack: () -> Unit, onRoom: (Channel) -> Unit) = Co
     }
 }
 
-/** Кто в Комнате и её чат. */
+/** Как попасть в Комнату. */
+enum class Way { Open, Knock, Knocking, Full, Inside }
+
+/** Кто в Комнате, вход и её чат. */
 @Composable
-fun RoomBody(star: Star, room: Channel, unread: Int, onChat: () -> Unit) = Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+fun RoomBody(star: Star, room: Channel, unread: Int, way: Way, onChat: () -> Unit, onEnter: () -> Unit) = Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
     val people = star.people(room)
     Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
         Planet(room.id, 64.dp, people.isNotEmpty())
         Column(Modifier.weight(1f)) {
             Text(room.name, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                listOfNotNull(seats(room, people.size), when (room.access) { "invite" -> "по приглашениям"; "personal" -> "кабинет"; else -> null }).joinToString(", "),
+                listOfNotNull(seats(room, people.size), when (room.access) { "invite" -> "по приглашениям"; "personal" -> "кабинет"; "gathering" -> "сбор группы"; else -> if (room.listenOnly) "только слушать" else null }).joinToString(", "),
                 color = if (people.isEmpty()) colors.muted else colors.online, fontSize = 14.sp, lineHeight = 19.sp,
             )
         }
@@ -335,11 +353,21 @@ fun RoomBody(star: Star, room: Channel, unread: Int, onChat: () -> Unit) = Colum
             }
         }
     }
-    if (!room.isLobby) Box(Modifier.padding(horizontal = 24.dp)) {
+    Box(Modifier.padding(horizontal = 24.dp)) {
+        MainButton(
+            when (way) {
+                Way.Open -> if (star.isWork) "Войти в Комнату" else "Отправиться на Планету"
+                Way.Knock -> "Постучаться"
+                Way.Knocking -> "Отменить стук"
+                Way.Full -> if (star.isWork) "Комната заполнена" else "Планета заполнена"
+                Way.Inside -> if (star.isWork) "Вернуться в Комнату" else "Вернуться на Планету"
+            }, onEnter, enabled = way != Way.Full,
+        )
+    }
+    if (!room.isLobby) Box(Modifier.padding(horizontal = 24.dp, vertical = 10.dp)) {
         val chat = if (star.isWork) "Чат Комнаты" else "Чат Планеты"
         SecondButton(if (unread > 0) "$chat, новых: $unread" else chat, onChat)
     }
-    Hint(if (star.isWork) "Войти в Комнату и говорить пока можно в обычном Quazar" else "Войти на Планету и говорить пока можно в обычном Quazar", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), center = true)
 }
 
 @Composable

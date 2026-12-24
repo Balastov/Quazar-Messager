@@ -199,3 +199,7 @@ data class CallRecord(
     /** Мне звонили, а я не ответил. busy — звонили, пока я говорил с другим. */
     fun missed(myId: String) = !outgoing(myId) && (status == "missed" || status == "busy")
 }
+
+/** Кого я заблокировал и в чём. rooms — не слышим друг друга в Комнатах. */
+@Serializable
+data class Block(val user: User, val full: Boolean = false, val rooms: Boolean = false)

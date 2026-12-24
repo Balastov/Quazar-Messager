@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -68,7 +69,11 @@ private const val KEYS = "keys"
 private const val PASSKEYS = "passkeys"
 private const val CALLS = "calls"
 private const val DIAL = "dial"
+private const val STARS = "stars"
+private const val FLOORS = "floors"
 private const val CHAT = "chat/"
+/** Звезда и Спутник: satellite/<звезда>/<спутник>. */
+private const val SATELLITES = "satellite/"
 
 tailrec fun Context.findActivity(): Activity? = this as? Activity ?: (this as? ContextWrapper)?.baseContext?.findActivity()
 
@@ -90,7 +95,7 @@ private fun Home(app: QuazarApp, account: Account) {
     val scope = rememberCoroutineScope()
     fun push(screen: String) { if (stack.lastOrNull() != screen) stack = stack + screen }
     fun pop() { stack.lastOrNull()?.let { saved.removeState(it) }; stack = stack.dropLast(1) }
-    fun go(tab: Tab) { stack.forEach(saved::removeState); stack = when (tab) { Tab.Chats -> emptyList(); Tab.Calls -> listOf(CALLS); Tab.Settings -> listOf(SETTINGS) } }
+    fun go(tab: Tab) { stack.forEach(saved::removeState); stack = when (tab) { Tab.Chats -> emptyList(); Tab.Stars -> listOf(STARS); Tab.Calls -> listOf(CALLS); Tab.Settings -> listOf(SETTINGS) } }
     val pictures = remember { pictures(app, account) }
     val dial = rememberDialer(app, account)
     val media = remember {
@@ -135,7 +140,8 @@ private fun Home(app: QuazarApp, account: Account) {
         // Стоит до самого экрана: тот, которому клавиатура нужна сразу (новый чат), откроет её уже после.
         LaunchedEffect(screen) { context.findActivity()?.window?.let { WindowCompat.getInsetsController(it, it.decorView).hide(WindowInsetsCompat.Type.ime()) } }
         val call by account.calls.now.collectAsStateWithLifecycle()
-        Column(Modifier.fillMaxSize()) {
+        val fresh by account.stars.unread.collectAsStateWithLifecycle()
+        CompositionLocalProvider(LocalMentions provides fresh.values.sumOf { it.mentions }) { Column(Modifier.fillMaxSize()) {
             val running = call?.takeIf { it.phase != CallPhase.Ended }
             if (running != null) {
                 val person = app.center.person(running)
@@ -147,6 +153,9 @@ private fun Home(app: QuazarApp, account: Account) {
                     when {
                         screen == NEW -> NewChatRoute(account, ::pop) { chat -> stack = listOf(CHAT + chat.id) }
                         screen == CALLS -> CallsRoute(account, dial, { push(CHAT + it.id) }, { push(DIAL) }, ::go)
+                        screen == STARS -> StarsRoute(account, { push(FLOORS) }, { star, channel -> push("$SATELLITES$star/${channel.id}") }, ::go)
+                        screen == FLOORS -> FloorsRoute(account, ::pop) { star, channel -> push("$SATELLITES$star/${channel.id}") }
+                        screen.startsWith(SATELLITES) -> screen.removePrefix(SATELLITES).split('/').let { (star, channel) -> SatelliteRoute(account, star, channel, app.scope, ::pop) }
                         screen == DIAL -> NewChatRoute(account, ::pop, calling = true) { chat -> pop(); dial(chat) }
                         screen == KEYS -> KeysRoute(app, account, viewModel(key = "keys/${account.hashCode()}") { KeysModel(account) }, ::pop)
                         screen == PASSKEYS -> PasskeysRoute(app, account, viewModel(key = "passkeys/${account.hashCode()}") { PasskeysModel(account) }, ::pop)
@@ -193,6 +202,6 @@ private fun Home(app: QuazarApp, account: Account) {
                     }
                 }
             }
-        }
+        } }
     }
 }

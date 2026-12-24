@@ -72,6 +72,18 @@ import ru.quazarmsg.core.chat.PhotoFile
 import ru.quazarmsg.core.chat.Search
 import ru.quazarmsg.core.chat.VideoMeta
 import ru.quazarmsg.core.chat.VoiceRef
+import ru.quazarmsg.core.star.Channel
+import ru.quazarmsg.core.star.Floor
+import ru.quazarmsg.core.star.Occupant
+import ru.quazarmsg.core.star.SharedStar
+import ru.quazarmsg.core.star.Star
+import ru.quazarmsg.core.star.StarFeed
+import ru.quazarmsg.core.star.StarInfo
+import ru.quazarmsg.core.star.StarMember
+import ru.quazarmsg.core.star.StarMessage
+import ru.quazarmsg.core.star.StarReaction
+import ru.quazarmsg.core.star.StarReply
+import ru.quazarmsg.core.star.StarUnread
 import ru.quazarmsg.next.ui.*
 import ru.quazarmsg.next.ui.ChatSearch
 import ru.quazarmsg.next.ui.ShareScreen
@@ -210,6 +222,51 @@ class ScreensTest {
         ChatScreen(chat().copy(history = History(), outbox = emptyList(), connected = false, keys = KeyStatus.NeedsKeys(false)), NoChat)
     }
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun chatSmallScreenLargeText() = shot("chat-small") { ChatScreen(chat(), NoChat) }
+    private object NoStars : StarsActs {
+        override fun pickStar() {}
+        override fun people() {}
+        override fun floor(floor: Floor) {}
+        override fun allFloors() {}
+        override fun room(room: Channel) {}
+        override fun open(satellite: Channel) {}
+        override fun tab(tab: Tab) {}
+    }
+
+    private fun room(id: String, name: String, floor: String, capacity: Int?, access: String = "open") = Channel(id, "planet", name, capacity = capacity, roomKind = "meeting", access = access, floorId = floor)
+    private val office = Star(
+        "s1", "Квазар Офис", myRole = "member",
+        channels = listOf(
+            room("r1", "Переговорная", "f1", 10), room("r2", "Кухня", "f1", 20), room("r3", "Дирекция", "f1", 4, "invite"), room("r4", "Студия записи и монтажа", "f2", null),
+            Channel("t1", "satellite", "общий"), Channel("t2", "satellite", "дизайн и всё, что с ним связано"), Channel("t3", "satellite", "объявления", announcement = true),
+            Channel("t4", "satellite", "партнёры", sharedFrom = SharedStar("s9", "Орбита")),
+        ),
+        members = listOf(StarMember(vera, "owner"), StarMember(boris, "moderator"), StarMember(me)),
+        voice = mapOf("r1" to listOf(Occupant(boris.id), Occupant(vera.id), Occupant("g", guestName = "Олег"), Occupant("h", hidden = true), Occupant("u-i", "Игорь Петров")), "r4" to listOf(Occupant(boris.id))),
+        floors = listOf(Floor("f1", "1 этаж"), Floor("f2", "2 этаж"), Floor("f3", "Мансарда")),
+    )
+    private fun sky() = StarsState(
+        listOf(StarInfo("s1", office.name), StarInfo("s2", "Ночная смена", "gaming")), office, "f1",
+        listOf(StarUnread("s1", "t1", 12, 1), StarUnread("s1", "t3", 1), StarUnread("s2", "x", 3)).associateBy { it.channelId }, 2,
+    )
+    @Test fun stars() = shot("stars") { androidx.compose.runtime.CompositionLocalProvider(LocalMentions provides 1) { StarsScreen(sky(), NoStars) } }
+    @Test fun starsLight() = shot("stars-light", false) { StarsScreen(sky().copy(floor = "f3"), NoStars) }
+    @Test fun starsEmpty() = shot("stars-empty") { StarsScreen(StarsState(emptyList()), NoStars) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun starsSmall() = shot("stars-small") { StarsScreen(sky(), NoStars) }
+    @Test fun floors() = shot("floors") { FloorsScreen(office, {}, {}) }
+    @Test fun room() = shot("room") { RoomBody(office, office.rooms.first(), 3) {} }
+
+    private fun said(id: String, from: User?, text: String, minutes: Long, kind: String = "text", bot: String? = null, reply: StarReply? = null, reactions: List<StarReaction> = emptyList()) =
+        StarMessage(id, "s1", "t1", from, text, kind, botName = bot, createdAt = ago(minutes), replyTo = reply, reactions = reactions)
+    private fun satellite(channel: String, star: Star = office) = satelliteState(star, star.satellites.first { it.id == channel }, StarFeed(listOf(
+        said("1", vera, "Вера Седова теперь в Звезде", 60, "system"),
+        said("2", vera, "Созвон сегодня в **15:00**, @alice и @bob", 50, reactions = listOf(StarReaction(boris.id, "👍"), StarReaction(me.id, "👍"))),
+        said("3", boris, "Буду", 40, reply = StarReply("2", vera, "Созвон сегодня в 15:00")),
+        said("4", null, "Сборка 512 прошла", 30, "bot", "Сборщик"),
+        said("5", me, "Отлично, подключусь из дома", 5),
+    ), complete = true), me)
+    @Test fun satellite() = shot("satellite") { ChatScreen(satellite("t1"), NoChat) }
+    @Test fun satelliteClosed() = shot("satellite-closed", false) { ChatScreen(satellite("t3"), NoChat) }
+    @Test fun satelliteRules() = shot("satellite-rules") { ChatScreen(satellite("t1", office.copy(rules = "1. Уважаем друг друга\n2. Важное пишем в **объявления**", rulesAccepted = false)), NoChat) }
     private fun media() = chat().run {
         val wave = List(VoiceRef.BARS) { (it * 7 % 29 + 2).toDouble() }
         copy(outbox = emptyList(), history = History(listOf(

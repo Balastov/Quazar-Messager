@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -75,6 +77,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -116,37 +119,41 @@ data class ChatState(
     val search: ChatSearch? = null,
     /** Сообщение, к которому нужно перейти. */
     val target: String? = null,
+    /** Это Спутник Звезды или чат Комнаты. */
+    val satellite: Satellite? = null,
 ) {
     fun nameOf(id: String?): String? = if (id == myId) "Вы" else chat.members.firstOrNull { it.user.id == id }?.user?.title ?: chat.peer(myId)?.title
 }
 
+/** Пустые — то, чего в Спутниках нет. */
 interface ChatActions {
     fun back()
-    fun call()
-    fun keys()
+    fun call() {}
+    fun keys() {}
     fun type(value: TextFieldValue)
     fun send()
-    fun pickPhoto()
-    fun pickFile()
-    fun recordRound()
-    fun record()
-    fun sendRecording()
-    fun dropRecording()
+    fun pickPhoto() {}
+    fun pickFile() {}
+    fun recordRound() {}
+    fun record() {}
+    fun sendRecording() {}
+    fun dropRecording() {}
     fun cancelExtra()
     fun menu(data: BubbleData)
     fun react(message: Message, emoji: String)
-    fun photos(images: List<ImageRef>, index: Int)
+    fun photos(images: List<ImageRef>, index: Int) {}
     fun video(file: FileRef)
     fun loadOlder()
-    fun retryUpload()
-    fun dropUpload()
-    fun stickers()
+    fun retryUpload() {}
+    fun dropUpload() {}
+    fun stickers() {}
     /** null — закончить поиск. */
-    fun search(query: String?)
-    fun deeper()
-    fun jump(message: Message)
+    fun search(query: String?) {}
+    fun deeper() {}
+    fun jump(message: Message) {}
     /** Перешли к target. */
-    fun arrived()
+    fun arrived() {}
+    fun acceptRules() {}
 }
 
 @Composable
@@ -277,6 +284,7 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onCall:
 private sealed interface Row {
     val key: String
     data class Item(val data: BubbleData) : Row { override val key get() = data.key }
+    data class Note(val id: String, val text: String) : Row { override val key get() = id }
     data class Day(val date: LocalDate) : Row { override val key get() = "day-$date" }
 }
 
@@ -289,13 +297,14 @@ private fun rows(state: ChatState): List<Row> {
     for (m in state.history.messages) {
         val at = Dates.parse(m.createdAt)
         if (at != null && at.toLocalDate() != day) { day = at.toLocalDate(); out += Row.Day(day); previous = null }
+        if (state.satellite != null && m.id in state.satellite.notes) { out += Row.Note(m.id, Payloads.open(m.payload).content.preview()); previous = null; continue }
         val joined = previous != null && previous.senderId == m.senderId && at != null && Dates.parse(previous.createdAt)?.let { Duration.between(it, at).toMinutes() < 5 } == true
         // Уголок-«хвост» — только у последнего из сообщений подряд.
         if (joined) (out.last() as Row.Item).let { out[out.lastIndex] = Row.Item(it.data.copy(tail = false)) }
         out += Row.Item(BubbleData(
             m.id, m.payload, m.senderId == me, m.createdAt, m,
-            author = if (state.chat.type == "group" && m.senderId != me && !joined) name(m.senderId) ?: "Удалённый аккаунт" else null,
-            replyAuthor = m.replyTo?.let { name(it.senderId) }, replyPayload = m.replyTo?.payload, joined = joined, showStatus = state.chat.type != "saved",
+            author = if ((state.chat.type == "group" || state.satellite != null) && m.senderId != me && !joined) name(m.senderId) ?: "Удалённый аккаунт" else null,
+            replyAuthor = m.replyTo?.let { name(it.senderId) }, replyPayload = m.replyTo?.payload, joined = joined, showStatus = state.chat.type != "saved" && state.satellite == null,
         ))
         previous = m
     }
@@ -320,12 +329,15 @@ fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize
             SearchField(state.search.query, act::search, "Поиск в этом чате", Modifier.focusRequester(focus), { act.search(null) })
         }
     } else TopBar(act::back, {
-        ChatAvatar(state.chat, state.myId, 40, state.connected && state.presence?.online == true, colors.surface)
+        if (state.satellite?.kind == Satellite.Kind.Room) Planet(state.chat.id, 44.dp, true)
+        else if (state.satellite != null) Box(Modifier.size(40.dp).background(colors.surfaceHigh, CircleShape), Alignment.Center) { Icon(if (state.satellite.kind == Satellite.Kind.News) Icons.Megaphone else Icons.Hash, null, Modifier.size(21.dp), colors.accentText) }
+        else ChatAvatar(state.chat, state.myId, 40, state.connected && state.presence?.online == true, colors.surface)
         Column(Modifier.weight(1f)) {
             Text(state.chat.title(state.myId), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val live = state.typing.isNotEmpty() && state.connected
             val subtitle = when {
                 !state.connected -> "соединяемся…"
+                state.satellite != null -> state.satellite.star
                 live -> if (state.chat.type == "group") "${state.chat.members.firstOrNull { it.user.id in state.typing }?.user?.title ?: "Кто-то"} печатает…" else "печатает…"
                 state.chat.type == "saved" -> "видите только вы"
                 state.chat.type == "group" -> "участников: ${state.chat.members.size}"
@@ -336,7 +348,7 @@ fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize
         }
     }, colors.surface) {
         if (peer != null) IconAction(Icons.Phone, "Позвонить", act::call, tint = colors.muted)
-        IconAction(Icons.Search, "Поиск в чате", { act.search("") }, tint = colors.muted)
+        if (state.satellite == null) IconAction(Icons.Search, "Поиск в чате", { act.search("") }, tint = colors.muted)
     }
     Column(Modifier.weight(1f).sky()) {
         Box(Modifier.weight(1f)) {
@@ -384,6 +396,7 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
     if (rows.isEmpty()) Centered {
         when {
             state.history.loading && state.connected -> CircularProgressIndicator(Modifier.size(32.dp), colors.accent, 3.dp)
+            state.satellite != null && state.history.error != null && state.connected -> Hint(state.history.error!!, center = true)
             state.history.error != null || !state.connected -> Hint("Сообщения появятся, когда будет связь", center = true)
             state.chat.type == "saved" -> Hint("Пишите сюда заметки и сохраняйте фото. Их видите только вы.", center = true)
             state.chat.isEncrypted -> Hint("Сообщений пока нет. Чат зашифрован: прочитать его можете только вы и собеседник.", center = true)
@@ -391,10 +404,13 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
         }
     }
     LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(vertical = 8.dp), reverseLayout = true) {
-        items(rows, { it.key }, { if (it is Row.Day) "day" else "bubble" }) { row ->
+        items(rows, { it.key }, { if (it is Row.Item) "bubble" else "day" }) { row ->
             when (row) {
                 is Row.Day -> Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
                     Text(Dates.day(row.date), Modifier.background(colors.surfaceHigh, CircleShape).padding(horizontal = 14.dp, vertical = 5.dp), colors.muted, fontSize = 13.sp)
+                }
+                is Row.Note -> Box(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 6.dp), Alignment.Center) {
+                    Text(row.text, color = colors.muted, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
                 }
                 is Row.Item -> Bubble(
                     row.data, state.chat.id, state.myId, bubble, { act.menu(row.data) }, act::photos, act::video,
@@ -439,6 +455,8 @@ private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMax
     }
     when {
         state.chat.type == "news" -> return@Column
+        state.satellite?.rules != null -> { RulesBar(state.satellite.rules, act::acceptRules); return@Column }
+        state.satellite?.closed != null -> { Hint(state.satellite.closed, Modifier.fillMaxWidth().padding(16.dp), center = true); return@Column }
         state.chat.type == "direct" && state.chat.peer(state.myId) == null -> { Hint("Собеседник удалил аккаунт. Написать ему нельзя.", Modifier.fillMaxWidth().padding(16.dp), center = true); return@Column }
         state.chat.isEncrypted && state.keys is KeyStatus.NeedsKeys -> { Box(Modifier.padding(12.dp)) { MainButton("Открыть переписку на этом телефоне", act::keys) }; return@Column }
     }
@@ -455,7 +473,8 @@ private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMax
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
         val free = !state.preparing && state.upload?.let { it.error != null } ?: true
         Row(Modifier.weight(1f).background(colors.surfaceHigh, RoundedCornerShape(28.dp)).heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.Bottom) {
-            if (state.editing == null) Box(Modifier.padding(vertical = 4.dp)) {
+            val extras = state.editing == null && state.satellite == null
+            if (extras) Box(Modifier.padding(vertical = 4.dp)) {
                 var choosing by remember { mutableStateOf(false) }
                 IconAction(Icons.Attach, "Прикрепить", { choosing = true }, tint = colors.muted, enabled = free)
                 DropdownMenu(choosing, { choosing = false }, shape = RoundedCornerShape(20.dp), containerColor = colors.surface) {
@@ -469,18 +488,26 @@ private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMax
                 textStyle = LocalTextStyle.current.merge(TextStyle(colors.text, fontSize = 16.sp, lineHeight = 21.sp)), cursorBrush = SolidColor(colors.accent), maxLines = 6,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 decorationBox = { inner ->
-                    Box(Modifier.heightIn(min = 56.dp).padding(start = if (state.editing == null) 4.dp else 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp), Alignment.CenterStart) {
+                    Box(Modifier.heightIn(min = 56.dp).padding(start = if (extras) 4.dp else 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp), Alignment.CenterStart) {
                         if (state.draft.text.isEmpty()) Text("Сообщение", color = colors.muted)
                         inner()
                     }
                 },
             )
-            if (state.editing == null) IconAction(Icons.Smile, "Стикеры", act::stickers, Modifier.padding(vertical = 4.dp), colors.muted)
+            if (extras) IconAction(Icons.Smile, "Стикеры", act::stickers, Modifier.padding(vertical = 4.dp), colors.muted)
         }
         val ready = state.draft.text.isNotBlank()
-        if (!ready && state.editing == null) Round(Icons.Mic, "Записать голосовое", free, act::record)
+        if (!ready && state.editing == null && state.satellite == null) Round(Icons.Mic, "Записать голосовое", free, act::record)
         else Round(if (state.editing != null) Icons.Check else Icons.Send, if (state.editing != null) "Сохранить" else "Отправить", ready, act::send)
     }
+}
+
+/** Пока правила Звезды не приняты, сервер писать не даст. */
+@Composable
+private fun RulesBar(rules: String, onAccept: () -> Unit) = Column(Modifier.fillMaxWidth().padding(12.dp).background(colors.surface, RoundedCornerShape(24.dp)).padding(16.dp), Arrangement.spacedBy(10.dp)) {
+    Text("Правила Звезды", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    Column(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())) { MarkupText(rules, colors.text, colors.muted) }
+    MainButton("Принимаю", onAccept)
 }
 
 /** Главная кнопка внизу чата. */
@@ -503,28 +530,29 @@ private fun RecordingBar(recording: Recording, act: ChatActions) =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MessageMenu(
+fun MessageMenu(
     data: BubbleData, chat: Chat, myId: String, onClose: () -> Unit, onReact: (String) -> Unit, onReply: () -> Unit, onCopy: (String) -> Unit,
     onEdit: () -> Unit, onDelete: () -> Unit, onHide: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit, onSave: () -> Unit,
+    moderator: Boolean = false,
 ) {
     var confirm by remember { mutableStateOf(false) }
     if (confirm) {
         AlertDialog(
-            onDismissRequest = onClose, title = { Text("Удалить у всех?") }, text = { Text("Сообщение пропадёт и у собеседника. Вернуть его нельзя.") },
+            onDismissRequest = onClose, title = { Text("Удалить у всех?") }, text = { Text(if (chat.type == SATELLITE) "Сообщение пропадёт у всех участников Звезды. Вернуть его нельзя." else "Сообщение пропадёт и у собеседника. Вернуть его нельзя.") },
             confirmButton = { TextButton({ onDelete(); onClose() }) { Text("Удалить", color = colors.danger) } },
             dismissButton = { TextButton(onClose) { Text("Отмена", color = colors.accentText) } },
         )
         return
     }
     ModalBottomSheet(onClose, containerColor = colors.surface) {
-        MenuBody(data, chat, myId, { action -> action(); onClose() }, onReact, onReply, onCopy, onEdit, { confirm = true }, onHide, onRetry, onDiscard, onSave)
+        MenuBody(data, chat, myId, { action -> action(); onClose() }, onReact, onReply, onCopy, onEdit, { confirm = true }, onHide, onRetry, onDiscard, onSave, moderator)
     }
 }
 
 @Composable
 fun MenuBody(
     data: BubbleData, chat: Chat, myId: String, run: (() -> Unit) -> Unit, onReact: (String) -> Unit, onReply: () -> Unit, onCopy: (String) -> Unit,
-    onEdit: () -> Unit, onDelete: () -> Unit, onHide: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit, onSave: () -> Unit = {},
+    onEdit: () -> Unit, onDelete: () -> Unit, onHide: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit, onSave: () -> Unit = {}, moderator: Boolean = false,
 ) = Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)) {
     val content = remember(data.payload) { Payloads.open(data.payload).content }
     val text = when (content) { is Content.Text -> content.text; is Content.Photos -> content.caption.takeIf { it.isNotBlank() }; else -> null }
@@ -549,9 +577,10 @@ fun MenuBody(
     if (text != null) MenuItem(Icons.Copy, "Скопировать текст") { run { onCopy(text) } }
     if (content is Content.File) MenuItem(Icons.Save, "Сохранить") { run(onSave) }
     if (data.mine && content is Content.Text && chat.type != "support") MenuItem(Icons.Edit, "Изменить") { run(onEdit) }
-    if (writable) MenuItem(Icons.Hide, "Удалить у себя") { run(onHide) }
-    if (data.mine && writable && chat.type != "saved") Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).height(1.dp).background(colors.line))
-    if (data.mine && writable && chat.type != "saved") MenuItem(Icons.Delete, "Удалить у всех", danger = true, onClick = onDelete)
+    if (writable && chat.type != SATELLITE) MenuItem(Icons.Hide, "Удалить у себя") { run(onHide) }
+    val deletable = (data.mine || moderator) && writable && chat.type != "saved"
+    if (deletable) Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).height(1.dp).background(colors.line))
+    if (deletable) MenuItem(Icons.Delete, "Удалить у всех", danger = true, onClick = onDelete)
 }
 
 @Composable

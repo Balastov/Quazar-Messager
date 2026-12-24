@@ -1,0 +1,413 @@
+package ru.quazarmsg.next.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ru.quazarmsg.core.api.Presence
+import ru.quazarmsg.core.chat.Account
+import ru.quazarmsg.core.star.Channel
+import ru.quazarmsg.core.star.Floor
+import ru.quazarmsg.core.star.Occupant
+import ru.quazarmsg.core.star.Star
+import ru.quazarmsg.core.star.StarInfo
+import ru.quazarmsg.core.star.StarUnread
+import ru.quazarmsg.next.Picture
+
+/** list — null, пока не загрузили; star — null, пока не загрузили выбранную. */
+data class StarsState(
+    val list: List<StarInfo>?, val star: Star? = null, val floor: String? = null, val unread: Map<String, StarUnread> = emptyMap(),
+    val chatsUnread: Int = 0, val connected: Boolean = true, val error: String? = null,
+)
+
+interface StarsActs {
+    fun pickStar()
+    fun people()
+    fun floor(floor: Floor)
+    fun allFloors()
+    fun room(room: Channel)
+    fun open(satellite: Channel)
+    fun tab(tab: Tab)
+}
+
+@Composable
+private fun starsState(account: Account): StarsState {
+    val stars = account.stars
+    val list by stars.list.collectAsStateWithLifecycle()
+    val all by stars.stars.collectAsStateWithLifecycle()
+    val place by stars.place.collectAsStateWithLifecycle()
+    val unread by stars.unread.collectAsStateWithLifecycle()
+    val chats by account.chats.collectAsStateWithLifecycle()
+    val connected by account.connected.collectAsStateWithLifecycle()
+    val error by stars.error.collectAsStateWithLifecycle()
+    val now = list?.let { known -> known.firstOrNull { it.id == place.star } ?: known.firstOrNull() }?.id
+    return StarsState(list, all[now], place.floors[now], unread, chats.sumOf { it.unreadCount }, connected, error)
+}
+
+@Composable
+fun StarsRoute(account: Account, onFloors: () -> Unit, onOpen: (starId: String, channel: Channel) -> Unit, onTab: (Tab) -> Unit) {
+    val state = starsState(account)
+    val presence by account.presence.collectAsStateWithLifecycle()
+    var picking by remember { mutableStateOf(false) }
+    var listing by remember { mutableStateOf(false) }
+    var shown by rememberSaveable { mutableStateOf<String?>(null) }
+    StarsScreen(state, object : StarsActs {
+        override fun pickStar() { picking = true }
+        override fun people() { listing = true }
+        override fun floor(floor: Floor) { state.star?.let { account.stars.chooseFloor(it.id, floor.id) } }
+        override fun allFloors() = onFloors()
+        override fun room(room: Channel) { shown = room.id }
+        override fun open(satellite: Channel) { state.star?.let { onOpen(it.id, satellite) } }
+        override fun tab(tab: Tab) = onTab(tab)
+    })
+    val star = state.star
+    if (picking) Sheet({ picking = false }) { StarPicker(state.list.orEmpty(), star?.id, state.unread) { picking = false; account.stars.choose(it) } }
+    if (listing && star != null) Sheet({ listing = false }) { Members(star, presence) }
+    RoomSheet(star, shown, state.unread, { shown = null }) { star?.let { s -> onOpen(s.id, it) } }
+}
+
+@Composable
+fun FloorsRoute(account: Account, onBack: () -> Unit, onOpen: (starId: String, channel: Channel) -> Unit) {
+    val state = starsState(account)
+    var room by rememberSaveable { mutableStateOf<String?>(null) }
+    val star = state.star ?: return LaunchedEffect(Unit) { onBack() }
+    FloorsScreen(star, onBack) { room = it.id }
+    RoomSheet(star, room, state.unread, { room = null }) { onOpen(star.id, it) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) = ModalBottomSheet(onClose, containerColor = colors.surface) { Box(Modifier.navigationBarsPadding()) { content() } }
+
+@Composable
+private fun RoomSheet(star: Star?, id: String?, unread: Map<String, StarUnread>, onClose: () -> Unit, onChat: (Channel) -> Unit) {
+    val room = star?.rooms?.firstOrNull { it.id == id } ?: return
+    Sheet(onClose) { RoomBody(star, room, unread[room.id]?.count ?: 0) { onClose(); onChat(room) } }
+}
+
+@Composable
+fun StarsScreen(state: StarsState, act: StarsActs) = Column(Modifier.fillMaxSize()) {
+    Box(Modifier.weight(1f)) {
+        val star = state.star
+        when {
+            state.list?.isEmpty() == true -> Centered {
+                Planet("пусто", 96.dp, true)
+                Text("Здесь будут ваши Звёзды", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Hint("Звезда — общее место команды: Комнаты для разговоров и Спутники для переписки. Попасть в неё можно по приглашению, а создать свою — в обычном Quazar.", center = true)
+            }
+            star == null -> Centered { if (state.error == null) CircularProgressIndicator(Modifier.size(32.dp), colors.accent, 3.dp) else Hint(state.error, center = true) }
+            else -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                Header(state, star, act)
+                // Другая Звезда открывается с начала, а не там, где пролистали прежнюю.
+                key(star.id) { Content(state, star, act) }
+            }
+        }
+    }
+    BottomMenu(Tab.Stars, state.chatsUnread, act::tab)
+}
+
+@Composable
+private fun Header(state: StarsState, star: Star, act: StarsActs) = Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    val many = state.list.orEmpty().size > 1
+    Row(
+        Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(many, onClickLabel = "Выбрать Звезду", role = Role.Button, onClick = act::pickStar).padding(8.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) {
+        StarFace(star.name, star.id, star.avatarUrl, 44.dp)
+        Column(Modifier.weight(1f)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(star.name, Modifier.weight(1f, fill = false), fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (many) Icon(Icons.Down, null, Modifier.size(18.dp), colors.muted)
+            }
+            Text(if (state.connected) "${star.members.size} ${plural(star.members.size, "участник", "участника", "участников")}" else "соединяемся…", color = colors.muted, fontSize = 13.sp, lineHeight = 17.sp)
+        }
+        // В другой Звезде что-то новое: иначе об этом не узнать, не открыв список.
+        if (many && state.unread.values.any { it.starId != star.id && it.count > 0 }) Box(Modifier.size(9.dp).background(colors.online, CircleShape).semantics { contentDescription = "Новое в другой Звезде" })
+    }
+    IconAction(Icons.People, "Участники", act::people)
+}
+
+@Composable
+private fun Content(state: StarsState, star: Star, act: StarsActs) = LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    val floors = star.byFloor()
+    // При одном этаже выбирать нечего.
+    val split = floors.size > 1
+    val shown = if (!split) null else floors.firstOrNull { it.first?.id == state.floor } ?: floors.first()
+    val rooms = shown?.second ?: star.rooms
+    if (star.rooms.isNotEmpty() || split) item("rooms-title") {
+        Row(Modifier.fillMaxWidth().padding(end = 8.dp).heightIn(min = 48.dp), Arrangement.SpaceBetween, Alignment.Bottom) {
+            Subtitle(if (star.isWork) "Комнаты" else "Планеты")
+            if (split) LinkButton("Все этажи", act::allFloors, Modifier.offset(y = 7.dp))
+        }
+    }
+    if (split) item("floors") {
+        Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 16.dp).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) {
+            floors.forEach { (floor, its) -> if (floor != null) FloorChip(floor.name, its.sumOf { star.people(it).size }, floor == shown?.first) { act.floor(floor) } }
+        }
+    }
+    if (split && rooms.isEmpty()) item("no-rooms") { Hint("На этом этаже пока нет Комнат", Modifier.padding(horizontal = 16.dp, vertical = 20.dp)) }
+    if (rooms.isNotEmpty()) item("rooms-${shown?.first?.id}") {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { items(rooms, { it.id }) { RoomCard(star, it) { act.room(it) } } }
+    }
+    if (star.satellites.isNotEmpty()) item("satellites-title") { Subtitle("Спутники", Modifier.padding(top = 10.dp)) }
+    items(star.satellites, { it.id }, { "satellite" }) { SatelliteRow(it, state.unread[it.id]) { act.open(it) } }
+}
+
+@Composable
+private fun FloorChip(name: String, people: Int, chosen: Boolean, onClick: () -> Unit) = Box(Modifier.heightIn(min = 48.dp).clip(CircleShape).selectable(chosen, role = Role.Tab, onClick = onClick), Alignment.Center) {
+    Row(
+        Modifier.background(if (chosen) colors.selected else Color.Transparent, CircleShape).border(1.dp, if (chosen) colors.accent else colors.line, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    ) {
+        Text(name, color = if (chosen) colors.onSelected else colors.muted, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        if (people > 0) Headcount(people)
+    }
+}
+
+@Composable
+private fun Headcount(people: Int) = Row(Modifier.semantics(true) { contentDescription = "людей: $people" }, Arrangement.spacedBy(3.dp), Alignment.CenterVertically) {
+    Icon(Icons.Person, null, Modifier.size(14.dp), colors.online)
+    Text("$people", color = colors.online, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+private fun RoomCard(star: Star, room: Channel, onClick: () -> Unit) {
+    val people = star.people(room)
+    Column(
+        Modifier.width(164.dp).clip(RoundedCornerShape(24.dp)).background(colors.surface).border(1.dp, colors.line, RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClick = onClick).padding(16.dp),
+        Arrangement.spacedBy(5.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            Planet(room.id, 62.dp, people.isNotEmpty())
+            if (room.access != "open") Icon(Icons.Lock, if (room.access == "personal") "Кабинет" else "По приглашениям", Modifier.size(17.dp), colors.muted)
+        }
+        Text(room.name, Modifier.padding(top = 4.dp), fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(seats(room, people.size), color = if (people.isEmpty()) colors.muted else colors.online, fontSize = 13.sp, lineHeight = 17.sp)
+        Box(Modifier.heightIn(min = 30.dp), Alignment.CenterStart) {
+            if (people.isEmpty()) Text("Свободно", color = colors.muted, fontSize = 13.sp, lineHeight = 17.sp) else Faces(star, people, colors.surface)
+        }
+    }
+}
+
+private fun seats(room: Channel, inside: Int) = if (room.capacity == null) "$inside ${plural(inside, "человек", "человека", "человек")}" else "$inside из ${room.capacity}"
+
+/** До четырёх лиц внахлёст, дальше числом. */
+@Composable
+private fun Faces(star: Star, people: List<Occupant>, behind: Color) = Row(horizontalArrangement = Arrangement.spacedBy((-7).dp), verticalAlignment = Alignment.CenterVertically) {
+    val shown = people.take(if (people.size > 4) 3 else 4)
+    shown.forEach { who ->
+        Box(Modifier.background(behind, CircleShape).padding(2.dp)) {
+            val name = star.nameOf(who)
+            if (name == null) Box(Modifier.size(28.dp).background(colors.surfaceHigh, CircleShape), Alignment.Center) { Icon(Icons.Person, "Кто-то", Modifier.size(15.dp), colors.muted) }
+            else Avatar(name, who.userId, star.faceOf(who), 28.dp)
+        }
+    }
+    if (people.size > shown.size) Text("+${people.size - shown.size}", Modifier.padding(start = 12.dp), colors.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+private fun SatelliteRow(channel: Channel, unread: StarUnread?, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+) {
+    val fresh = (unread?.count ?: 0) > 0
+    Icon(if (channel.announcement) Icons.Megaphone else Icons.Hash, null, Modifier.size(22.dp), if (fresh) colors.accentText else colors.muted)
+    Column(Modifier.weight(1f)) {
+        Text(channel.name, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = if (fresh) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        channel.sharedFrom?.let { Text("Из Звезды «${it.name}»", color = colors.muted, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+    if ((unread?.mentions ?: 0) > 0) Text("@", Modifier.semantics { contentDescription = "Вас упомянули" }, colors.online, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+    if (fresh) Counter(unread!!.count)
+}
+
+@Composable
+fun FloorsScreen(star: Star, onBack: () -> Unit, onRoom: (Channel) -> Unit) = Column(Modifier.fillMaxSize()) {
+    TopBar(onBack, { Column { Title("Все этажи"); Text(star.name, color = colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) } })
+    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+        star.byFloor().forEach { (floor, rooms) ->
+            item(floor?.id ?: "none") {
+                Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Text(floor?.name ?: "Без этажа", Modifier.weight(1f), colors.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    val people = rooms.sumOf { star.people(it).size }
+                    if (people > 0) Headcount(people) else Text(if (rooms.isEmpty()) "нет Комнат" else "никого", color = colors.muted, fontSize = 14.sp)
+                }
+                Column(Modifier.clip(RoundedCornerShape(22.dp)), Arrangement.spacedBy(2.dp)) {
+                    rooms.forEach { room ->
+                        val people = star.people(room)
+                        Row(
+                            Modifier.fillMaxWidth().background(colors.surface).clickable(role = Role.Button) { onRoom(room) }.heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+                            Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+                        ) {
+                            Planet(room.id, 40.dp, people.isNotEmpty())
+                            Column(Modifier.weight(1f)) {
+                                Text(room.name, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(seats(room, people.size), color = if (people.isEmpty()) colors.muted else colors.online, fontSize = 13.sp, lineHeight = 17.sp)
+                            }
+                            if (room.access != "open") Icon(Icons.Lock, if (room.access == "personal") "Кабинет" else "По приглашениям", Modifier.size(17.dp), colors.muted)
+                            if (people.isNotEmpty()) Faces(star, people, colors.surface)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Кто в Комнате и её чат. */
+@Composable
+fun RoomBody(star: Star, room: Channel, unread: Int, onChat: () -> Unit) = Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+    val people = star.people(room)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+        Planet(room.id, 64.dp, people.isNotEmpty())
+        Column(Modifier.weight(1f)) {
+            Text(room.name, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                listOfNotNull(seats(room, people.size), when (room.access) { "invite" -> "по приглашениям"; "personal" -> "кабинет"; else -> null }).joinToString(", "),
+                color = if (people.isEmpty()) colors.muted else colors.online, fontSize = 14.sp, lineHeight = 19.sp,
+            )
+        }
+    }
+    LazyColumn(Modifier.weight(1f, fill = false).padding(vertical = 12.dp)) {
+        if (people.isEmpty()) item { Hint("Сейчас здесь никого", Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) }
+        items(people, { it.userId }) { who ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 24.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                val name = star.nameOf(who)
+                if (name == null) Box(Modifier.size(40.dp).background(colors.surfaceHigh, CircleShape), Alignment.Center) { Icon(Icons.Person, null, Modifier.size(20.dp), colors.muted) }
+                else Avatar(name, who.userId, star.faceOf(who), 40.dp)
+                Text(name ?: "Имя скрыто", Modifier.weight(1f), if (name == null) colors.muted else colors.text, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (who.guestName != null) Text("гость", color = colors.muted, fontSize = 13.sp)
+            }
+        }
+    }
+    if (!room.isLobby) Box(Modifier.padding(horizontal = 24.dp)) {
+        val chat = if (star.isWork) "Чат Комнаты" else "Чат Планеты"
+        SecondButton(if (unread > 0) "$chat, новых: $unread" else chat, onChat)
+    }
+    Hint(if (star.isWork) "Войти в Комнату и говорить пока можно в обычном Quazar" else "Войти на Планету и говорить пока можно в обычном Quazar", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), center = true)
+}
+
+@Composable
+private fun StarPicker(list: List<StarInfo>, chosen: String?, unread: Map<String, StarUnread>, onPick: (String) -> Unit) = LazyColumn(Modifier.selectableGroup(), contentPadding = PaddingValues(bottom = 12.dp)) {
+    item { Text("Ваши Звёзды", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+    items(list, { it.id }) { star ->
+        Row(
+            Modifier.fillMaxWidth().selectable(star.id == chosen, role = Role.RadioButton) { onPick(star.id) }.heightIn(min = 64.dp).padding(horizontal = 24.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+        ) {
+            StarFace(star.name, star.id, star.avatarUrl, 44.dp)
+            Column(Modifier.weight(1f)) {
+                Text(star.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (star.kind == "work") "Работа" else "Игры", color = colors.muted, fontSize = 13.sp)
+            }
+            val fresh = unread.values.sumOf { if (it.starId == star.id) it.count else 0 }
+            if (fresh > 0) Counter(fresh)
+            if (star.id == chosen) Icon(Icons.Check, null, tint = colors.accentText)
+        }
+    }
+}
+
+@Composable
+private fun Members(star: Star, presence: Map<String, Presence>) = LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
+    item { Text("Участники", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+    items(star.members, { it.user.id }) { m ->
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 24.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            Avatar(m.user.title, m.user.id, m.user.avatarUrl, 42.dp, online = presence[m.user.id]?.online == true, behind = colors.surface)
+            Text(m.user.title, Modifier.weight(1f), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val role = when (m.role) { "owner" -> "владелец"; "admin" -> "админ"; "moderator" -> "модератор"; else -> null }
+            if (role != null) Text(role, color = colors.muted, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun StarFace(name: String, id: String, path: String?, size: Dp) = Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(colors.button), Alignment.Center) {
+    val pictures = LocalPictures.current
+    var image by remember(path) { mutableStateOf(path?.let(pictures::cachedAvatar)) }
+    LaunchedEffect(path) { if (path != null && image == null) image = (pictures.avatar(path) as? Picture.Ready)?.image }
+    image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        ?: Text(initials(name), color = colors.buttonText, fontSize = (size.value * 0.34f).sp, fontWeight = FontWeight.Bold)
+}
+
+private val PLANETS = listOf(Color(0xFF8B4DFF), Color(0xFF1F9E86), Color(0xFFD63B80), Color(0xFF2F7BFF), Color(0xFFD9772B))
+
+/** Комната — планета с кольцом. Пустая — тусклая. */
+@Composable
+fun Planet(id: String, size: Dp, lit: Boolean) {
+    val own = PLANETS[(id.hashCode() and Int.MAX_VALUE) % PLANETS.size]
+    val base = if (lit) own else lerp(own, colors.background, 0.45f)
+    val light = lerp(base, Color.White, if (lit) 0.55f else 0.2f)
+    val dark = lerp(base, Color.Black, 0.55f)
+    Canvas(Modifier.size(size, size * 0.72f)) {
+        val radius = this.size.height * 0.46f
+        val ring = Size(this.size.width * 0.98f, this.size.height * 0.34f)
+        val corner = Offset(center.x - ring.width / 2, center.y - ring.height / 2)
+        val line = Stroke(this.size.height * 0.05f)
+        rotate(-16f) {
+            drawArc(light.copy(alpha = 0.55f), 180f, 180f, false, corner, ring, style = line)
+            drawCircle(Brush.radialGradient(listOf(light, base, dark), center - Offset(radius * 0.4f, radius * 0.4f), radius * 1.7f), radius)
+            drawArc(light, 0f, 180f, false, corner, ring, style = line)
+        }
+    }
+}
+
+internal fun plural(n: Int, one: String, few: String, many: String) = when {
+    n % 100 in 11..14 -> many
+    n % 10 == 1 -> one
+    n % 10 in 2..4 -> few
+    else -> many
+}

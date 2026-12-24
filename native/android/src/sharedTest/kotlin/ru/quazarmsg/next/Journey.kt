@@ -96,7 +96,7 @@ class Journey(
         try {
             tap(hasText("Номер телефона") and hasSetTextAction(), type = "9990000001")
             shot("1-login")
-            val oldDevice = QuazarApi(okHttpEngine(), BuildConfig.SERVER, ClientInfo("web/test", "Mozilla/5.0 (Windows NT 10.0) Chrome/140")).apply { token = TestLogin.token(server, "+79990000001") }
+            val oldDevice = QuazarApi(okHttpEngine(), BuildConfig.SERVER, ClientInfo("web/test", "Mozilla/5.0 (Windows NT 10.0) Chrome/140")).apply { token = TestLogin.token(BuildConfig.SERVER, "+79990000001") }
             runBlocking { oldDevice.me() }
             tap(hasText("Получить код в Quazar"))
             tap(hasText("Код из сообщения") and hasSetTextAction(), type = loginCode(oldDevice))
@@ -178,6 +178,7 @@ class Journey(
             notices(boris, chat.id)
             share(boris, chat.id)
             calls(boris, chat.id)
+            constellation(boris)
             // Поиск прямо в списке: свои чаты и новые люди.
             tap(hasText("Поиск в Quazar"))
             tap(hasSetTextAction(), type = "carol")
@@ -636,6 +637,75 @@ class Journey(
         if (sound) open(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         else scenario.moveToState(Lifecycle.State.RESUMED)
         if (sound) ui.waitUntil("Quazar снова на экране", LONG) { shown() }
+    }
+
+    /** «Созвездие»: люди в Комнатах, этажи и переписка в Спутнике. */
+    private fun constellation(boris: Account) {
+        val office = wait("Звезда у собеседника") { boris.stars.stars.first { all -> all.values.any { it.floors.size == 2 } } }.values.first()
+        val meeting = office.rooms.first { it.name == "Переговорная" }
+        val studio = office.rooms.first { it.name == "Студия" }
+        val talk = office.satellites.first { it.name == "общий" }
+        tap(hasText("Созвездие"))
+        see("Квазар Офис")
+        see("4 участника")
+        see("0 из ${meeting.capacity}")
+
+        TestLogin.room(BuildConfig.SERVER, meeting.id, boris.myId, true)
+        see("1 из ${meeting.capacity}")
+        shot("4-stars")
+        tap(hasText("Переговорная"))
+        see("Борис Громов")
+        see("Чат Комнаты")
+        shot("4-room")
+        tap(hasText("Чат Комнаты"))
+        send("Есть кто?")
+        val roomTalk = boris.stars.feed(meeting.id)
+        runBlocking { boris.stars.setActive(office.id, meeting.id) }
+        wait("сообщение в чате Комнаты") { roomTalk.first { f -> f.messages.any { it.text == "Есть кто?" } } }
+        tap(hasContentDescription("Назад"))
+        noKeyboard()
+        TestLogin.room(BuildConfig.SERVER, meeting.id, boris.myId, false)
+        see("0 из ${meeting.capacity}")
+
+        TestLogin.room(BuildConfig.SERVER, studio.id, boris.myId, true)
+        tap(hasText("2 этаж"))
+        see("Студия")
+        see("1 из ${studio.capacity}")
+        tap(hasText("Все этажи"))
+        see("1 этаж")
+        see("Кухня")
+        see("Студия")
+        shot("4-floors")
+        tap(hasContentDescription("Назад"))
+        // Выбранный этаж на месте.
+        see("Студия")
+        TestLogin.room(BuildConfig.SERVER, studio.id, boris.myId, false)
+
+        runBlocking { boris.stars.setActive(office.id, talk.id) }
+        tap(hasText("общий"))
+        see("Созвон сегодня в 15:00")
+        send("Всем привет из Quazar Next")
+        val mine = wait("сообщение в Спутнике") { boris.stars.feed(talk.id).first { f -> f.messages.any { it.text == "Всем привет из Quazar Next" } } }.messages.last()
+        runBlocking { boris.stars.react(mine, "🎉"); boris.stars.send(office.id, talk.id, "И тебе не хворать") }
+        see("🎉")
+        see("И тебе не хворать")
+        shot("4-satellite")
+        menu("Всем привет из Quazar Next")
+        tap(hasText("Изменить"))
+        ui.onNode(composer).performTextReplacement("Всем доброе утро")
+        tap(hasContentDescription("Сохранить"))
+        wait("правка в Спутнике") { boris.stars.feed(talk.id).first { f -> f.messages.any { it.text == "Всем доброе утро" } } }
+        menu("Всем доброе утро")
+        tap(hasText("Удалить у всех"))
+        tap(hasText("Удалить"))
+        wait("удаление в Спутнике") { boris.stars.feed(talk.id).first { f -> f.messages.none { it.id == mine.id } } }
+        tap(hasContentDescription("Назад"))
+        noKeyboard()
+
+        tap(hasText("объявления"))
+        see("Здесь пишут только владелец и админы")
+        tap(hasContentDescription("Назад"))
+        tap(hasText("Чаты"))
     }
 
     /** Делает дело, а если оно затянулось, пишет, чем в это время были заняты потоки. */

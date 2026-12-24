@@ -147,6 +147,7 @@ fun Bubble(
                     if (round && thumb != null) RoundVideo(chatId, content.ref, video!!, thumb, movie?.takeIf { it.file.id == content.ref.id }, textColor, quiet, hold, open)
                     else if (thumb != null) VideoCover(chatId, content.ref, video, thumb, maxWidth - 8, textColor, quiet, hold, open)
                     else FileRow(content.ref, textColor, quiet, inset, hold, open)
+                    if (content.caption.isNotBlank()) MarkupText(content.caption, textColor, quiet, inset.padding(top = 6.dp))
                 }
                 is Content.Sticker -> StickerView(content, hold)
                 Content.Unsupported -> Later("Сообщение нового вида", textColor, quiet, inset)

@@ -32,6 +32,10 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
 import ru.quazarmsg.core.call.IceServers
+import ru.quazarmsg.core.star.Star
+import ru.quazarmsg.core.star.StarInfo
+import ru.quazarmsg.core.star.StarMessage
+import ru.quazarmsg.core.star.StarUnread
 
 val QuazarJson = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
 
@@ -174,6 +178,28 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
         decode<Uploaded>(call(HttpMethod.Post, "/chats/${seg(chatId)}/attachments", blob, timeoutMs = TRANSFER_MS)).id
     suspend fun download(chatId: String, attachmentId: String): ByteArray =
         call(HttpMethod.Get, "/chats/${seg(chatId)}/attachments/${seg(attachmentId)}", timeoutMs = TRANSFER_MS).readRawBytes()
+
+    // --- Звёзды ---
+
+    suspend fun stars() = get<List<StarInfo>>("/stars")
+    suspend fun star(id: String) = get<Star>("/stars/${seg(id)}")
+    suspend fun starUnread() = get<List<StarUnread>>("/stars/unread")
+    suspend fun acceptStarRules(id: String) { call(HttpMethod.Post, "/stars/${seg(id)}/rules/accept") }
+    suspend fun starMessages(starId: String, channelId: String, beforeId: String? = null) =
+        get<List<StarMessage>>("${channel(starId, channelId)}/messages") { if (beforeId != null) parameter("before_id", beforeId) }
+    suspend fun sendStarMessage(starId: String, channelId: String, text: String, replyToId: String?) =
+        post<StarMessage>("${channel(starId, channelId)}/messages") { put("text", text); if (replyToId != null) put("reply_to_id", replyToId) }
+    suspend fun editStarMessage(starId: String, channelId: String, id: String, text: String): StarMessage =
+        decode(call(HttpMethod.Patch, "${channel(starId, channelId)}/messages/${seg(id)}", json { put("text", text) }))
+    suspend fun deleteStarMessage(starId: String, channelId: String, id: String) { call(HttpMethod.Delete, "${channel(starId, channelId)}/messages/${seg(id)}") }
+    suspend fun reactToStarMessage(starId: String, channelId: String, id: String, emoji: String?) {
+        val path = "${channel(starId, channelId)}/messages/${seg(id)}/reaction"
+        if (emoji == null) call(HttpMethod.Delete, path) else call(HttpMethod.Put, path, json { put("emoji", emoji) })
+    }
+    /** Прочитано всё, что есть сейчас. */
+    suspend fun readStarChannel(starId: String, channelId: String) { call(HttpMethod.Post, "${channel(starId, channelId)}/read", json {}) }
+    suspend fun starFile(starId: String, fileId: String): ByteArray = call(HttpMethod.Get, "/stars/${seg(starId)}/files/${seg(fileId)}", timeoutMs = TRANSFER_MS).readRawBytes()
+    private fun channel(starId: String, channelId: String) = "/stars/${seg(starId)}/channels/${seg(channelId)}"
 
     // --- звонки ---
 

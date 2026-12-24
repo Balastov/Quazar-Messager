@@ -31,7 +31,7 @@ import kotlin.test.*
 class LiveServerTest {
     private val server = System.getenv("QUAZAR_TEST_SERVER")
     private val password = "quazar-test-1"
-    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003", "dasha" to "+79990000004", "egor" to "+79990000005", "zoya" to "+79990000006")
+    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003", "dasha" to "+79990000004", "egor" to "+79990000005", "zoya" to "+79990000006", "galya" to "+79990000007", "fedor" to "+79990000008")
 
     private class MemoryStore : SecretStore {
         val files = ConcurrentHashMap<String, ByteArray>()
@@ -97,6 +97,56 @@ class LiveServerTest {
             fresh.kill(); other.kill()
         }
         phone.kill()
+    }
+
+    /** «Созвездие»: этажи, люди в Комнатах, переписка в Спутнике. */
+    @Test fun stars() = runBlocking {
+        if (server == null) return@runBlocking
+        val phone = Device(); val laptop = Device()
+        val fedor = phone.signIn("fedor"); val galya = laptop.signIn("galya")
+        val info = fedor.stars.list.until("Звёзды Фёдора") { it != null }!!.single()
+        assertEquals("Квазар Офис" to 4, info.name to info.memberCount)
+        assertEquals(info.id, fedor.stars.current)
+        val star = fedor.stars.stars.until("этажи") { it[info.id]?.floors?.size == 2 }.getValue(info.id)
+        assertEquals(listOf(listOf("Переговорная", "Кухня", "Дирекция"), listOf("Студия")), star.byFloor().map { (_, rooms) -> rooms.map { it.name } })
+        assertEquals("galya", star.members.first().user.username)
+
+        // Люди в Комнате появляются и исчезают сами.
+        val room = star.rooms.first()
+        TestLogin.room(server, room.id, galya.myId, true)
+        fedor.stars.stars.until("Галина в Комнате") { all -> all.getValue(info.id).let { s -> s.people(s.rooms.first()).map(s::nameOf) == listOf("Галина Ветрова") } }
+        TestLogin.room(server, room.id, galya.myId, false)
+        fedor.stars.stars.until("Галина вышла") { it.getValue(info.id).voice.isEmpty() }
+
+        // Спутник: чужое — непрочитано, пока не открыли; текст, похожий на служебный, остаётся текстом.
+        val talk = star.satellites.first()
+        galya.stars.setActive(info.id, talk.id)
+        galya.stars.send(info.id, talk.id, "FILE1:{} и @fedor")
+        fedor.stars.unread.until("одно новое с упоминанием") { it[talk.id]?.let { u -> u.count >= 1 && u.mentions == 1 } == true }
+        fedor.stars.setActive(info.id, talk.id)
+        assertTrue(talk.id !in fedor.stars.unread.value)
+        val got = fedor.stars.feed(talk.id).value.messages.last()
+        assertEquals(Content.Text("FILE1:{} и @fedor"), Payloads.open(got.asMessage().payload).content)
+
+        fedor.stars.react(got, "🔥")
+        fedor.stars.send(info.id, talk.id, "Иду", got.asMessage())
+        val answer = galya.stars.feed(talk.id).until("ответ с цитатой") { it.messages.last().replyTo?.id == got.id }.messages
+        assertEquals("🔥", answer.first { it.id == got.id }.reactions.single().emoji)
+        fedor.stars.edit(fedor.stars.feed(talk.id).value.messages.last(), "Бегу")
+        galya.stars.feed(talk.id).until("правка") { it.messages.last().text == "Бегу" }
+        galya.stars.delete(got)
+        fedor.stars.feed(talk.id).until("удаление") { f -> f.messages.none { it.id == got.id } && f.messages.last().replyTo == null }
+
+        // В объявлениях участник не пишет: сообщение остаётся с причиной отказа.
+        val news = star.satellites.last()
+        fedor.stars.send(info.id, news.id, "Можно?")
+        assertTrue("только владелец" in fedor.stars.pending.value.single().error!!)
+        fedor.stars.discard(fedor.stars.pending.value.single().clientId)
+
+        // Что смотрели последним, помнит телефон.
+        fedor.stars.chooseFloor(info.id, star.floors.last().id)
+        eventually("запомнили этаж") { phone.store.files.entries.any { it.key.endsWith("/stars") && star.floors.last().id in it.value.decodeToString().substringAfterLast("place") } }
+        phone.kill(); laptop.kill()
     }
 
     /** Звонки: сервер настоящий, звук подменный. Люди свои: ключи остальных нужны другим проверкам. */

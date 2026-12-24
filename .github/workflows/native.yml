@@ -196,7 +196,7 @@ jobs:
         run: |
           set -euo pipefail
           mv out/*.apk Quazar-Next.apk
-          notes="Новое приложение Quazar для Android, сборка $GITHUB_RUN_NUMBER. Ставится рядом с обычным. Созвездия и показа своего экрана пока нет."
+          notes="Новое приложение Quazar для Android, сборка $GITHUB_RUN_NUMBER. Ставится рядом с обычным. Голоса в Комнатах и показа своего экрана пока нет."
           gh release view quazar-next > /dev/null 2>&1 || gh release create quazar-next --target "$GITHUB_SHA" --title "Quazar Next для Android" --notes "$notes" --prerelease --latest=false
           gh release upload quazar-next Quazar-Next.apk --clobber
           gh release edit quazar-next --notes "$notes"

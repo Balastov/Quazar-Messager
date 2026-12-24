@@ -55,7 +55,7 @@ sealed interface Content {
     data class Text(val text: String) : Content
     data class Photos(val images: List<ImageRef>, val caption: String) : Content
     data class Voice(val ref: VoiceRef) : Content
-    data class File(val ref: FileRef) : Content
+    data class File(val ref: FileRef, val caption: String = "") : Content
     /** Анимация из набора: сам рисунок берём из каталога (Account.stickers). */
     data class Sticker(val pack: String, val id: String) : Content {
         /** В наборе Noto Emoji имя стикера — это коды самого эмодзи: его видно и без каталога. */
@@ -72,7 +72,7 @@ sealed interface Content {
         is Text -> Markup.plain(text).replace('\n', ' ').trim()
         is Photos -> (if (images.size > 1) "📷 ${images.size} фото" else "📷 Фото") + if (caption.isBlank()) "" else " · ${caption.trim()}"
         is Voice -> "🎤 Голосовое ${duration(ref.dur)}"
-        is File -> if (ref.video?.round == true) "🎬 Кружок ${duration(ref.video.dur)}" else (if (ref.isVideo) "🎬 " else "📎 ") + ref.name
+        is File -> if (ref.video?.round == true) "🎬 Кружок ${duration(ref.video.dur)}" else (if (ref.isVideo) "🎬 " else "📎 ") + ref.name + if (caption.isBlank()) "" else " · ${caption.trim()}"
         is Sticker -> listOfNotNull("Стикер", emoji).joinToString(" ")
         Locked -> "🔒 Сообщение пока не читается"
         Unsupported -> "Сообщение нового вида"
@@ -99,6 +99,7 @@ object Payloads {
 
     @Serializable private data class Forward(val from: String, val body: String)
     @Serializable private data class Linked(val body: String, val preview: LinkPreview? = null)
+    @Serializable private data class Captioned(val file: FileRef, val text: String)
     @Serializable private data class Album(val images: List<ImageRef>, val text: String = "")
 
     fun open(payload: String): Opened {
@@ -115,10 +116,17 @@ object Payloads {
     fun encodeAlbum(images: List<ImageRef>, caption: String): String =
         if (images.size == 1 && caption.isEmpty()) encodeImage(images[0]) else "IMG2:" + QuazarJson.encodeToString(Album(images, caption))
     fun encodeFile(ref: FileRef): String = "FILE1:" + QuazarJson.encodeToString(ref)
+    /** Файл с подписью — так бывает только в Звёздах. */
+    fun encodeFile(ref: FileRef, caption: String): String = if (caption.isBlank()) encodeFile(ref) else "FILE2:" + QuazarJson.encodeToString(Captioned(ref, caption))
+    /** Текст, который показываем буквально, даже если он похож на служебную запись. */
+    fun encodeText(text: String): String = "TXT1:$text"
+    fun encodeLink(body: String, link: LinkPreview): String = "LNK1:" + QuazarJson.encodeToString(Linked(body, link))
     fun encodeSticker(pack: String, id: String): String = "STK1:$pack/$id"
     fun encodeVoice(ref: VoiceRef): String = "VOC1:" + QuazarJson.encodeToString(ref)
 
     private fun content(p: String): Content {
+        if (p.startsWith("TXT1:")) return Content.Text(p.substring(5))
+        body<Captioned>(p, "FILE2:")?.let { both -> (content(encodeFile(both.file)) as? Content.File)?.let { return it.copy(caption = both.text) } }
         body<ImageRef>(p, "IMG1:")?.takeIf(::valid)?.let { return Content.Photos(listOf(it), "") }
         body<Album>(p, "IMG2:")?.takeIf { it.images.size in 1..ALBUM && it.images.all(::valid) }?.let { return Content.Photos(it.images, it.text) }
         body<VoiceRef>(p, "VOC1:")?.takeIf { ID.matches(it.id) && it.dur > 0 }?.let { return Content.Voice(it.copy(wave = it.wave.take(VoiceRef.BARS).map { v -> v.coerceIn(0.0, VoiceRef.TOP.toDouble()) })) }

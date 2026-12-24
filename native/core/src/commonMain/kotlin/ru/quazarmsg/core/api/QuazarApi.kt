@@ -134,12 +134,12 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     }
 
     /** clientId — метка отправки: повтор с той же меткой не создаёт второго сообщения. */
-    suspend fun send(chatId: String, payload: String, clientId: String, replyToId: String? = null, attachmentId: String? = null) =
+    suspend fun send(chatId: String, payload: String, clientId: String, replyToId: String? = null, attachmentIds: List<String> = emptyList()) =
         post<Message>("/chats/${seg(chatId)}/messages") {
             put("payload", payload)
             put("client_id", clientId)
             if (replyToId != null) put("reply_to_id", replyToId)
-            if (attachmentId != null) putJsonArray("attachment_ids") { add(attachmentId) }
+            if (attachmentIds.isNotEmpty()) putJsonArray("attachment_ids") { attachmentIds.forEach { add(it) } }
         }
 
     suspend fun edit(chatId: String, messageId: String, payload: String): Message =

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,20 +31,33 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.next.Picture
 
-/** Фото на весь экран: щипок и двойное касание — увеличить, касание или «Назад» — закрыть. */
+/** Фото на весь экран: соседние из альбома — листать, щипок и двойное касание — увеличить, касание или «Назад» — закрыть. */
 @Composable
-fun PhotoViewer(chatId: String, ref: ImageRef, onClose: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+fun PhotoViewer(chatId: String, open: Viewing, onClose: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    val pager = rememberPagerState(open.index) { open.images.size }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }) { page -> FullPhoto(chatId, open.images[page], page == pager.currentPage, onClose) }
+        if (open.images.size > 1) Text("${pager.currentPage + 1} из ${open.images.size}", Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 22.dp), Color.White, fontSize = 15.sp)
+        IconAction(Icons.Close, "Закрыть", onClose, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp), tint = Color.White)
+    }
+}
+
+@Composable
+private fun FullPhoto(chatId: String, ref: ImageRef, current: Boolean, onClose: () -> Unit) {
     val pictures = LocalPictures.current
     var picture by remember { mutableStateOf<Picture?>(pictures.cachedPhoto(ref, FEED_SIDE)?.let(Picture::Ready)) }
     LaunchedEffect(ref.id) { pictures.photo(chatId, ref, FULL_SIDE).let { if (it is Picture.Ready || picture == null) picture = it } }
     var scale by remember { mutableFloatStateOf(1f) }
     var shift by remember { mutableStateOf(Offset.Zero) }
     var area by remember { mutableStateOf(IntSize.Zero) }
+    // Перелистнули — вернёмся уже к целому фото.
+    LaunchedEffect(current) { if (!current) { scale = 1f; shift = Offset.Zero } }
     fun limit(offset: Offset): Offset {
         val x = area.width * (scale - 1) / 2
         val y = area.height * (scale - 1) / 2
@@ -50,9 +65,10 @@ fun PhotoViewer(chatId: String, ref: ImageRef, onClose: () -> Unit) = Dialog(onC
     }
     val gesture = rememberTransformableState { zoom, pan, _ -> scale = (scale * zoom).coerceIn(1f, 6f); shift = limit(shift + pan) }
     Box(
-        Modifier.fillMaxSize().background(Color.Black).onSizeChanged { area = it }
+        Modifier.fillMaxSize().onSizeChanged { area = it }
             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (scale > 1f) { scale = 1f; shift = Offset.Zero } else scale = 2.5f }, onTap = { if (scale == 1f) onClose() }) }
-            .transformable(gesture),
+            // Целое фото не двигаем: движение пальца листает альбом.
+            .transformable(gesture, canPan = { scale > 1f }),
         Alignment.Center,
     ) {
         when (val p = picture) {
@@ -60,7 +76,6 @@ fun PhotoViewer(chatId: String, ref: ImageRef, onClose: () -> Unit) = Dialog(onC
             null -> CircularProgressIndicator(Modifier.size(36.dp), Color.White, 3.dp)
             else -> Text("Фото не открылось", color = Color.White)
         }
-        IconAction(Icons.Close, "Закрыть", onClose, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp), tint = Color.White)
     }
 }
 

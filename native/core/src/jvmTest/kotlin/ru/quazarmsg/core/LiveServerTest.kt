@@ -120,6 +120,20 @@ class LiveServerTest {
         alice.delete(alice.history(chat.id).value.messages.last())
         bob.history(chat.id).until("удаление") { it.messages.size == 2 }
 
+        // Альбом с подписью и видео с обложкой.
+        val photos = List(3) { PhotoFile(JvmCrypto.random(50_000), "image/jpeg", 640, 480 + it) }
+        alice.sendPhotos(chat.id, photos, " Отпуск ")
+        val album = Payloads.open(bob.history(chat.id).until("альбом") { it.messages.size == 3 }.messages.last().payload).content as Content.Photos
+        assertEquals("Отпуск" to listOf(480.0, 481.0, 482.0), album.caption to album.images.map { it.h })
+        album.images.zip(photos).forEach { (ref, sent) -> assertContentEquals(sent.bytes, bob.image(chat.id, ref)) }
+        alice.sendVideo(chat.id, picture, "закат.mp4", "video/mp4", VideoMeta(1280.0, 720.0, 4.2), photos[0])
+        val video = (Payloads.open(bob.history(chat.id).until("видео") { it.messages.size == 4 }.messages.last().payload).content as Content.File).ref
+        assertEquals(4.2, video.video!!.dur)
+        assertContentEquals(picture, bob.attachment(chat.id, video.id, video.key))
+        assertContentEquals(photos[0].bytes, bob.image(chat.id, video.video!!.thumb!!))
+        repeat(2) { n -> alice.delete(alice.history(chat.id).until("своё") { it.messages.size == 4 - n }.messages.last()) }
+        bob.history(chat.id).until("убрано") { it.messages.size == 2 }
+
         // «Записная книжка».
         val saved = alice.openSaved()
         alice.setActive(saved.id)

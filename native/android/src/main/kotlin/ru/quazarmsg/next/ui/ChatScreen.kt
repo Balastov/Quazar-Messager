@@ -8,8 +8,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,7 +63,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -89,12 +88,12 @@ import ru.quazarmsg.core.api.Chat
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.api.Presence
 import ru.quazarmsg.core.chat.Content
+import ru.quazarmsg.core.chat.FileRef
 import ru.quazarmsg.core.chat.History
 import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.core.chat.KeyStatus
 import ru.quazarmsg.core.chat.OutboxItem
 import ru.quazarmsg.core.chat.Payloads
-import ru.quazarmsg.next.Pictures
 
 /** Порядок и набор — web/src/chat/reactions.ts. */
 val REACTIONS = listOf("👍", "👎", "❤️", "🔥", "😂", "😮", "😢", "🎉")
@@ -103,7 +102,7 @@ data class ChatState(
     val chat: Chat, val myId: String, val history: History, val outbox: List<OutboxItem> = emptyList(), val connected: Boolean = true,
     val keys: KeyStatus = KeyStatus.Ready, val presence: Presence? = null, val typing: Set<String> = emptySet(),
     val draft: TextFieldValue = TextFieldValue(), val replyTo: Message? = null, val editing: Message? = null, val upload: Upload? = null,
-    val recording: Recording? = null,
+    val recording: Recording? = null, val preparing: Boolean = false,
 )
 
 interface ChatActions {
@@ -119,7 +118,8 @@ interface ChatActions {
     fun cancelExtra()
     fun menu(data: BubbleData)
     fun react(message: Message, emoji: String)
-    fun photo(ref: ImageRef)
+    fun photos(images: List<ImageRef>, index: Int)
+    fun video(file: FileRef)
     fun loadOlder()
     fun retryUpload()
     fun dropUpload()
@@ -151,8 +151,7 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf<BubbleData?>(null) }
-    var viewing by remember { mutableStateOf<ImageRef?>(null) }
-    val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) model.pick(context.contentResolver, uri) }
+    val picker = rememberLauncherForActivityResult(remember { PickMultipleVisualMedia(Payloads.ALBUM) }) { uris -> if (uris.isNotEmpty()) model.pick(context.contentResolver, uris) }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) model.pickFile(context.contentResolver, uri) }
     val media = LocalMedia.current
     // Что сохраняем, пока открыт системный выбор места: сообщение целиком, чтобы пережить выгрузку из памяти.
@@ -172,14 +171,14 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
     ChatScreen(
         ChatState(
             chat, account.myId, history, outbox.filter { it.chatId == chat.id }, connected, keys, presence[chat.peer(account.myId)?.id], typing[chat.id].orEmpty(),
-            model.draft, model.replyTo, model.editing, model.upload, model.recording,
+            model.draft, model.replyTo, model.editing, model.upload, model.recording, model.preparing,
         ),
         object : ChatActions {
             override fun back() = onBack()
             override fun keys() = onKeys()
             override fun type(value: TextFieldValue) = model.type(value)
             override fun send() = model.send()
-            override fun pickPhoto() = picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+            override fun pickPhoto() = picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageAndVideo))
             override fun pickFile() = filePicker.launch("*/*")
             override fun record() {
                 media.stop()
@@ -191,7 +190,8 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
             override fun cancelExtra() = model.cancelExtra()
             override fun menu(data: BubbleData) { menu = data }
             override fun react(message: Message, emoji: String) = model.react(message, emoji)
-            override fun photo(ref: ImageRef) { viewing = ref }
+            override fun photos(images: List<ImageRef>, index: Int) { model.viewing = Viewing(images, index) }
+            override fun video(file: FileRef) { media.stop(); model.watch(file) }
             override fun loadOlder() = model.loadOlder()
             override fun retryUpload() = model.retryUpload()
             override fun dropUpload() = model.dropUpload()
@@ -215,17 +215,11 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
             onSave = { (Payloads.open(data.payload).content as? Content.File)?.let { saving = data.payload; saver.launch(it.ref.name) } },
         )
     }
-    model.picked?.let { picked ->
-        val image = remember(picked) { (picked as? Outgoing.Photo)?.let { Pictures.thumbnail(it.photo) } }
-        AlertDialog(
-            onDismissRequest = model::dropPicked,
-            title = { Text(if (picked is Outgoing.File) "Отправить файл?" else "Отправить фото?") },
-            text = { if (picked is Outgoing.File) Text(listOfNotNull(picked.file.name, picked.file.size?.let(::fileSize)).joinToString(", ")) else if (image != null) Image(image, "Выбранное фото", Modifier.fillMaxWidth().heightIn(max = 380.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Fit) },
-            confirmButton = { TextButton(model::sendPicked) { Text("Отправить", color = colors.accentText) } },
-            dismissButton = { TextButton(model::dropPicked) { Text("Отмена", color = colors.accentText) } },
-        )
+    if (model.picked.isNotEmpty()) PickedDialog(model.picked, model.caption, { model.caption = it }, model::sendPicked, model::dropPicked)
+    model.viewing?.let { PhotoViewer(chat.id, it) { model.viewing = null } }
+    model.watching?.let { movie ->
+        MovieViewer(movie, onSave = { saving = Payloads.encodeFile(movie.file); saver.launch(movie.file.name) }, onOpenElsewhere = { model.closeMovie(); media.open(chat.id, movie.file) }, onClose = model::closeMovie)
     }
-    viewing?.let { PhotoViewer(chat.id, it) { viewing = null } }
 }
 
 /** Лента снизу вверх: очередь отправки, затем сообщения от новых к старым; между днями — дата. */
@@ -323,7 +317,7 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
                     Text(Dates.day(row.date), Modifier.background(colors.surfaceHigh, CircleShape).padding(horizontal = 14.dp, vertical = 5.dp), colors.muted, fontSize = 13.sp)
                 }
                 is Row.Item -> Bubble(
-                    row.data, state.chat.id, state.myId, bubble, { act.menu(row.data) }, act::photo,
+                    row.data, state.chat.id, state.myId, bubble, { act.menu(row.data) }, act::photos, act::video,
                     onReaction = { emoji -> row.data.message?.let { act.react(it, emoji) } },
                     onReplyClick = {
                         val target = rows.indexOfFirst { it.key == row.data.message?.replyTo?.id }
@@ -346,13 +340,17 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
 
 @Composable
 private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+    if (state.preparing) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        CircularProgressIndicator(Modifier.size(18.dp), colors.accent, 2.dp)
+        Text("Готовим к отправке…", Modifier.padding(vertical = 10.dp), colors.muted, fontSize = 14.sp)
+    }
     state.upload?.let { upload ->
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             if (upload.error == null) {
                 CircularProgressIndicator(Modifier.size(18.dp), colors.accent, 2.dp)
-                Text(when (upload.what) { is Outgoing.Photo -> "Отправляем фото…"; is Outgoing.File -> "Отправляем файл…"; is Outgoing.Voice -> "Отправляем голосовое…" }, Modifier.padding(vertical = 10.dp), colors.muted, fontSize = 14.sp)
+                Text(when (upload.what.first()) { is Outgoing.Photos -> "Отправляем фото…"; is Outgoing.Video -> "Отправляем видео…"; is Outgoing.File -> "Отправляем файл…"; is Outgoing.Voice -> "Отправляем голосовое…" }, Modifier.padding(vertical = 10.dp), colors.muted, fontSize = 14.sp)
             } else {
-                val failed = when (upload.what) { is Outgoing.Photo -> "Фото не отправлено"; is Outgoing.File -> "Файл не отправлен"; is Outgoing.Voice -> "Голосовое не отправлено" }
+                val failed = when (upload.what.first()) { is Outgoing.Photos -> "Фото не отправлено"; is Outgoing.Video -> "Видео не отправлено"; is Outgoing.File -> "Файл не отправлен"; is Outgoing.Voice -> "Голосовое не отправлено" }
                 Text("$failed: ${upload.error}", Modifier.weight(1f), colors.danger, fontSize = 14.sp)
                 LinkButton("Повторить", act::retryUpload)
                 IconAction(Icons.Close, "Не отправлять", act::dropUpload, tint = colors.muted)
@@ -375,13 +373,13 @@ private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMax
     }
     if (state.recording != null) { RecordingBar(state.recording, act); return@Column }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
-        val free = state.upload?.let { it.error != null } ?: true
+        val free = !state.preparing && state.upload?.let { it.error != null } ?: true
         Row(Modifier.weight(1f).background(colors.surfaceHigh, RoundedCornerShape(28.dp)).heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.Bottom) {
             if (state.editing == null) Box(Modifier.padding(vertical = 4.dp)) {
                 var choosing by remember { mutableStateOf(false) }
                 IconAction(Icons.Attach, "Прикрепить", { choosing = true }, tint = colors.muted, enabled = free)
                 DropdownMenu(choosing, { choosing = false }, shape = RoundedCornerShape(20.dp), containerColor = colors.surface) {
-                    DropdownMenuItem({ Text("Фото", color = colors.text) }, { choosing = false; act.pickPhoto() }, leadingIcon = { Icon(Icons.Photo, null, tint = colors.accentText) })
+                    DropdownMenuItem({ Text("Фото или видео", color = colors.text) }, { choosing = false; act.pickPhoto() }, leadingIcon = { Icon(Icons.Photo, null, tint = colors.accentText) })
                     DropdownMenuItem({ Text("Файл", color = colors.text) }, { choosing = false; act.pickFile() }, leadingIcon = { Icon(Icons.File, null, tint = colors.accentText) })
                 }
             }

@@ -11,9 +11,21 @@ import kotlin.math.roundToInt
 @Serializable
 data class ImageRef(val id: String, val key: String, val mime: String, val w: Double, val h: Double, val size: Double = 0.0)
 
+/** Картинка, готовая к отправке. */
+class PhotoFile(val bytes: ByteArray, val mime: String, val width: Int, val height: Int)
+
+/** Видео внутри файла: размеры, длительность в секундах (0 — неизвестна) и кадр для обложки. */
+@Serializable
+data class VideoMeta(val w: Double, val h: Double, val dur: Double = 0.0, val thumb: ImageRef? = null)
+
+private val VIDEO = Regex("\\.(mp4|m4v|mov|webm|mkv|3gp)$", RegexOption.IGNORE_CASE)
+
 /** Файл. mime — со слов отправителя, верить ему нельзя. */
 @Serializable
-data class FileRef(val id: String, val key: String, val name: String, val mime: String = "", val size: Double)
+data class FileRef(val id: String, val key: String, val name: String, val mime: String = "", val size: Double, val video: VideoMeta? = null) {
+    /** Стоит попробовать открыть плеером: у старых сообщений поля video нет, судим по имени и типу. */
+    val isVideo get() = video != null || VIDEO.containsMatchIn(name) || mime.startsWith("video/", ignoreCase = true)
+}
 
 /** Голосовое: wave — столбики громкости 0…31, dur — секунды. */
 @Serializable
@@ -55,15 +67,13 @@ sealed interface Content {
         is Text -> Markup.plain(text).replace('\n', ' ').trim()
         is Photos -> (if (images.size > 1) "📷 ${images.size} фото" else "📷 Фото") + if (caption.isBlank()) "" else " · ${caption.trim()}"
         is Voice -> "🎤 Голосовое ${duration(ref.dur)}"
-        is File -> (if (VIDEO.containsMatchIn(ref.name) || ref.mime.startsWith("video/")) "🎬 " else "📎 ") + ref.name
+        is File -> (if (ref.isVideo) "🎬 " else "📎 ") + ref.name
         Sticker -> "Стикер"
         Locked -> "🔒 Сообщение пока не читается"
         Unsupported -> "Сообщение нового вида"
     }
 
     companion object {
-        private val VIDEO = Regex("\\.(mp4|m4v|mov|webm|mkv|3gp)$", RegexOption.IGNORE_CASE)
-
         fun duration(seconds: Double): String {
             val s = seconds.roundToInt().coerceAtLeast(0)
             return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
@@ -75,6 +85,9 @@ sealed interface Content {
 data class Opened(val content: Content, val forwardedFrom: String? = null, val link: LinkPreview? = null)
 
 object Payloads {
+    /** Больше фото в одном сообщении сервер не примет. */
+    const val ALBUM = 6
+
     private val ID = Regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
     private val STICKER = Regex("^STK1:[a-z0-9_]{2,32}/[A-Za-z0-9_-]{1,64}$")
     private val IMAGE_TYPES = setOf("image/jpeg", "image/png", "image/gif", "image/webp")
@@ -93,14 +106,17 @@ object Payloads {
     }
 
     fun encodeImage(ref: ImageRef): String = "IMG1:" + QuazarJson.encodeToString(ref)
+    /** Одно фото без подписи — по-старому: его понимают и прежние версии. */
+    fun encodeAlbum(images: List<ImageRef>, caption: String): String =
+        if (images.size == 1 && caption.isEmpty()) encodeImage(images[0]) else "IMG2:" + QuazarJson.encodeToString(Album(images, caption))
     fun encodeFile(ref: FileRef): String = "FILE1:" + QuazarJson.encodeToString(ref)
     fun encodeVoice(ref: VoiceRef): String = "VOC1:" + QuazarJson.encodeToString(ref)
 
     private fun content(p: String): Content {
         body<ImageRef>(p, "IMG1:")?.takeIf(::valid)?.let { return Content.Photos(listOf(it), "") }
-        body<Album>(p, "IMG2:")?.takeIf { it.images.size in 1..6 && it.images.all(::valid) }?.let { return Content.Photos(it.images, it.text) }
+        body<Album>(p, "IMG2:")?.takeIf { it.images.size in 1..ALBUM && it.images.all(::valid) }?.let { return Content.Photos(it.images, it.text) }
         body<VoiceRef>(p, "VOC1:")?.takeIf { ID.matches(it.id) && it.dur > 0 }?.let { return Content.Voice(it.copy(wave = it.wave.take(VoiceRef.BARS).map { v -> v.coerceIn(0.0, VoiceRef.TOP.toDouble()) })) }
-        body<FileRef>(p, "FILE1:")?.takeIf { ID.matches(it.id) && it.size >= 0 }?.let { return Content.File(it.copy(name = fileName(it.name))) }
+        file(p)?.takeIf { ID.matches(it.id) && it.size >= 0 }?.let { return Content.File(it.copy(name = fileName(it.name), video = it.video?.let(::video))) }
         if (STICKER.matches(p)) return Content.Sticker
         // Обращение в поддержку: показываем текст из него.
         if (p.startsWith("TKT1:")) {
@@ -110,6 +126,14 @@ object Payloads {
         return Content.Text(p)
     }
 
+    /** Испорченное поле video не мешает файлу остаться файлом. */
+    private fun file(p: String): FileRef? = body<FileRef>(p, "FILE1:")
+        ?: body<JsonObject>(p, "FILE1:")?.let { raw -> body<FileRef>("FILE1:" + JsonObject(raw - "video"), "FILE1:") }
+
+    private fun video(meta: VideoMeta): VideoMeta? =
+        if (meta.w !in 1.0..SIDE || meta.h !in 1.0..SIDE) null else meta.copy(dur = meta.dur.coerceAtLeast(0.0), thumb = meta.thumb?.takeIf(::valid))
+
+    private const val SIDE = 16384.0
     private fun valid(ref: ImageRef) = ID.matches(ref.id) && ref.mime in IMAGE_TYPES && ref.w > 0 && ref.h > 0
 
     fun fileName(name: String): String =

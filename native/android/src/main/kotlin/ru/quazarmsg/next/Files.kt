@@ -104,7 +104,7 @@ class Files(private val app: QuazarApp) {
 
     fun clear() { dir.deleteRecursively() }
 
-    private suspend fun bytes(account: Account, chatId: String, ref: FileRef): ByteArray {
+    suspend fun bytes(account: Account, chatId: String, ref: FileRef): ByteArray {
         if (ref.size > MAX_OPEN) throw IOException("Такой большой файл пока открывает только обычный Quazar")
         return account.attachment(chatId, ref.id, ref.key) ?: throw IOException("Файл больше не хранится на сервере")
     }

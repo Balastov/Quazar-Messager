@@ -41,6 +41,7 @@ import ru.quazarmsg.core.chat.KeyStatus
 import ru.quazarmsg.core.chat.SessionState
 import ru.quazarmsg.core.chat.VoiceRef
 import ru.quazarmsg.next.BuildConfig
+import ru.quazarmsg.next.Movie
 import ru.quazarmsg.next.QuazarApp
 
 @Composable
@@ -59,7 +60,7 @@ private const val SETTINGS = "settings"
 private const val KEYS = "keys"
 private const val CHAT = "chat/"
 
-private tailrec fun Context.findActivity(): Activity? = this as? Activity ?: (this as? ContextWrapper)?.baseContext?.findActivity()
+tailrec fun Context.findActivity(): Activity? = this as? Activity ?: (this as? ContextWrapper)?.baseContext?.findActivity()
 
 @Composable
 private fun Home(app: QuazarApp, account: Account) {
@@ -128,7 +129,7 @@ private fun Home(app: QuazarApp, account: Account) {
                 }
                 screen.startsWith(CHAT) -> {
                     val id = screen.removePrefix(CHAT)
-                    ChatRoute(viewModel(key = "${account.hashCode()}/$screen") { ChatModel(account, id, app.scope) }, app.scope, ::pop) { push(KEYS) }
+                    ChatRoute(viewModel(key = "${account.hashCode()}/$screen") { ChatModel(account, id, app.scope) { file -> Movie(app, app.scope, file) { app.files.bytes(account, id, file) } } }, app.scope, ::pop) { push(KEYS) }
                 }
                 else -> ChatListRoute(account, crashed, object : ChatListActions {
                     override fun open(chat: Chat) = push(CHAT + chat.id)

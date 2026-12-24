@@ -91,17 +91,18 @@ class Voices(private val app: QuazarApp) {
         audio.abandonAudioFocusRequest(focus)
         _now.value = _now.value?.copy(playing = false, loading = false)
     }
+}
 
-    private class Memory(private val bytes: ByteArray) : MediaDataSource() {
-        override fun getSize() = bytes.size.toLong()
-        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-            if (position >= bytes.size) return -1
-            val n = minOf(size.toLong(), bytes.size - position).toInt()
-            bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + n)
-            return n
-        }
-        override fun close() {}
+/** Звук и видео плеер читает прямо из памяти. */
+internal class Memory(private val bytes: ByteArray) : MediaDataSource() {
+    override fun getSize() = bytes.size.toLong()
+    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+        if (position >= bytes.size) return -1
+        val n = minOf(size.toLong(), bytes.size - position).toInt()
+        bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + n)
+        return n
     }
+    override fun close() {}
 }
 
 class RecordedVoice(val bytes: ByteArray, val seconds: Double, val wave: List<Double>) { val mime get() = "audio/mp4" }

@@ -65,6 +65,7 @@ import java.util.Locale
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.chat.Block
 import ru.quazarmsg.core.chat.Content
+import ru.quazarmsg.core.chat.FileRef
 import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.core.chat.LinkPreview
 import ru.quazarmsg.core.chat.Mark
@@ -94,7 +95,7 @@ data class BubbleData(
 @Composable
 fun Bubble(
     data: BubbleData, chatId: String, myId: String, maxWidth: Int,
-    onMenu: () -> Unit, onPhoto: (ImageRef) -> Unit, onReaction: (String) -> Unit, onReplyClick: () -> Unit,
+    onMenu: () -> Unit, onPhoto: (List<ImageRef>, Int) -> Unit, onVideo: (FileRef) -> Unit, onReaction: (String) -> Unit, onReplyClick: () -> Unit,
 ) {
     val opened = remember(data.payload) { Payloads.open(data.payload) }
     val c = colors
@@ -114,8 +115,10 @@ fun Bubble(
                 .combinedClickable(onLongClickLabel = "Действия с сообщением", onLongClick = hold, onClick = { if (data.error != null) onMenu() }),
         ) {
             val inset = Modifier.padding(horizontal = 12.dp)
-            // Фото без подписей над ним прижимается к краю пузыря.
-            val bare = opened.content is Content.Photos && data.author == null && opened.forwardedFrom == null && data.replyPayload == null
+            val media = LocalMedia.current
+            val video = (opened.content as? Content.File)?.ref?.video
+            // Фото или видео без подписей над ним прижимается к краю пузыря.
+            val bare = (opened.content is Content.Photos || video?.thumb != null) && data.author == null && opened.forwardedFrom == null && data.replyPayload == null
             Spacer(Modifier.height(if (bare) 4.dp else 9.dp))
             if (data.author != null) Text(data.author, inset.padding(bottom = 2.dp), c.accentText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             if (opened.forwardedFrom != null) Text("Переслано от ${opened.forwardedFrom}", inset.padding(bottom = 2.dp), quiet, fontSize = 13.sp, fontStyle = FontStyle.Italic)
@@ -131,7 +134,12 @@ fun Bubble(
                     if (content.caption.isNotBlank()) MarkupText(content.caption, textColor, quiet, inset.padding(top = 6.dp))
                 }
                 is Content.Voice -> VoiceRow(chatId, content.ref, textColor, quiet, inset, hold)
-                is Content.File -> FileRow(chatId, content.ref, textColor, quiet, inset, hold)
+                is Content.File -> {
+                    val open = { if (content.ref.isVideo) onVideo(content.ref) else media.open(chatId, content.ref) }
+                    val thumb = video?.thumb
+                    if (thumb != null) VideoCover(chatId, content.ref, video, thumb, maxWidth - 8, textColor, quiet, hold, open)
+                    else FileRow(content.ref, textColor, quiet, inset, hold, open)
+                }
                 Content.Sticker -> Later("Стикер", textColor, quiet, inset)
                 Content.Unsupported -> Later("Сообщение нового вида", textColor, quiet, inset)
                 Content.Locked -> Row(inset, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -211,14 +219,14 @@ private fun LinkCard(link: LinkPreview, text: Color, quiet: Color, modifier: Mod
 }
 
 @Composable
-private fun Photos(chatId: String, images: List<ImageRef>, maxWidth: Int, onPhoto: (ImageRef) -> Unit, onMenu: () -> Unit) {
+private fun Photos(chatId: String, images: List<ImageRef>, maxWidth: Int, onPhoto: (List<ImageRef>, Int) -> Unit, onMenu: () -> Unit) {
     if (images.size == 1) {
         val (w, h) = Pictures.fit(images[0].w, images[0].h, minOf(maxWidth, 300), 360)
-        Photo(chatId, images[0], Modifier.padding(horizontal = 4.dp).size(w.dp, h.dp), onPhoto, onMenu)
+        Photo(chatId, images[0], Modifier.padding(horizontal = 4.dp).size(w.dp, h.dp), { onPhoto(images, 0) }, onMenu)
     } else Column(Modifier.padding(horizontal = 4.dp).width(minOf(maxWidth, 300).dp), Arrangement.spacedBy(3.dp)) {
-        images.chunked(2).forEach { row ->
+        images.indices.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                row.forEach { Photo(chatId, it, Modifier.weight(1f).aspectRatio(if (row.size == 1) 2f else 1f), onPhoto, onMenu) }
+                row.forEach { i -> Photo(chatId, images[i], Modifier.weight(1f).aspectRatio(if (row.size == 1) 2f else 1f), { onPhoto(images, i) }, onMenu) }
             }
         }
     }
@@ -226,14 +234,14 @@ private fun Photos(chatId: String, images: List<ImageRef>, maxWidth: Int, onPhot
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Photo(chatId: String, ref: ImageRef, modifier: Modifier, onPhoto: (ImageRef) -> Unit, onMenu: () -> Unit) {
+private fun Photo(chatId: String, ref: ImageRef, modifier: Modifier, onOpen: () -> Unit, onMenu: () -> Unit) {
     val pictures = LocalPictures.current
     var attempt by remember { mutableIntStateOf(0) }
     var picture by remember(ref.id) { mutableStateOf<Picture?>(pictures.cachedPhoto(ref, FEED_SIDE)?.let(Picture::Ready)) }
     LaunchedEffect(ref.id, attempt) { if (picture !is Picture.Ready) { picture = null; picture = pictures.photo(chatId, ref, FEED_SIDE) } }
     Box(
         modifier.clip(RoundedCornerShape(16.dp)).background(colors.muted.copy(alpha = 0.25f))
-            .combinedClickable(onClickLabel = "Открыть фото", onLongClick = onMenu) { if (picture is Picture.Failed) attempt++ else if (picture is Picture.Ready) onPhoto(ref) }
+            .combinedClickable(onClickLabel = "Открыть фото", onLongClick = onMenu) { if (picture is Picture.Failed) attempt++ else if (picture is Picture.Ready) onOpen() }
             .semantics { contentDescription = "Фото" },
         Alignment.Center,
     ) {

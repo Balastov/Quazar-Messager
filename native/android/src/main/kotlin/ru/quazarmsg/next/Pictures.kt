@@ -16,13 +16,11 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.ImageRef
+import ru.quazarmsg.core.chat.PhotoFile
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlin.math.max
 import kotlin.math.roundToInt
-
-/** Фото, готовое к отправке. */
-class PreparedPhoto(val bytes: ByteArray, val width: Int, val height: Int) { val mime get() = "image/jpeg" }
 
 sealed interface Picture {
     data class Ready(val image: ImageBitmap) : Picture
@@ -83,7 +81,7 @@ class Pictures {
          * Фото перед отправкой: повёрнуто как надо, до 2048 точек, JPEG. Сведения о съёмке (место, камера)
          * при этом пропадают — и должны.
          */
-        suspend fun prepare(resolver: ContentResolver, uri: Uri): PreparedPhoto = withContext(Dispatchers.IO) {
+        suspend fun prepare(resolver: ContentResolver, uri: Uri): PhotoFile = withContext(Dispatchers.IO) {
             fun open() = resolver.openInputStream(uri) ?: throw IOException("Не удалось открыть фото")
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             open().use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -102,10 +100,10 @@ class Pictures {
             android.graphics.Canvas(flat).apply { drawColor(android.graphics.Color.WHITE); drawBitmap(turned, 0f, 0f, null) }
             val out = ByteArrayOutputStream()
             flat.compress(Bitmap.CompressFormat.JPEG, 85, out)
-            PreparedPhoto(out.toByteArray(), flat.width, flat.height)
+            PhotoFile(out.toByteArray(), "image/jpeg", flat.width, flat.height)
         }
 
-        fun thumbnail(photo: PreparedPhoto): ImageBitmap? = decode(photo.bytes, 1024)?.asImageBitmap()
+        fun thumbnail(photo: PhotoFile): ImageBitmap? = decode(photo.bytes, 1024)?.asImageBitmap()
 
         /** Размер на экране в точках: по ширине до maxWidth, по высоте до maxHeight. */
         fun fit(w: Double, h: Double, maxWidth: Int, maxHeight: Int): Pair<Int, Int> {

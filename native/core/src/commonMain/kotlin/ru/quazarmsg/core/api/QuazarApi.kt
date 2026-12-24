@@ -48,7 +48,7 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     /** Токен входа; null — не вошли. */
     var token: String? = null
     /** Сервер ответил 401 на запрос с этим токеном. */
-    var onRejected: (String) -> Unit = {}
+    var onRejected: (reason: String) -> Unit = {}
 
     internal val http = HttpClient(engine) {
         expectSuccess = false
@@ -77,6 +77,8 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun startCodeLogin(phone: String) = post<CodeLogin>("/auth/code-login/start", anonymous = true) { put("phone", phone) }
     suspend fun completeCodeLogin(token: String, code: String) =
         post<Token>("/auth/code-login/complete", anonymous = true) { put("login_token", token); put("code", code) }.accessToken
+    /** «Катапультирование»: сервер завершает все входы, и каждое устройство стирает у себя ключи. */
+    suspend fun eject() { call(HttpMethod.Post, "/auth/eject") }
     suspend fun endSession() { call(HttpMethod.Delete, "/auth/devices/current") }
 
     // --- люди и ключи ---
@@ -84,6 +86,8 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun me() = get<User>("/users/me")
     suspend fun searchUsers(query: String) = get<List<User>>("/users/search") { parameter("q", query) }
     /** Картинка профиля. Адрес сервер даёт относительным; на чужой адрес не ходим. */
+    /** Кого из телефонной книги нашли в Quazar; книгу сверяли на любом из устройств. */
+    suspend fun contacts() = get<Contacts>("/contacts").contacts
     suspend fun avatar(path: String): ByteArray {
         if (!path.startsWith("/") || path.startsWith("//")) throw ApiException(404, "Картинка недоступна")
         return call(HttpMethod.Get, path, root = "").readRawBytes()
@@ -119,8 +123,15 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun chat(id: String) = get<Chat>("/chats/${seg(id)}")
     suspend fun openDirect(userId: String) = post<Chat>("/chats/direct") { put("user_id", userId) }
     suspend fun openSaved() = post<Chat>("/chats/saved") {}
-    suspend fun messages(chatId: String, beforeId: String? = null) =
-        get<List<Message>>("/chats/${seg(chatId)}/messages") { if (beforeId != null) parameter("before_id", beforeId) }
+    suspend fun messages(chatId: String, beforeId: String? = null, limit: Int? = null) =
+        get<List<Message>>("/chats/${seg(chatId)}/messages") {
+            if (beforeId != null) parameter("before_id", beforeId)
+            if (limit != null) parameter("limit", limit)
+        }
+    /** Прочитано до этого сообщения включительно — без живого соединения. */
+    suspend fun markRead(chatId: String, upToMessageId: String) {
+        call(HttpMethod.Post, "/chats/${seg(chatId)}/read", json { put("up_to_message_id", upToMessageId) })
+    }
 
     /** clientId — метка отправки: повтор с той же меткой не создаёт второго сообщения. */
     suspend fun send(chatId: String, payload: String, clientId: String, replyToId: String? = null, attachmentId: String? = null) =
@@ -144,6 +155,15 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
         decode<Uploaded>(call(HttpMethod.Post, "/chats/${seg(chatId)}/attachments", blob, timeoutMs = TRANSFER_MS)).id
     suspend fun download(chatId: String, attachmentId: String): ByteArray =
         call(HttpMethod.Get, "/chats/${seg(chatId)}/attachments/${seg(attachmentId)}", timeoutMs = TRANSFER_MS).readRawBytes()
+
+    // --- уведомления на телефон ---
+
+    /** version решает, в каком виде сервер пришлёт уведомление (backend/app/core/fcm.py). */
+    suspend fun registerPush(address: String, version: String) {
+        call(HttpMethod.Put, "/push/fcm", json { put("token", address); put("app_version", version) })
+    }
+    suspend fun unregisterPush(address: String) { call(HttpMethod.Post, "/push/fcm/unregister", json { put("token", address) }, anonymous = true) }
+    suspend fun testPush(address: String) = post<PushTest>("/push/fcm/test") { put("token", address) }
 
     // --- запросы ---
 
@@ -185,7 +205,7 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
         val status = response.status.value
         if (status in 200..299) return response
         val text = runCatching { response.bodyAsText() }.getOrDefault("")
-        if (status == 401 && sentToken != null && sentToken == token) onRejected(sentToken)
+        if (status == 401 && sentToken != null && sentToken == token) onRejected(errorText(status, text))
         throw ApiException(status, errorText(status, text))
     }
 

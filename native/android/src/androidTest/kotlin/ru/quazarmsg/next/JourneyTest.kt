@@ -1,14 +1,21 @@
 package ru.quazarmsg.next
 
+import android.Manifest
 import android.app.UiAutomation
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.os.Build
+import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,7 +26,20 @@ import java.io.File
 class JourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun journey() = Journey(compose, rotate = ::rotate, shot = ::shot).run()
+    @Test fun journey() {
+        allow(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) allow(Manifest.permission.POST_NOTIFICATIONS)
+        Journey(compose, rotate = ::rotate, sound = true, shot = ::shot).run()
+    }
+
+    /** Настоящий Firebase: настройки верны, и телефон получает адрес. На старом образе сервисы Google слишком старые. */
+    @Test fun firebaseGivesAnAddress() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= 35)
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as QuazarApp
+        assertTrue("нет настроек Firebase", app.pushes.available)
+        val address = withTimeout(60_000) { app.pushes.address() }
+        assertTrue("адрес: ${address.length} знаков", address.length >= 20)
+    }
 
     @Test fun keystoreKeepsRecords() = runBlocking {
         val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "store-test").apply { deleteRecursively() }
@@ -28,6 +48,13 @@ class JourneyTest {
         assertNull(DeviceStore(dir).read("keys/2"))
         dir.deleteRecursively()
         Unit
+    }
+
+    /** Командой, а не grantRuntimePermission: того на Android 8 ещё нет. */
+    private fun allow(permission: String) = InstrumentationRegistry.getInstrumentation().run {
+        val output = uiAutomation.executeShellCommand("pm grant ${targetContext.packageName} $permission")
+        ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
+        check(targetContext.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) { "не разрешено: $permission" }
     }
 
     private fun rotate() {

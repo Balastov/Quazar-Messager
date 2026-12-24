@@ -30,7 +30,7 @@ import kotlin.test.*
 class LiveServerTest {
     private val server = System.getenv("QUAZAR_TEST_SERVER")
     private val password = "quazar-test-1"
-    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002")
+    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003")
 
     private class MemoryStore : SecretStore {
         val files = ConcurrentHashMap<String, ByteArray>()
@@ -47,9 +47,9 @@ class LiveServerTest {
         override suspend fun clear() = files.clear()
     }
 
-    private inner class Device(val store: MemoryStore = MemoryStore()) {
+    private inner class Device(val store: MemoryStore = MemoryStore(), awake: Boolean = true) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val messenger = Messenger(OkHttp.create(), server!!, ClientInfo("android-native/test", "QuazarAndroid/test Android"), store, MemoryBlobs(), JvmCrypto, scope)
+        val messenger = Messenger(OkHttp.create(), server!!, ClientInfo("android-native/test", "QuazarAndroid/test Android"), store, MemoryBlobs(), JvmCrypto, scope, awake)
         lateinit var token: String
         suspend fun signIn(who: String): Account {
             token = TestLogin.token(server, phones.getValue(who))
@@ -109,6 +109,14 @@ class LiveServerTest {
         val photo = bob.history(chat.id).until("фото") { it.messages.size == 3 }.messages.last()
         val ref = (Payloads.open(photo.payload).content as Content.Photos).images.single()
         assertContentEquals(picture, bob.image(chat.id, ref))
+        alice.sendFile(chat.id, picture, "../смета\u0000.pdf", "application/pdf")
+        val file = (Payloads.open(bob.history(chat.id).until("файл") { it.messages.size == 4 }.messages.last().payload).content as Content.File).ref
+        assertEquals("смета.pdf", file.name)
+        assertContentEquals(picture, bob.attachment(chat.id, file.id, file.key))
+        alice.sendVoice(chat.id, picture, "audio/mp4", 3.4, VoiceRef.wave(listOf(0, 10, 500, 1000)))
+        val voice = (Payloads.open(bob.history(chat.id).until("голосовое") { it.messages.size == 5 }.messages.last().payload).content as Content.Voice).ref
+        assertEquals(listOf(0.0, 0.0, 16.0, 31.0), voice.wave.filterIndexed { i, _ -> i % 12 == 0 })
+        repeat(2) { n -> alice.delete(alice.history(chat.id).until("своё") { it.messages.size == 5 - n }.messages.last()); alice.history(chat.id).until("удалено") { it.messages.size == 4 - n } }
         alice.delete(alice.history(chat.id).value.messages.last())
         bob.history(chat.id).until("удаление") { it.messages.size == 2 }
 
@@ -133,10 +141,28 @@ class LiveServerTest {
         kotlinx.coroutines.delay(500)
         assertNull(away.outbox.value.single().error)
         offline.coroutineContext[Job]!!.let { offline.cancel(); it.join() }
+
+        // Разбудило уведомление: соединения нет, но сообщение читается, а ответ и «прочитано» уходят.
+        bob.leave(chat.id)
+        bob.sendText(chat.id, "Ты где?")
+        val asked = bob.outbox.until("вопрос ушёл") { it.isEmpty() }.let { bob.chats.value.single { it.id == chat.id }.lastMessage!! }
+        val asleep = Device(phone.store, awake = false)
+        asleep.messenger.restore()
+        val pocket = asleep.account()
+        assertEquals("Ты где?", pocket.incoming(chat.id, asked.id)?.payload)
+        assertNull(pocket.answer(chat.id, "Уже еду"))
+        assertTrue(pocket.outbox.value.isEmpty())
+        pocket.markRead(chat.id, asked.id)
+        bob.setActive(chat.id)
+        assertEquals(Message.READ, bob.history(chat.id).until("ответ из шторки") { h -> h.messages.any { it.payload == "Уже еду" } }.messages.single { it.id == asked.id }.status)
+        assertEquals("написано без связи", bob.history(chat.id).value.messages.dropLast(1).last().payload)
+        assertFalse(pocket.connected.value)
+        kotlinx.coroutines.delay(1_000)
+        asleep.kill()
+
         val back = Device(phone.store)
         back.messenger.restore()
         val again = back.account()
-        bob.history(chat.id).until("ушло из очереди") { it.messages.lastOrNull()?.payload == "написано без связи" }
         again.outbox.until("очередь пуста") { it.isEmpty() }
 
         // Новый телефон: переписка закрыта, пока ключи не передали со старого.
@@ -160,6 +186,29 @@ class LiveServerTest {
         back.messenger.signOut(forgetKeys = false)
         assertEquals(setOf("keys/${alice.myId}"), back.store.files.keys.toSet())
         back.kill(); tablet.kill(); laptop.kill()
+    }
+
+    @Test fun ejectWipesKeysEverywhere() = runBlocking {
+        if (server == null) { println("QUAZAR_TEST_SERVER не задан — пропуск"); return@runBlocking }
+        val phone = Device()
+        val vera = phone.signIn("carol")
+        vera.keys.until("ключ Веры") { it == KeyStatus.Ready }
+        assertEquals(emptyList(), vera.contacts())
+        assertFalse(vera.hasBackup())
+        val key = Keyring.name(vera.myId)
+        val tablet = Device(MemoryStore().apply { files[key] = phone.store.files.getValue(key) })
+        tablet.signIn("carol").keys.until("ключ на втором устройстве") { it == KeyStatus.Ready }
+
+        tablet.messenger.eject()
+        assertEquals(SessionState.SignedOut(), tablet.messenger.session.value)
+        // Второе устройство узнаёт от сервера и стирает ключи само.
+        val out = phone.messenger.session.until("второе устройство вышло") { it is SessionState.SignedOut } as SessionState.SignedOut
+        assertTrue("Катапультирование" in out.notice.orEmpty(), "причина: ${out.notice}")
+        for ((name, device) in mapOf("планшет" to tablet, "телефон" to phone)) {
+            withTimeout(5_000) { while (device.store.files.containsKey(key)) kotlinx.coroutines.delay(50) }
+            assertTrue(device.store.files.isEmpty(), "$name: остались ${device.store.files.keys}")
+            device.kill()
+        }
     }
 
     private fun savedSeed(store: MemoryStore) =

@@ -18,8 +18,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ru.quazarmsg.core.api.ClientInfo
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.Messenger
@@ -35,6 +37,10 @@ open class QuazarApp : Application() {
     lateinit var messenger: Messenger private set
     lateinit var pictures: Pictures private set
     lateinit var appearance: Appearance private set
+    lateinit var files: Files private set
+    lateinit var voices: Voices private set
+    lateinit var notices: Notices private set
+    lateinit var pushes: Pushes private set
 
     /** Сбой одной задачи не закрывает приложение, но попадает в отчёт. */
     val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> reports.add("Сбой в фоне", e) }) }
@@ -46,6 +52,11 @@ open class QuazarApp : Application() {
         // Вошедшему ссылка не нужна: иначе она дождалась бы выхода и показала бы ошибку.
         if (messenger.session.value !is SessionState.SignedIn) _returns.trySend(link)
     }
+
+    private val _opens = Channel<String>(Channel.CONFLATED)
+    /** Чаты, которые просят открыть нажатием на уведомление. */
+    val opens = _opens.receiveAsFlow()
+    fun openChat(id: String) { _opens.trySend(id) }
 
     /** Страница входа — вкладкой браузера поверх приложения. Проверки подменяют. */
     var openPage: (Context, String, Int) -> Unit = { context, url, scheme ->
@@ -61,9 +72,20 @@ open class QuazarApp : Application() {
             okHttpEngine(), BuildConfig.SERVER,
             ClientInfo("android-native/${BuildConfig.VERSION_NAME}", "QuazarAndroid/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE}; ${asciiModel()})"),
             openStore(), FileBlobs(File(cacheDir, "blobs")), JvmCrypto, scope,
+            // Нас могло разбудить уведомление: соединяемся, только когда приложение на экране.
+            awake = false,
         )
+        files = Files(this)
+        voices = Voices(this)
+        notices = Notices(this)
+        pushes = Pushes(this)
+        scope.launch { files.clear() }
         scope.launch { messenger.restore() }
-        scope.launch { messenger.session.collect { if (it is SessionState.SignedOut) pictures.clear() } }
+        scope.launch { messenger.session.collect { if (it is SessionState.SignedOut) { pictures.clear(); files.clear(); withContext(Dispatchers.Main) { voices.stop() } } } }
+        scope.launch { pushes.follow() }
+        scope.launch {
+            messenger.session.collectLatest { s -> (s as? SessionState.SignedIn)?.account?.read?.collect(notices::read) }
+        }
         followConnection()
     }
 
@@ -78,15 +100,21 @@ open class QuazarApp : Application() {
             private var leaving: Job? = null
             override fun onStart(owner: LifecycleOwner) {
                 val previous = leaving
-                scope.launch { previous?.cancel(); previous?.join(); account?.wake() }
+                scope.launch { previous?.cancel(); previous?.join(); messenger.wake() }
             }
-            override fun onStop(owner: LifecycleOwner) { leaving = scope.launch { delay(BACKGROUND_MS); account?.sleep() } }
+            override fun onStop(owner: LifecycleOwner) {
+                leaving = scope.launch {
+                    if (account?.outbox?.value.orEmpty().any { it.error == null }) OutboxJob.schedule(this@QuazarApp)
+                    delay(BACKGROUND_MS)
+                    messenger.sleep()
+                }
+            }
         })
         (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
             .registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     // Сеть появилась, пока приложение на экране: переподключаемся сразу, не дожидаясь паузы.
-                    if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) account?.wake()
+                    if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) scope.launch { messenger.wake() }
                 }
             })
     }

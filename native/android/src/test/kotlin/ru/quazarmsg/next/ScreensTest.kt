@@ -22,12 +22,16 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import ru.quazarmsg.core.api.Chat
 import ru.quazarmsg.core.api.ChatMember
+import ru.quazarmsg.core.api.Contact
 import ru.quazarmsg.core.api.LoginProviders
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.api.Presence
 import ru.quazarmsg.core.api.Reaction
 import ru.quazarmsg.core.api.Reply
 import ru.quazarmsg.core.api.User
+import kotlinx.coroutines.flow.MutableStateFlow
+import ru.quazarmsg.core.chat.FileRef
+import ru.quazarmsg.core.chat.VoiceRef
 import ru.quazarmsg.core.chat.History
 import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.core.chat.KeyRequestState
@@ -75,11 +79,12 @@ class ScreensTest {
     }
 
     @Test fun login() = shot("login") { LoginScreen(LoginState(phone = "9990000001", providers = LoginProviders(true, true)), null, NoLogin) }
-    @Test fun loginLight() = shot("login-light", false) { LoginScreen(LoginState(phone = "999", providers = LoginProviders(true, true), error = "Слишком много попыток. Подождите немного"), null, NoLogin) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.3f) fun loginSmall() = shot("login-small") { LoginScreen(LoginState(providers = LoginProviders(true, true)), null, NoLogin) }
+    @Test fun loginError() = shot("login-error") { LoginScreen(LoginState(phone = "999", providers = LoginProviders(true, true), error = "Слишком много попыток. Подождите немного"), null, NoLogin) }
     @Test fun loginCall() = shot("login-call") {
         LoginScreen(LoginState(LoginStep.Call("+78001234567", Instant.now().plusSeconds(290)), "9990000001"), null, NoLogin)
     }
-    @Test fun loginCode() = shot("login-code", false) { LoginScreen(LoginState(LoginStep.Code(Instant.now().plusSeconds(40)), "9990000001"), null, NoLogin) }
+    @Test fun loginCode() = shot("login-code") { LoginScreen(LoginState(LoginStep.Code(Instant.now().plusSeconds(40)), "9990000001"), null, NoLogin) }
 
     private fun keys(state: KeysState): @Composable () -> Unit = { KeysScreen(KeyStatus.NeedsKeys(true), state, {}, {}, {}, {}, {}) }
     @Test fun keysChoice() = shot("keys", content = keys(KeysState()))
@@ -87,6 +92,7 @@ class ScreensTest {
 
     private object NoList : ChatListActions {
         override fun open(chat: Chat) {}
+        override fun openPerson(user: User) {}
         override fun newChat() {}
         override fun settings() {}
         override fun keys() {}
@@ -104,10 +110,14 @@ class ScreensTest {
         ), true, connected, keys, mapOf(boris.id to Presence(boris.id, true)), mapOf("c2" to setOf(vera.id)),
     )
 
-    @Test fun chats() = shot("chats") { ChatListScreen(list(), NoList) }
-    @Test fun chatsLight() = shot("chats-light", false) { ChatListScreen(list(false, KeyStatus.NeedsKeys(true)), NoList) }
-    @Test fun chatsEmpty() = shot("chats-empty") { ChatListScreen(list().copy(chats = emptyList(), crashed = true), NoList) }
-    @Test fun search() = shot("search") { NewChatScreen("бор", {}, listOf(boris, vera), null, {}, {}, {}) }
+    @Test fun chats() = shot("chats") { ChatListScreen(list(), NoList, {}, {}) }
+    @Test fun chatsLight() = shot("chats-light", false) { ChatListScreen(list(false, KeyStatus.NeedsKeys(true)), NoList, {}, {}) }
+    @Test fun chatsEmpty() = shot("chats-empty") { ChatListScreen(list().copy(chats = emptyList(), crashed = true), NoList, {}, {}) }
+    @Test fun search() = shot("search") { ChatListScreen(list().copy(query = "ве", found = Found(listOf(vera, User("u-o", "olga", "Ольга Ветрова")))), NoList, {}, {}) }
+    @Test fun nothingUnread() = shot("chats-filter") { ChatListScreen(list().run { copy(chats = chats.map { it.copy(unreadCount = 0) }, filter = ChatFilter.Unread) }, NoList, {}, {}) }
+    @Test fun newChat() = shot("new-chat") {
+        NewChatScreen("", {}, listOf(Contact(boris, "Боря с работы"), Contact(vera), Contact(User("u-i", "igor", "Игорь Петров"))), list().presence + (vera.id to Presence(vera.id, false, lastSeen = ago(35))), Found(), {}, {}, {})
+    }
 
     private object NoChat : ChatActions {
         override fun back() {}
@@ -115,6 +125,10 @@ class ScreensTest {
         override fun type(value: TextFieldValue) {}
         override fun send() {}
         override fun pickPhoto() {}
+        override fun pickFile() {}
+        override fun record() {}
+        override fun sendRecording() {}
+        override fun dropRecording() {}
         override fun cancelExtra() {}
         override fun menu(data: BubbleData) {}
         override fun react(message: Message, emoji: String) {}
@@ -146,11 +160,26 @@ class ScreensTest {
         ChatScreen(chat().copy(history = History(), outbox = emptyList(), connected = false, keys = KeyStatus.NeedsKeys(false)), NoChat)
     }
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun chatSmallScreenLargeText() = shot("chat-small") { ChatScreen(chat(), NoChat) }
+    private fun media() = chat().run {
+        val wave = List(VoiceRef.BARS) { (it * 7 % 29 + 2).toDouble() }
+        copy(outbox = emptyList(), history = History(listOf(
+            message("1", boris, Payloads.encodeVoice(VoiceRef(photo.id, "k", "audio/webm", 14.0, wave = wave)), 11),
+            message("2", me, Payloads.encodeVoice(VoiceRef(photo.id.replace('1', '2'), "k", "audio/mp4", 73.0, wave = wave)), 9),
+            message("3", boris, Payloads.encodeFile(FileRef(photo.id, "k", "Смета на поездку, окончательный вариант.xlsx", "", 48_300.0)), 8),
+            message("4", me, Payloads.encodeFile(FileRef(photo.id, "k", "Билеты.pdf", "", 2_400_000.0)), 7, Message.DELIVERED),
+        ), complete = true))
+    }
+    private val playing = object : MediaSource by MediaSource.None { override val playback = MutableStateFlow<Playback?>(Playback(photo.id, 6.0, playing = true)) }
+    @Test fun mediaDark() = shot("media") { WithPictures(source, playing) { ChatScreen(media().copy(recording = Recording(7.0, 0.5f)), NoChat) } }
+    @Test fun mediaLight() = shot("media-light", false) { WithPictures(source, playing) { ChatScreen(media(), NoChat) } }
     @Test fun menu() = shot("menu") {
         val data = chat().history.messages[4].let { BubbleData(it.id, it.payload, true, it.createdAt, it.copy(reactions = listOf(Reaction(me.id, "👍")))) }
         Box(Modifier.fillMaxWidth()) { MenuBody(data, chat().chat, me.id, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
     }
-    @Test fun settings() = shot("settings", false) { SettingsScreen(me, ThemeChoice.Light, "4.0.0, сборка 1", false, {}, {}, {}, {}) }
+    @Test fun settings() = shot("settings", false) { Settings(ThemeChoice.Light) }
+    @Test fun settingsDark() = shot("settings-dark") { Settings(ThemeChoice.Dark) }
+    @Composable private fun Settings(theme: ThemeChoice) =
+        SettingsScreen(me, theme, "4.0.0, сборка 1", 3, false, NoticeSetting("Проверить уведомления", "Включены. Текст сообщений расшифровывает сам телефон.") {}, false, {}, {}, {}, {}, {})
 
     @Test fun lockedMessageIsExplained() {
         compose.setContent { QuazarTheme(true) { ChatScreen(chat(), NoChat) } }

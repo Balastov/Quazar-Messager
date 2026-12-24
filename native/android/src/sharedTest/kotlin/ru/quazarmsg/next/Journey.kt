@@ -15,8 +15,13 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import android.content.Intent
+import android.os.Bundle
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
@@ -58,6 +63,8 @@ class Journey(
     private val open: (Intent) -> Unit = { InstrumentationRegistry.getInstrumentation().targetContext.startActivity(it) },
     /** Поворот: на эмуляторе — настоящий, туда и обратно. */
     private val rotate: () -> Unit = { ui.activityRule.scenario().recreate() },
+    /** Есть ли настоящие микрофон и звук: на компьютере их нет. */
+    private val sound: Boolean = false,
     private val shot: (String) -> Unit,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -72,7 +79,7 @@ class Journey(
             tap(hasText("Получить код в Quazar"))
             tap(hasText("Код из сообщения") and hasSetTextAction(), type = loginCode(oldDevice))
 
-            tap(hasContentDescription("Новый чат"))
+            tap(hasText("Написать"))
             tap(hasText("Имя, никнейм или номер") and hasSetTextAction(), type = "bob")
             tap(hasText("Борис Громов"))
             see("Чат зашифрован")
@@ -112,6 +119,9 @@ class Journey(
             ui.waitUntilAtLeastOneExists(hasContentDescription("Фото"), LONG)
             ui.waitUntil("фото расшифровалось", LONG) { ui.onAllNodes(hasText("Не загрузилось", substring = true)).fetchSemanticsNodes().isEmpty() }
 
+            files(boris, chat.id)
+            if (sound) voices(boris, chat.id)
+
             // Поворот: экран создаётся заново, чат и черновик остаются.
             ui.onNode(composer).performTextInput("черновик")
             rotate()
@@ -137,7 +147,16 @@ class Journey(
                 tap(hasContentDescription("Назад"))
                 noKeyboard()
             }
-            tap(hasContentDescription("Настройки"))
+            notices(boris, chat.id)
+            // Поиск прямо в списке: свои чаты и новые люди.
+            tap(hasText("Поиск в Quazar"))
+            tap(hasSetTextAction(), type = "carol")
+            see("Вера Седова")
+            shot("5-search")
+            tap(hasContentDescription("Закрыть поиск"))
+            see("Непрочитанные")
+            noKeyboard()
+            tap(hasText("Настройки"))
             noKeyboard()
             shot("6-settings")
             tap(hasText("Выйти"))
@@ -148,18 +167,119 @@ class Journey(
             // Яндекс: браузер подменяем, остальное настоящее — сервер, возврат по quazar://, обмен кода.
             val link = AtomicReference<String>()
             app.openPage = { _, url, _ -> thread { link.set(redirects(url)) } }
-            tap(hasText("Войти с Яндекс ID"))
+            tap(hasText("Яндекс ID"))
             ui.waitUntil(20_000) { link.get() != null }
             comeBack(link.get())
             see("Чаты")
             see("Борис Громов")
             shot("7-yandex")
+
+            tap(hasText("Настройки"))
+            tap(hasText("Катапультирование"))
+            see("Вы действительно хотите выйти на всех устройствах")
+            shot("8-eject")
+            tap(hasText("Да"))
+            see("Войти по звонку")
         } catch (e: Throwable) {
             // Снимок из CI не всегда под рукой; что было на экране, говорит и само сообщение.
             val screen = runCatching { ui.onAllNodes(isRoot()).printToString(Int.MAX_VALUE) }.getOrElse { "экран не прочитан: $it" }
             runCatching { shot("failure") }
             throw AssertionError("${e.message}\nНа экране:\n$screen", e)
         } finally { scope.cancel() }
+    }
+
+    private fun files(boris: Account, chatId: String) {
+        val bytes = ByteArray(300_000) { (it * 31).toByte() }
+        runBlocking { boris.sendFile(chatId, bytes, "смета.xlsx", "") }
+        see("смета.xlsx")
+        val mine = (app.messenger.session.value as SessionState.SignedIn).account
+        val got = (Payloads.open(mine.history(chatId).value.messages.last().payload).content as Content.File).ref
+        // Другая программа получит ровно то, что отправили.
+        val uri = wait("файл готов") { app.files.prepare(mine, chatId, got) }
+        check(app.contentResolver.openInputStream(uri)!!.use { it.readBytes() }.contentEquals(bytes)) { "файл испортился" }
+
+        // Отправка: системный выбор файла не трогаем, начинаем с выбранного.
+        val picked = wait("файл выбран") { PickedFile.of(app.contentResolver, uri) }
+        check(picked.name == "смета.xlsx" && picked.size == 300_000L) { "выбран ${picked.name}, ${picked.size}" }
+        runBlocking { mine.sendFile(chatId, picked.read(), "ответ.xlsx", picked.mime) }
+        val sent = wait("файл у собеседника") { boris.history(chatId).first { h -> h.messages.any { "ответ.xlsx" in it.payload } }.messages.last { "ответ.xlsx" in it.payload } }
+        val ref = (Payloads.open(sent.payload).content as Content.File).ref
+        check(wait("файл скачан") { boris.attachment(chatId, ref.id, ref.key) }.contentEquals(bytes)) { "файл испортился по дороге" }
+        see("ответ.xlsx")
+    }
+
+    private fun voices(boris: Account, chatId: String) {
+        tap(hasContentDescription("Записать голосовое"))
+        see("Идёт запись")
+        ui.waitUntil("секунды идут", LONG) { ui.onAllNodesWithText("0:02").fetchSemanticsNodes().isNotEmpty() }
+        shot("3-recording")
+        tap(hasContentDescription("Отправить голосовое"))
+        val sent = wait("голосовое у собеседника") { boris.history(chatId).first { h -> h.messages.any { it.payload.startsWith("VOC1:") } }.messages.last { it.payload.startsWith("VOC1:") } }
+        val ref = (Payloads.open(sent.payload).content as Content.Voice).ref
+        val bytes = wait("голосовое скачано") { boris.attachment(chatId, ref.id, ref.key) }!!
+        // Сайт узнаёт MP4 по этой подписи (web/src/attachments/voice.ts, detectVoiceMime).
+        check(String(bytes, 4, 4, Charsets.US_ASCII) == "ftyp" && ref.dur in 1.5..15.0 && ref.wave.size == 48) { "голосовое: ${ref.copy(key = "")}" }
+        tap(hasContentDescription("Слушать голосовое", substring = true))
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Пауза", substring = true), LONG)
+        ui.waitUntil("доиграло до конца", LONG) { app.voices.now.value == null }
+    }
+
+    /** Уведомления — без Firebase: то же, что пришло бы от сервера, отдаём приложению сами. */
+    private fun notices(boris: Account, chatId: String) {
+        val manager = NotificationManagerCompat.from(app)
+        fun card() = manager.activeNotifications.firstOrNull { it.tag == Notices.tag(chatId) }?.notification
+        fun lines() = card()?.let(NotificationCompat.MessagingStyle::extractMessagingStyleFromNotification)?.messages.orEmpty().map { it.text.toString() }
+        fun arrives(text: String): Message {
+            runBlocking { boris.sendText(chatId, text) }
+            val message = received(boris, chatId) { it == text }
+            runBlocking {
+                app.notices.receive(mapOf("kind" to "message", "chatId" to chatId, "messageId" to message.id, "chatType" to "direct",
+                    "senderId" to boris.myId, "sender" to "Борис Громов", "body" to "Новое сообщение", "sentAt" to message.createdAt))
+            }
+            return message
+        }
+        // Система показывает карточку не сразу.
+        fun shows(what: String, test: (List<String>) -> Boolean) =
+            try { ui.waitUntil(what, LONG) { test(lines()) } } catch (e: Throwable) { throw AssertionError("$what, а там ${lines()}", e) }
+        fun shows(vararg texts: String) = shows("в карточке ${texts.toList()}") { it == texts.toList() }
+        fun press(title: String, text: String? = null) {
+            val action = (0 until 2).map { NotificationCompat.getAction(card()!!, it)!! }.single { it.title == title }
+            val intent = Intent()
+            if (text != null) RemoteInput.addResultsToIntent(action.remoteInputs!!, intent, Bundle().apply { putCharSequence(action.remoteInputs!!.single().resultKey, text) })
+            action.actionIntent!!.send(app, 0, intent)
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        }
+        fun gone() = ui.waitUntil("карточка убралась", LONG) { card() == null }
+        fun wasRead(message: Message) = wait("прочитано из шторки") { boris.history(chatId).first { h -> h.messages.any { it.id == message.id && it.status == Message.READ } } }
+
+        see("Чаты")
+        arrives("Ты где?")
+        val asked = arrives("Мы уже **сели**")
+        shows("Ты где?", "Мы уже сели")
+        press("Ответить", "Паркуюсь")
+        received(boris, chatId) { it == "Паркуюсь" }
+        wasRead(asked)
+        // Новое сообщение сразу после ответа: карточка с ответом уходит, а новое остаётся.
+        val second = arrives("Ждём")
+        shows("новое сообщение в карточке") { it.lastOrNull() == "Ждём" }
+        Thread.sleep(2_500)
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        check(lines().lastOrNull() == "Ждём") { "новое сообщение пропало вместе с ответом: ${lines()}" }
+        press("Прочитано")
+        wasRead(second)
+        gone()
+
+        arrives("Столик у окна")
+        shows("Столик у окна")
+        open(app.notices.openIntent(chatId))
+        ui.waitUntilAtLeastOneExists(composer, LONG)
+        see("Столик у окна")
+        // Открыли чат — карточка о нём больше не нужна, и новая при открытом чате не появляется.
+        gone()
+        arrives("Вижу тебя")
+        check(card() == null) { "карточка при открытом чате" }
+        tap(hasContentDescription("Назад"))
+        see("Чаты")
     }
 
     private val composer = hasSetTextAction()
@@ -202,6 +322,8 @@ class Journey(
     private fun menu(text: String) {
         // У неотправленного меню другое, а собеседник порой видит сообщение раньше, чем приходит ответ сервера.
         ui.waitUntil("сообщение отправлено", LONG) { ui.onAllNodes(hasContentDescription("Ждёт отправки")).fetchSemanticsNodes().isEmpty() }
+        // На медленном эмуляторе клавиатура выезжает через секунду после касания поля и сдвигает ленту прямо под пальцем.
+        noKeyboard(hide = true)
         ui.waitForIdle()
         val all = ui.onAllNodes(hasText(text))
         // Лента ещё едет (закрывается клавиатура, пришло сообщение) — нажатие попало бы в соседнее.
@@ -210,7 +332,7 @@ class Journey(
         ui.waitUntil("лента остановилась", LONG) {
             val now = all.fetchSemanticsNodes().map { it.boundsInWindow }
             if (now != last) { last = now; since = System.nanoTime() }
-            now.isNotEmpty() && System.nanoTime() - since > 500_000_000
+            now.isNotEmpty() && System.nanoTime() - since > 1_000_000_000
         }
         // Тот же текст бывает и в цитате; само сообщение ниже всех.
         val lowest = all.fetchSemanticsNodes().withIndex().maxBy { it.value.boundsInRoot.top }.index
@@ -219,9 +341,12 @@ class Journey(
         ui.waitForIdle()
     }
 
-    private fun noKeyboard() = ui.waitUntil("клавиатура закрылась", LONG) {
+    private fun noKeyboard(hide: Boolean = false) = ui.waitUntil("клавиатура закрылась", LONG) {
         var open = true
-        ui.activityRule.scenario().onActivity { open = ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true }
+        ui.activityRule.scenario().onActivity {
+            open = ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            if (hide) WindowCompat.getInsetsController(it.window, it.window.decorView).hide(WindowInsetsCompat.Type.ime())
+        }
         !open
     }
 

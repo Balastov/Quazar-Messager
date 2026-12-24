@@ -35,6 +35,8 @@ class Messenger(
     private val blobs: BlobCache,
     private val platform: PlatformCrypto,
     private val scope: CoroutineScope,
+    /** Держать ли живое соединение: в фоне, разбуженное уведомлением, приложение обходится запросами. */
+    private var awake: Boolean = true,
 ) {
     @Serializable private data class Saved(val token: String, val user: User)
 
@@ -65,14 +67,24 @@ class Messenger(
 
     private suspend fun open(saved: Saved) {
         val live = QuazarApi(engine, server, client).also { it.token = saved.token }
-        live.onRejected = { scope.launch { leave(live, SessionState.SignedOut("Вход на этом устройстве завершён. Войдите снова"), forgetKeys = false) } }
+        live.onRejected = { reason ->
+            val ejected = reason == EJECTED
+            scope.launch { leave(live, SessionState.SignedOut(if (ejected) reason else "Вход на этом устройстве завершён. Войдите снова"), forgetKeys = ejected) }
+        }
         val inner = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
         val account = Account(saved.user, live, store, blobs, platform, inner)
         api = live
         accountScope = inner
         account.start()
+        if (awake) account.wake()
         _session.value = SessionState.SignedIn(account)
     }
+
+    /** Приложение на экране или появилась сеть. */
+    suspend fun wake() = lock.withLock { awake = true; account?.wake(); Unit }
+    /** Приложение надолго ушло в фон. */
+    suspend fun sleep() = lock.withLock { awake = false; account?.sleep(); Unit }
+    private val account get() = (_session.value as? SessionState.SignedIn)?.account
 
     /** forgetKeys — стереть и ключи переписки: без другого устройства или копии её будет не прочитать. */
     suspend fun signOut(forgetKeys: Boolean) {
@@ -82,17 +94,35 @@ class Messenger(
         leave(live, SessionState.SignedOut(), forgetKeys)
     }
 
+    /** Выйти на всех устройствах и стереть ключи на них. Не получилось — ничего не изменилось. */
+    suspend fun eject() {
+        val live = api ?: return
+        // Свой же отказ после выхода — не новость; без ответа сервера всё остаётся как было.
+        val rejected = live.onRejected
+        live.onRejected = {}
+        try { live.eject() } catch (e: Throwable) {
+            live.onRejected = rejected
+            if (e is ApiException && e.status == 401) rejected(e.message.orEmpty())
+            throw e
+        }
+        leave(live, SessionState.SignedOut(), forgetKeys = true)
+    }
+
     private suspend fun leave(which: QuazarApi, next: SessionState, forgetKeys: Boolean) = lock.withLock {
         // Запоздавший отказ по прежнему входу нового не касается.
         if (api !== which) return@withLock
-        val account = (_session.value as? SessionState.SignedIn)?.account
+        val leaving = account
         store.delete(SESSION)
         _session.value = next
-        account?.close(forgetKeys)
+        leaving?.close(forgetKeys)
         accountScope?.cancel()
         api = null
         accountScope = null
     }
 
-    private companion object { const val SESSION = "session" }
+    private companion object {
+        const val SESSION = "session"
+        /** backend/app/core/security.py, EJECTED_DETAIL. */
+        const val EJECTED = "Катапультирование: ключи на устройстве удалены. Войдите снова"
+    }
 }

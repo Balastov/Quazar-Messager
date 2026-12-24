@@ -5,8 +5,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.update
@@ -25,6 +28,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
 import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.Chat
+import ru.quazarmsg.core.api.Contact
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.api.Presence
 import ru.quazarmsg.core.api.QuazarApi
@@ -104,6 +108,10 @@ class Account internal constructor(
     private val peerKeys = MutableStateFlow<Map<String, String>>(emptyMap())
     /** Чат перед глазами: новые сообщения в нём сразу прочитаны. */
     private val activeChat = MutableStateFlow<String?>(null)
+    val openChat: String? get() = activeChat.value
+    private val _read = MutableSharedFlow<Set<String>>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Чаты, где непрочитанного больше нет: прочитали здесь или на другом устройстве. */
+    val read: SharedFlow<Set<String>> = _read
     private val keySync = Mutex()
     private val refreshing = Mutex()
     /** Растёт с каждым изменением списка чатов не из GET /chats. */
@@ -125,13 +133,10 @@ class Account internal constructor(
         try { keyring.load() } catch (e: KeyException) { _keys.value = KeyStatus.Failed(e.message!!) }
         load<List<Chat>>("chats")?.let { saved -> _chats.update { it.ifEmpty { saved } } }
         load<List<OutboxItem>>("outbox")?.let { saved -> _outbox.value = saved }
-        realtime.start()
     }
 
-    /** Приложение вернулось на экран или появилась сеть. */
-    fun wake() { realtime.start() }
-    /** Приложение надолго ушло в фон: соединение не держим. */
-    suspend fun sleep() { realtime.stop() }
+    internal fun wake() { realtime.start() }
+    internal suspend fun sleep() { realtime.stop() }
 
     internal suspend fun close(forgetKeys: Boolean) = withContext(NonCancellable) {
         realtime.stop()
@@ -274,6 +279,7 @@ class Account internal constructor(
             } while (chatsRevision.value != before && ++attempts < 3)
             _chats.value = fresh.sortedByDescending(::activity)
             _chatsLoaded.value = true
+            _read.tryEmit(fresh.filter { it.unreadCount == 0 }.mapTo(HashSet()) { it.id })
             saveChats()
         } catch (e: ApiException) {
             if (!e.isTemporary) throw e
@@ -281,6 +287,9 @@ class Account internal constructor(
     }
 
     suspend fun search(query: String): List<User> = if (query.trim().length < 2) emptyList() else api.searchUsers(query.trim()).filter { it.id != myId }
+    suspend fun contacts(): List<Contact> = api.contacts().filter { it.user.id != myId }
+    /** Есть ли на сервере резервная копия ключей. */
+    suspend fun hasBackup(): Boolean = api.keyBackup() != null
     suspend fun openDirect(userId: String): Chat = remember(api.openDirect(userId))
     suspend fun openSaved(): Chat = remember(api.openSaved())
 
@@ -304,16 +313,18 @@ class Account internal constructor(
         return histories.value.getValue(chatId)
     }
 
-    /** Чат открыт на экране: показать сохранённое, догрузить свежее, отметить прочитанным. null — чат закрыли. */
-    suspend fun setActive(chatId: String?) {
+    /** Чат открыт на экране: показать сохранённое, догрузить свежее, отметить прочитанным. */
+    suspend fun setActive(chatId: String) {
         activeChat.value = chatId
-        if (chatId == null) return
         val history = historyFlow(chatId)
         if (history.value.messages.isEmpty()) {
             load<List<Message>>("messages/$chatId")?.let { saved -> history.update { h -> if (h.messages.isEmpty()) h.copy(messages = saved.map(::open)) else h } }
         }
         refreshLatest(chatId)
     }
+
+    /** Чат закрыли. Если уже открыли другой, его не трогаем. */
+    fun leave(chatId: String) { activeChat.compareAndSet(chatId, null) }
 
     private suspend fun refreshLatest(chatId: String) {
         val history = historyFlow(chatId)
@@ -366,12 +377,16 @@ class Account internal constructor(
 
     /** Сообщение сразу встаёт в очередь (видно «часиками») и уходит, когда есть связь. */
     suspend fun sendText(chatId: String, text: String, replyTo: Message? = null) {
+        if (enqueue(chatId, text, replyTo) != null) scope.launch { flushOutbox() }
+    }
+
+    private suspend fun enqueue(chatId: String, text: String, replyTo: Message?): String? {
         val body = text.trim()
-        if (body.isEmpty()) return
+        if (body.isEmpty()) return null
         val item = OutboxItem(platform.random(16).toHex(), chatId, body, Clock.System.now().toString(), replyTo?.let { Reply(it.id, it.senderId, it.payload) })
         _outbox.update { it + item }
         save("outbox") { QuazarJson.encodeToString(_outbox.value) }
-        scope.launch { flushOutbox() }
+        return item.clientId
     }
 
     fun retry(clientId: String) {
@@ -393,7 +408,8 @@ class Account internal constructor(
             try {
                 // Список чатов ещё не пришёл с сервера — подождём его; в свежем чата нет — отправить некуда.
                 if (chat == null) { if (_chatsLoaded.value) throw KeyException("Чат недоступен") else return@withLock }
-                if (chat.isEncrypted && _keys.value is KeyStatus.Checking) return@withLock
+                // Ключи ещё не сверены с сервером: это не отказ, подождём.
+                if (chat.isEncrypted && (_keys.value is KeyStatus.Checking || _keys.value is KeyStatus.Failed)) return@withLock
                 val sent = api.send(chat.id, seal(chat, item.text), item.clientId, item.replyTo?.id)
                 insert(open(sent))
                 updateOutbox { list -> list.filterNot { it.clientId == item.clientId } }
@@ -410,27 +426,69 @@ class Account internal constructor(
         }
     }
 
+    // --- без живого соединения: приложение закрыто, его разбудило уведомление ---
+
+    /** Сообщение, о котором пришло уведомление, уже расшифрованное. null — его нет среди свежих. */
+    suspend fun incoming(chatId: String, messageId: String): Message? =
+        api.messages(chatId, limit = RECENT).firstOrNull { it.id == messageId }?.let(::open)
+
+    /** Ответ из уведомления. null — ушёл; с error — сервер отказал; без error — ждёт связи в очереди. */
+    suspend fun answer(chatId: String, text: String): OutboxItem? {
+        val id = enqueue(chatId, text, null) ?: return null
+        flush()
+        return _outbox.value.firstOrNull { it.clientId == id }
+    }
+
+    /** Отправить очередь: чаты и ключи сверяем сами, раз соединения нет. */
+    suspend fun flush() {
+        if (_outbox.value.none { it.error == null }) return
+        if (!_chatsLoaded.value) refreshChats()
+        if (_keys.value != KeyStatus.Ready) syncKeys()
+        flushOutbox()
+    }
+
+    suspend fun markRead(chatId: String, upToMessageId: String) {
+        api.markRead(chatId, upToMessageId)
+        // Могли прийти и более новые: точный счёт даст сервер при открытии.
+        if (_chats.value.firstOrNull { it.id == chatId }?.lastMessage?.id == upToMessageId) setUnread(chatId, 0)
+    }
+
+    suspend fun registerPush(address: String, version: String) = api.registerPush(address, version)
+    suspend fun testPush(address: String) = api.testPush(address)
+
     /** Фото уже подготовлено (уменьшено, JPEG). */
     suspend fun sendPhoto(chatId: String, bytes: ByteArray, mime: String, width: Int, height: Int, replyTo: Message? = null) {
+        attach(chatId, bytes, replyTo) { id, key -> Payloads.encodeImage(ImageRef(id, key, mime, width.toDouble(), height.toDouble(), bytes.size.toDouble())) }
+    }
+
+    suspend fun sendFile(chatId: String, bytes: ByteArray, name: String, mime: String, replyTo: Message? = null) =
+        attach(chatId, bytes, replyTo) { id, key -> Payloads.encodeFile(FileRef(id, key, Payloads.fileName(name), mime, bytes.size.toDouble())) }
+
+    suspend fun sendVoice(chatId: String, bytes: ByteArray, mime: String, seconds: Double, wave: List<Double>, replyTo: Message? = null) =
+        attach(chatId, bytes, replyTo) { id, key -> Payloads.encodeVoice(VoiceRef(id, key, mime, seconds, bytes.size.toDouble(), wave)) }
+
+    /** Вложение шифруем своим ключом, а ключ уходит в самом сообщении. */
+    private suspend fun attach(chatId: String, bytes: ByteArray, replyTo: Message?, payload: (id: String, key: String) -> String) {
         val chat = _chats.value.firstOrNull { it.id == chatId } ?: throw KeyException("Чат недоступен")
         val key = platform.random(Nacl.KEY_BYTES)
         val nonce = platform.random(Nacl.NONCE_BYTES)
         val blob = nonce + Nacl.secretbox(bytes, nonce, key)
         val clientId = platform.random(16).toHex()
         val id = api.upload(chatId, blob)
-        blobs.write(id, blob)
-        val ref = ImageRef(id, key.toBase64(), mime, width.toDouble(), height.toDouble(), bytes.size.toDouble())
-        insert(open(api.send(chatId, seal(chat, Payloads.encodeImage(ref)), clientId, replyTo?.id, id)))
+        if (blob.size <= CACHED_BLOB) blobs.write(id, blob)
+        insert(open(api.send(chatId, seal(chat, payload(id, key.toBase64())), clientId, replyTo?.id, id)))
     }
 
     /** null — вложение удалено по сроку хранения или повреждено. */
-    suspend fun image(chatId: String, ref: ImageRef): ByteArray? {
-        val key = ref.key.fromBase64()?.takeIf { it.size == Nacl.KEY_BYTES } ?: return null
-        val blob = blobs.read(ref.id) ?: try { api.download(chatId, ref.id).also { blobs.write(ref.id, it) } }
+    suspend fun attachment(chatId: String, id: String, key64: String): ByteArray? {
+        val key = key64.fromBase64()?.takeIf { it.size == Nacl.KEY_BYTES } ?: return null
+        val blob = blobs.read(id) ?: try { api.download(chatId, id).also { if (it.size <= CACHED_BLOB) blobs.write(id, it) } }
             catch (e: ApiException) { if (e.status == 404) return null else throw e }
         if (blob.size <= Nacl.NONCE_BYTES) return null
         return Nacl.secretboxOpen(blob.copyOfRange(Nacl.NONCE_BYTES, blob.size), blob.copyOf(Nacl.NONCE_BYTES), key)
     }
+
+    suspend fun image(chatId: String, ref: ImageRef): ByteArray? = attachment(chatId, ref.id, ref.key)
 
     suspend fun avatar(path: String): ByteArray = api.avatar(path)
 
@@ -594,6 +652,7 @@ class Account internal constructor(
 
     private fun setUnread(chatId: String, count: Int) {
         chatsRevision.update { it + 1 }
+        if (count == 0) _read.tryEmit(setOf(chatId))
         if (_chats.value.none { it.id == chatId && it.unreadCount != count }) return
         _chats.update { list -> list.map { if (it.id == chatId) it.copy(unreadCount = count) else it } }
         saveChats()
@@ -644,7 +703,11 @@ class Account internal constructor(
     private companion object {
         const val SNAPSHOTS = "data/"
         const val PAGE = 50
+        /** Сколько последних сообщений смотреть ради одного из уведомления. */
+        const val RECENT = 20
         const val CACHED = 200
+        /** Вложения крупнее в кэше не держим: он занял бы весь телефон. */
+        const val CACHED_BLOB = 20 * 1024 * 1024
         const val RETRY_MS = 20_000L
     }
 }

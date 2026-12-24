@@ -1,10 +1,12 @@
 package ru.quazarmsg.next
 
+import android.Manifest
 import android.content.Intent
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.launch
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -13,6 +15,8 @@ import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import ru.quazarmsg.core.chat.SecretStore
@@ -21,6 +25,8 @@ import javax.crypto.spec.SecretKeySpec
 
 class LocalApp : QuazarApp() {
     override fun openStore(): SecretStore = DeviceStore(File(filesDir, "store")) { SecretKeySpec(ByteArray(32) { 3 }, "AES") }
+    // Robolectric не сообщает, что приложение вышло на экран.
+    override fun onCreate() { super.onCreate(); scope.launch { messenger.wake() } }
 }
 
 /** Сценарий без эмулятора: QUAZAR_SERVER=http://127.0.0.1:8000 и запущенный native/tools/test_server.py. */
@@ -35,5 +41,8 @@ class JourneyLocalTest {
 
     private fun deliver(intent: Intent) = compose.activityRule.scenario.onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, intent) }.let {}
 
-    @Test fun journey() = Journey(compose, ::deliver) { name -> compose.onRoot().captureRoboImage("build/journey/$name.png") }.run()
+    @Test fun journey() {
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        Journey(compose, ::deliver) { name -> compose.onRoot().captureRoboImage("build/journey/$name.png") }.run()
+    }
 }

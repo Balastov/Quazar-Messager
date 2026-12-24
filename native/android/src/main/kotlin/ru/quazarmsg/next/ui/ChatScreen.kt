@@ -1,15 +1,19 @@
 package ru.quazarmsg.next.ui
 
+import android.Manifest
 import android.content.ClipData
+import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +22,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -32,8 +37,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,10 +52,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -66,9 +76,13 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Duration
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import ru.quazarmsg.core.api.Chat
@@ -81,8 +95,6 @@ import ru.quazarmsg.core.chat.KeyStatus
 import ru.quazarmsg.core.chat.OutboxItem
 import ru.quazarmsg.core.chat.Payloads
 import ru.quazarmsg.next.Pictures
-import java.time.Duration
-import java.time.LocalDate
 
 /** Порядок и набор — web/src/chat/reactions.ts. */
 val REACTIONS = listOf("👍", "👎", "❤️", "🔥", "😂", "😮", "😢", "🎉")
@@ -90,7 +102,8 @@ val REACTIONS = listOf("👍", "👎", "❤️", "🔥", "😂", "😮", "😢",
 data class ChatState(
     val chat: Chat, val myId: String, val history: History, val outbox: List<OutboxItem> = emptyList(), val connected: Boolean = true,
     val keys: KeyStatus = KeyStatus.Ready, val presence: Presence? = null, val typing: Set<String> = emptySet(),
-    val draft: TextFieldValue = TextFieldValue(), val replyTo: Message? = null, val editing: Message? = null, val upload: PhotoUpload? = null,
+    val draft: TextFieldValue = TextFieldValue(), val replyTo: Message? = null, val editing: Message? = null, val upload: Upload? = null,
+    val recording: Recording? = null,
 )
 
 interface ChatActions {
@@ -99,6 +112,10 @@ interface ChatActions {
     fun type(value: TextFieldValue)
     fun send()
     fun pickPhoto()
+    fun pickFile()
+    fun record()
+    fun sendRecording()
+    fun dropRecording()
     fun cancelExtra()
     fun menu(data: BubbleData)
     fun react(message: Message, emoji: String)
@@ -115,8 +132,9 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
     val chat = chats.firstOrNull { it.id == model.chatId }
     // Чат видно — его сообщения прочитаны; свернули приложение — уже нет.
     LifecycleStartEffect(model.chatId) {
-        val opening = app.launch { account.setActive(model.chatId) }
-        onStopOrDispose { opening.cancel(); app.launch { account.setActive(null) } }
+        // Начинаем сразу, а не «когда-нибудь в фоне»: иначе быстро закрытый чат так и считался бы открытым.
+        val opening = app.launch(start = CoroutineStart.UNDISPATCHED) { account.setActive(model.chatId) }
+        onStopOrDispose { opening.cancel(); account.leave(model.chatId) }
     }
     if (chat == null) {
         val loaded by account.chatsLoaded.collectAsStateWithLifecycle()
@@ -135,13 +153,26 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
     var menu by remember { mutableStateOf<BubbleData?>(null) }
     var viewing by remember { mutableStateOf<ImageRef?>(null) }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) model.pick(context.contentResolver, uri) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) model.pickFile(context.contentResolver, uri) }
+    val media = LocalMedia.current
+    // Что сохраняем, пока открыт системный выбор места: сообщение целиком, чтобы пережить выгрузку из памяти.
+    var saving by rememberSaveable { mutableStateOf<String?>(null) }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { target ->
+        val file = saving?.let { Payloads.open(it).content as? Content.File }
+        saving = null
+        if (target != null && file != null) media.save(model.chatId, file.ref, target)
+    }
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) model.record(context) else Toast.makeText(context, "Без микрофона голосовое не записать. Разрешить его можно в настройках Android", Toast.LENGTH_LONG).show()
+    }
+    LifecycleStartEffect(model) { onStopOrDispose { model.pauseRecording() } }
     LaunchedEffect(model) { model.problems.collect { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
     BackHandler(model.editing != null || model.replyTo != null) { model.cancelExtra() }
 
     ChatScreen(
         ChatState(
             chat, account.myId, history, outbox.filter { it.chatId == chat.id }, connected, keys, presence[chat.peer(account.myId)?.id], typing[chat.id].orEmpty(),
-            model.draft, model.replyTo, model.editing, model.upload,
+            model.draft, model.replyTo, model.editing, model.upload, model.recording,
         ),
         object : ChatActions {
             override fun back() = onBack()
@@ -149,6 +180,14 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
             override fun type(value: TextFieldValue) = model.type(value)
             override fun send() = model.send()
             override fun pickPhoto() = picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+            override fun pickFile() = filePicker.launch("*/*")
+            override fun record() {
+                media.stop()
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) model.record(context)
+                else microphone.launch(Manifest.permission.RECORD_AUDIO)
+            }
+            override fun sendRecording() = model.sendRecording()
+            override fun dropRecording() = model.dropRecording()
             override fun cancelExtra() = model.cancelExtra()
             override fun menu(data: BubbleData) { menu = data }
             override fun react(message: Message, emoji: String) = model.react(message, emoji)
@@ -173,14 +212,15 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
             onHide = { data.message?.let(model::hide) },
             onRetry = { model.retry(data.key) },
             onDiscard = { model.discard(data.key) },
+            onSave = { (Payloads.open(data.payload).content as? Content.File)?.let { saving = data.payload; saver.launch(it.ref.name) } },
         )
     }
-    model.picked?.let { photo ->
-        val image = remember(photo) { Pictures.thumbnail(photo) }
+    model.picked?.let { picked ->
+        val image = remember(picked) { (picked as? Outgoing.Photo)?.let { Pictures.thumbnail(it.photo) } }
         AlertDialog(
             onDismissRequest = model::dropPicked,
-            title = { Text("Отправить фото?") },
-            text = { if (image != null) Image(image, "Выбранное фото", Modifier.fillMaxWidth().heightIn(max = 380.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Fit) },
+            title = { Text(if (picked is Outgoing.File) "Отправить файл?" else "Отправить фото?") },
+            text = { if (picked is Outgoing.File) Text(listOfNotNull(picked.file.name, picked.file.size?.let(::fileSize)).joinToString(", ")) else if (image != null) Image(image, "Выбранное фото", Modifier.fillMaxWidth().heightIn(max = 380.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Fit) },
             confirmButton = { TextButton(model::sendPicked) { Text("Отправить", color = colors.accentText) } },
             dismissButton = { TextButton(model::dropPicked) { Text("Отмена", color = colors.accentText) } },
         )
@@ -206,6 +246,8 @@ private fun rows(state: ChatState): List<Row> {
         val at = Dates.parse(m.createdAt)
         if (at != null && at.toLocalDate() != day) { day = at.toLocalDate(); out += Row.Day(day); previous = null }
         val joined = previous != null && previous.senderId == m.senderId && at != null && Dates.parse(previous.createdAt)?.let { Duration.between(it, at).toMinutes() < 5 } == true
+        // Уголок-«хвост» — только у последнего из сообщений подряд.
+        if (joined) (out.last() as Row.Item).let { out[out.lastIndex] = Row.Item(it.data.copy(tail = false)) }
         out += Row.Item(BubbleData(
             m.id, m.payload, m.senderId == me, m.createdAt, m,
             author = if (state.chat.type == "group" && m.senderId != me && !joined) name(m.senderId) ?: "Удалённый аккаунт" else null,
@@ -228,7 +270,7 @@ private fun rows(state: ChatState): List<Row> {
 fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize().imePadding()) {
     val peer = state.chat.peer(state.myId)
     TopBar(act::back, {
-        ChatAvatar(state.chat, state.myId, 40, state.connected && state.presence?.online == true)
+        ChatAvatar(state.chat, state.myId, 40, state.connected && state.presence?.online == true, colors.surface)
         Column(Modifier.weight(1f)) {
             Text(state.chat.title(state.myId), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val live = state.typing.isNotEmpty() && state.connected
@@ -242,9 +284,11 @@ fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize
             }
             if (subtitle.isNotEmpty()) Text(subtitle, color = if (live || (state.connected && state.presence?.online == true)) colors.online else colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-    })
-    Feed(state, act, Modifier.weight(1f))
-    Bottom(state, act)
+    }, colors.surface)
+    Column(Modifier.weight(1f).sky()) {
+        Feed(state, act, Modifier.weight(1f))
+        Bottom(state, act)
+    }
 }
 
 @Composable
@@ -252,7 +296,7 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val rows = remember(state.history.messages, state.outbox, state.chat.members) { rows(state) }
-    val bubble = minOf((maxWidth.value * 0.82f).toInt(), 480)
+    val bubble = minOf((maxWidth.value * 0.8f).toInt(), 480)
     val newest = rows.firstOrNull()
     // Своё сообщение показываем всегда; чужое — если человек и так у конца ленты.
     LaunchedEffect(newest?.key) {
@@ -276,7 +320,7 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
         items(rows, { it.key }, { if (it is Row.Day) "day" else "bubble" }) { row ->
             when (row) {
                 is Row.Day -> Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
-                    Text(Dates.day(row.date), Modifier.background(colors.surface, CircleShape).padding(horizontal = 12.dp, vertical = 5.dp), colors.muted, fontSize = 13.sp)
+                    Text(Dates.day(row.date), Modifier.background(colors.surfaceHigh, CircleShape).padding(horizontal = 14.dp, vertical = 5.dp), colors.muted, fontSize = 13.sp)
                 }
                 is Row.Item -> Bubble(
                     row.data, state.chat.id, state.myId, bubble, { act.menu(row.data) }, act::photo,
@@ -289,7 +333,7 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
             }
         }
         if (state.history.loading && rows.isNotEmpty() && !state.history.complete) item("loading") {
-            Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), colors.dim, 2.dp) }
+            Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), colors.muted, 2.dp) }
         }
     }
     val away by remember { derivedStateOf { list.firstVisibleItemIndex > 4 } }
@@ -301,14 +345,15 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
 }
 
 @Composable
-private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxWidth().background(colors.background).navigationBarsPadding()) {
+private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
     state.upload?.let { upload ->
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             if (upload.error == null) {
                 CircularProgressIndicator(Modifier.size(18.dp), colors.accent, 2.dp)
-                Text("Отправляем фото…", Modifier.padding(vertical = 10.dp), colors.muted, fontSize = 14.sp)
+                Text(when (upload.what) { is Outgoing.Photo -> "Отправляем фото…"; is Outgoing.File -> "Отправляем файл…"; is Outgoing.Voice -> "Отправляем голосовое…" }, Modifier.padding(vertical = 10.dp), colors.muted, fontSize = 14.sp)
             } else {
-                Text("Фото не отправлено: ${upload.error}", Modifier.weight(1f), colors.danger, fontSize = 14.sp)
+                val failed = when (upload.what) { is Outgoing.Photo -> "Фото не отправлено"; is Outgoing.File -> "Файл не отправлен"; is Outgoing.Voice -> "Голосовое не отправлено" }
+                Text("$failed: ${upload.error}", Modifier.weight(1f), colors.danger, fontSize = 14.sp)
                 LinkButton("Повторить", act::retryUpload)
                 IconAction(Icons.Close, "Не отправлять", act::dropUpload, tint = colors.muted)
             }
@@ -323,39 +368,64 @@ private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMax
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(extra?.id) { if (extra != null) { focus.requestFocus(); keyboard?.show() } }
-    if (extra != null) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (extra != null) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         val author = when { state.editing != null -> "Изменить сообщение"; extra.senderId == state.myId -> "Ответ себе"; else -> "Ответ: ${state.chat.members.firstOrNull { it.user.id == extra.senderId }?.user?.title ?: state.chat.title(state.myId)}" }
-        Quoted(author, extra.payload, colors.text, colors.muted, Modifier.weight(1f))
+        Quoted(author, extra.payload, colors.text, colors.accentText, Modifier.weight(1f).background(colors.surfaceHigh, RoundedCornerShape(14.dp)))
         IconAction(Icons.Close, "Отменить", act::cancelExtra, tint = colors.muted)
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
-        if (state.editing == null) IconAction(Icons.Photo, "Прикрепить фото", act::pickPhoto, tint = colors.muted, enabled = state.upload?.let { it.error != null } ?: true)
-        val shape = RoundedCornerShape(24.dp)
-        BasicTextField(
-            state.draft, act::type, Modifier.weight(1f).padding(horizontal = 2.dp).focusRequester(focus),
-            textStyle = TextStyle(colors.text, fontSize = 16.sp, lineHeight = 21.sp), cursorBrush = SolidColor(colors.accent), maxLines = 6,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            decorationBox = { inner ->
-                Box(Modifier.clip(shape).background(colors.surface).border(1.dp, colors.line, shape).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp), Alignment.CenterStart) {
-                    if (state.draft.text.isEmpty()) Text("Сообщение", color = colors.dim, fontSize = 16.sp)
-                    inner()
+    if (state.recording != null) { RecordingBar(state.recording, act); return@Column }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
+        val free = state.upload?.let { it.error != null } ?: true
+        Row(Modifier.weight(1f).background(colors.surfaceHigh, RoundedCornerShape(28.dp)).heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.Bottom) {
+            if (state.editing == null) Box(Modifier.padding(vertical = 4.dp)) {
+                var choosing by remember { mutableStateOf(false) }
+                IconAction(Icons.Attach, "Прикрепить", { choosing = true }, tint = colors.muted, enabled = free)
+                DropdownMenu(choosing, { choosing = false }, shape = RoundedCornerShape(20.dp), containerColor = colors.surface) {
+                    DropdownMenuItem({ Text("Фото", color = colors.text) }, { choosing = false; act.pickPhoto() }, leadingIcon = { Icon(Icons.Photo, null, tint = colors.accentText) })
+                    DropdownMenuItem({ Text("Файл", color = colors.text) }, { choosing = false; act.pickFile() }, leadingIcon = { Icon(Icons.File, null, tint = colors.accentText) })
                 }
-            },
-        )
+            }
+            BasicTextField(
+                state.draft, act::type, Modifier.weight(1f).focusRequester(focus),
+                textStyle = LocalTextStyle.current.merge(TextStyle(colors.text, fontSize = 16.sp, lineHeight = 21.sp)), cursorBrush = SolidColor(colors.accent), maxLines = 6,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                decorationBox = { inner ->
+                    Box(Modifier.heightIn(min = 56.dp).padding(start = if (state.editing == null) 4.dp else 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp), Alignment.CenterStart) {
+                        if (state.draft.text.isEmpty()) Text("Сообщение", color = colors.muted)
+                        inner()
+                    }
+                },
+            )
+        }
         val ready = state.draft.text.isNotBlank()
-        Box(
-            Modifier.padding(start = 4.dp).size(48.dp).clip(CircleShape).then(if (ready) Modifier.background(colors.button) else Modifier)
-                .clickable(ready, role = Role.Button, onClickLabel = "Отправить", onClick = act::send),
-            Alignment.Center,
-        ) { Icon(if (state.editing != null) Icons.Check else Icons.Send, if (state.editing != null) "Сохранить" else "Отправить", tint = if (ready) colors.buttonText else colors.dim) }
+        if (!ready && state.editing == null) Round(Icons.Mic, "Записать голосовое", free, act::record)
+        else Round(if (state.editing != null) Icons.Check else Icons.Send, if (state.editing != null) "Сохранить" else "Отправить", ready, act::send)
     }
 }
+
+/** Главная кнопка внизу чата. */
+@Composable
+private fun Round(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) = Box(
+    Modifier.size(56.dp).alpha(if (enabled) 1f else 0.45f).clip(CircleShape).background(colors.button).clickable(enabled, onClickLabel = label, role = Role.Button, onClick = onClick),
+    Alignment.Center,
+) { Icon(icon, label, tint = colors.buttonText) }
+
+@Composable
+private fun RecordingBar(recording: Recording, act: ChatActions) =
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        IconAction(Icons.Delete, "Удалить запись", act::dropRecording, tint = colors.danger)
+        // Точка дышит вместе с голосом: видно, что микрофон слышит.
+        Box(Modifier.size(24.dp), Alignment.Center) { Box(Modifier.size((8 + 16 * kotlin.math.sqrt(recording.level)).dp).background(colors.danger, CircleShape)) }
+        Text(Content.duration(recording.seconds), color = colors.text, fontSize = 17.sp)
+        Text(if (recording.live) "Идёт запись" else "Запись остановлена", Modifier.weight(1f), colors.muted, fontSize = 14.sp, maxLines = 1)
+        Round(Icons.Send, "Отправить голосовое", onClick = act::sendRecording)
+    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MessageMenu(
     data: BubbleData, chat: Chat, myId: String, onClose: () -> Unit, onReact: (String) -> Unit, onReply: () -> Unit, onCopy: (String) -> Unit,
-    onEdit: () -> Unit, onDelete: () -> Unit, onHide: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit,
+    onEdit: () -> Unit, onDelete: () -> Unit, onHide: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit, onSave: () -> Unit,
 ) {
     var confirm by remember { mutableStateOf(false) }
     if (confirm) {
@@ -367,14 +437,14 @@ private fun MessageMenu(
         return
     }
     ModalBottomSheet(onClose, containerColor = colors.surface) {
-        MenuBody(data, chat, myId, { action -> action(); onClose() }, onReact, onReply, onCopy, onEdit, { confirm = true }, onHide, onRetry, onDiscard)
+        MenuBody(data, chat, myId, { action -> action(); onClose() }, onReact, onReply, onCopy, onEdit, { confirm = true }, onHide, onRetry, onDiscard, onSave)
     }
 }
 
 @Composable
 fun MenuBody(
     data: BubbleData, chat: Chat, myId: String, run: (() -> Unit) -> Unit, onReact: (String) -> Unit, onReply: () -> Unit, onCopy: (String) -> Unit,
-    onEdit: () -> Unit, onDelete: () -> Unit, onHide: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit,
+    onEdit: () -> Unit, onDelete: () -> Unit, onHide: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit, onSave: () -> Unit = {},
 ) = Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)) {
     val content = remember(data.payload) { Payloads.open(data.payload).content }
     val text = when (content) { is Content.Text -> content.text; is Content.Photos -> content.caption.takeIf { it.isNotBlank() }; else -> null }
@@ -387,24 +457,26 @@ fun MenuBody(
     }
     val readable = content != Content.Locked
     val writable = chat.type != "news"
-    if (readable && writable) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), Arrangement.SpaceBetween) {
-
+    if (readable && writable) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp), Arrangement.SpaceBetween) {
         REACTIONS.forEach { emoji ->
             val chosen = message.reactions.any { it.payload == emoji && it.userId == myId }
-            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape).background(if (chosen) colors.accent.copy(alpha = 0.3f) else colors.surface).clickable { run { onReact(emoji) } }, Alignment.Center) { Text(emoji, fontSize = 24.sp) }
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { run { onReact(emoji) } }, Alignment.Center) {
+                Box(Modifier.size(42.dp).background(if (chosen) colors.selected else colors.surfaceHigh, CircleShape), Alignment.Center) { Text(emoji, fontSize = 22.sp) }
+            }
         }
     }
     if (readable && writable) MenuItem(Icons.Reply, "Ответить") { run(onReply) }
     if (text != null) MenuItem(Icons.Copy, "Скопировать текст") { run { onCopy(text) } }
+    if (content is Content.File) MenuItem(Icons.Save, "Сохранить") { run(onSave) }
     if (data.mine && content is Content.Text && chat.type != "support") MenuItem(Icons.Edit, "Изменить") { run(onEdit) }
     if (writable) MenuItem(Icons.Hide, "Удалить у себя") { run(onHide) }
+    if (data.mine && writable && chat.type != "saved") Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).height(1.dp).background(colors.line))
     if (data.mine && writable && chat.type != "saved") MenuItem(Icons.Delete, "Удалить у всех", danger = true, onClick = onDelete)
 }
 
 @Composable
 private fun MenuItem(icon: ImageVector, text: String, danger: Boolean = false, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 20.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-        val tint = if (danger) colors.danger else colors.text
-        Icon(icon, null, Modifier.size(22.dp), tint)
-        Text(text, color = tint, fontSize = 16.sp)
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 24.dp), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(23.dp), if (danger) colors.danger else colors.accentText)
+        Text(text, color = if (danger) colors.danger else colors.text, fontWeight = FontWeight.Medium)
     }

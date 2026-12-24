@@ -432,7 +432,7 @@ class Journey(
         fun arrives(text: String): Message {
             runBlocking { boris.sendText(chatId, text) }
             val message = received(boris, chatId) { it == text }
-            runBlocking {
+            unhurried("уведомление", 3_000) {
                 app.notices.receive(mapOf("kind" to "message", "chatId" to chatId, "messageId" to message.id, "chatType" to "direct",
                     "senderId" to boris.myId, "sender" to "Борис Громов", "body" to "Новое сообщение", "sentAt" to message.createdAt))
             }
@@ -480,6 +480,28 @@ class Journey(
         check(card() == null) { "карточка при открытом чате" }
         tap(hasContentDescription("Назад"))
         see("Чаты")
+    }
+
+    /** Делает дело, а если оно затянулось, пишет, чем в это время были заняты потоки. */
+    private fun <T> unhurried(what: String, limit: Long, block: suspend () -> T): T {
+        val seen = ConcurrentHashMap<String, Int>()
+        val from = System.nanoTime()
+        val watcher = thread(isDaemon = true) {
+            try {
+                while (true) {
+                    Thread.sleep(200)
+                    for ((t, stack) in Thread.getAllStackTraces()) if (t.state == Thread.State.RUNNABLE && t != Thread.currentThread() && stack.isNotEmpty()) {
+                        val own = stack.firstOrNull { it.className.startsWith("ru.quazarmsg") }
+                        seen.merge("${t.name}: ${stack[0]}" + if (own != null) " ← $own" else "", 1, Int::plus)
+                    }
+                }
+            } catch (_: InterruptedException) {}
+        }
+        try { return runBlocking { block() } } finally {
+            watcher.interrupt()
+            val took = (System.nanoTime() - from) / 1_000_000
+            if (took > limit) { println("Долго: $what, $took мс"); seen.entries.sortedByDescending { it.value }.take(12).forEach { println("  в ${it.value} замерах ${it.key}") } }
+        }
     }
 
     /** Медленный эмулятор может и не застать ровно «0:02». */

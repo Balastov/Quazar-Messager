@@ -21,7 +21,8 @@ gpu=swiftshader_indirect; [ "$api" -ge 35 ] && gpu=swangle_indirect
 config="$ANDROID_AVD_HOME/quazar.avd/config.ini"
 sed -i -E '/^(hw\.lcd\.(width|height|density)|skin\.(name|path))[ =]/d' "$config"
 printf 'hw.lcd.width=540\nhw.lcd.height=1170\nhw.lcd.density=220\nskin.name=540x1170\nskin.path=540x1170\n' >> "$config"
-"$ANDROID_HOME/emulator/emulator" -avd quazar -no-window -no-audio -no-boot-anim -no-snapshot -camera-front emulated -camera-back emulated -gpu "$gpu" > "$out/emulator.log" 2>&1 &
+# Со своими двумя ядрами и двумя гигабайтами Android 15 сам не помещался в память и вытеснял наше приложение.
+"$ANDROID_HOME/emulator/emulator" -avd quazar -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 -camera-front emulated -camera-back emulated -gpu "$gpu" > "$out/emulator.log" 2>&1 &
 emulator=$!
 # adb без устройства ждёт вечно, поэтому всё — с пределом времени.
 finish() {
@@ -68,7 +69,7 @@ for app in $extra; do "$adb" shell pm disable-user --user 0 $app > /dev/null 2>&
 "$adb" install -r -t android/build/outputs/apk/debug/android-debug.apk
 "$adb" install -r -t android/build/outputs/apk/androidTest/debug/android-debug-androidTest.apk
 timeout 480 "$adb" shell am instrument -w ru.quazarmsg.app.next.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt" || true
-grep -E "System.out: .*(Кружок:|ушли за)" "$out/logcat.txt" || true
+grep -E "System.out: .*(Кружок:|ушли за|Долго:|  в )" "$out/logcat.txt" || true
 "$adb" pull /sdcard/Android/data/ru.quazarmsg.app.next/files/screens "$out/" || true
 # am instrument выходит с нулём и при упавших проверках.
 grep -q '^OK (' "$out/tests.txt" || { echo "::error title=Android $api::Сценарий на эмуляторе не прошёл"; exit 1; }

@@ -244,10 +244,10 @@ fun TopBar(onBack: (() -> Unit)?, title: @Composable RowScope.() -> Unit, backgr
 fun Title(text: String, modifier: Modifier = Modifier) =
     Text(text, modifier, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
-/** Поле поиска. before — значок слева. */
+/** Поле поиска. onClose — закончить поиск; без него крестик только очищает. before — значок слева. */
 @Composable
 fun SearchField(
-    value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
+    value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, onClose: (() -> Unit)? = null,
     before: @Composable () -> Unit = { Icon(Icons.Search, null, Modifier.size(22.dp), colors.muted) },
 ) = BasicTextField(
     value, onChange, modifier.fillMaxWidth(), singleLine = true, textStyle = LocalTextStyle.current.merge(TextStyle(colors.text, fontSize = 16.sp)), cursorBrush = SolidColor(colors.accent),
@@ -262,7 +262,8 @@ fun SearchField(
                 if (value.isEmpty()) Text(placeholder, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 inner()
             }
-            if (value.isNotEmpty()) IconAction(Icons.Close, "Очистить", { onChange("") }, tint = colors.muted)
+            if (onClose != null) IconAction(Icons.Close, "Закрыть поиск", onClose, tint = colors.muted)
+            else if (value.isNotEmpty()) IconAction(Icons.Close, "Очистить", { onChange("") }, tint = colors.muted)
         }
     },
 )

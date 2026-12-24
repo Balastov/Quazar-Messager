@@ -149,12 +149,13 @@ class Journey(
             }
             notices(boris, chat.id)
             // Поиск прямо в списке: свои чаты и новые люди.
-            tap(hasText("Поиск в Quazar") and hasSetTextAction(), type = "carol")
+            tap(hasText("Поиск в Quazar"))
+            tap(hasSetTextAction(), type = "carol")
             see("Вера Седова")
             shot("5-search")
-            tap(hasContentDescription("Очистить"))
+            tap(hasContentDescription("Закрыть поиск"))
             see("Непрочитанные")
-            noKeyboard(hide = true)
+            noKeyboard()
             tap(hasText("Настройки"))
             noKeyboard()
             shot("6-settings")

@@ -43,7 +43,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -70,7 +73,8 @@ data class ChatListState(
     val presence: Map<String, Presence> = emptyMap(), val typing: Map<String, Set<String>> = emptyMap(), val outbox: List<OutboxItem> = emptyList(),
     /** Приложение в прошлый раз закрылось с ошибкой. */
     val crashed: Boolean = false,
-    val query: String = "", val filter: ChatFilter = ChatFilter.All, val found: Found = Found(),
+    /** null — не ищем. */
+    val query: String? = null, val filter: ChatFilter = ChatFilter.All, val found: Found = Found(),
 ) {
     val unread: Int get() = chats.sumOf { it.unreadCount }
 }
@@ -101,11 +105,17 @@ fun ChatListRoute(account: Account, crashed: Boolean, act: ChatListActions) {
     val presence by account.presence.collectAsStateWithLifecycle()
     val typing by account.typing.collectAsStateWithLifecycle()
     val outbox by account.outbox.collectAsStateWithLifecycle()
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
     var filter by rememberSaveable { mutableStateOf(ChatFilter.All) }
-    val found = search(account, query)
-    BackHandler(query.isNotEmpty()) { query = "" }
-    ChatListScreen(ChatListState(account.user, chats, loaded, connected, keys, presence, typing, outbox, crashed, query, filter, found), act, { query = it }, { filter = it })
+    val found = search(account, query.orEmpty())
+    BackHandler(query != null) { query = null }
+    val leaving = object : ChatListActions by act {
+        override fun open(chat: Chat) { query = null; act.open(chat) }
+        override fun openPerson(user: User) { query = null; act.openPerson(user) }
+        override fun newChat() { query = null; act.newChat() }
+        override fun settings() { query = null; act.settings() }
+    }
+    ChatListScreen(ChatListState(account.user, chats, loaded, connected, keys, presence, typing, outbox, crashed, query, filter, found), leaving, { query = it }, { filter = it })
 }
 
 /** Итог поиска людей на сервере; people — null, пока искать нечего или ответа ещё нет. */
@@ -124,16 +134,27 @@ private fun search(account: Account, query: String): Found {
 }
 
 @Composable
-fun ChatListScreen(state: ChatListState, act: ChatListActions, onQuery: (String) -> Unit, onFilter: (ChatFilter) -> Unit) = Column(Modifier.fillMaxSize()) {
+fun ChatListScreen(state: ChatListState, act: ChatListActions, onQuery: (String?) -> Unit, onFilter: (ChatFilter) -> Unit) = Column(Modifier.fillMaxSize()) {
     Box(Modifier.weight(1f)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            SearchField(
-                state.query, onQuery, if (state.connected) "Поиск в Quazar" else "Соединяемся…",
-                Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
-            ) { QuazarMark(28.dp) }
-            if (state.query.isBlank()) Chats(state, act, onFilter) else Results(state, act)
+            val place = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
+            val placeholder = if (state.connected) "Поиск в Quazar" else "Соединяемся…"
+            // Поле появляется по нажатию. Android 8 сам отдаёт фокус первому полю на экране, и после
+            // каждого закрытого чата здесь открывалась бы клавиатура.
+            if (state.query == null) Row(
+                place.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(colors.surfaceHigh).clickable(role = Role.Button) { onQuery("") }.heightIn(min = 56.dp).padding(horizontal = 16.dp),
+                Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+            ) {
+                QuazarMark(28.dp)
+                Text(placeholder, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                SearchField(state.query, onQuery, placeholder, place.focusRequester(focus), { onQuery(null) }) { QuazarMark(28.dp) }
+            }
+            if (state.query.isNullOrBlank()) Chats(state, act, onFilter) else Results(state, act)
         }
-        if (state.query.isBlank()) Row(
+        if (state.query.isNullOrBlank()) Row(
             Modifier.align(Alignment.BottomEnd).padding(16.dp).shadow(8.dp, RoundedCornerShape(18.dp)).background(colors.button).clickable(role = Role.Button, onClick = act::newChat)
                 .heightIn(min = 56.dp).padding(start = 16.dp, end = 20.dp),
             Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
@@ -181,7 +202,7 @@ private fun Chats(state: ChatListState, act: ChatListActions, onFilter: (ChatFil
 /** Поиск: свои чаты — сразу и без связи, остальные люди — с сервера. */
 @Composable
 private fun Results(state: ChatListState, act: ChatListActions) {
-    val query = state.query.trim()
+    val query = state.query.orEmpty().trim()
     val chats = state.chats.filter { chat ->
         chat.title(state.me.id).contains(query, ignoreCase = true) || chat.peer(state.me.id)?.username?.contains(query.removePrefix("@"), ignoreCase = true) == true
     }

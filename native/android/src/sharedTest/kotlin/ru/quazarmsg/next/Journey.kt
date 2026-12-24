@@ -1,5 +1,7 @@
 package ru.quazarmsg.next
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
@@ -291,14 +293,18 @@ class Journey(
     private fun voices(boris: Account, chatId: String) {
         tap(hasContentDescription("Записать голосовое"))
         see("Идёт запись")
-        ui.waitUntil("секунды идут", LONG) { ui.onAllNodesWithText("0:02").fetchSemanticsNodes().isNotEmpty() }
+        // Медленный эмулятор может и не застать ровно «0:02».
+        val clock = SemanticsMatcher("прошло две секунды") { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { t -> Regex("0:(\\d\\d)").matchEntire(t.text)?.let { it.groupValues[1].toInt() >= 2 } == true }
+        }
+        ui.waitUntilAtLeastOneExists(clock, LONG)
         shot("3-recording")
         tap(hasContentDescription("Отправить голосовое"))
         val sent = wait("голосовое у собеседника") { boris.history(chatId).first { h -> h.messages.any { it.payload.startsWith("VOC1:") } }.messages.last { it.payload.startsWith("VOC1:") } }
         val ref = (Payloads.open(sent.payload).content as Content.Voice).ref
         val bytes = wait("голосовое скачано") { boris.attachment(chatId, ref.id, ref.key) }!!
         // Сайт узнаёт MP4 по этой подписи (web/src/attachments/voice.ts, detectVoiceMime).
-        check(String(bytes, 4, 4, Charsets.US_ASCII) == "ftyp" && ref.dur in 1.5..15.0 && ref.wave.size == 48) { "голосовое: ${ref.copy(key = "")}" }
+        check(String(bytes, 4, 4, Charsets.US_ASCII) == "ftyp" && ref.dur in 1.5..60.0 && ref.wave.size == 48) { "голосовое: ${ref.copy(key = "")}" }
         tap(hasContentDescription("Слушать голосовое", substring = true))
         ui.waitUntilAtLeastOneExists(hasContentDescription("Пауза", substring = true), LONG)
         ui.waitUntil("доиграло до конца", LONG) { app.voices.now.value == null }

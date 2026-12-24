@@ -2,6 +2,8 @@ package ru.quazarmsg.core
 
 import ru.quazarmsg.core.chat.Content
 import ru.quazarmsg.core.chat.ImageRef
+import ru.quazarmsg.core.chat.LinkPreview
+import ru.quazarmsg.core.chat.Opened
 import ru.quazarmsg.core.chat.Payloads
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -54,5 +56,14 @@ class PayloadsTest {
         // Имя не из кодов или набор чужой: эмодзи неизвестен, но сообщение остаётся стикером.
         for (other in listOf(Content.Sticker("noto", "cat"), Content.Sticker("noto", "d83d"), Content.Sticker("my_pack", "1f602"))) assertEquals("Стикер", other.preview())
         for (bad in listOf("STK1:noto/../x", "STK1:Noto/1f602", "STK1:noto/", "STK1:noto/1f602 и текст")) assertEquals(Content.Text(bad), Payloads.open(bad).content)
+    }
+
+    /** Сообщения Звёзд: текст показываем буквально, у файла бывает подпись. */
+    @Test fun starText() {
+        assertEquals(Content.Text("IMG1:{}"), Payloads.open(Payloads.encodeText("IMG1:{}")).content)
+        val file = file("""{"w":480,"h":480}""")
+        assertEquals(Content.File(file, "Смета"), Payloads.open(Payloads.encodeFile(file, "Смета")).content)
+        val link = LinkPreview("https://example.com", "Пример")
+        assertEquals(Opened(Content.Text("LNK1:x"), link = link), Payloads.open(Payloads.encodeLink(Payloads.encodeText("LNK1:x"), link)))
     }
 }

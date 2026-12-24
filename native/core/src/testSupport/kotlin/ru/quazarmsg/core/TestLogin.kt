@@ -14,4 +14,10 @@ object TestLogin {
         check(call.responseCode == 200) { "Вход проверочного аккаунта: ${call.responseCode}" }
         return Regex(""""access_token":\s*"([^"]+)"""").find(call.inputStream.reader().readText())!!.groupValues[1]
     }
+
+    /** Человек вошёл в Комнату или вышел из неё: голосового сервера у проверок нет. */
+    fun room(server: String, roomId: String, userId: String, inside: Boolean) {
+        val call = URI("$server/test/rooms/${if (inside) "joined" else "left"}/$roomId/$userId").toURL().openConnection() as HttpURLConnection
+        check(call.responseCode == 204) { "Комната: ${call.responseCode}" }
+    }
 }

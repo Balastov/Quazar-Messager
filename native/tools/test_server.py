@@ -1,4 +1,4 @@
-"""Настоящий сервер Quazar для проверки нативных клиентов: пустая база и шесть аккаунтов с паролем.
+"""Настоящий сервер Quazar для проверки нативных клиентов: пустая база, восемь аккаунтов с паролем и одна Звезда.
 
 Запуск из корня репозитория (нужны PostgreSQL и Redis, адреса — в DATABASE_URL и REDIS_URL):
     python native/tools/test_server.py [порт]
@@ -21,7 +21,8 @@ from app.core.config import settings  # noqa: E402
 
 PEOPLE = [("alice", "+79990000001", "Алиса", "Волкова"), ("bob", "+79990000002", "Борис", "Громов"),
           ("carol", "+79990000003", "Вера", "Седова"), ("dasha", "+79990000004", "Дарья", "Лунина"),
-          ("egor", "+79990000005", "Егор", "Зимин"), ("zoya", "+79990000006", "Зоя", "Орлова")]
+          ("egor", "+79990000005", "Егор", "Зимин"), ("zoya", "+79990000006", "Зоя", "Орлова"),
+          ("galya", "+79990000007", "Галина", "Ветрова"), ("fedor", "+79990000008", "Фёдор", "Мельник")]
 PASSWORD = "quazar-test-1"
 
 
@@ -32,10 +33,22 @@ class SitePrefix:
         self.app = app
 
     async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"].startswith("/test/rooms/"):
+            # Кто-то вошёл в Комнату или вышел: LiveKit сообщил бы об этом сам. /test/rooms/<joined|left>/<комната>/<кто>
+            await rooms(*scope["path"].split("/")[3:])
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+            return
         if scope["type"] == "http" and scope["path"].startswith("/api/"):
             path = scope["path"][4:]
             scope = {**scope, "path": path, "raw_path": path.encode()}
         await self.app(scope, receive, send)
+
+
+async def rooms(what, channel_id, user_id):
+    from app.core import voice
+
+    await voice.handle_webhook({"event": f"participant_{what}", "room": {"name": voice.room_name(channel_id)}, "participant": {"identity": user_id}})
 
 
 async def wipe():
@@ -60,7 +73,33 @@ async def seed():
             db.add(people[username])
         await db.flush()
         db.add(UserIdentity(user_id=people["alice"].id, provider="yandex", subject="ya-alice"))
+        await star(db, people)
         await db.commit()
+
+
+async def star(db, people):
+    """Рабочая Звезда с двумя этажами; Владеет ею Галина, остальные — не все."""
+    from app.core import floors
+    from app.core import stars as rules
+    from app.models.star import Star, StarChannel, StarMember, StarMessage
+
+    office = Star(name="Квазар Офис", kind="work", owner_id=people["galya"].id, role_permissions=rules.stored_role_permissions(None))
+    db.add(office)
+    await db.flush()
+    for name, role in (("galya", "owner"), ("alice", "member"), ("bob", "moderator"), ("fedor", "member")):
+        db.add(StarMember(star_id=office.id, user_id=people[name].id, role=role))
+    talk = StarChannel(star_id=office.id, kind="satellite", name="общий", position=0)
+    db.add_all([talk, StarChannel(star_id=office.id, kind="satellite", name="объявления", position=1, announcement=True)])
+    for i, (name, kind, access) in enumerate((("Переговорная", "meeting", "open"), ("Кухня", "kitchen", "open"), ("Дирекция", "meeting", "invite"))):
+        db.add(StarChannel(star_id=office.id, kind="planet", name=name, position=i, room_kind=kind, access=access, capacity=rules.default_capacity(kind)))
+    await db.flush()
+    await floors.ensure_floors(db, office)
+    second = await floors.create_floor(db, office.id, "2 этаж")
+    studio = StarChannel(star_id=office.id, kind="planet", name="Студия", position=3, room_kind="coworking", capacity=rules.default_capacity("coworking"))
+    db.add(studio)
+    await db.flush()
+    await floors.place_room(db, studio, second)
+    db.add(StarMessage(star_id=office.id, channel_id=talk.id, sender_id=people["galya"].id, text="Созвон сегодня в **15:00**", kind="text"))
 
 
 def fake_yandex():

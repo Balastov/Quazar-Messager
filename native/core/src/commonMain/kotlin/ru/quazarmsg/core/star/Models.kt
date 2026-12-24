@@ -1,0 +1,177 @@
+package ru.quazarmsg.core.star
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import ru.quazarmsg.core.api.Message
+import ru.quazarmsg.core.api.Reaction
+import ru.quazarmsg.core.api.Reply
+import ru.quazarmsg.core.api.User
+import ru.quazarmsg.core.chat.FileRef
+import ru.quazarmsg.core.chat.LinkPreview
+import ru.quazarmsg.core.chat.Payloads
+import ru.quazarmsg.core.chat.VideoMeta
+
+/** Звезда в списке. kind: work — с этажами и Комнатами, gaming — с Планетами. */
+@Serializable
+data class StarInfo(
+    val id: String, val name: String, val kind: String = "work",
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    @SerialName("member_count") val memberCount: Int = 0,
+    /** owner, admin, moderator, member, visitor — вошёл по гостевой ссылке. */
+    @SerialName("my_role") val myRole: String = "member",
+)
+
+@Serializable
+data class StarMember(val user: User, val role: String = "member")
+
+@Serializable
+data class SharedStar(val id: String, val name: String)
+
+/** Спутник (переписка) или Планета (голос). В рабочей Звезде Планеты называются Комнатами. */
+@Serializable
+data class Channel(
+    val id: String, val kind: String, val name: String, val position: Int = 0,
+    val capacity: Int? = null,
+    @SerialName("room_kind") val roomKind: String? = null,
+    /** open, invite — по приглашениям, personal — кабинет. */
+    val access: String = "open",
+    /** Пишут только владелец и админы. */
+    val announcement: Boolean = false,
+    @SerialName("floor_id") val floorId: String? = null,
+    @SerialName("shared_from") val sharedFrom: SharedStar? = null,
+) {
+    val isRoom get() = kind == "planet"
+    val isLobby get() = roomKind == "lobby"
+}
+
+@Serializable
+data class Floor(val id: String, val name: String, val position: Int = 0)
+
+/** Кто в Комнате. hidden — «Скрывать, кто в комнате»: известно только, что кто-то есть. */
+@Serializable
+data class Occupant(
+    @SerialName("user_id") val userId: String,
+    val name: String? = null,
+    @SerialName("guest_name") val guestName: String? = null,
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    val hidden: Boolean = false,
+)
+
+@Serializable
+data class Star(
+    val id: String, val name: String, val kind: String = "work",
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    @SerialName("my_role") val myRole: String = "member",
+    @SerialName("my_permissions") val permissions: List<String> = emptyList(),
+    val channels: List<Channel> = emptyList(),
+    val members: List<StarMember> = emptyList(),
+    val voice: Map<String, List<Occupant>> = emptyMap(),
+    val floors: List<Floor> = emptyList(),
+    @SerialName("rules_text") val rules: String? = null,
+    @SerialName("rules_accepted") val rulesAccepted: Boolean = true,
+) {
+    val isWork get() = kind == "work"
+    val rooms get() = channels.filter { it.isRoom }
+    val satellites get() = channels.filterNot { it.isRoom }
+    val isAdmin get() = myRole == "owner" || myRole == "admin"
+
+    /** Этажи с Комнатами по порядку. Комнаты, у которых этажа нет, — под null в конце. */
+    fun byFloor(): List<Pair<Floor?, List<Channel>>> {
+        val known = floors.mapTo(HashSet()) { it.id }
+        val rest = rooms.filter { it.floorId !in known }
+        return floors.map { f -> f to rooms.filter { it.floorId == f.id } } + if (rest.isEmpty()) emptyList() else listOf(null to rest)
+    }
+
+    fun people(room: Channel) = voice[room.id].orEmpty()
+    fun nameOf(person: Occupant): String? = if (person.hidden) null else person.guestName ?: person.name ?: members.firstOrNull { it.user.id == person.userId }?.user?.title
+    fun faceOf(person: Occupant): String? = person.avatarUrl ?: members.firstOrNull { it.user.id == person.userId }?.user?.avatarUrl
+}
+
+@Serializable
+data class StarUnread(
+    @SerialName("star_id") val starId: String, @SerialName("channel_id") val channelId: String,
+    val count: Int = 0, val mentions: Int = 0,
+)
+
+@Serializable
+data class StarReply(val id: String, val sender: User? = null, val text: String = "")
+
+@Serializable
+data class StarReaction(@SerialName("user_id") val userId: String, val emoji: String)
+
+@Serializable
+data class StarVideo(val w: Double = 0.0, val h: Double = 0.0, val dur: Double = 0.0)
+
+@Serializable
+data class StarFile(val id: String, val name: String, val mime: String = "", val size: Double = 0.0, val video: StarVideo? = null)
+
+@Serializable
+data class PollOption(val text: String, val votes: Int = 0)
+
+@Serializable
+data class Poll(val question: String, val options: List<PollOption> = emptyList())
+
+@Serializable
+data class Titled(val title: String = "")
+
+/** Сообщение Спутника или чата Комнаты. Сервер его видит: сквозного шифрования в Звёздах нет. */
+@Serializable
+data class StarMessage(
+    val id: String,
+    @SerialName("star_id") val starId: String,
+    @SerialName("channel_id") val channelId: String,
+    val sender: User? = null,
+    val text: String = "",
+    /** text, file, system, bot, poll, lfg, recording, meeting_recap. */
+    val kind: String = "text",
+    val file: StarFile? = null,
+    val mentions: List<String> = emptyList(),
+    @SerialName("mention_all") val mentionAll: Boolean = false,
+    @SerialName("link_preview") val link: LinkPreview? = null,
+    @SerialName("bot_name") val botName: String? = null,
+    val poll: Poll? = null,
+    val lfg: Titled? = null,
+    val recording: Titled? = null,
+    @SerialName("thread_id") val threadId: String? = null,
+    @SerialName("thread_count") val threadCount: Int = 0,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("edited_at") val editedAt: String? = null,
+    @SerialName("reply_to") val replyTo: StarReply? = null,
+    val reactions: List<StarReaction> = emptyList(),
+) {
+    /** В виде обычного сообщения: лента и меню у Спутников те же, что у чатов. */
+    fun asMessage() = Message(
+        id, channelId, senderId = sender?.id ?: botName?.let { "bot:$it" }, payload = payload(), createdAt = createdAt, editedAt = editedAt,
+        replyTo = replyTo?.let { Reply(it.id, it.sender?.id, Payloads.encodeText(it.text)) },
+        reactions = reactions.map { Reaction(it.userId, it.emoji) },
+    )
+
+    private fun payload(): String {
+        val later = "Откроется в обычном Quazar"
+        val body = when {
+            kind == "file" && file != null -> return Payloads.encodeFile(
+                FileRef(file.id, fileKey(starId), file.name, file.mime, file.size, file.video?.let { VideoMeta(it.w, it.h, it.dur) }), text,
+            )
+            kind == "poll" && poll != null -> "📊 ${poll.question}\n" + poll.options.joinToString("\n") { "• ${it.text}: ${it.votes}" } + "\n$later"
+            kind == "lfg" -> "🎮 Сбор: ${lfg?.title.orEmpty()}\n$later"
+            kind == "recording" -> "🎙 Запись встречи ${recording?.title.orEmpty()}".trimEnd() + "\n$later"
+            else -> text
+        }
+        val plain = Payloads.encodeText(body)
+        return link?.let { Payloads.encodeLink(plain, it) } ?: plain
+    }
+
+    companion object {
+        /** У файлов Звезды своего ключа нет: сервер отдаёт их как есть тем, кто видит Спутник. */
+        fun fileKey(starId: String) = "star:$starId"
+    }
+}
+
+/** Лента Спутника. */
+data class StarFeed(
+    val messages: List<StarMessage> = emptyList(), val complete: Boolean = false, val loading: Boolean = false, val error: String? = null,
+)
+
+/** Что человек смотрел последним: Звезда и этаж в каждой из них. */
+@Serializable
+data class StarPlace(val star: String? = null, val floors: Map<String, String> = emptyMap())

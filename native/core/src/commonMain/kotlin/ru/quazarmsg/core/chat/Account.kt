@@ -29,6 +29,7 @@ import kotlinx.serialization.json.add
 import ru.quazarmsg.core.call.CallLines
 import ru.quazarmsg.core.call.Calls
 import ru.quazarmsg.core.crypto.PasskeyBackup
+import ru.quazarmsg.core.star.Stars
 import ru.quazarmsg.core.api.Passkey
 import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.Chat
@@ -95,6 +96,7 @@ class Account internal constructor(
     private val envelope = Envelope(platform)
     private val realtime = Realtime(api, scope)
     val calls = Calls(user.id, api, realtime, lines, scope)
+    val stars = Stars(user.id, api, scope, ::saveSoon) { name -> attempt { store.read("$SNAPSHOTS$myId/$name")?.decodeToString() } }
 
     private val _keys = MutableStateFlow<KeyStatus>(KeyStatus.Checking)
     val keys: StateFlow<KeyStatus> = _keys
@@ -147,6 +149,7 @@ class Account internal constructor(
         try { keyring.load() } catch (e: KeyException) { _keys.value = KeyStatus.Failed(e.message!!) }
         load<List<Chat>>("chats")?.let { saved -> _chats.update { it.ifEmpty { saved } } }
         load<List<OutboxItem>>("outbox")?.let { saved -> _outbox.value = saved }
+        stars.start()
     }
 
     internal fun wake() { realtime.start() }
@@ -170,6 +173,7 @@ class Account internal constructor(
         refreshChats()
         for ((chatId, history) in histories.value) if (history.value.messages.isNotEmpty() || activeChat.value == chatId) refreshLatest(chatId)
         flushOutbox()
+        stars.refresh()
     }
 
     // --- ключи ---
@@ -404,23 +408,8 @@ class Account internal constructor(
         }
     }
 
-    /**
-     * Свежая страница поверх загруженного: в её промежутке верим серверу (удалённое пропадает), старше —
-     * оставляем. Нет пересечения — между ними разрыв: берём свежее, остальное догрузит прокрутка.
-     */
-    private fun History.merge(fresh: List<Message>): History {
-        if (fresh.size < PAGE) return History(fresh + newer(fresh), complete = true)
-        val ids = fresh.mapTo(HashSet()) { it.id }
-        if (messages.none { it.id in ids }) return History(fresh + newer(fresh))
-        val from = time(fresh.first().createdAt)
-        return History(messages.filter { it.id !in ids && time(it.createdAt) < from } + fresh + newer(fresh), complete)
-    }
-
-    /** Пришло по живому соединению, пока шёл запрос. */
-    private fun History.newer(fresh: List<Message>): List<Message> {
-        val last = fresh.lastOrNull()?.let { time(it.createdAt) } ?: return emptyList()
-        return messages.filter { m -> time(m.createdAt) > last && fresh.none { it.id == m.id } }
-    }
+    private fun History.merge(fresh: List<Message>): History =
+        splice(messages, complete, fresh, PAGE, { it.id }, { it.createdAt }).let { (list, all) -> History(list, all) }
 
     suspend fun loadOlder(chatId: String) {
         val history = historyFlow(chatId)
@@ -568,6 +557,7 @@ class Account internal constructor(
 
     /** null — вложение удалено по сроку хранения или повреждено. */
     suspend fun attachment(chatId: String, id: String, key64: String): ByteArray? {
+        if (key64.startsWith("star:")) return try { api.starFile(key64.removePrefix("star:"), id) } catch (e: ApiException) { if (e.status == 404) null else throw e }
         val key = key64.fromBase64()?.takeIf { it.size == Nacl.KEY_BYTES } ?: return null
         val blob = blobs.read(id) ?: try { api.download(chatId, id).also { if (it.size <= CACHED_BLOB) blobs.write(id, it) } }
             catch (e: ApiException) { if (e.status == 404) return null else throw e }
@@ -680,7 +670,10 @@ class Account internal constructor(
                 val changed = QuazarJson.decodeFromJsonElement<User>(e.getValue("user"))
                 _chats.update { list -> list.map { c -> c.copy(members = c.members.map { if (it.user.id == changed.id) it.copy(user = changed) else it }) } }
             }
-            else -> if (type.startsWith("call_")) calls.onEvent(type, e)
+            else -> when {
+                type.startsWith("call_") -> calls.onEvent(type, e)
+                type.startsWith("star_") -> stars.onEvent(type, e)
+            }
         }
     }
 
@@ -807,7 +800,6 @@ class Account internal constructor(
 
     private inline fun <T> attempt(block: () -> T): T? = try { block() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 
-    private fun time(value: String): Instant = Instant.parseOrNull(value) ?: Instant.parseOrNull(value + "Z") ?: Instant.DISTANT_PAST
 
     private companion object {
         const val SNAPSHOTS = "data/"

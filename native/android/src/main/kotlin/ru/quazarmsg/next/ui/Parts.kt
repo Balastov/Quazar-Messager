@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -39,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -272,13 +275,17 @@ fun SearchField(
 fun Subtitle(text: String, modifier: Modifier = Modifier) =
     Text(text, modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp), colors.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
 
-enum class Tab(val title: String, val icon: ImageVector) { Chats("Чаты", Icons.Chats), Calls("Звонки", Icons.Phone), Settings("Настройки", Icons.Settings) }
+enum class Tab(val title: String, val icon: ImageVector) { Chats("Чаты", Icons.Chats), Stars("Созвездие", Icons.Stars), Calls("Звонки", Icons.Phone), Settings("Настройки", Icons.Settings) }
 
-/** Нижнее меню. Здесь только готовые разделы: «Созвездие» появится вместе со своим экраном. */
+/** Сколько раз упомянули в Звёздах. Остальное непрочитанное видно в самом «Созвездии»: в общих Спутниках его слишком много для значка. */
+val LocalMentions = compositionLocalOf { 0 }
+
+/** Нижнее меню. Здесь только готовые разделы. */
 @Composable
 fun BottomMenu(now: Tab, unread: Int, onTab: (Tab) -> Unit) = Column(Modifier.background(colors.surface)) {
     Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
-    Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup()) {
+    // Крупный шрифт на узком телефоне: подпись остаётся в одну строку, «Созвездие» и «Настройки» — самые длинные.
+    BoxWithConstraints { val label = with(LocalDensity.current) { minOf(12.sp.toDp(), maxWidth / Tab.entries.size / 5.9f).toSp() }; Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup()) {
         Tab.entries.forEach { tab ->
             val chosen = tab == now
             Column(
@@ -289,12 +296,13 @@ fun BottomMenu(now: Tab, unread: Int, onTab: (Tab) -> Unit) = Column(Modifier.ba
                     Box(Modifier.fillMaxSize().background(if (chosen) colors.selected else Color.Transparent, CircleShape), Alignment.Center) {
                         Icon(tab.icon, null, Modifier.size(23.dp), if (chosen) colors.onSelected else colors.muted)
                     }
-                    if (tab == Tab.Chats && unread > 0) Counter(unread, Modifier.align(Alignment.TopEnd).offset((-5).dp, (-3).dp), small = true)
+                    val count = when (tab) { Tab.Chats -> unread; Tab.Stars -> LocalMentions.current; else -> 0 }
+                    if (count > 0) Counter(count, Modifier.align(Alignment.TopEnd).offset((-5).dp, (-3).dp), small = true)
                 }
-                Text(tab.title, color = if (chosen) colors.text else colors.muted, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium)
+                Text(tab.title, color = if (chosen) colors.text else colors.muted, fontSize = label, lineHeight = label * 1.33f, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
             }
         }
-    }
+    } }
 }
 
 @Composable

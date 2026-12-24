@@ -350,10 +350,13 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
     val rows = remember(state.history.messages, state.outbox, state.chat.members) { rows(state) }
     val bubble = minOf((maxWidth.value * 0.8f).toInt(), 480)
     val newest = rows.firstOrNull()
-    // Своё сообщение показываем всегда; чужое — если человек и так у конца ленты.
+    // Своё сообщение показываем всегда; чужое — если человек и так у конца ленты. Отправленное меняет ключ,
+    // когда приходит ответ сервера, и прокрутка начинается заново: одной очередью отправки судить нельзя.
+    var seen by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(newest?.key) {
-        val mine = (newest as? Row.Item)?.data?.let { it.mine && it.message == null } == true
-        if (list.firstVisibleItemIndex <= 2 || mine) list.animateScrollToItem(0)
+        val fresh = seen != null && seen != newest?.key
+        seen = newest?.key
+        if (list.firstVisibleItemIndex <= 2 || fresh && (newest as? Row.Item)?.data?.mine == true) list.animateScrollToItem(0)
     }
     var flash by remember { mutableStateOf<String?>(null) }
     suspend fun show(key: String?, scroll: suspend (Int) -> Unit) {

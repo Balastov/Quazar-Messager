@@ -269,6 +269,12 @@ class ScreensTest {
         state = state.copy(search = null, target = "m7")
         compose.waitUntil(5_000) { state.target == null }
         compose.onNodeWithText("Сообщение номер 7").assertIsDisplayed()
+        // Чужое новое ленту не дёргает, а своё видно, даже если сервер ответил раньше, чем лента доехала.
+        fun arrives(m: Message) { state = state.copy(history = state.history.copy(messages = state.history.messages + m)); compose.waitForIdle() }
+        arrives(message("other", boris, "Чужое новое", 1))
+        compose.onNodeWithText("Сообщение номер 7").assertIsDisplayed()
+        arrives(message("own", me, "Своё новое", 0))
+        compose.onNodeWithText("Своё новое").assertIsDisplayed()
     }
 
     @Test fun picked() = shot("picked") {

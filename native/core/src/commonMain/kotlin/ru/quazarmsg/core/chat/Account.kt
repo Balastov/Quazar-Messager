@@ -563,7 +563,10 @@ class Account internal constructor(
 
     /** null — вложение удалено по сроку хранения или повреждено. */
     suspend fun attachment(chatId: String, id: String, key64: String): ByteArray? {
-        if (key64.startsWith("star:")) return try { api.starFile(key64.removePrefix("star:"), id) } catch (e: ApiException) { if (e.status == 404) null else throw e }
+        if (key64.startsWith("star:")) return try {
+            val star = key64.removePrefix("star:")
+            if (star.endsWith(":thumb")) api.starThumb(star.removeSuffix(":thumb"), id) else api.starFile(star, id)
+        } catch (e: ApiException) { if (e.status == 404) null else throw e }
         val key = key64.fromBase64()?.takeIf { it.size == Nacl.KEY_BYTES } ?: return null
         val blob = blobs.read(id) ?: try { api.download(chatId, id).also { if (it.size <= CACHED_BLOB) blobs.write(id, it) } }
             catch (e: ApiException) { if (e.status == 404) return null else throw e }

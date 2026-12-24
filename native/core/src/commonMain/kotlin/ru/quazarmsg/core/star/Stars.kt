@@ -18,6 +18,9 @@ import ru.quazarmsg.core.api.Reply
 import ru.quazarmsg.core.api.string
 import ru.quazarmsg.core.api.strings
 import ru.quazarmsg.core.chat.OutboxItem
+import ru.quazarmsg.core.chat.Payloads
+import ru.quazarmsg.core.chat.PhotoFile
+import ru.quazarmsg.core.chat.VideoMeta
 import ru.quazarmsg.core.chat.splice
 import kotlin.random.Random
 import kotlin.time.Clock
@@ -41,12 +44,16 @@ class Stars internal constructor(
     /** Спутник или Комната → непрочитанное. */
     val unread: StateFlow<Map<String, StarUnread>> = _unread
     private val _pending = MutableStateFlow<List<OutboxItem>>(emptyList())
-    /** Ещё не отправленное; chatId — Спутник. */
+    /** Ещё не отправленное; chatId — Спутник или корень ветки. */
     val pending: StateFlow<List<OutboxItem>> = _pending
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
     private val feeds = MutableStateFlow<Map<String, MutableStateFlow<StarFeed>>>(emptyMap())
+    /** Открытые ветки: корень → он сам и ответы. */
+    private val threads = MutableStateFlow<Map<String, MutableStateFlow<StarFeed>>>(emptyMap())
+    /** Ветка перед глазами. */
+    private val activeThread = MutableStateFlow<String?>(null)
     /** Спутник перед глазами. */
     private val active = MutableStateFlow<Pair<String, String>?>(null)
     /** Звезда, в чьей Комнате мы сейчас: держим свежей, даже если смотрим другую. */
@@ -93,6 +100,8 @@ class Stars internal constructor(
             // Остальные открытые прежде Звёзды обновит выбор: сейчас они не на экране.
             for (id in setOfNotNull(current, active.value?.first, watched.value)) fetch(id)
             active.value?.let { (star, channel) -> refreshFeed(star, channel) }
+            // Пока связи не было, ответы в открытую ветку могли пройти мимо.
+            activeThread.value?.let { root -> threads.value[root]?.value?.messages?.firstOrNull()?.let { refreshThread(it.starId, it.channelId, root) } }
             remember()
         } catch (e: ApiException) { _error.value = e.message }
     }
@@ -165,31 +174,96 @@ class Stars internal constructor(
         if (channelId in _unread.value) try { api.readStarChannel(starId, channelId); _unread.update { it - channelId } } catch (_: ApiException) {}
     }
 
+    // --- ветки ---
+
+    fun thread(rootId: String): StateFlow<StarFeed> = threadFlow(rootId)
+
+    private fun threadFlow(rootId: String): MutableStateFlow<StarFeed> {
+        threads.value[rootId]?.let { return it }
+        // Корень обычно уже перед глазами: показываем его сразу, ответы догрузятся.
+        val root = feeds.value.values.firstNotNullOfOrNull { f -> f.value.messages.firstOrNull { it.id == rootId } }
+        val created = MutableStateFlow(StarFeed(listOfNotNull(root), complete = true, loading = true))
+        threads.update { if (rootId in it) it else it + (rootId to created) }
+        return threads.value.getValue(rootId)
+    }
+
+    /** Ветка открыта на экране: загрузить её; сервер при этом отмечает ответы прочитанными. */
+    suspend fun openThread(starId: String, channelId: String, rootId: String) {
+        activeThread.value = rootId
+        if (starId !in _stars.value) refreshStar(starId)
+        refreshThread(starId, channelId, rootId)
+    }
+
+    fun leaveThread(rootId: String) { activeThread.compareAndSet(rootId, null) }
+
+    private suspend fun refreshThread(starId: String, channelId: String, rootId: String) {
+        val thread = threadFlow(rootId)
+        thread.update { it.copy(loading = true, error = null) }
+        try {
+            val fresh = settled { api.starThread(starId, channelId, rootId) }
+            thread.value = StarFeed(fresh, complete = true, followed = fresh.firstOrNull()?.threadFollowed)
+            message(channelId, rootId) { it.copy(threadUnread = 0) }
+        } catch (e: ApiException) { thread.update { it.copy(loading = false, error = e.message) } }
+    }
+
+    suspend fun follow(starId: String, channelId: String, rootId: String, on: Boolean) {
+        api.followStarThread(starId, channelId, rootId, on)
+        threads.value[rootId]?.update { it.copy(followed = on) }
+    }
+
+    // --- опросы ---
+
+    suspend fun createPoll(starId: String, channelId: String, question: String, options: List<String>, multiple: Boolean, anonymous: Boolean, minutes: Int?) =
+        api.createPoll(starId, channelId, question.trim(), options.map { it.trim() }.filter { it.isNotEmpty() }, multiple, anonymous, minutes)
+
+    /** Пустой список — снять свой голос. */
+    suspend fun vote(message: StarMessage, options: List<Int>) {
+        val before = message.poll ?: return
+        val poll = api.vote(message.starId, before.id, options)
+        // Событие с новым счётом обычно обгоняет ответ, а за ним мог проголосовать и кто-то ещё: тогда из ответа берём только свой голос.
+        message(message.channelId, message.id) { it.copy(poll = if (it.poll == before) poll else it.poll?.copy(myVotes = poll.myVotes)) }
+    }
+
+    suspend fun closePoll(message: StarMessage) { api.closePoll(message.starId, message.poll?.id ?: return) }
+
     // --- отправка ---
 
     /**
      * Метки против повторов у сообщений Звёзд на сервере нет, поэтому сами после обрыва не повторяем:
      * сообщение могло дойти. Повторить или убрать решает человек.
      */
-    suspend fun send(starId: String, channelId: String, text: String, replyTo: Message? = null) {
+    suspend fun send(starId: String, channelId: String, text: String, replyTo: Message? = null, threadId: String? = null) {
         val body = text.trim()
         if (body.isEmpty()) return
-        val item = OutboxItem(Random.nextLong().toString(16), channelId, body, Clock.System.now().toString(), replyTo?.let { Reply(it.id, it.senderId, it.payload) })
+        val item = OutboxItem(Random.nextLong().toString(16), threadId ?: channelId, body, Clock.System.now().toString(), replyTo?.let { Reply(it.id, it.senderId, it.payload) })
         _pending.update { it + item }
-        deliver(starId, item)
+        deliver(starId, channelId, item)
     }
 
-    suspend fun retry(starId: String, clientId: String) {
+    suspend fun retry(starId: String, channelId: String, clientId: String) {
         val item = _pending.value.firstOrNull { it.clientId == clientId && it.error != null } ?: return
         _pending.update { list -> list.map { if (it.clientId == clientId) it.copy(error = null) else it } }
-        deliver(starId, item)
+        deliver(starId, channelId, item)
+    }
+
+    /** Файл уходит сразу, без очереди: байты на телефоне не храним. video — размеры и обложка, если это видео. */
+    suspend fun sendFile(
+        starId: String, channelId: String, bytes: ByteArray, name: String, mime: String, caption: String = "",
+        video: VideoMeta? = null, cover: PhotoFile? = null, replyTo: Message? = null, threadId: String? = null,
+    ) {
+        val file = api.uploadStarFile(starId, channelId, Payloads.fileName(name), mime, bytes)
+        // Без обложки видео всё равно откроется, поэтому из-за неё отправку не срываем.
+        if (video != null) try {
+            api.describeStarVideo(starId, file.id, video.w.toInt(), video.h.toInt(), video.dur, cover?.bytes ?: ByteArray(0))
+        } catch (_: ApiException) {}
+        insert(api.sendStarMessage(starId, channelId, caption.trim(), replyTo?.id, threadId, file.id))
     }
 
     fun discard(clientId: String) = _pending.update { list -> list.filterNot { it.clientId == clientId } }
 
-    private suspend fun deliver(starId: String, item: OutboxItem) {
+    private suspend fun deliver(starId: String, channelId: String, item: OutboxItem) {
         try {
-            insert(api.sendStarMessage(starId, item.chatId, item.text, item.replyTo?.id))
+            insert(api.sendStarMessage(starId, channelId, item.text, item.replyTo?.id, item.chatId.takeIf { it != channelId }))
             discard(item.clientId)
         } catch (e: ApiException) {
             _pending.update { list -> list.map { if (it.clientId == item.clientId) it.copy(error = e.message) else it } }
@@ -259,14 +333,21 @@ class Stars internal constructor(
             "star_message_edited" -> edited(channelId ?: return, e.string("message_id") ?: return, e.string("text") ?: return, e.string("edited_at"))
             "star_message_deleted" -> removed(channelId ?: return, e.string("message_id") ?: return)
             "star_message_reaction" -> reacted(channelId ?: return, e.string("message_id") ?: return, e.string("user_id") ?: return, e.string("emoji"))
-            "star_poll" -> { val poll = QuazarJson.decodeFromJsonElement<Poll>(e.getValue("poll")); message(channelId ?: return, e.string("message_id")) { it.copy(poll = poll) } }
+            "star_poll" -> { val poll = QuazarJson.decodeFromJsonElement<Poll>(e.getValue("poll")); message(channelId ?: return, e.string("message_id")) { it.copy(poll = poll.copy(myVotes = mine(poll, it.poll))) } }
+            "star_thread" -> { val count = e.string("count")?.toIntOrNull() ?: return; message(channelId ?: return, e.string("root_id")) { it.copy(threadCount = count) } }
+            "star_thread_followed" -> { val on = e.string("followed") == "true"; threads.value[e.string("root_id") ?: return]?.update { it.copy(followed = on) } }
         }
     }
 
     private fun arrived(m: StarMessage) {
-        // Ответы в ветках в ленте не показываем: их считает сервер под корнем.
-        if (m.threadId != null) return
         insert(m)
+        // Ответы в ветках в ленте не показываем и в непрочитанное Спутника не считаем: они под корнем.
+        if (m.threadId != null) {
+            if (m.sender?.id == myId) return
+            if (activeThread.value == m.threadId) scope.launch { try { api.readStarThread(m.starId, m.channelId, m.threadId) } catch (_: ApiException) {} }
+            else message(m.channelId, m.threadId) { it.copy(threadUnread = it.threadUnread + 1) }
+            return
+        }
         if (m.sender?.id == myId) return
         val forMe = m.mentionAll || myId in m.mentions || m.replyTo?.sender?.id == myId
         _unread.update { all ->
@@ -277,18 +358,28 @@ class Stars internal constructor(
     }
 
     private fun insert(m: StarMessage) {
-        feeds.value[m.channelId]?.update { f ->
+        val place = if (m.threadId != null) threads.value[m.threadId] else feeds.value[m.channelId]
+        place?.update { f ->
             // Лента ещё не загружена: одно сообщение не выдаём за всю историю.
             if (f.messages.any { it.id == m.id } || f.messages.isEmpty() && f.loading) f else f.copy(messages = f.messages + m)
         }
     }
 
-    private fun message(channelId: String, id: String?, edit: (StarMessage) -> StarMessage) {
-        feeds.value[channelId]?.update { f -> f.copy(messages = f.messages.map { if (it.id == id) edit(it) else it }) }
+    /** В событии о голосах моего выбора нет. Открытый опрос называет всех, в анонимном помним сами. */
+    private fun mine(poll: Poll, before: Poll?) =
+        if (poll.anonymous) before?.myVotes.orEmpty() else poll.options.indices.filter { myId in poll.options[it].voters }
+
+    /** Сообщение может быть и в ленте, и в открытой ветке. */
+    private fun everywhere(channelId: String, edit: (StarFeed) -> StarFeed) {
+        feeds.value[channelId]?.update(edit)
+        threads.value.values.forEach { it.update(edit) }
     }
 
+    private fun message(channelId: String, id: String?, edit: (StarMessage) -> StarMessage) =
+        everywhere(channelId) { f -> if (f.messages.none { it.id == id }) f else f.copy(messages = f.messages.map { if (it.id == id) edit(it) else it }) }
+
     private fun edited(channelId: String, id: String, text: String, at: String?) {
-        feeds.value[channelId]?.update { f ->
+        everywhere(channelId) { f ->
             f.copy(messages = f.messages.map {
                 when (id) { it.id -> it.copy(text = text, editedAt = at ?: it.editedAt, link = null); it.replyTo?.id -> it.copy(replyTo = it.replyTo?.copy(text = text)); else -> it }
             })
@@ -296,7 +387,9 @@ class Stars internal constructor(
     }
 
     private fun removed(channelId: String, id: String) {
-        feeds.value[channelId]?.update { f -> f.copy(messages = f.messages.filterNot { it.id == id }.map { if (it.replyTo?.id == id) it.copy(replyTo = null) else it }) }
+        // Вместе с корнем пропадает вся ветка.
+        threads.value[id]?.value = StarFeed(complete = true)
+        everywhere(channelId) { f -> f.copy(messages = f.messages.filterNot { it.id == id }.map { if (it.replyTo?.id == id) it.copy(replyTo = null) else it }) }
     }
 
     private fun reacted(channelId: String, id: String, userId: String, emoji: String?) =

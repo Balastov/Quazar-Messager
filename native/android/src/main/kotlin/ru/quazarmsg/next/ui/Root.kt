@@ -166,7 +166,14 @@ private fun Home(app: QuazarApp, account: Account) {
                         screen == CALLS -> CallsRoute(account, dial, { push(CHAT + it.id) }, { push(DIAL) }, ::go)
                         screen == STARS -> StarsRoute(account, entrance, { push(FLOORS) }, { star, channel -> push("$SATELLITES$star/${channel.id}") }, ::go)
                         screen == FLOORS -> FloorsRoute(account, entrance, ::pop) { star, channel -> push("$SATELLITES$star/${channel.id}") }
-                        screen.startsWith(SATELLITES) -> screen.removePrefix(SATELLITES).split('/').let { (star, channel) -> SatelliteRoute(account, star, channel, app.scope, ::pop) }
+                        screen.startsWith(SATELLITES) -> {
+                            // Звезда / Спутник, а у ветки ещё и корень.
+                            val path = screen.removePrefix(SATELLITES).split('/')
+                            val (star, channel) = path
+                            val root = path.getOrNull(2)
+                            val model = viewModel(key = "${account.hashCode()}/$screen") { ChatModel(StarTalk(account, star, channel, root), app.scope) { file -> Movie(app, app.scope, file) { app.files.bytes(account, channel, file) } } }
+                            SatelliteRoute(account, star, channel, root, model, app.scope, ::pop) { push("$SATELLITES$star/$channel/$it") }
+                        }
                         screen == ROOM -> RoomRoute(app, account, ::pop) { star, channel -> push("$SATELLITES$star/$channel") }
                         screen == DIAL -> NewChatRoute(account, ::pop, calling = true) { chat -> pop(); dial(chat) }
                         screen == KEYS -> KeysRoute(app, account, viewModel(key = "keys/${account.hashCode()}") { KeysModel(account) }, ::pop)
@@ -194,9 +201,9 @@ private fun Home(app: QuazarApp, account: Account) {
                         }
                         screen.startsWith(CHAT) -> {
                             val id = screen.removePrefix(CHAT)
-                            val model = viewModel(key = "${account.hashCode()}/$screen") { ChatModel(account, id, app.scope) { file -> Movie(app, app.scope, file) { app.files.bytes(account, id, file) } } }
+                            val model = viewModel(key = "${account.hashCode()}/$screen") { ChatModel(ChatTalk(account, id), app.scope) { file -> Movie(app, app.scope, file) { app.files.bytes(account, id, file) } } }
                             LaunchedEffect(shared) { shared?.takeIf { it.chatId == id }?.let { app.shared.value = null; model.take(context.contentResolver, it) } }
-                            ChatRoute(model, app.scope, ::pop, dial) { push(KEYS) }
+                            ChatRoute(account, id, model, app.scope, ::pop, dial) { push(KEYS) }
                         }
                         else -> ChatListRoute(account, crashed, object : ChatListActions {
                             override fun open(chat: Chat) = push(CHAT + chat.id)

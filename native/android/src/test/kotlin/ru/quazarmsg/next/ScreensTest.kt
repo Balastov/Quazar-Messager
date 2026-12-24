@@ -84,6 +84,9 @@ import ru.quazarmsg.core.star.Occupant
 import ru.quazarmsg.core.star.SharedStar
 import ru.quazarmsg.core.star.Star
 import ru.quazarmsg.core.star.StarFeed
+import ru.quazarmsg.core.star.Poll
+import ru.quazarmsg.core.star.PollOption
+import ru.quazarmsg.core.star.StarFile
 import ru.quazarmsg.core.star.StarInfo
 import ru.quazarmsg.core.star.StarMember
 import ru.quazarmsg.core.star.StarMessage
@@ -311,6 +314,25 @@ class ScreensTest {
     @Test fun satellite() = shot("satellite") { ChatScreen(satellite("t1"), NoChat) }
     @Test fun satelliteClosed() = shot("satellite-closed", false) { ChatScreen(satellite("t3"), NoChat) }
     @Test fun satelliteRules() = shot("satellite-rules") { ChatScreen(satellite("t1", office.copy(rules = "1. Уважаем друг друга\n2. Важное пишем в **объявления**", rulesAccepted = false)), NoChat) }
+    private fun poll(multiple: Boolean, mine: List<Int>, closed: Boolean = false) = Poll(
+        "p", "Когда созвонимся по запуску?", listOf(PollOption("Сегодня в 18:00", 1, listOf(vera.id)), PollOption("Завтра с утра", 3, listOf(boris.id, me.id, vera.id)), PollOption("Лучше письмом", 0)),
+        multiple, closed = closed, totalVoters = 3, myVotes = mine, createdBy = me.id,
+    )
+    private fun busy(thread: Boolean = false) = satelliteState(office, office.satellites.first { it.id == "t1" }, StarFeed(if (thread) listOf(
+        said("2", vera, "Кто дежурит на праздниках?", 50, reactions = listOf(StarReaction(boris.id, "👍"))),
+        said("3", boris, "Могу второго и третьего", 40), said("4", me, "Тогда я первого", 30),
+    ) else listOf(
+        said("1", vera, "", 60, "file").copy(file = StarFile(photo.id, "Вид.jpg", "image/jpeg", 90_000.0), text = "Новый вид из окна"),
+        said("2", vera, "Кто дежурит на праздниках?", 50, reactions = listOf(StarReaction(boris.id, "👍"))).copy(threadCount = 2, threadUnread = 1),
+        said("3", boris, "", 40, "file").copy(file = StarFile(photo.id, "Смета.xlsx", "", 48_300.0)),
+        said("4", me, "", 20, "poll").copy(poll = poll(false, listOf(1))),
+        said("5", vera, "", 10, "poll").copy(poll = poll(true, emptyList())),
+    ), complete = true, followed = true), me, thread)
+    @Test fun satelliteBusy() = shot("satellite-busy") { WithPictures(source) { ChatScreen(busy(), NoChat) } }
+    @Test fun satelliteBusyLight() = shot("satellite-busy-light", false) { WithPictures(source) { ChatScreen(busy().let { it.copy(history = it.history.copy(messages = it.history.messages.take(4))) }, NoChat) } }
+    @Test fun satelliteThread() = shot("satellite-thread") { ChatScreen(busy(true), NoChat) }
+    @Test fun pollForm() = shot("poll-form") { PollForm(NewPoll("Когда созвонимся?", listOf("Сегодня в 18:00", "Завтра с утра", ""), true, false, 60), false, {}, {}, {}) }
+
     private fun media() = chat().run {
         val wave = List(VoiceRef.BARS) { (it * 7 % 29 + 2).toDouble() }
         copy(outbox = emptyList(), history = History(listOf(

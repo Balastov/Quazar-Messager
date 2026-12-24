@@ -6,10 +6,7 @@ import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
-import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -97,6 +94,7 @@ import kotlinx.coroutines.withContext
 import ru.quazarmsg.core.api.Chat
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.api.Presence
+import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.Content
 import ru.quazarmsg.core.chat.FileRef
 import ru.quazarmsg.core.chat.History
@@ -125,7 +123,7 @@ data class ChatState(
     fun nameOf(id: String?): String? = if (id == myId) "Вы" else chat.members.firstOrNull { it.user.id == id }?.user?.title ?: chat.peer(myId)?.title
 }
 
-/** Пустые — то, чего в Спутниках нет. */
+/** Пустые — то, что есть только в чатах или только в Спутниках. */
 interface ChatActions {
     fun back()
     fun call() {}
@@ -154,25 +152,30 @@ interface ChatActions {
     /** Перешли к target. */
     fun arrived() {}
     fun acceptRules() {}
+    /** Открыть ветку под сообщением. */
+    fun thread(message: Message) {}
+    fun follow(on: Boolean) {}
+    fun newPoll() {}
+    fun vote(message: Message, options: List<Int>) {}
+    fun closePoll(message: Message) {}
 }
 
 @Composable
-fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onCall: (Chat) -> Unit, onKeys: () -> Unit) {
-    val account = model.account
+fun ChatRoute(account: Account, chatId: String, model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onCall: (Chat) -> Unit, onKeys: () -> Unit) {
     val chats by account.chats.collectAsStateWithLifecycle()
-    val chat = chats.firstOrNull { it.id == model.chatId }
+    val chat = chats.firstOrNull { it.id == chatId }
     // Чат видно — его сообщения прочитаны; свернули приложение — уже нет.
-    LifecycleStartEffect(model.chatId) {
+    LifecycleStartEffect(chatId) {
         // Начинаем сразу, а не «когда-нибудь в фоне»: иначе быстро закрытый чат так и считался бы открытым.
-        val opening = app.launch(start = CoroutineStart.UNDISPATCHED) { account.setActive(model.chatId) }
-        onStopOrDispose { opening.cancel(); account.leave(model.chatId) }
+        val opening = app.launch(start = CoroutineStart.UNDISPATCHED) { account.setActive(chatId) }
+        onStopOrDispose { opening.cancel(); account.leave(chatId) }
     }
     if (chat == null) {
         val loaded by account.chatsLoaded.collectAsStateWithLifecycle()
         if (loaded) LaunchedEffect(Unit) { onBack() }
         return
     }
-    val history by remember(model) { account.history(model.chatId) }.collectAsStateWithLifecycle()
+    val history by remember(model) { account.history(chatId) }.collectAsStateWithLifecycle()
     val outbox by account.outbox.collectAsStateWithLifecycle()
     val connected by account.connected.collectAsStateWithLifecycle()
     val keys by account.keys.collectAsStateWithLifecycle()
@@ -182,16 +185,8 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onCall:
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf<BubbleData?>(null) }
-    val picker = rememberLauncherForActivityResult(remember { PickMultipleVisualMedia(Payloads.ALBUM) }) { uris -> if (uris.isNotEmpty()) model.pick(context.contentResolver, uris) }
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) model.pickFile(context.contentResolver, uri) }
+    val attaching = rememberAttaching(model, chatId)
     val media = LocalMedia.current
-    // Что сохраняем, пока открыт системный выбор места: сообщение целиком, чтобы пережить выгрузку из памяти.
-    var saving by rememberSaveable { mutableStateOf<String?>(null) }
-    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { target ->
-        val file = saving?.let { Payloads.open(it).content as? Content.File }
-        saving = null
-        if (target != null && file != null) media.save(model.chatId, file.ref, target)
-    }
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) model.record(context) else Toast.makeText(context, "Без микрофона голосовое не записать. Разрешить его можно в настройках Android", Toast.LENGTH_LONG).show()
     }
@@ -223,8 +218,8 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onCall:
             override fun keys() = onKeys()
             override fun type(value: TextFieldValue) = model.type(value)
             override fun send() = model.send()
-            override fun pickPhoto() = picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageAndVideo))
-            override fun pickFile() = filePicker.launch("*/*")
+            override fun pickPhoto() = attaching.photo()
+            override fun pickFile() = attaching.file()
             override fun recordRound() {
                 media.stop()
                 model.closeMovie()
@@ -268,16 +263,12 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onCall:
             onHide = { data.message?.let(model::hide) },
             onRetry = { model.retry(data.key) },
             onDiscard = { model.discard(data.key) },
-            onSave = { (Payloads.open(data.payload).content as? Content.File)?.let { saving = data.payload; saver.launch(it.ref.name) } },
+            onSave = { attaching.save(data.payload) },
         )
     }
-    if (model.picked.isNotEmpty()) PickedDialog(model.picked, model.caption, { model.caption = it }, model::sendPicked, model::dropPicked)
-    model.viewing?.let { PhotoViewer(chat.id, it) { model.viewing = null } }
+    Opened(model, chat.id, attaching)
     if (stickering) StickerSheet({ stickering = false; model.sendSticker(it) }) { stickering = false }
     if (rounding) RoundScreen({ model.sendRound(context.contentResolver, it) }) { rounding = false }
-    model.watching?.takeIf { it.file.video?.round != true }?.let { movie ->
-        MovieViewer(movie, onSave = { saving = Payloads.encodeFile(movie.file); saver.launch(movie.file.name) }, onOpenElsewhere = { model.closeMovie(); media.open(chat.id, movie.file) }, onClose = model::closeMovie)
-    }
 }
 
 /** Лента снизу вверх: очередь отправки, затем сообщения от новых к старым; между днями — дата. */
@@ -302,11 +293,12 @@ private fun rows(state: ChatState): List<Row> {
         // Уголок-«хвост» — только у последнего из сообщений подряд.
         if (joined) (out.last() as Row.Item).let { out[out.lastIndex] = Row.Item(it.data.copy(tail = false)) }
         out += Row.Item(BubbleData(
-            m.id, m.payload, m.senderId == me, m.createdAt, m,
+            m.id, m.payload, m.senderId == me, m.createdAt, m, poll = state.satellite?.polls?.get(m.id), replies = state.satellite?.replies?.get(m.id),
             author = if ((state.chat.type == "group" || state.satellite != null) && m.senderId != me && !joined) name(m.senderId) ?: "Удалённый аккаунт" else null,
             replyAuthor = m.replyTo?.let { name(it.senderId) }, replyPayload = m.replyTo?.payload, joined = joined, showStatus = state.chat.type != "saved" && state.satellite == null,
         ))
         previous = m
+        state.satellite?.thread?.takeIf { m === state.history.messages.first() }?.let { out += Row.Note("replies", it.title); previous = null }
     }
     for (item in state.outbox) {
         val today = Dates.parse(item.createdAt)?.toLocalDate()
@@ -330,14 +322,14 @@ fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize
         }
     } else TopBar(act::back, {
         if (state.satellite?.kind == Satellite.Kind.Room) Planet(state.chat.id, 44.dp, true)
-        else if (state.satellite != null) Box(Modifier.size(40.dp).background(colors.surfaceHigh, CircleShape), Alignment.Center) { Icon(if (state.satellite.kind == Satellite.Kind.News) Icons.Megaphone else Icons.Hash, null, Modifier.size(21.dp), colors.accentText) }
+        else if (state.satellite != null) Box(Modifier.size(40.dp).background(colors.surfaceHigh, CircleShape), Alignment.Center) { Icon(when (state.satellite.kind) { Satellite.Kind.News -> Icons.Megaphone; Satellite.Kind.Thread -> Icons.Chats; else -> Icons.Hash }, null, Modifier.size(21.dp), colors.accentText) }
         else ChatAvatar(state.chat, state.myId, 40, state.connected && state.presence?.online == true, colors.surface)
         Column(Modifier.weight(1f)) {
-            Text(state.chat.title(state.myId), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (state.satellite?.thread != null) "Ветка" else state.chat.title(state.myId), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val live = state.typing.isNotEmpty() && state.connected
             val subtitle = when {
                 !state.connected -> "соединяемся…"
-                state.satellite != null -> state.satellite.star
+                state.satellite != null -> if (state.satellite.thread != null) "в «${state.chat.title(state.myId)}»" else state.satellite.star
                 live -> if (state.chat.type == "group") "${state.chat.members.firstOrNull { it.user.id in state.typing }?.user?.title ?: "Кто-то"} печатает…" else "печатает…"
                 state.chat.type == "saved" -> "видите только вы"
                 state.chat.type == "group" -> "участников: ${state.chat.members.size}"
@@ -348,6 +340,7 @@ fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize
         }
     }, colors.surface) {
         if (peer != null) IconAction(Icons.Phone, "Позвонить", act::call, tint = colors.muted)
+        state.satellite?.thread?.followed?.let { on -> IconAction(if (on) Icons.BellOff else Icons.Bell, if (on) "Отписаться от ветки" else "Следить за веткой", { act.follow(!on) }, tint = if (on) colors.accentText else colors.muted) }
         if (state.satellite == null) IconAction(Icons.Search, "Поиск в чате", { act.search("") }, tint = colors.muted)
     }
     Column(Modifier.weight(1f).sky()) {
@@ -364,7 +357,7 @@ fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize
 private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWithConstraints(modifier.fillMaxWidth()) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val rows = remember(state.history.messages, state.outbox, state.chat.members) { rows(state) }
+    val rows = remember(state.history.messages, state.outbox, state.chat.members, state.satellite) { rows(state) }
     val bubble = minOf((maxWidth.value * 0.8f).toInt(), 480)
     val newest = rows.firstOrNull()
     // Своё сообщение показываем всегда; чужое — если человек и так у конца ленты. Отправленное меняет ключ,
@@ -419,6 +412,7 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
                         scope.launch { show(row.data.message?.replyTo?.id, list::animateScrollToItem) }
                     },
                     movie = state.round, flash = flash == row.key,
+                    onThread = { row.data.message?.let(act::thread) }, onVote = { chosen -> row.data.message?.let { act.vote(it, chosen) } }, onClosePoll = { row.data.message?.let(act::closePoll) },
                 )
             }
         }
@@ -473,14 +467,16 @@ private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMax
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
         val free = !state.preparing && state.upload?.let { it.error != null } ?: true
         Row(Modifier.weight(1f).background(colors.surfaceHigh, RoundedCornerShape(28.dp)).heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.Bottom) {
-            val extras = state.editing == null && state.satellite == null
+            val extras = state.editing == null
+            val stickers = extras && state.satellite == null
             if (extras) Box(Modifier.padding(vertical = 4.dp)) {
                 var choosing by remember { mutableStateOf(false) }
                 IconAction(Icons.Attach, "Прикрепить", { choosing = true }, tint = colors.muted, enabled = free)
                 DropdownMenu(choosing, { choosing = false }, shape = RoundedCornerShape(20.dp), containerColor = colors.surface) {
                     DropdownMenuItem({ Text("Фото или видео", color = colors.text) }, { choosing = false; act.pickPhoto() }, leadingIcon = { Icon(Icons.Photo, null, tint = colors.accentText) })
-                    DropdownMenuItem({ Text("Кружок", color = colors.text) }, { choosing = false; act.recordRound() }, leadingIcon = { Icon(Icons.Circle, null, tint = colors.accentText) })
+                    if (state.satellite == null) DropdownMenuItem({ Text("Кружок", color = colors.text) }, { choosing = false; act.recordRound() }, leadingIcon = { Icon(Icons.Circle, null, tint = colors.accentText) })
                     DropdownMenuItem({ Text("Файл", color = colors.text) }, { choosing = false; act.pickFile() }, leadingIcon = { Icon(Icons.File, null, tint = colors.accentText) })
+                    if (state.satellite?.pollable == true) DropdownMenuItem({ Text("Опрос", color = colors.text) }, { choosing = false; act.newPoll() }, leadingIcon = { Icon(Icons.Poll, null, tint = colors.accentText) })
                 }
             }
             BasicTextField(
@@ -489,12 +485,12 @@ private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMax
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 decorationBox = { inner ->
                     Box(Modifier.heightIn(min = 56.dp).padding(start = if (extras) 4.dp else 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp), Alignment.CenterStart) {
-                        if (state.draft.text.isEmpty()) Text("Сообщение", color = colors.muted)
+                        if (state.draft.text.isEmpty()) Text(if (state.satellite?.thread != null) "Ответить в ветке" else "Сообщение", color = colors.muted)
                         inner()
                     }
                 },
             )
-            if (extras) IconAction(Icons.Smile, "Стикеры", act::stickers, Modifier.padding(vertical = 4.dp), colors.muted)
+            if (stickers) IconAction(Icons.Smile, "Стикеры", act::stickers, Modifier.padding(vertical = 4.dp), colors.muted)
         }
         val ready = state.draft.text.isNotBlank()
         if (!ready && state.editing == null && state.satellite == null) Round(Icons.Mic, "Записать голосовое", free, act::record)
@@ -531,31 +527,32 @@ private fun RecordingBar(recording: Recording, act: ChatActions) =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MessageMenu(
-    data: BubbleData, chat: Chat, myId: String, onClose: () -> Unit, onReact: (String) -> Unit, onReply: () -> Unit, onCopy: (String) -> Unit,
+    data: BubbleData, chat: Chat, myId: String, onClose: () -> Unit, onReact: (String) -> Unit, onReply: (() -> Unit)?, onCopy: (String) -> Unit,
     onEdit: () -> Unit, onDelete: () -> Unit, onHide: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit, onSave: () -> Unit,
-    moderator: Boolean = false,
+    moderator: Boolean = false, onThread: (() -> Unit)? = null,
 ) {
     var confirm by remember { mutableStateOf(false) }
     if (confirm) {
         AlertDialog(
-            onDismissRequest = onClose, title = { Text("Удалить у всех?") }, text = { Text(if (chat.type == SATELLITE) "Сообщение пропадёт у всех участников Звезды. Вернуть его нельзя." else "Сообщение пропадёт и у собеседника. Вернуть его нельзя.") },
+            onDismissRequest = onClose, title = { Text("Удалить у всех?") }, text = { Text(if (chat.type == SATELLITE) "Сообщение пропадёт у всех участников Звезды${if (data.replies != null) " вместе с веткой" else ""}. Вернуть его нельзя." else "Сообщение пропадёт и у собеседника. Вернуть его нельзя.") },
             confirmButton = { TextButton({ onDelete(); onClose() }) { Text("Удалить", color = colors.danger) } },
             dismissButton = { TextButton(onClose) { Text("Отмена", color = colors.accentText) } },
         )
         return
     }
     ModalBottomSheet(onClose, containerColor = colors.surface) {
-        MenuBody(data, chat, myId, { action -> action(); onClose() }, onReact, onReply, onCopy, onEdit, { confirm = true }, onHide, onRetry, onDiscard, onSave, moderator)
+        MenuBody(data, chat, myId, { action -> action(); onClose() }, onReact, onReply, onCopy, onEdit, { confirm = true }, onHide, onRetry, onDiscard, onSave, moderator, onThread)
     }
 }
 
 @Composable
 fun MenuBody(
-    data: BubbleData, chat: Chat, myId: String, run: (() -> Unit) -> Unit, onReact: (String) -> Unit, onReply: () -> Unit, onCopy: (String) -> Unit,
+    data: BubbleData, chat: Chat, myId: String, run: (() -> Unit) -> Unit, onReact: (String) -> Unit, onReply: (() -> Unit)?, onCopy: (String) -> Unit,
     onEdit: () -> Unit, onDelete: () -> Unit, onHide: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit, onSave: () -> Unit = {}, moderator: Boolean = false,
+    onThread: (() -> Unit)? = null,
 ) = Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)) {
     val content = remember(data.payload) { Payloads.open(data.payload).content }
-    val text = when (content) { is Content.Text -> content.text; is Content.Photos -> content.caption.takeIf { it.isNotBlank() }; else -> null }
+    val text = when (content) { is Content.Text -> if (data.poll != null) null else content.text; is Content.Photos -> content.caption.takeIf { it.isNotBlank() }; else -> null }
     val message = data.message
     if (message == null) {
         if (data.error != null) MenuItem(Icons.Send, "Отправить ещё раз") { run(onRetry) }
@@ -573,10 +570,11 @@ fun MenuBody(
             }
         }
     }
-    if (readable && writable) MenuItem(Icons.Reply, "Ответить") { run(onReply) }
+    if (readable && writable && onReply != null) MenuItem(Icons.Reply, "Ответить") { run(onReply) }
+    if (onThread != null) MenuItem(Icons.Chats, "Ответить в ветке") { run(onThread) }
     if (text != null) MenuItem(Icons.Copy, "Скопировать текст") { run { onCopy(text) } }
     if (content is Content.File) MenuItem(Icons.Save, "Сохранить") { run(onSave) }
-    if (data.mine && content is Content.Text && chat.type != "support") MenuItem(Icons.Edit, "Изменить") { run(onEdit) }
+    if (data.mine && content is Content.Text && data.poll == null && chat.type != "support") MenuItem(Icons.Edit, "Изменить") { run(onEdit) }
     if (writable && chat.type != SATELLITE) MenuItem(Icons.Hide, "Удалить у себя") { run(onHide) }
     val deletable = (data.mine || moderator) && writable && chat.type != "saved"
     if (deletable) Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).height(1.dp).background(colors.line))

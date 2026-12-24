@@ -41,6 +41,13 @@ object Dates {
         return when { days <= 0 -> at.format(time); days < 7 -> at.format(weekday); else -> at.format(short) }
     }
 
+    /** О том, что впереди: «сегодня в 18:30», «завтра в 09:00», «3 января в 12:00». */
+    fun ahead(value: String, today: LocalDate = LocalDate.now()): String {
+        val at = parse(value) ?: return ""
+        val day = when (at.toLocalDate()) { today -> "сегодня"; today.plusDays(1) -> "завтра"; else -> at.format(dayMonth) }
+        return "$day в ${at.format(time)}"
+    }
+
     fun presence(p: Presence?, now: LocalDateTime = LocalDateTime.now()): String {
         if (p == null) return ""
         if (p.online) return if (p.status == "away") "отошёл(ла)" else "в сети"

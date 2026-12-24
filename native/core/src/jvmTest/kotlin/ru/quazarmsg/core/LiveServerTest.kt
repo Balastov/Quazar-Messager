@@ -151,7 +151,68 @@ class LiveServerTest {
         phone.kill(); laptop.kill()
     }
 
-    /** Звонки: сервер настоящий, звук подменный. Люди свои: ключи остальных нужны другим проверкам. */
+    /** Спутник глубже: файлы, ветки и опросы. */
+    @Test fun satellite() = runBlocking {
+        if (server == null) return@runBlocking
+        val phone = Device(); val laptop = Device()
+        val fedor = phone.signIn("fedor"); val galya = laptop.signIn("galya")
+        listOf(fedor, galya).forEach { it.connected.until("соединение") { on -> on } }
+        val star = fedor.stars.stars.until("Звезда") { it.isNotEmpty() }.values.single()
+        val talk = star.satellites.first()
+        fedor.stars.setActive(star.id, talk.id); galya.stars.setActive(star.id, talk.id)
+        val mine = fedor.stars.feed(talk.id); val hers = galya.stars.feed(talk.id)
+
+        // Картинка с подписью, видео с обложкой и обычный файл: доходят байт в байт.
+        val jpeg = byteArrayOf(-1, -40, -1) + ByteArray(500) { it.toByte() }
+        galya.stars.sendFile(star.id, talk.id, jpeg, "Фото.jpg", "image/jpeg", "Вид из окна")
+        val photo = mine.until("картинка") { it.messages.last().file != null }.messages.last()
+        val shown = assertIs<Content.Photos>(Payloads.open(photo.asMessage().payload).content)
+        assertEquals("Вид из окна", shown.caption)
+        assertContentEquals(jpeg, fedor.image(talk.id, shown.images.single()))
+        galya.stars.sendFile(star.id, talk.id, ByteArray(900) { 7 }, "Закат & море.mp4", "video/mp4", video = VideoMeta(640.0, 360.0, 12.5), cover = PhotoFile(jpeg, "image/jpeg", 640, 360))
+        val film = assertIs<Content.File>(Payloads.open(mine.until("видео") { it.messages.last().file?.video != null }.messages.last().asMessage().payload).content).ref
+        assertEquals("Закат & море.mp4" to 12.5, film.name to film.video!!.dur)
+        assertContentEquals(jpeg, fedor.image(talk.id, film.video!!.thumb!!))
+        assertContentEquals(ByteArray(900) { 7 }, fedor.attachment(talk.id, film.id, film.key))
+
+        // Ветка: ответ виден под корнем как новый, открыли — прочитан.
+        galya.stars.send(star.id, talk.id, "Кто дежурит?")
+        val root = mine.until("вопрос") { it.messages.last().text == "Кто дежурит?" }.messages.last()
+        fedor.stars.openThread(star.id, talk.id, root.id)
+        assertEquals(listOf(root.id), fedor.stars.thread(root.id).value.messages.map { it.id })
+        fedor.stars.send(star.id, talk.id, "Я", threadId = root.id)
+        hers.until("один новый ответ") { f -> f.messages.last().let { it.id == root.id && it.threadCount == 1 && it.threadUnread == 1 } }
+        assertTrue(mine.value.messages.last().let { it.id == root.id && it.threadUnread == 0 })
+        galya.stars.openThread(star.id, talk.id, root.id)
+        assertEquals(listOf("Кто дежурит?", "Я"), galya.stars.thread(root.id).value.messages.map { it.text })
+        assertEquals(false, galya.stars.thread(root.id).value.followed)
+        assertEquals(0, hers.value.messages.last().threadUnread)
+        galya.stars.follow(star.id, talk.id, root.id, true)
+        assertEquals(true, galya.stars.thread(root.id).value.followed)
+        galya.stars.sendFile(star.id, talk.id, byteArrayOf(1, 2), "график.txt", "text/plain", threadId = root.id)
+        val inThread = fedor.stars.thread(root.id).until("файл в ветке") { it.messages.size == 3 }.messages.last()
+        fedor.stars.react(inThread, "👍")
+        galya.stars.thread(root.id).until("реакция в ветке") { it.messages.last().reactions.size == 1 }
+        galya.stars.delete(inThread)
+        fedor.stars.thread(root.id).until("ответ удалён") { it.messages.size == 2 }
+        mine.until("под корнем снова один") { it.messages.last().threadCount == 1 }
+
+        // Опрос: свой выбор помним, чужие голоса приходят сами.
+        fedor.stars.createPoll(star.id, talk.id, "Когда созвон?", listOf("В 15:00", " ", "В 16:00"), multiple = false, anonymous = true, minutes = 60)
+        val poll = hers.until("опрос") { it.messages.last().poll != null }.messages.last()
+        assertEquals(listOf("В 15:00", "В 16:00"), poll.poll!!.options.map { it.text })
+        galya.stars.vote(poll, listOf(1))
+        fedor.stars.vote(mine.until("голос Галины") { it.messages.last().poll?.totalVoters == 1 }.messages.last(), listOf(0))
+        val both = hers.until("оба голоса") { it.messages.last().poll?.totalVoters == 2 }.messages.last().poll!!
+        assertEquals(listOf(1, 1) to listOf(1), both.options.map { it.votes } to both.myVotes)
+        fedor.stars.closePoll(poll)
+        hers.until("опрос закрыт") { it.messages.last().poll!!.closed }
+
+        galya.stars.delete(root)
+        fedor.stars.thread(root.id).until("ветка пропала с корнем") { it.messages.isEmpty() }
+        phone.kill(); laptop.kill()
+    }
+
     /** Голос в Комнатах: вход, микрофон, звонок вместо Комнаты и закрытая дверь. Нужен ещё и LiveKit (QUAZAR_LIVEKIT). */
     @Test fun rooms() = runBlocking {
         if (server == null) return@runBlocking
@@ -221,6 +282,7 @@ class LiveServerTest {
         guest.kill(); host.kill()
     }
 
+    /** Звонки: сервер настоящий, звук подменный. Люди свои: ключи остальных нужны другим проверкам. */
     @Test fun calls() = runBlocking {
         if (server == null) return@runBlocking
         val phone = Device(); val laptop = Device(); val tablet = Device()

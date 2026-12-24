@@ -7,6 +7,7 @@ import ru.quazarmsg.core.api.Reaction
 import ru.quazarmsg.core.api.Reply
 import ru.quazarmsg.core.api.User
 import ru.quazarmsg.core.chat.FileRef
+import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.core.chat.LinkPreview
 import ru.quazarmsg.core.chat.Payloads
 import ru.quazarmsg.core.chat.VideoMeta
@@ -84,6 +85,7 @@ data class Star(
     val rooms get() = channels.filter { it.isRoom }
     val satellites get() = channels.filterNot { it.isRoom }
     val isAdmin get() = myRole == "owner" || myRole == "admin"
+    val isStaff get() = isAdmin || myRole == "moderator"
 
     /** Этажи с Комнатами по порядку. Комнаты, у которых этажа нет, — под null в конце. */
     fun byFloor(): List<Pair<Floor?, List<Channel>>> {
@@ -110,16 +112,28 @@ data class StarReply(val id: String, val sender: User? = null, val text: String 
 data class StarReaction(@SerialName("user_id") val userId: String, val emoji: String)
 
 @Serializable
-data class StarVideo(val w: Double = 0.0, val h: Double = 0.0, val dur: Double = 0.0)
+data class StarVideo(val w: Double = 0.0, val h: Double = 0.0, val dur: Double = 0.0, val thumb: Boolean = false)
 
 @Serializable
 data class StarFile(val id: String, val name: String, val mime: String = "", val size: Double = 0.0, val video: StarVideo? = null)
 
 @Serializable
-data class PollOption(val text: String, val votes: Int = 0)
+data class PollOption(
+    val text: String, val votes: Int = 0,
+    /** Кто за него; в анонимном опросе — пусто. */
+    val voters: List<String> = emptyList(),
+)
 
 @Serializable
-data class Poll(val question: String, val options: List<PollOption> = emptyList())
+data class Poll(
+    val id: String, val question: String, val options: List<PollOption> = emptyList(),
+    val multiple: Boolean = false, val anonymous: Boolean = false,
+    @SerialName("closes_at") val closesAt: String? = null, val closed: Boolean = false,
+    @SerialName("total_voters") val totalVoters: Int = 0,
+    /** Мои варианты. В событиях для всех сервер их не присылает. */
+    @SerialName("my_votes") val myVotes: List<Int> = emptyList(),
+    @SerialName("created_by") val createdBy: String? = null,
+)
 
 @Serializable
 data class Titled(val title: String = "")
@@ -144,6 +158,9 @@ data class StarMessage(
     val recording: Titled? = null,
     @SerialName("thread_id") val threadId: String? = null,
     @SerialName("thread_count") val threadCount: Int = 0,
+    /** Новые для меня ответы в ветке. */
+    @SerialName("thread_unread") val threadUnread: Int = 0,
+    @SerialName("thread_followed") val threadFollowed: Boolean? = null,
     @SerialName("created_at") val createdAt: String,
     @SerialName("edited_at") val editedAt: String? = null,
     @SerialName("reply_to") val replyTo: StarReply? = null,
@@ -159,10 +176,16 @@ data class StarMessage(
     private fun payload(): String {
         val later = "Откроется в обычном Quazar"
         val body = when {
+            // Размеров картинки сервер не знает: в ленте она обрезана под 4:3, целиком — по нажатию.
+            kind == "file" && file != null && file.mime in Payloads.IMAGE_TYPES && file.size <= PHOTO_BYTES ->
+                return Payloads.encodeAlbum(listOf(ImageRef(file.id, fileKey(starId), file.mime, 1200.0, 900.0)), text)
             kind == "file" && file != null -> return Payloads.encodeFile(
-                FileRef(file.id, fileKey(starId), file.name, file.mime, file.size, file.video?.let { VideoMeta(it.w, it.h, it.dur) }), text,
+                FileRef(file.id, fileKey(starId), file.name, file.mime, file.size, file.video?.let { v ->
+                    VideoMeta(v.w, v.h, v.dur, if (v.thumb) ImageRef(file.id, thumbKey(starId), "image/jpeg", v.w, v.h) else null)
+                }), text,
             )
-            kind == "poll" && poll != null -> "📊 ${poll.question}\n" + poll.options.joinToString("\n") { "• ${it.text}: ${it.votes}" } + "\n$later"
+            // Сам опрос лента рисует отдельно, а это — для цитат.
+            kind == "poll" && poll != null -> "📊 ${poll.question}"
             kind == "lfg" -> "🎮 Сбор: ${lfg?.title.orEmpty()}\n$later"
             kind == "recording" -> "🎙 Запись встречи ${recording?.title.orEmpty()}".trimEnd() + "\n$later"
             else -> text
@@ -174,12 +197,17 @@ data class StarMessage(
     companion object {
         /** У файлов Звезды своего ключа нет: сервер отдаёт их как есть тем, кто видит Спутник. */
         fun fileKey(starId: String) = "star:$starId"
+        fun thumbKey(starId: String) = "star:$starId:thumb"
+        /** Картинки тяжелее сайт тоже показывает файлом. */
+        private const val PHOTO_BYTES = 10.0 * 1024 * 1024
     }
 }
 
-/** Лента Спутника. */
+/** Лента Спутника или ветка в нём: у ветки первым идёт её корень. */
 data class StarFeed(
     val messages: List<StarMessage> = emptyList(), val complete: Boolean = false, val loading: Boolean = false, val error: String? = null,
+    /** Слежу ли за веткой; null — пока не знаем. */
+    val followed: Boolean? = null,
 )
 
 /** Что человек смотрел последним: Звезда и этаж в каждой из них. */

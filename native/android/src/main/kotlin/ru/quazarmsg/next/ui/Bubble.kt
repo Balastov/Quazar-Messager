@@ -92,6 +92,8 @@ data class BubbleData(
     val showStatus: Boolean = true,
     /** Для очереди: null — ждёт, иначе причина отказа. */
     val error: String? = null,
+    /** Только в Спутниках. */
+    val poll: PollView? = null, val replies: Replies? = null,
 )
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
@@ -99,6 +101,7 @@ data class BubbleData(
 fun Bubble(
     data: BubbleData, chatId: String, myId: String, maxWidth: Int,
     onMenu: () -> Unit, onPhoto: (List<ImageRef>, Int) -> Unit, onVideo: (FileRef) -> Unit, onReaction: (String) -> Unit, onReplyClick: () -> Unit, movie: Movie? = null, flash: Boolean = false,
+    onThread: () -> Unit = {}, onVote: (List<Int>) -> Unit = {}, onClosePoll: () -> Unit = {},
 ) {
     val opened = remember(data.payload) { Payloads.open(data.payload) }
     val c = colors
@@ -134,7 +137,8 @@ fun Bubble(
                 Modifier.padding(start = 9.dp, end = 9.dp, bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color.White.copy(alpha = 0.1f) else c.accentText.copy(alpha = 0.12f))
                     .combinedClickable(onLongClick = hold, onClick = onReplyClick),
             )
-            when (val content = opened.content) {
+            if (data.poll != null) PollCard(data.poll, textColor, quiet, inset, onVote, onClosePoll)
+            else when (val content = opened.content) {
                 is Content.Text -> MarkupText(content.text, textColor, quiet, inset)
                 is Content.Photos -> {
                     Photos(chatId, content.images, maxWidth - 8, onPhoto, hold)
@@ -168,6 +172,7 @@ fun Bubble(
             }
         }
         if (data.error != null) Text("Не отправлено: ${data.error}. Нажмите на сообщение, чтобы повторить или удалить", Modifier.widthIn(max = maxWidth.dp).padding(4.dp), c.danger, fontSize = 13.sp)
+        if (data.replies != null) RepliesChip(data.replies, onThread)
         val reactions = data.message?.reactions.orEmpty()
         if (reactions.isNotEmpty()) FlowRow(Modifier.widthIn(max = maxWidth.dp).padding(top = 3.dp), Arrangement.spacedBy(4.dp), Arrangement.spacedBy(4.dp)) {
             reactions.groupBy { it.payload }.forEach { (emoji, who) ->

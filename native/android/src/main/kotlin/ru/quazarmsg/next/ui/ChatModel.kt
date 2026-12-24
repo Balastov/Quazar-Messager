@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.quazarmsg.core.api.Message
-import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.Content
 import ru.quazarmsg.core.chat.FileRef
 import ru.quazarmsg.core.chat.ImageRef
@@ -54,7 +53,7 @@ data class Recording(val seconds: Double = 0.0, val level: Float = 0f, val live:
 data class Viewing(val images: List<ImageRef>, val index: Int)
 
 /** Что человек набирает и делает в одном чате. Черновик живёт, пока открыто приложение. */
-class ChatModel(val account: Account, val chatId: String, private val app: CoroutineScope, private val movie: (FileRef) -> Movie) : ViewModel() {
+class ChatModel(private val talk: Talk, private val app: CoroutineScope, private val movie: (FileRef) -> Movie) : ViewModel() {
     var draft by mutableStateOf(TextFieldValue()); private set
     var replyTo by mutableStateOf<Message?>(null); private set
     var editing by mutableStateOf<Message?>(null); private set
@@ -83,7 +82,7 @@ class ChatModel(val account: Account, val chatId: String, private val app: Corou
     fun type(value: TextFieldValue) {
         val changed = value.text != draft.text
         draft = value
-        if (changed && value.text.isNotBlank() && editing == null) attempt { account.typing(chatId) }
+        if (changed && value.text.isNotBlank() && editing == null) attempt { talk.typing() }
     }
 
     fun reply(message: Message) { cancelEdit(); replyTo = message }
@@ -105,7 +104,7 @@ class ChatModel(val account: Account, val chatId: String, private val app: Corou
         val edited = editing
         if (edited != null) {
             attempt {
-                if (text != edited.payload) account.edit(edited, text)
+                if (text != (Payloads.open(edited.payload).content as? Content.Text)?.text) talk.edit(edited, text)
                 if (editing?.id == edited.id) cancelEdit()
             }
             return
@@ -114,13 +113,13 @@ class ChatModel(val account: Account, val chatId: String, private val app: Corou
         draft = TextFieldValue()
         replyTo = null
         // Очередь пишется на диск: доводим до конца, даже если чат закрыли.
-        app.launch { account.sendText(chatId, text, reply) }
+        app.launch { talk.send(text, reply) }
     }
 
     fun sendSticker(sticker: Content.Sticker) {
         val reply = replyTo
         replyTo = null
-        app.launch { account.sendText(chatId, Payloads.encodeSticker(sticker.pack, sticker.id), reply) }
+        app.launch { talk.send(Payloads.encodeSticker(sticker.pack, sticker.id), reply) }
     }
 
     /** Искать дальше в прошлом: десять страниц за раз. */
@@ -129,11 +128,11 @@ class ChatModel(val account: Account, val chatId: String, private val app: Corou
         deepening = true
         attempt {
             try {
-                val history = account.history(chatId)
+                val history = talk.history
                 repeat(10) {
                     val before = history.first { !it.loading }
                     if (before.complete) return@attempt
-                    account.loadOlder(chatId)
+                    talk.loadOlder()
                     val after = history.first { !it.loading }
                     if (after.messages.size == before.messages.size && !after.complete) throw IOException(after.error ?: "Не удалось загрузить историю")
                 }
@@ -141,7 +140,7 @@ class ChatModel(val account: Account, val chatId: String, private val app: Corou
         }
     }
 
-    /** Фото уйдут одним альбомом, каждое видео — своим сообщением. */
+    /** Фото уйдут одним альбомом (в Звёздах — по одному), каждое видео — своим сообщением. */
     fun pick(resolver: ContentResolver, uris: List<Uri>) = prepare { gather(resolver, uris, Payloads.ALBUM) }
 
     /** Из другого приложения: текст встаёт в поле ввода, остальное — на последний взгляд перед отправкой. */
@@ -162,7 +161,7 @@ class ChatModel(val account: Account, val chatId: String, private val app: Corou
             catch (_: SecurityException) { _problems.send("Другое приложение не дало прочитать файл") }
         }
         if (photos.isNotEmpty()) caption = if (editing == null) draft.text else ""
-        picked = photos.chunked(Payloads.ALBUM).map { Outgoing.Photos(it) } + others
+        picked = photos.chunked(talk.album).map { Outgoing.Photos(it) } + others
     }
 
     fun pickFile(resolver: ContentResolver, uri: Uri) = prepare { picked = listOf(fileOrVideo(resolver, uri)) }
@@ -249,13 +248,7 @@ class ChatModel(val account: Account, val chatId: String, private val app: Corou
             try {
                 while (left.what.isNotEmpty()) {
                     upload = left
-                    when (val what = left.what.first()) {
-                        is Outgoing.Photos -> account.sendPhotos(chatId, what.photos, what.caption, left.replyTo)
-                        is Outgoing.Video -> account.sendVideo(chatId, what.file.read(), what.file.name, what.file.mime, what.meta, what.cover, left.replyTo)
-                        is Outgoing.Round -> account.sendVideo(chatId, what.bytes, "Кружок.mp4", "video/mp4", what.meta, what.cover, left.replyTo)
-                        is Outgoing.File -> account.sendFile(chatId, what.file.read(), what.file.name, what.file.mime, left.replyTo)
-                        is Outgoing.Voice -> what.voice.run { account.sendVoice(chatId, bytes, mime, seconds, wave, left.replyTo) }
-                    }
+                    talk.attach(left.what.first(), left.replyTo)
                     // Ушедшее второй раз не отправляем, даже если дальше не получится.
                     left = Upload(left.what.drop(1), null)
                 }
@@ -266,14 +259,16 @@ class ChatModel(val account: Account, val chatId: String, private val app: Corou
         }
     }
 
-    fun react(message: Message, emoji: String) = attempt { account.react(message, emoji) }
-    fun delete(message: Message) = attempt { account.delete(message) }
-    fun hide(message: Message) = attempt { account.hide(message) }
-    fun loadOlder() = attempt { account.loadOlder(chatId) }
-    fun retry(clientId: String) = account.retry(clientId)
-    fun discard(clientId: String) = account.discard(clientId)
+    fun react(message: Message, emoji: String) = attempt { talk.react(message, emoji) }
+    fun delete(message: Message) = attempt { talk.delete(message) }
+    fun hide(message: Message) = attempt { talk.hide(message) }
+    fun loadOlder() = attempt { talk.loadOlder() }
+    // Повтор доводим до конца, даже если чат закрыли.
+    fun retry(clientId: String) { app.launch { talk.retry(clientId) } }
+    fun discard(clientId: String) = talk.discard(clientId)
 
-    private fun attempt(block: suspend () -> Unit) {
+    /** Сделать и, если не вышло, сказать об этом. */
+    fun attempt(block: suspend () -> Unit) {
         viewModelScope.launch { try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { _problems.send(e.message ?: "Не получилось") } }
     }
 

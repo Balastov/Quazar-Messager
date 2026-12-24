@@ -68,6 +68,8 @@ import ru.quazarmsg.core.room.RoomLines
 import ru.quazarmsg.core.room.StayPhase
 import ru.quazarmsg.core.star.Channel
 import ru.quazarmsg.core.star.Star
+import ru.quazarmsg.next.ui.Outgoing
+import ru.quazarmsg.next.ui.StarTalk
 import ru.quazarmsg.core.SoftLines
 import ru.quazarmsg.core.SoftPasskeys
 import ru.quazarmsg.core.SoftRooms
@@ -708,6 +710,7 @@ class Journey(
         tap(hasText("Удалить у всех"))
         tap(hasText("Удалить"))
         wait("удаление в Спутнике") { boris.stars.feed(talk.id).first { f -> f.messages.none { it.id == mine.id } } }
+        satellite(boris, office, talk)
         tap(hasContentDescription("Назад"))
         noKeyboard()
 
@@ -715,6 +718,51 @@ class Journey(
         see("Здесь пишут только владелец и админы")
         tap(hasContentDescription("Назад"))
         tap(hasText("Чаты"))
+    }
+
+    /** В открытом Спутнике: картинка, ветка под чужим сообщением и опрос. */
+    private fun satellite(boris: Account, office: Star, talk: Channel) {
+        val feed = boris.stars.feed(talk.id)
+        val picture = PhotoFile(photo(), "image/jpeg", 480, 360)
+        runBlocking { boris.stars.sendFile(office.id, talk.id, picture.bytes, "Вид.jpg", picture.mime, "Вид из офиса") }
+        see("Вид из офиса")
+        ui.waitUntil("картинка в Спутнике", LONG) { ui.onAllNodes(hasContentDescription("Фото")).fetchSemanticsNodes().isNotEmpty() }
+        // Системный выбор фото не трогаем, начинаем с выбранного.
+        wait("наше фото у Бориса") {
+            StarTalk(app.account!!, office.id, talk.id, null).attach(Outgoing.Photos(listOf(picture), "А это наш"), null)
+            feed.first { f -> f.messages.any { it.file != null && it.text == "А это наш" } }
+        }
+        see("А это наш")
+
+        menu("И тебе не хворать")
+        tap(hasText("Ответить в ветке"))
+        see("Ответов пока нет")
+        send("Обсудим здесь")
+        val root = wait("ответ в ветке у Бориса") { feed.first { f -> f.messages.any { it.threadCount == 1 } } }.messages.first { it.threadCount == 1 }
+        runBlocking { boris.stars.send(office.id, talk.id, "Давай", threadId = root.id) }
+        see("Давай")
+        see("2 ответа")
+        shot("4-thread")
+        tap(hasContentDescription("Назад"))
+        noKeyboard()
+        see("2 ответа")
+
+        tap(hasContentDescription("Прикрепить"))
+        tap(hasText("Опрос"))
+        tap(hasText("Вопрос"), "Когда созвон?")
+        tap(hasText("Вариант 1"), "В 15:00")
+        tap(hasText("Вариант 2"), "В 16:00")
+        tap(hasText("Опубликовать"))
+        ui.waitUntil("опрос опубликован", LONG) { ui.onAllNodes(hasText("Опубликовать")).fetchSemanticsNodes().isEmpty() }
+        noKeyboard()
+        val asked = wait("опрос у Бориса") { feed.first { f -> f.messages.last().poll != null } }.messages.last()
+        tap(hasText("В 15:00"))
+        wait("наш голос у Бориса") { feed.first { f -> f.messages.last().poll!!.options[0].votes == 1 } }
+        runBlocking { boris.stars.vote(asked, listOf(1)) }
+        see("2 голоса")
+        shot("4-poll")
+        tap(hasText("Закрыть опрос"))
+        wait("опрос закрыт") { feed.first { f -> f.messages.last().poll!!.closed } }
     }
 
     /** Голос в Комнате: плашка над чатами, вход, микрофон, модератор, звонок вместо Комнаты и закрытая дверь. */

@@ -41,6 +41,7 @@ import ru.quazarmsg.core.api.ChatMember
 import ru.quazarmsg.core.api.Contact
 import ru.quazarmsg.core.api.LoginProviders
 import ru.quazarmsg.core.api.Message
+import ru.quazarmsg.core.api.Passkey
 import ru.quazarmsg.core.api.Presence
 import ru.quazarmsg.core.api.Reaction
 import ru.quazarmsg.core.api.Reply
@@ -97,6 +98,7 @@ class ScreensTest {
         override fun verify() {}
         override fun codeLogin() {}
         override fun oauth(provider: ru.quazarmsg.core.api.OAuthProvider) {}
+        override fun passkey() {}
         override fun submitCode(code: String) {}
         override fun back() {}
     }
@@ -111,6 +113,11 @@ class ScreensTest {
 
     private fun keys(state: KeysState): @Composable () -> Unit = { KeysScreen(KeyStatus.NeedsKeys(true), state, {}, {}, {}, {}, {}) }
     @Test fun keysChoice() = shot("keys", content = keys(KeysState()))
+    @Test fun keysPasskey() = shot("keys-passkey") { KeysScreen(KeyStatus.NeedsKeys(true), KeysState(), {}, {}, {}, {}, {}, {}) }
+
+    private val passkeys = listOf(Passkey("1", "a", "Quazar на Pixel 9", "PKB1:x", "2026-12-24T10:00:00Z", "2026-12-24T12:00:00Z"), Passkey("2", "b", "Chrome на Windows", null, "2025-11-02T10:00:00Z"))
+    @Test fun passkeysList() = shot("passkeys") { PasskeysScreen(PasskeysState(passkeys, done = "Переписка сохранена в ключ доступа"), true, {}, {}, {}, {}, {}) }
+    @Test fun passkeysCall() = shot("passkeys-call", false) { PasskeysScreen(PasskeysState(passkeys.take(1), proof = PasskeyProof.Call("+79990000001", "+78001234567")), true, {}, {}, {}, {}, {}) }
     @Test fun keysNumber() = shot("keys-number", content = keys(KeysState(KeyRequestState.Number(47))))
 
     private object NoList : ChatListActions {

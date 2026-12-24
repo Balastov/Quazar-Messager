@@ -77,9 +77,27 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun startCodeLogin(phone: String) = post<CodeLogin>("/auth/code-login/start", anonymous = true) { put("phone", phone) }
     suspend fun completeCodeLogin(token: String, code: String) =
         post<Token>("/auth/code-login/complete", anonymous = true) { put("login_token", token); put("code", code) }.accessToken
+    suspend fun passkeyLoginOptions() = post<PasskeyOptions>("/auth/passkeys/login/options", anonymous = true) {}
+    suspend fun passkeyLogin(challengeId: String, credential: JsonObject) =
+        post<PasskeyLogin>("/auth/passkeys/login", anonymous = true) { put("challenge_id", challengeId); put("credential", credential) }
     /** «Катапультирование»: сервер завершает все входы, и каждое устройство стирает у себя ключи. */
     suspend fun eject() { call(HttpMethod.Post, "/auth/eject") }
     suspend fun endSession() { call(HttpMethod.Delete, "/auth/devices/current") }
+
+    // --- ключи доступа и подтверждение, что это владелец ---
+
+    suspend fun passkeys() = get<List<Passkey>>("/auth/passkeys")
+    /** 403 — вошли давно, нужен proof: подтверждение звонком. */
+    suspend fun passkeyOptions(proof: String?) = post<PasskeyOptions>("/auth/passkeys/register/options") { if (proof != null) put("phone_proof", proof) }
+    suspend fun addPasskey(challengeId: String, credential: JsonObject, name: String, keyBackup: String?) = post<Passkey>("/auth/passkeys/register") {
+        put("challenge_id", challengeId); put("credential", credential); put("name", name)
+        if (keyBackup != null) put("key_backup", keyBackup)
+    }
+    suspend fun savePasskeyBackup(id: String, keyBackup: String): Passkey =
+        decode(call(HttpMethod.Put, "/auth/passkeys/${seg(id)}/key-backup", json { put("key_backup", keyBackup) }))
+    suspend fun removePasskey(id: String) { call(HttpMethod.Delete, "/auth/passkeys/${seg(id)}") }
+    suspend fun startProof() = post<PhoneCheck>("/users/me/phone-reauth/start") {}
+    suspend fun proofStatus(token: String) = post<PhoneCheck>("/users/me/phone-reauth/status") { put("verification_token", token) }
 
     // --- люди и ключи ---
 

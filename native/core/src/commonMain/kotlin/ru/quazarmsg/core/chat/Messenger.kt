@@ -17,6 +17,8 @@ import ru.quazarmsg.core.api.ClientInfo
 import ru.quazarmsg.core.api.QuazarApi
 import ru.quazarmsg.core.api.QuazarJson
 import ru.quazarmsg.core.api.User
+import ru.quazarmsg.core.crypto.AccountKey
+import ru.quazarmsg.core.crypto.PasskeyBackup
 import ru.quazarmsg.core.crypto.PlatformCrypto
 
 sealed interface SessionState {
@@ -57,9 +59,24 @@ class Messenger(
     }
 
     /** Войти с токеном, который выдал один из способов входа. */
-    suspend fun signIn(token: String) = lock.withLock {
+    suspend fun signIn(token: String) = signIn(token, null)
+
+    /** Войти ключом доступа. Если он хранит и ключ переписки, она откроется сразу. */
+    suspend fun signIn(device: PasskeyDevice) {
+        val backup = PasskeyBackup(platform)
+        val ask = login.passkeyLoginOptions()
+        val answer = PasskeyAnswer.signed(device, ask.options, backup.salt())
+        val done = login.passkeyLogin(ask.challengeId, answer.json)
+        signIn(done.accessToken, answer.prf?.let { prf -> done.keyBackup?.let { backup.open(it, prf, done.userId) } })
+    }
+
+    private suspend fun signIn(token: String, key: AccountKey?) = lock.withLock {
         if (_session.value is SessionState.SignedIn) return@withLock
-        val user = QuazarApi(engine, server, client).also { it.token = token }.me()
+        val fresh = QuazarApi(engine, server, client).also { it.token = token }
+        val user = fresh.me()
+        // Кладём до входа, чтобы экран «Откройте переписку» не мелькал. Не вышло — войдём и без него.
+        if (key != null) try { Keyring(user.id, fresh, store, platform).acceptIfCurrent(key) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) {}
         val saved = Saved(token, user)
         store.write(SESSION, QuazarJson.encodeToString(saved).encodeToByteArray())
         open(saved)

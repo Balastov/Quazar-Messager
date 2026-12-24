@@ -59,6 +59,7 @@ fun Root(app: QuazarApp) = Box(Modifier.fillMaxSize().background(colors.backgrou
 private const val NEW = "new"
 private const val SETTINGS = "settings"
 private const val KEYS = "keys"
+private const val PASSKEYS = "passkeys"
 private const val CHAT = "chat/"
 
 tailrec fun Context.findActivity(): Activity? = this as? Activity ?: (this as? ContextWrapper)?.baseContext?.findActivity()
@@ -122,7 +123,8 @@ private fun Home(app: QuazarApp, account: Account) {
         saved.SaveableStateProvider(screen) {
             when {
                 screen == NEW -> NewChatRoute(account, ::pop) { chat -> stack = listOf(CHAT + chat.id) }
-                screen == KEYS -> KeysRoute(account, viewModel(key = "keys/${account.hashCode()}") { KeysModel(account) }, ::pop)
+                screen == KEYS -> KeysRoute(app, account, viewModel(key = "keys/${account.hashCode()}") { KeysModel(account) }, ::pop)
+                screen == PASSKEYS -> PasskeysRoute(app, account, viewModel(key = "passkeys/${account.hashCode()}") { PasskeysModel(account) }, ::pop)
                 screen == SETTINGS -> {
                     val theme by app.appearance.theme.collectAsStateWithLifecycle()
                     val chats by account.chats.collectAsStateWithLifecycle()
@@ -141,6 +143,7 @@ private fun Home(app: QuazarApp, account: Account) {
                             }
                         },
                         onTab = { pop() },
+                        onPasskeys = { push(PASSKEYS) },
                     )
                 }
                 screen.startsWith(CHAT) -> {

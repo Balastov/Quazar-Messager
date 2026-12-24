@@ -26,6 +26,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
+import ru.quazarmsg.core.crypto.PasskeyBackup
+import ru.quazarmsg.core.api.Passkey
 import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.Chat
 import ru.quazarmsg.core.api.Contact
@@ -242,6 +244,56 @@ class Account internal constructor(
             if (!finished && pending != null) withContext(NonCancellable) { runCatching { api.cancelKeyRequest(pending.id, receiver.secret) } }
         }
     }
+
+    // --- ключи доступа ---
+
+    private val passkeyBackup = PasskeyBackup(platform)
+
+    suspend fun passkeys(): List<Passkey> = api.passkeys()
+    suspend fun removePasskey(passkey: Passkey) = api.removePasskey(passkey.id)
+
+    /**
+     * Добавить ключ доступа и положить в него ключ переписки, если телефон так умеет. ApiException 403 —
+     * вошли давно: нужен proof, токен подтверждения звонком (startProof).
+     */
+    suspend fun addPasskey(device: PasskeyDevice, name: String, proof: String? = null): Passkey {
+        val ask = api.passkeyOptions(proof)
+        val answer = PasskeyAnswer.created(device, ask.options, passkeyBackup.salt())
+        val key = chatKey()
+        val added = api.addPasskey(ask.challengeId, answer.json, name, if (key != null && answer.prf != null) passkeyBackup.seal(key, answer.prf, myId) else null)
+        if (added.keyBackup != null || key == null || !answer.canPrf) return added
+        // Секрет при создании дают не все телефоны: тогда ещё одно касание. Ключ уже добавлен, поэтому отказ не ошибка.
+        return try { saveChatKey(device, added) } catch (e: CancellationException) { throw e } catch (_: Exception) { added }
+    }
+
+    /** Положить ключ переписки в уже добавленный ключ доступа. */
+    suspend fun saveChatKey(device: PasskeyDevice, passkey: Passkey): Passkey {
+        val key = chatKey() ?: throw PasskeyException("Сначала откройте переписку на этом телефоне")
+        val prf = secretOf(device, listOf(passkey)).second
+        return api.savePasskeyBackup(passkey.id, passkeyBackup.seal(key, prf, myId))
+    }
+
+    /** Открыть переписку ключом, который лежит в одном из этих ключей доступа. */
+    suspend fun openWithPasskey(device: PasskeyDevice, passkeys: List<Passkey>) {
+        val (passkey, prf) = secretOf(device, passkeys.filter { it.keyBackup != null })
+        val key = passkey.keyBackup?.let { passkeyBackup.open(it, prf, myId) }
+        if (key == null || !keyring.acceptIfCurrent(key)) throw PasskeyException("Копия в ключе доступа устарела. Откройте переписку другим способом")
+        syncKeys()
+        reopenAll()
+    }
+
+    /** Сервер этот ответ не проверяет: нужен только секрет, а он с телефона не уходит. */
+    private suspend fun secretOf(device: PasskeyDevice, passkeys: List<Passkey>): Pair<Passkey, ByteArray> {
+        val answer = PasskeyAnswer.signed(device, api.passkeyLoginOptions().options, passkeyBackup.salt(), passkeys.map { it.credentialId })
+        val passkey = passkeys.firstOrNull { it.credentialId == answer.id } ?: throw PasskeyException("Выбран другой ключ доступа. Попробуйте ещё раз")
+        return passkey to (answer.prf ?: throw PasskeyException("Этот ключ доступа не умеет хранить переписку"))
+    }
+
+    private fun chatKey() = if (keys.value == KeyStatus.Ready) keyring.account() else null
+
+    /** Подтвердить звонком, что это владелец аккаунта. */
+    suspend fun startProof() = api.startProof()
+    suspend fun proofStatus(token: String) = api.proofStatus(token)
 
     private fun open(payload: String): String =
         if (Envelope.isEncrypted(payload)) Envelope.decrypt(payload, keyring.secrets()) ?: payload else payload

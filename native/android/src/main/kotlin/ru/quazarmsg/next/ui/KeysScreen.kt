@@ -43,9 +43,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.quazarmsg.core.api.Passkey
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.KeyRequestState
 import ru.quazarmsg.core.chat.KeyStatus
+import ru.quazarmsg.core.chat.PasskeyCancelled
+import ru.quazarmsg.core.chat.PasskeyDevice
+import ru.quazarmsg.next.QuazarApp
 import ru.quazarmsg.next.deviceName
 
 /** request — идёт запрос на другое устройство; null — человек ещё выбирает способ. */
@@ -66,6 +70,25 @@ class KeysModel(private val account: Account) : ViewModel() {
         }
     }
 
+    /** Ключи доступа, которые хранят переписку. */
+    private val _passkeys = MutableStateFlow<List<Passkey>>(emptyList())
+    val passkeys: StateFlow<List<Passkey>> = _passkeys
+
+    init {
+        // Не узнали — остаются другие способы.
+        viewModelScope.launch { try { _passkeys.value = account.passkeys().filter { it.keyBackup != null } } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
+    }
+
+    fun open(device: PasskeyDevice) {
+        if (_state.value.busy) return
+        _state.value = KeysState(busy = true)
+        viewModelScope.launch {
+            _state.value = try { account.openWithPasskey(device, _passkeys.value); KeysState() }
+                catch (e: CancellationException) { throw e } catch (_: PasskeyCancelled) { KeysState() }
+                catch (e: Exception) { KeysState(error = e.message ?: "Не удалось открыть переписку") }
+        }
+    }
+
     fun cancel() { request?.cancel(); _state.value = KeysState() }
 
     fun restore(password: String) {
@@ -82,15 +105,18 @@ class KeysModel(private val account: Account) : ViewModel() {
 }
 
 @Composable
-fun KeysRoute(account: Account, model: KeysModel, onClose: () -> Unit) {
+fun KeysRoute(app: QuazarApp, account: Account, model: KeysModel, onClose: () -> Unit) {
     val keys by account.keys.collectAsStateWithLifecycle()
     val state by model.state.collectAsStateWithLifecycle()
-    KeysScreen(keys, state, model::ask, model::cancel, model::restore, model::retry, onClose)
+    val passkeys by model.passkeys.collectAsStateWithLifecycle()
+    val finger = rememberPasskeys(app)
+    KeysScreen(keys, state, model::ask, model::cancel, model::restore, model::retry, onClose, if (finger != null && passkeys.isNotEmpty()) ({ finger(model::open) }) else null)
 }
 
 @Composable
 fun KeysScreen(
     keys: KeyStatus, state: KeysState, onAsk: () -> Unit, onCancel: () -> Unit, onRestore: (String) -> Unit, onRetry: () -> Unit, onClose: () -> Unit,
+    onPasskey: (() -> Unit)? = null,
 ) = Column(Modifier.fillMaxSize()) {
     TopBar(onClose, { Title("Личная переписка") })
     Column(
@@ -121,18 +147,22 @@ fun KeysScreen(
                     Hint("Откройте Quazar на другом своём устройстве, где переписка читается, и подтвердите, что это вы.", center = true)
                     LinkButton("Отменить", onCancel)
                 }
-                else -> Choice(keys, state, onAsk, onRestore)
+                else -> Choice(keys, state, onAsk, onRestore, onPasskey)
             }
         }
     }
 }
 
 @Composable
-private fun Choice(keys: KeyStatus, state: KeysState, onAsk: () -> Unit, onRestore: (String) -> Unit) {
+private fun Choice(keys: KeyStatus, state: KeysState, onAsk: () -> Unit, onRestore: (String) -> Unit, onPasskey: (() -> Unit)?) {
     Headline("Откройте переписку на этом телефоне")
     Hint("Личные чаты зашифрованы, ключ хранится только на ваших устройствах. Передайте его сюда с телефона или компьютера, где Quazar уже открыт.", center = true)
     if (state.error != null) Hint(state.error, center = true, color = colors.danger)
-    MainButton("Запросить с другого устройства", onAsk, enabled = !state.busy)
+    if (onPasskey == null) MainButton("Запросить с другого устройства", onAsk, enabled = !state.busy)
+    else {
+        MainButton("Открыть по отпечатку или лицу", onPasskey, enabled = !state.busy)
+        SecondButton("Запросить с другого устройства", onAsk, enabled = !state.busy)
+    }
     if ((keys as? KeyStatus.NeedsKeys)?.hasBackup == true) {
         var password by remember { mutableStateOf("") }
         Hint("Или откройте резервную копию паролем, который вы для неё придумали:", Modifier.padding(top = 12.dp), center = true)

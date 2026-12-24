@@ -1,5 +1,6 @@
 package ru.quazarmsg.next
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
@@ -26,6 +27,7 @@ import kotlinx.coroutines.withContext
 import ru.quazarmsg.core.api.ClientInfo
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.Messenger
+import ru.quazarmsg.core.chat.PasskeyDevice
 import ru.quazarmsg.core.chat.SecretStore
 import ru.quazarmsg.core.chat.SessionState
 import ru.quazarmsg.core.crypto.JvmCrypto
@@ -67,6 +69,9 @@ open class QuazarApp : Application() {
     var openPage: (Context, String, Int) -> Unit = { context, url, scheme ->
         CustomTabsIntent.Builder().setColorScheme(scheme).setShowTitle(true).build().launchUrl(context, url.toUri())
     }
+
+    /** Окно «подтвердите отпечатком»; null — телефон ключей доступа не умеет (они с Android 9). Проверки подменяют. */
+    var passkeys: ((Activity) -> PasskeyDevice)? = if (Build.VERSION.SDK_INT >= 28) ::SystemPasskeys else null
 
     override fun onCreate() {
         super.onCreate()

@@ -58,6 +58,7 @@ import ru.quazarmsg.core.chat.SecretStore
 import ru.quazarmsg.core.chat.SessionState
 import ru.quazarmsg.core.crypto.JvmCrypto
 import ru.quazarmsg.core.okHttpEngine
+import ru.quazarmsg.core.SoftPasskeys
 import ru.quazarmsg.core.TestLogin
 import ru.quazarmsg.core.api.QuazarApi
 import java.net.HttpURLConnection
@@ -180,10 +181,22 @@ class Journey(
             tap(hasText("Настройки"))
             noKeyboard()
             shot("6-settings")
-            tap(hasText("Выйти"))
-            see("Выйти из аккаунта?")
-            ui.onAllNodesWithText("Выйти").let { all -> all[all.fetchSemanticsNodes().lastIndex].performClick() }
-            see("Войти по звонку")
+
+            // Ключ доступа: палец подменяем, остальное настоящее. Добавить, выйти и войти одним касанием.
+            val finger = SoftPasskeys()
+            app.passkeys = { finger }
+            tap(hasText("Вход по отпечатку или лицу"))
+            see("Ключей доступа пока нет.")
+            tap(hasText("Добавить ключ доступа"))
+            see("Готово. На новом телефоне войдёте одним касанием, и переписка откроется сама.")
+            shot("6-passkey")
+            tap(hasContentDescription("Назад"))
+            signOut()
+            tap(hasText("Войти по отпечатку или лицу"))
+            see("Чаты")
+            see("Борис Громов")
+            tap(hasText("Настройки"))
+            signOut()
 
             // Яндекс: браузер подменяем, остальное настоящее — сервер, возврат по quazar://, обмен кода.
             val link = AtomicReference<String>()
@@ -207,6 +220,13 @@ class Journey(
             runCatching { shot("failure") }
             throw AssertionError("${e.message}\nНа экране:\n$screen", e)
         } finally { scope.cancel() }
+    }
+
+    private fun signOut() {
+        tap(hasText("Выйти"))
+        see("Выйти из аккаунта?")
+        ui.onAllNodesWithText("Выйти").let { all -> all[all.fetchSemanticsNodes().lastIndex].performClick() }
+        see("Войти по звонку")
     }
 
     private fun album(boris: Account, chatId: String) {

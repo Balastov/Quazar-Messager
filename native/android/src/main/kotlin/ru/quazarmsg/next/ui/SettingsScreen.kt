@@ -52,6 +52,7 @@ enum class Leaving { SignOut, Eject }
 fun SettingsScreen(
     me: User, theme: ThemeChoice, version: String, unread: Int, busy: Boolean, notices: NoticeSetting, hasBackup: Boolean?,
     onTheme: (ThemeChoice) -> Unit, onReport: () -> Unit, onSignOut: (forgetKeys: Boolean) -> Unit, onEject: () -> Unit, onTab: (Tab) -> Unit,
+    onPasskeys: () -> Unit = {},
 ) = Column(Modifier.fillMaxSize()) {
     var asking by rememberSaveable { mutableStateOf<Leaving?>(null) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 16.dp)) {
@@ -71,6 +72,8 @@ fun SettingsScreen(
                 }
             }
         }
+        Section("Вход")
+        Group { Item(Icons.Fingerprint, "Вход по отпечатку или лицу", "Без звонков и кодов. На новом телефоне переписка откроется сама.", onPasskeys) }
         Section("Общение")
         Group { Item(Icons.Bell, notices.button, notices.hint, notices.onClick) }
         Section("Вид")

@@ -23,11 +23,11 @@ object JvmCrypto : PlatformCrypto {
         } finally { spec.clearPassword() }
     }
 
-    override fun aesGcmEncrypt(key: ByteArray, iv: ByteArray, plain: ByteArray): ByteArray = cipher(Cipher.ENCRYPT_MODE, key, iv).doFinal(plain)
+    override fun aesGcmEncrypt(key: ByteArray, iv: ByteArray, plain: ByteArray, bound: ByteArray): ByteArray = cipher(Cipher.ENCRYPT_MODE, key, iv, bound).doFinal(plain)
 
-    override fun aesGcmDecrypt(key: ByteArray, iv: ByteArray, sealed: ByteArray): ByteArray? =
-        try { cipher(Cipher.DECRYPT_MODE, key, iv).doFinal(sealed) } catch (_: GeneralSecurityException) { null }
+    override fun aesGcmDecrypt(key: ByteArray, iv: ByteArray, sealed: ByteArray, bound: ByteArray): ByteArray? =
+        try { cipher(Cipher.DECRYPT_MODE, key, iv, bound).doFinal(sealed) } catch (_: GeneralSecurityException) { null }
 
-    private fun cipher(mode: Int, key: ByteArray, iv: ByteArray): Cipher =
-        Cipher.getInstance("AES/GCM/NoPadding").apply { init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv)) }
+    private fun cipher(mode: Int, key: ByteArray, iv: ByteArray, bound: ByteArray): Cipher =
+        Cipher.getInstance("AES/GCM/NoPadding").apply { init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv)); updateAAD(bound) }
 }

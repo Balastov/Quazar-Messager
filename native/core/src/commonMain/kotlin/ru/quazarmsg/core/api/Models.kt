@@ -2,6 +2,7 @@ package ru.quazarmsg.core.api
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 /** Ответы сервера. Незнакомые поля пропускаем: сервер обновляется раньше приложения. */
 @Serializable
@@ -156,4 +157,27 @@ data class StickerPack(
     val id: String, val title: String = "", val author: String = "", val license: String = "",
     @SerialName("license_url") val licenseUrl: String = "",
     val stickers: List<StickerInfo> = emptyList(),
+)
+
+/** Ключ доступа: вход по отпечатку или лицу. */
+@Serializable
+data class Passkey(
+    val id: String,
+    @SerialName("credential_id") val credentialId: String,
+    val name: String,
+    /** Ключ переписки, зашифрованный секретом этого ключа доступа. */
+    @SerialName("key_backup") val keyBackup: String? = null,
+    @SerialName("created_at") val createdAt: String = "",
+    @SerialName("last_used_at") val lastUsedAt: String? = null,
+)
+
+/** Запрос WebAuthn от сервера: телефону передаём как есть. */
+@Serializable
+data class PasskeyOptions(@SerialName("challenge_id") val challengeId: String, val options: JsonObject)
+
+@Serializable
+data class PasskeyLogin(
+    @SerialName("access_token") val accessToken: String,
+    @SerialName("user_id") val userId: String,
+    @SerialName("key_backup") val keyBackup: String? = null,
 )

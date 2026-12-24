@@ -61,6 +61,16 @@ class InteropTest {
         assertEquals(2, archive.open(mine, "alice-id", alice)!!.size)
     }
 
+    @Test fun passkeyCopyFromTheSiteOpens() {
+        val site = v.getValue("passkey"); val backup = PasskeyBackup(JvmCrypto); val prf = site.s("prf").fromBase64()!!
+        assertEquals(site.s("salt"), backup.salt().toBase64())
+        assertEquals(key("alice").publicKey, backup.open(site.s("blob"), prf, site.s("userId"))?.publicKey)
+        assertNull(backup.open(site.s("blob"), prf, "bob-id"))
+        assertNull(backup.open(site.s("blob"), ByteArray(32), site.s("userId")))
+        assertNull(backup.open("PKB1:AAAA", prf, site.s("userId")))
+        assertEquals(key("bob").publicKey, backup.open(backup.seal(key("bob"), prf, "bob-id"), prf, "bob-id")?.publicKey)
+    }
+
     @Test fun backupFromTheSiteOpens() {
         val backup = v.getValue("backup")
         assertEquals(key("alice").publicKey, KeyBackup(JvmCrypto).open(backup.s("blob"), backup.s("password")).publicKey)

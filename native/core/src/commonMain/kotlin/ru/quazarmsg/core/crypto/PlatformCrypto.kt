@@ -7,10 +7,10 @@ interface PlatformCrypto {
     fun random(size: Int): ByteArray
     fun sha256(data: ByteArray): ByteArray
     fun pbkdf2Sha256(password: String, salt: ByteArray, iterations: Int, keyBytes: Int): ByteArray
-    /** AES-256-GCM, метка 16 байт в конце. */
-    fun aesGcmEncrypt(key: ByteArray, iv: ByteArray, plain: ByteArray): ByteArray
+    /** AES-256-GCM, метка 16 байт в конце. bound — к чему привязан шифротекст (AAD). */
+    fun aesGcmEncrypt(key: ByteArray, iv: ByteArray, plain: ByteArray, bound: ByteArray = byteArrayOf()): ByteArray
     /** null — неверный ключ или порча. */
-    fun aesGcmDecrypt(key: ByteArray, iv: ByteArray, sealed: ByteArray): ByteArray?
+    fun aesGcmDecrypt(key: ByteArray, iv: ByteArray, sealed: ByteArray, bound: ByteArray = byteArrayOf()): ByteArray?
 }
 
 fun ByteArray.toBase64(): String = Base64.encode(this)

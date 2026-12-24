@@ -29,6 +29,11 @@
   приложение к ключам quazar-msg.ru, только если в `/.well-known/assetlinks.json` есть
   `delegate_permission/common.get_login_creds` — без деплоя сайта кнопка в APK ответит «нет ключей».
   Коды ошибок плагина: `cancelled` (закрыли окно), `none` (на телефоне нет ключа Quazar), `bad`.
+- **Quazar Next** (нативное приложение, `ru.quazarmsg.app.next`, Android 9+): Credential Manager напрямую
+  (`native/android/.../SystemPasskeys.kt`), логика — в общем ядре (`native/core/.../chat/Passkeys.kt`,
+  `crypto/PasskeyBackup.kt`). Подпись та же, что у прежнего APK, поэтому серверу ничего менять не надо; в
+  `assetlinks.json` у приложения своя запись, и ключи заработают только после выкладки сайта с ней.
+  Кто вошёл давно, подтверждает добавление звонком; без подтверждённого номера — новым входом.
 - **Приложение для компьютера** — вход через системный браузер (renderer на `quazar-app://`, WebAuthn
   там невозможен), см. ниже. Добавить ключ в самом приложении нельзя — на телефоне или на сайте.
 - **iOS-приложение** — пока нет: нужен Apple Team ID для `webcredentials:quazar-msg.ru` в entitlements
@@ -86,6 +91,8 @@ SHA-256("quazar-e2e-backup-v1"), секрет всё равно свой у ка
 - `web/src/auth/__tests__/passkeys.test.ts` — шифрование копии, PRF не уходит на сервер (и через
   нативный плагин Android); `desktopPasskey.test.ts` — путь приложение → браузер → приложение.
 - `desktop/test/policy.test.cjs` — какие адреса `/passkey-desktop` и возвраты пропускаются.
+- `native/core/.../LiveServerTest.passkeys` и сценарий `Journey` — Quazar Next на настоящем сервере с
+  программным отпечатком (`SoftPasskeys`); формат PKB1 сверяется с сайтом в `InteropTest`.
 - Живая проверка: headless Chrome + CDP `WebAuthn.addVirtualAuthenticator` с `hasPrf: true`, сервер с
   `PUBLIC_URL=http://localhost:3000`, сайт через `vite preview --host localhost`. Виртуальный
   аутентификатор живёт, пока открыта сессия CDP, — все шаги в одном скрипте.

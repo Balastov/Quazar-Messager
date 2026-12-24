@@ -125,6 +125,19 @@ class LiveServerTest {
         egor.calls.mute(true)
         eventually("микрофон выключен") { egor.calls.now.value?.muted == true && mine.muted }
 
+        // Видео: камера включена, экран скрыли и вернули, камеру отобрали.
+        egor.calls.camera(true)
+        zoya.calls.now.until("видно Егора") { it?.peerCamera == true && it.seen }
+        eventually("камера включена") { mine.camera }
+        egor.calls.hidden(true)
+        zoya.calls.now.until("экран Егора скрыт") { it?.peerCamera == false }
+        assertTrue(!mine.camera && egor.calls.now.value?.camera == true)
+        egor.calls.hidden(false)
+        zoya.calls.now.until("Егора снова видно") { it?.peerCamera == true }
+        mine.events.blind("Камера занята")
+        zoya.calls.now.until("камеру отобрали") { it?.peerCamera == false }
+        assertEquals("Камера занята", egor.calls.now.value?.cameraTrouble)
+
         // Пропал звук: звонивший ищет новый путь и находит.
         mine.events.link(Link.Lost)
         egor.calls.now.until("связь прервалась") { it?.lost == Lost.Unknown && it.lostUntil != null }

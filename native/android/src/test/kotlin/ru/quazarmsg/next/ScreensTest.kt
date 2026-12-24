@@ -12,27 +12,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.seconds
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -302,22 +306,42 @@ class ScreensTest {
         Box(Modifier.fillMaxWidth()) { MenuBody(data, chat().chat, me.id, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
     }
     private object NoCall : CallActs {
-        override fun accept() {}
+        override fun accept(camera: Boolean) {}
         override fun hangUp() {}
         override fun reply(text: String) {}
         override fun mute(on: Boolean) {}
+        override fun camera(on: Boolean) {}
+        override fun flip() {}
         override fun speaker(on: Boolean) {}
         override fun chat() {}
         override fun again() {}
         override fun minimize() {}
     }
     private fun call(phase: CallPhase, voices: Voices = Voices(), speaker: Boolean = false, change: Call.() -> Call = { this }): @Composable () -> Unit = {
-        CallScreen(CallView(Call("1", "c1", boris.id, phase, since = if (phase == CallPhase.Active) Clock.System.now() - 247.seconds else null).change(), boris.title, null, me, speaker), MutableStateFlow(voices), NoCall)
+        CallScreen(CallView(Call("1", "c1", boris.id, phase, since = if (phase == CallPhase.Active) Clock.System.now() - 247.seconds else null).change(), boris.title, null, me, speaker), MutableStateFlow(voices), NoCall) { mine, _, modifier ->
+            Box(modifier.background(Brush.verticalGradient(if (mine) listOf(Color(0xFF3B6E8F), Color(0xFF12303F)) else listOf(Color(0xFF8A5A44), Color(0xFF2A1B2E)))))
+        }
     }
     @Test fun callIncoming() = shot("call-incoming", content = call(CallPhase.Incoming))
     @Test fun callOutgoing() = shot("call-outgoing", content = call(CallPhase.Outgoing) { copy(ringing = true) })
     @Test fun callTalk() = shot("call-talk", content = call(CallPhase.Active, Voices(peer = 0.6f), speaker = true))
     @Test fun callLost() = shot("call-lost", content = call(CallPhase.Active) { copy(muted = true, lost = Lost.Peer, lostUntil = Clock.System.now() + 7.seconds) })
+    @Test fun callMyCamera() = shot("call-my-camera", content = call(CallPhase.Active, Voices(peer = 0.6f), speaker = true) { copy(camera = true) })
+    @Test fun callVideo() = shot("call-video", content = call(CallPhase.Active, Voices(peer = 0.6f), speaker = true) { copy(camera = true, peerCamera = true) })
+    @Test fun callScreenShare() = shot("call-screen", content = call(CallPhase.Active, speaker = true) { copy(peerScreen = true, cameraTrouble = "Камеру заняло другое приложение") })
+    @Test fun callIncomingVideo() = shot("call-incoming-video", content = call(CallPhase.Incoming) { copy(video = true) })
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun callVideoSmall() = shot("call-video-small", content = call(CallPhase.Active) { copy(camera = true, peerCamera = true, lost = Lost.Me, lostUntil = Clock.System.now() + 7.seconds) })
+    /** Касание убирает кнопки, ещё одно — возвращает. */
+    @Test fun callVideoHidesButtons() {
+        compose.setContent { QuazarTheme(true) { call(CallPhase.Active) { copy(peerCamera = true) }() } }
+        val picture = compose.onNodeWithContentDescription("Видео собеседника")
+        fun tap() { picture.performTouchInput { click(center) }; compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle() }
+        compose.onNodeWithContentDescription("Завершить звонок").assertExists()
+        tap()
+        compose.onNodeWithContentDescription("Завершить звонок").assertDoesNotExist()
+        tap()
+        compose.onNodeWithContentDescription("Завершить звонок").assertExists()
+    }
     @Test fun callEnded() = shot("call-ended", content = call(CallPhase.Ended) { copy(end = "Звонок завершён", talked = 860.seconds) })
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun callIncomingSmall() = shot("call-incoming-small", content = call(CallPhase.Incoming) { copy(video = true) })
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun callTalkSmall() = shot("call-talk-small", content = call(CallPhase.Active, Voices(0.3f, 0.4f)) { copy(lost = Lost.Me, lostUntil = Clock.System.now() + 7.seconds) })

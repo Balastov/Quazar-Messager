@@ -33,7 +33,7 @@ enum class Link { Connecting, Connected, Lost, Failed }
 /** Громкость голосов, 0…1. */
 data class Voices(val peer: Float = 0f, val mine: Float = 0f)
 
-/** Звуковая связь одного звонка. На Android и Apple это WebRTC, в проверках — подмена. Зовём по очереди, не одновременно. */
+/** Звук и видео одного звонка. На Android и Apple это WebRTC, в проверках — подмена. Зовём по очереди, не одновременно. */
 interface CallLine {
     val voices: StateFlow<Voices>
     /** restart — искать путь заново: сменилась сеть. */
@@ -42,6 +42,10 @@ interface CallLine {
     suspend fun accept(answer: String)
     fun candidate(candidate: IceCandidate)
     fun mute(on: Boolean)
+    /** Видеоканал есть в каждом звонке, поэтому камеру можно включить и посреди разговора. */
+    fun camera(on: Boolean)
+    /** Сменить переднюю камеру на заднюю и обратно. */
+    fun flip()
     fun close()
 }
 
@@ -51,6 +55,8 @@ interface LineEvents {
     fun link(link: Link)
     /** Звука не будет: например, микрофон занят. */
     fun broken(message: String)
+    /** Камера не включилась или её отобрали; разговор продолжается. */
+    fun blind(message: String)
 }
 
 fun interface CallLines { fun open(servers: List<IceServer>, events: LineEvents): CallLine }

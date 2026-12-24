@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.random.Random
 import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.next.Picture
 
@@ -97,6 +99,47 @@ fun QuazarMark(size: Dp, modifier: Modifier = Modifier) {
         drawCircle(ring, 18 * k, Offset(30 * k, 30 * k), style = Stroke(5 * k))
         drawLine(jet, Offset(37 * k, 37 * k), Offset(50.1f * k, 50.1f * k), 5 * k, StrokeCap.Round)
         drawCircle(jet, 4.5f * k, Offset(30 * k, 30 * k))
+    }
+}
+
+/** Ночное небо под экраном: отсветы туманности, в тёмной теме — звёзды. */
+@Composable
+fun Modifier.sky(starCount: Int = 46): Modifier {
+    val dark = colors.dark
+    return drawWithCache {
+        val unit = 1.dp.toPx()
+        fun glow(color: Long, x: Float, y: Float, radius: Float) =
+            Brush.radialGradient(listOf(Color(color), Color(color).copy(alpha = 0f)), Offset(size.width * x, size.height * y), radius * unit)
+        val glows = if (dark) listOf(glow(0x4D7C3AED, 0.85f, 0.15f, 300f), glow(0x422B28BE, 0f, 0.85f, 280f)) else listOf(glow(0x1FA855F7, 0.9f, 0.1f, 320f))
+        // Звёзды всегда на одних и тех же местах.
+        val random = Random(4)
+        val stars = if (dark) List(starCount) { Triple(random.nextFloat(), random.nextFloat(), 0.6f + random.nextFloat() * 0.8f) } else emptyList()
+        onDrawBehind {
+            glows.forEach { drawRect(it) }
+            stars.forEach { (x, y, r) -> drawCircle(Color.White.copy(alpha = 0.45f), r * unit, Offset(x * size.width, y * size.height)) }
+        }
+    }
+}
+
+/** Тот же знак, светящийся в темноте: форма и цвета прежние, вокруг — ореол. */
+@Composable
+fun GlowingMark(size: Dp, modifier: Modifier = Modifier) {
+    val ring = colors.ring
+    val jet = colors.jet
+    Box(modifier.size(size), Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val k = this.size.width / 60f
+            val heart = Offset(30 * k, 30 * k)
+            drawCircle(Brush.radialGradient(listOf(ring.copy(alpha = 0.34f), ring.copy(alpha = 0.1f), Color.Transparent), heart, 46 * k), 46 * k, heart)
+            // Свет гаснет от линии наружу: много широких прозрачных обводок вместо размытия, его нет до Android 12.
+            for (i in 1..14) {
+                val spread = i * 0.9f * k
+                drawCircle(ring.copy(alpha = 0.035f), 18 * k, heart, style = Stroke(5 * k + spread))
+                drawLine(jet.copy(alpha = 0.035f), Offset(37 * k, 37 * k), Offset(50.1f * k, 50.1f * k), 5 * k + spread, StrokeCap.Round)
+                drawCircle(jet.copy(alpha = 0.04f), 4.5f * k + spread / 2, heart)
+            }
+        }
+        QuazarMark(size)
     }
 }
 

@@ -79,6 +79,7 @@ class ScreensTest {
     }
 
     @Test fun login() = shot("login") { LoginScreen(LoginState(phone = "9990000001", providers = LoginProviders(true, true)), null, NoLogin) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.3f) fun loginSmall() = shot("login-small") { LoginScreen(LoginState(providers = LoginProviders(true, true)), null, NoLogin) }
     @Test fun loginError() = shot("login-error") { LoginScreen(LoginState(phone = "999", providers = LoginProviders(true, true), error = "Слишком много попыток. Подождите немного"), null, NoLogin) }
     @Test fun loginCall() = shot("login-call") {
         LoginScreen(LoginState(LoginStep.Call("+78001234567", Instant.now().plusSeconds(290)), "9990000001"), null, NoLogin)

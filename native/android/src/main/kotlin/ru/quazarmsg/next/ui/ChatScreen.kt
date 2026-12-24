@@ -59,12 +59,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -85,7 +81,6 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Duration
 import java.time.LocalDate
-import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -293,25 +288,6 @@ fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize
     Column(Modifier.weight(1f).sky()) {
         Feed(state, act, Modifier.weight(1f))
         Bottom(state, act)
-    }
-}
-
-/** Небо за лентой: отсветы туманности, в тёмной теме — звёзды. */
-@Composable
-private fun Modifier.sky(): Modifier {
-    val dark = colors.dark
-    return drawWithCache {
-        val unit = 1.dp.toPx()
-        fun glow(color: Long, x: Float, y: Float, radius: Float) =
-            Brush.radialGradient(listOf(Color(color), Color(color).copy(alpha = 0f)), Offset(size.width * x, size.height * y), radius * unit)
-        val glows = if (dark) listOf(glow(0x4D7C3AED, 0.85f, 0.15f, 300f), glow(0x422B28BE, 0f, 0.85f, 280f)) else listOf(glow(0x1FA855F7, 0.9f, 0.1f, 320f))
-        // Звёзды всегда на одних и тех же местах.
-        val random = Random(4)
-        val stars = if (dark) List(46) { Triple(random.nextFloat(), random.nextFloat(), 0.6f + random.nextFloat() * 0.8f) } else emptyList()
-        onDrawBehind {
-            glows.forEach { drawRect(it) }
-            stars.forEach { (x, y, r) -> drawCircle(Color.White.copy(alpha = 0.45f), r * unit, Offset(x * size.width, y * size.height)) }
-        }
     }
 }
 

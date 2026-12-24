@@ -6,10 +6,10 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -39,11 +39,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -76,7 +74,6 @@ import ru.quazarmsg.core.api.OAuthProvider
 import ru.quazarmsg.core.chat.Messenger
 import ru.quazarmsg.core.crypto.JvmCrypto
 import ru.quazarmsg.next.QuazarApp
-import ru.quazarmsg.next.R
 
 private const val VERIFIER = "oauth-verifier"
 
@@ -241,16 +238,20 @@ fun LoginRoute(app: QuazarApp, model: LoginModel, notice: String?) {
 
 /** Вход всегда ночной, под небо: тему человек выбирает уже внутри (см. MainActivity). */
 @Composable
-fun LoginScreen(state: LoginState, notice: String?, act: LoginActions) = Box(Modifier.fillMaxSize()) {
-    Image(painterResource(R.drawable.login_sky), null, Modifier.fillMaxSize(), Alignment.TopCenter, ContentScale.Crop)
-    val night = colors.background
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to night.copy(alpha = 0.1f), 0.3f to night.copy(alpha = 0.15f), 0.56f to night.copy(alpha = 0.92f), 1f to night)))
+fun LoginScreen(state: LoginState, notice: String?, act: LoginActions) = Column(
+    Modifier.fillMaxSize().sky(110).systemBarsPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally,
+) {
+    // Знаку достаётся место, свободное от полей и клавиатуры; если его почти нет, знака не видно.
+    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+        val side = minOf(maxHeight * 0.8f, maxWidth * 0.68f, 300.dp)
+        if (side >= 72.dp) GlowingMark(side)
+    }
     Column(
         // reverseScrolling: на низком экране и с клавиатурой сначала видны поле и кнопки, а не заголовок.
-        Modifier.align(Alignment.BottomCenter).systemBarsPadding().imePadding().verticalScroll(rememberScrollState(), reverseScrolling = true).widthIn(max = 460.dp).fillMaxWidth().padding(24.dp),
+        Modifier.verticalScroll(rememberScrollState(), reverseScrolling = true).widthIn(max = 460.dp).fillMaxWidth().padding(24.dp),
         Arrangement.spacedBy(12.dp),
     ) {
-        Text("Quazar", fontSize = 44.sp, lineHeight = 48.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+        Text("Quazar", Modifier.fillMaxWidth(), fontSize = 44.sp, lineHeight = 48.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, textAlign = TextAlign.Center)
         when (val step = state.step) {
             LoginStep.Phone -> PhoneStep(state, notice, act)
             is LoginStep.Call -> CallStep(state, step)
@@ -272,7 +273,7 @@ private fun rememberNow() = produceState(Instant.now()) { while (true) { value =
 
 @Composable
 private fun PhoneStep(state: LoginState, notice: String?, act: LoginActions) {
-    Text(notice?.takeIf { state.error == null } ?: "Войдите по номеру телефона", Modifier.padding(bottom = 4.dp), colors.outgoingMuted, lineHeight = 22.sp)
+    Text(notice?.takeIf { state.error == null } ?: "Войдите по номеру телефона", Modifier.fillMaxWidth().padding(bottom = 4.dp), colors.outgoingMuted, lineHeight = 22.sp, textAlign = TextAlign.Center)
     val ready = state.e164 != null && !state.busy
     Field(
         state.phone, act::phone, "Номер телефона", Modifier.semantics { contentType = ContentType.PhoneNumber }, error = state.error, placeholder = "+7 (999) 000-00-00",
@@ -288,9 +289,13 @@ private fun PhoneStep(state: LoginState, notice: String?, act: LoginActions) {
             Hint("или")
             HorizontalDivider(Modifier.weight(1f), color = colors.line)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (state.providers.bitrix24) SecondButton("Битрикс24", { act.oauth(OAuthProvider.Bitrix24) }, Modifier.weight(1f), enabled = !state.busy) { Badge("Б24", Color(0xFF0B7FA8)) }
-            if (state.providers.yandex) SecondButton("Яндекс ID", { act.oauth(OAuthProvider.Yandex) }, Modifier.weight(1f), enabled = !state.busy) { Badge("Я", Color(0xFFE0301E)) }
+        val bitrix: @Composable (Modifier) -> Unit = { SecondButton("Битрикс24", { act.oauth(OAuthProvider.Bitrix24) }, it, enabled = !state.busy) { Badge("Б24", Color(0xFF0B7FA8)) } }
+        val yandex: @Composable (Modifier) -> Unit = { SecondButton("Яндекс ID", { act.oauth(OAuthProvider.Yandex) }, it, enabled = !state.busy) { Badge("Я", Color(0xFFE0301E)) } }
+        val shown = listOfNotNull(bitrix.takeIf { state.providers.bitrix24 }, yandex.takeIf { state.providers.yandex })
+        BoxWithConstraints {
+            // На узком экране с крупным шрифтом рядом не помещаются.
+            if (maxWidth / LocalDensity.current.fontScale < 300.dp) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { shown.forEach { it(Modifier) } }
+            else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { shown.forEach { it(Modifier.weight(1f)) } }
         }
     }
 }
@@ -303,8 +308,8 @@ private fun Badge(text: String, color: Color) = Box(Modifier.background(color, C
 @Composable
 private fun CallStep(state: LoginState, step: LoginStep.Call) {
     val context = LocalContext.current
-    Text("Позвоните с номера ${Phone.display(state.e164.orEmpty())} на проверочный номер", fontSize = 17.sp, lineHeight = 24.sp)
-    SelectionContainer { Text(Phone.display(step.callPhone), fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = colors.accentText) }
+    Text("Позвоните с номера ${Phone.display(state.e164.orEmpty())} на проверочный номер", Modifier.fillMaxWidth(), fontSize = 17.sp, lineHeight = 24.sp, textAlign = TextAlign.Center)
+    SelectionContainer { Text(Phone.display(step.callPhone), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = colors.accentText) }
     MainButton("Позвонить", {
         // Открываем набор номера: звонит сам человек, разрешение на звонки не нужно.
         try { context.startActivity(Intent(Intent.ACTION_DIAL, "tel:${step.callPhone}".toUri())) } catch (_: ActivityNotFoundException) {}
@@ -312,9 +317,10 @@ private fun CallStep(state: LoginState, step: LoginStep.Call) {
     Hint(
         "Говорить и вводить код не нужно: робот скажет, что номер подтверждён, и вы войдёте. " +
             if (Phone.isForeign(state.e164.orEmpty())) "Проверочный номер российский: оператор может взять плату за международный звонок." else "Звонок из России бесплатный.",
+        Modifier.fillMaxWidth(), center = true,
     )
     val now by rememberNow()
-    Hint("Ждём звонка, осталось ${Dates.left(step.until, now)}")
+    Hint("Ждём звонка, осталось ${Dates.left(step.until, now)}", Modifier.fillMaxWidth(), center = true)
 }
 
 @Composable
@@ -323,7 +329,7 @@ private fun CodeStep(state: LoginState, act: LoginActions, length: Int, label: S
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(state.error) { if (state.error != null) code = "" }
-    Hint(text)
+    Hint(text, Modifier.fillMaxWidth(), center = true)
     Field(
         code, { value ->
             val digits = value.filter { it in '0'..'9' }.take(length)

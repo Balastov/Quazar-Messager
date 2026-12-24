@@ -35,6 +35,8 @@ class Messenger(
     private val blobs: BlobCache,
     private val platform: PlatformCrypto,
     private val scope: CoroutineScope,
+    /** Держать ли живое соединение: в фоне, разбуженное уведомлением, приложение обходится запросами. */
+    private var awake: Boolean = true,
 ) {
     @Serializable private data class Saved(val token: String, val user: User)
 
@@ -71,8 +73,15 @@ class Messenger(
         api = live
         accountScope = inner
         account.start()
+        if (awake) account.wake()
         _session.value = SessionState.SignedIn(account)
     }
+
+    /** Приложение на экране или появилась сеть. */
+    suspend fun wake() = lock.withLock { awake = true; account?.wake(); Unit }
+    /** Приложение надолго ушло в фон. */
+    suspend fun sleep() = lock.withLock { awake = false; account?.sleep(); Unit }
+    private val account get() = (_session.value as? SessionState.SignedIn)?.account
 
     /** forgetKeys — стереть и ключи переписки: без другого устройства или копии её будет не прочитать. */
     suspend fun signOut(forgetKeys: Boolean) {
@@ -85,10 +94,10 @@ class Messenger(
     private suspend fun leave(which: QuazarApi, next: SessionState, forgetKeys: Boolean) = lock.withLock {
         // Запоздавший отказ по прежнему входу нового не касается.
         if (api !== which) return@withLock
-        val account = (_session.value as? SessionState.SignedIn)?.account
+        val leaving = account
         store.delete(SESSION)
         _session.value = next
-        account?.close(forgetKeys)
+        leaving?.close(forgetKeys)
         accountScope?.cancel()
         api = null
         accountScope = null

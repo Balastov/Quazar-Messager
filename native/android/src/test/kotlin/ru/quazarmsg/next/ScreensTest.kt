@@ -150,7 +150,7 @@ class ScreensTest {
         val data = chat().history.messages[4].let { BubbleData(it.id, it.payload, true, it.createdAt, it.copy(reactions = listOf(Reaction(me.id, "👍")))) }
         Box(Modifier.fillMaxWidth()) { MenuBody(data, chat().chat, me.id, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
     }
-    @Test fun settings() = shot("settings", false) { SettingsScreen(me, ThemeChoice.Light, "4.0.0, сборка 1", false, {}, {}, {}, {}) }
+    @Test fun settings() = shot("settings", false) { SettingsScreen(me, ThemeChoice.Light, "4.0.0, сборка 1", false, NoticeSetting("Проверить уведомления", "Включены. Текст сообщений расшифровывает сам телефон.") {}, {}, {}, {}, {}) }
 
     @Test fun lockedMessageIsExplained() {
         compose.setContent { QuazarTheme(true) { ChatScreen(chat(), NoChat) } }

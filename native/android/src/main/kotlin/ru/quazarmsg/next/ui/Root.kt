@@ -68,6 +68,8 @@ private fun Home(app: QuazarApp, account: Account) {
     val keys by account.keys.collectAsStateWithLifecycle()
     var offered by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(keys) { if (keys is KeyStatus.NeedsKeys && !offered) { offered = true; if (stack.isEmpty()) push(KEYS) } }
+    LaunchedEffect(Unit) { app.opens.collect { chatId -> stack = listOf(CHAT + chatId) } }
+    AskForNotices(app, stack.isEmpty() && keys == KeyStatus.Ready)
     val context = LocalContext.current
     var crashed by remember { mutableStateOf(app.reports.fresh) }
     fun sendReport() { crashed = false; app.reports.share(context, app.messenger.session.value) }
@@ -85,7 +87,7 @@ private fun Home(app: QuazarApp, account: Account) {
                 screen == SETTINGS -> {
                     val theme by app.appearance.theme.collectAsStateWithLifecycle()
                     var leaving by remember { mutableStateOf(false) }
-                    SettingsScreen(account.user, theme, "${BuildConfig.VERSION_NAME}, сборка ${BuildConfig.VERSION_CODE}", leaving, app.appearance::choose, ::sendReport,
+                    SettingsScreen(account.user, theme, "${BuildConfig.VERSION_NAME}, сборка ${BuildConfig.VERSION_CODE}", leaving, noticeSetting(app, account), app.appearance::choose, ::sendReport,
                         { forget -> leaving = true; app.scope.launch { app.messenger.signOut(forget) } }, ::pop)
                 }
                 screen.startsWith(CHAT) -> {

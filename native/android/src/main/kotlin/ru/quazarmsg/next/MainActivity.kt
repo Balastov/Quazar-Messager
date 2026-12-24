@@ -40,8 +40,12 @@ class MainActivity : ComponentActivity() {
         accept(intent)
     }
 
-    /** Возврат из браузера: quazar://auth/yandex или quazar://auth/bitrix24. */
     private fun accept(intent: Intent) {
+        // Нажали на уведомление. Из списка недавних приходит то же намерение, но чат уже не просят.
+        if (intent.action == Notices.OPEN && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            intent.getStringExtra(Notices.CHAT)?.let((application as QuazarApp)::openChat)
+        }
+        // Возврат из браузера: quazar://auth/yandex или quazar://auth/bitrix24.
         val link = intent.data ?: return
         if (intent.action == Intent.ACTION_VIEW && link.scheme == "quazar" && link.host == "auth") (application as QuazarApp).returned(link)
     }

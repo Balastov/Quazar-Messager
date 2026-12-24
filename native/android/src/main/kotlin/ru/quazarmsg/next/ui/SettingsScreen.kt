@@ -35,7 +35,7 @@ import ru.quazarmsg.next.ThemeChoice
 
 @Composable
 fun SettingsScreen(
-    me: User, theme: ThemeChoice, version: String, leaving: Boolean,
+    me: User, theme: ThemeChoice, version: String, leaving: Boolean, notices: NoticeSetting,
     onTheme: (ThemeChoice) -> Unit, onReport: () -> Unit, onSignOut: (forgetKeys: Boolean) -> Unit, onBack: () -> Unit,
 ) = Column(Modifier.fillMaxSize()) {
     // null — не спрашиваем; иначе — стирать ли ключи.
@@ -59,6 +59,9 @@ fun SettingsScreen(
                 ) { RadioButton(choice == theme, null); Text(choice.title, fontSize = 16.sp) }
             }
         }
+        Section("Уведомления")
+        SecondButton(notices.button, notices.onClick)
+        Hint(notices.hint)
         Section("Помощь")
         SecondButton("Отправить отчёт об ошибке", onReport)
         Hint("В отчёте модель телефона, версия и место сбоя. Сообщений, номеров и ключей в нём нет.")

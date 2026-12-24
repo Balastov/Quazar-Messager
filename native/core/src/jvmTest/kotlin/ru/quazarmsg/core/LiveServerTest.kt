@@ -47,9 +47,9 @@ class LiveServerTest {
         override suspend fun clear() = files.clear()
     }
 
-    private inner class Device(val store: MemoryStore = MemoryStore()) {
+    private inner class Device(val store: MemoryStore = MemoryStore(), awake: Boolean = true) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val messenger = Messenger(OkHttp.create(), server!!, ClientInfo("android-native/test", "QuazarAndroid/test Android"), store, MemoryBlobs(), JvmCrypto, scope)
+        val messenger = Messenger(OkHttp.create(), server!!, ClientInfo("android-native/test", "QuazarAndroid/test Android"), store, MemoryBlobs(), JvmCrypto, scope, awake)
         lateinit var token: String
         suspend fun signIn(who: String): Account {
             token = TestLogin.token(server, phones.getValue(who))
@@ -133,10 +133,28 @@ class LiveServerTest {
         kotlinx.coroutines.delay(500)
         assertNull(away.outbox.value.single().error)
         offline.coroutineContext[Job]!!.let { offline.cancel(); it.join() }
+
+        // Разбудило уведомление: соединения нет, но сообщение читается, а ответ и «прочитано» уходят.
+        bob.leave(chat.id)
+        bob.sendText(chat.id, "Ты где?")
+        val asked = bob.outbox.until("вопрос ушёл") { it.isEmpty() }.let { bob.chats.value.single { it.id == chat.id }.lastMessage!! }
+        val asleep = Device(phone.store, awake = false)
+        asleep.messenger.restore()
+        val pocket = asleep.account()
+        assertEquals("Ты где?", pocket.incoming(chat.id, asked.id)?.payload)
+        assertNull(pocket.answer(chat.id, "Уже еду"))
+        assertTrue(pocket.outbox.value.isEmpty())
+        pocket.markRead(chat.id, asked.id)
+        bob.setActive(chat.id)
+        assertEquals(Message.READ, bob.history(chat.id).until("ответ из шторки") { h -> h.messages.any { it.payload == "Уже еду" } }.messages.single { it.id == asked.id }.status)
+        assertEquals("написано без связи", bob.history(chat.id).value.messages.dropLast(1).last().payload)
+        assertFalse(pocket.connected.value)
+        kotlinx.coroutines.delay(1_000)
+        asleep.kill()
+
         val back = Device(phone.store)
         back.messenger.restore()
         val again = back.account()
-        bob.history(chat.id).until("ушло из очереди") { it.messages.lastOrNull()?.payload == "написано без связи" }
         again.outbox.until("очередь пуста") { it.isEmpty() }
 
         // Новый телефон: переписка закрыта, пока ключи не передали со старого.

@@ -75,6 +75,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel)
     implementation(libs.androidx.browser)
     implementation(libs.androidx.exifinterface)
+    implementation(libs.firebase.messaging)
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)

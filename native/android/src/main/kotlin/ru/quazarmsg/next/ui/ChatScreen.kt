@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import ru.quazarmsg.core.api.Chat
@@ -115,8 +116,9 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
     val chat = chats.firstOrNull { it.id == model.chatId }
     // Чат видно — его сообщения прочитаны; свернули приложение — уже нет.
     LifecycleStartEffect(model.chatId) {
-        val opening = app.launch { account.setActive(model.chatId) }
-        onStopOrDispose { opening.cancel(); app.launch { account.setActive(null) } }
+        // Начинаем сразу, а не «когда-нибудь в фоне»: иначе быстро закрытый чат так и считался бы открытым.
+        val opening = app.launch(start = CoroutineStart.UNDISPATCHED) { account.setActive(model.chatId) }
+        onStopOrDispose { opening.cancel(); account.leave(model.chatId) }
     }
     if (chat == null) {
         val loaded by account.chatsLoaded.collectAsStateWithLifecycle()

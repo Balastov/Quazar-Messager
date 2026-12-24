@@ -1,8 +1,10 @@
 package ru.quazarmsg.next
 
+import android.Manifest
 import android.app.UiAutomation
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -19,7 +21,10 @@ import java.io.File
 class JourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun journey() = Journey(compose, rotate = ::rotate, shot = ::shot).run()
+    @Test fun journey() {
+        if (Build.VERSION.SDK_INT >= 33) InstrumentationRegistry.getInstrumentation().run { uiAutomation.grantRuntimePermission(targetContext.packageName, Manifest.permission.POST_NOTIFICATIONS) }
+        Journey(compose, rotate = ::rotate, shot = ::shot).run()
+    }
 
     @Test fun keystoreKeepsRecords() = runBlocking {
         val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "store-test").apply { deleteRecursively() }

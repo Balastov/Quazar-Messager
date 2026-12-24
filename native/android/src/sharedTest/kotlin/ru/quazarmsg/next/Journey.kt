@@ -15,6 +15,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import android.content.Intent
+import android.os.Bundle
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -137,6 +141,7 @@ class Journey(
                 tap(hasContentDescription("Назад"))
                 noKeyboard()
             }
+            notices(boris, chat.id)
             tap(hasContentDescription("Настройки"))
             noKeyboard()
             shot("6-settings")
@@ -160,6 +165,56 @@ class Journey(
             runCatching { shot("failure") }
             throw AssertionError("${e.message}\nНа экране:\n$screen", e)
         } finally { scope.cancel() }
+    }
+
+    /** Уведомления — без Firebase: то же, что пришло бы от сервера, отдаём приложению сами. */
+    private fun notices(boris: Account, chatId: String) {
+        val manager = NotificationManagerCompat.from(app)
+        fun card() = manager.activeNotifications.firstOrNull { it.tag == Notices.tag(chatId) }?.notification
+        fun lines() = card()?.let(NotificationCompat.MessagingStyle::extractMessagingStyleFromNotification)?.messages.orEmpty().map { it.text.toString() }
+        fun arrives(text: String): Message {
+            runBlocking { boris.sendText(chatId, text) }
+            val message = received(boris, chatId) { it == text }
+            runBlocking {
+                app.notices.receive(mapOf("kind" to "message", "chatId" to chatId, "messageId" to message.id, "chatType" to "direct",
+                    "senderId" to boris.myId, "sender" to "Борис Громов", "body" to "Новое сообщение", "sentAt" to message.createdAt))
+            }
+            return message
+        }
+        fun press(title: String, text: String? = null) {
+            val action = (0 until 2).map { NotificationCompat.getAction(card()!!, it)!! }.single { it.title == title }
+            val intent = Intent()
+            if (text != null) RemoteInput.addResultsToIntent(action.remoteInputs!!, intent, Bundle().apply { putCharSequence(action.remoteInputs!!.single().resultKey, text) })
+            action.actionIntent!!.send(app, 0, intent)
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        }
+        fun gone() = ui.waitUntil("карточка убралась", LONG) { card() == null }
+        fun wasRead(message: Message) = wait("прочитано из шторки") { boris.history(chatId).first { h -> h.messages.any { it.id == message.id && it.status == Message.READ } } }
+
+        see("Чаты")
+        arrives("Ты где?")
+        val asked = arrives("Мы уже **сели**")
+        check(lines() == listOf("Ты где?", "Мы уже сели")) { "в карточке: ${lines()}" }
+        press("Ответить", "Паркуюсь")
+        received(boris, chatId) { it == "Паркуюсь" }
+        wasRead(asked)
+        gone()
+
+        val second = arrives("Ждём")
+        press("Прочитано")
+        wasRead(second)
+        gone()
+
+        arrives("Столик у окна")
+        open(app.notices.openIntent(chatId))
+        ui.waitUntilAtLeastOneExists(composer, LONG)
+        see("Столик у окна")
+        // Открыли чат — карточка о нём больше не нужна, и новая при открытом чате не появляется.
+        gone()
+        arrives("Вижу тебя")
+        check(card() == null) { "карточка при открытом чате" }
+        tap(hasContentDescription("Назад"))
+        see("Чаты")
     }
 
     private val composer = hasSetTextAction()

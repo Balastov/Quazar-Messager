@@ -135,3 +135,7 @@ data class Presence(
     val status: String? = null,
     @SerialName("last_seen") val lastSeen: String? = null,
 )
+
+/** Пробное уведомление: ушло ли, а если нет — почему, словами для человека. */
+@Serializable
+data class PushTest(val ok: Boolean, val error: String? = null)

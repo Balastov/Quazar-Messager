@@ -21,6 +21,7 @@ import ru.quazarmsg.core.api.*
 import ru.quazarmsg.core.call.*
 import ru.quazarmsg.core.chat.*
 import ru.quazarmsg.core.crypto.*
+import ru.quazarmsg.core.room.*
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.*
 
@@ -50,8 +51,9 @@ class LiveServerTest {
 
     private inner class Device(val store: MemoryStore = MemoryStore(), awake: Boolean = true) {
         val lines = SoftLines()
+        val rooms = SoftRooms()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val messenger = Messenger(OkHttp.create(), server!!, ClientInfo("android-native/test", "QuazarAndroid/test Android"), store, MemoryBlobs(), JvmCrypto, scope, awake, lines)
+        val messenger = Messenger(OkHttp.create(), server!!, ClientInfo("android-native/test", "QuazarAndroid/test Android"), store, MemoryBlobs(), JvmCrypto, scope, awake, lines, rooms)
         lateinit var token: String
         suspend fun signIn(who: String): Account {
             token = TestLogin.token(server, phones.getValue(who))
@@ -108,7 +110,7 @@ class LiveServerTest {
         assertEquals("Квазар Офис" to 4, info.name to info.memberCount)
         assertEquals(info.id, fedor.stars.current)
         val star = fedor.stars.stars.until("этажи") { it[info.id]?.floors?.size == 2 }.getValue(info.id)
-        assertEquals(listOf(listOf("Переговорная", "Кухня", "Дирекция"), listOf("Студия")), star.byFloor().map { (_, rooms) -> rooms.map { it.name } })
+        assertEquals(listOf(listOf("Переговорная", "Кухня", "Дирекция"), listOf("Студия")), star.byFloor().map { (_, rooms) -> rooms.filterNot { it.isLobby }.map { it.name } })
         assertEquals("galya", star.members.first().user.username)
 
         // Люди в Комнате появляются и исчезают сами.
@@ -150,6 +152,75 @@ class LiveServerTest {
     }
 
     /** Звонки: сервер настоящий, звук подменный. Люди свои: ключи остальных нужны другим проверкам. */
+    /** Голос в Комнатах: вход, микрофон, звонок вместо Комнаты и закрытая дверь. Нужен ещё и LiveKit (QUAZAR_LIVEKIT). */
+    @Test fun rooms() = runBlocking {
+        if (server == null) return@runBlocking
+        val guest = Device(); val host = Device()
+        val fedor = guest.signIn("fedor"); val galya = host.signIn("galya")
+        listOf(fedor, galya).forEach { it.connected.until("соединение") { on -> on } }
+        val star = fedor.stars.stars.until("Звезда") { it.isNotEmpty() }.values.single()
+        val (talk, kitchen, board) = star.rooms
+
+        fedor.rooms.enter(star.id, talk.id)
+        val inside = fedor.rooms.now.until("Фёдор в Комнате") { it?.phase == StayPhase.Inside || fedor.rooms.notice.value != null }
+        assertNotNull(inside, fedor.rooms.notice.value)
+        assertEquals("Переговорная", inside.name)
+        val line = guest.rooms.opened.single()
+        eventually("микрофон включён") { line.speaks == true && line.hushed == emptySet<String>() }
+        assertTrue(line.ticket!!.url.startsWith("ws"))
+        fedor.rooms.deaf(true)
+        eventually("ничего не слышно и не видно") { line.deaf && line.speaks == false }
+        fedor.rooms.mute(false)
+        eventually("снова в разговоре") { !line.deaf && line.speaks == true }
+
+        // Модератор выключил микрофон, потом вернул право: включить его может только сам Фёдор.
+        line.events.allowed(false)
+        fedor.rooms.now.until("микрофон отобрали") { it!!.silenced && !it.speaks }
+        fedor.rooms.mute(false)
+        line.events.allowed(true)
+        fedor.rooms.now.until("право вернули") { !it!!.silenced && it.muted }
+        eventually("но микрофон молчит") { line.speaks == false }
+
+        fedor.rooms.enter(star.id, kitchen.id)
+        fedor.rooms.now.until("перешёл на Кухню") { it?.channelId == kitchen.id && it.phase == StayPhase.Inside }
+        assertTrue(line.closed)
+        val chat = fedor.openDirect(galya.myId)
+        fedor.calls.start(chat.id, galya.myId)
+        fedor.rooms.now.until("звонок вместо Комнаты") { it == null }
+        eventually("Кухня закрыта") { guest.rooms.opened.last().closed }
+        fedor.rooms.enter(star.id, kitchen.id)
+        assertEquals("Сначала завершите звонок", fedor.rooms.notice.until("отказ") { it != null })
+        fedor.rooms.noted()
+        fedor.calls.hangUp()
+        fedor.calls.now.until("звонок сброшен") { it?.ours != true }
+
+        // Галина в Дирекции, дверь закрыта: стучимся.
+        assertTrue(star.opens(board, fedor.myId), "в пустую Дирекцию можно без стука")
+        TestLogin.room(server, board.id, galya.myId, inside = true)
+        fedor.stars.stars.until("дверь закрылась") { all -> all.getValue(star.id).let { it.people(board).size == 1 && !it.opens(board, fedor.myId) } }
+        fedor.rooms.knock(star.id, board.id)
+        fedor.rooms.knock.until("стучимся") { it?.room == "Дирекция" }
+        val visitor = galya.rooms.visitors.until("стук") { it.isNotEmpty() }.single()
+        assertEquals("Фёдор Мельник" to "Дирекция", visitor.name to visitor.room)
+        galya.rooms.answer(visitor, KnockReply.Wait)
+        assertEquals("Зал ожидания", fedor.stars.stars.until("зал") { all -> all.getValue(star.id).rooms.any { it.isLobby } }.getValue(star.id).rooms.first { it.isLobby }.name)
+        fedor.rooms.doors.until("зовут подождать") { d -> d.any { it.kind == DoorKind.Lobby } }
+        galya.rooms.answer(galya.rooms.visitors.until("ждёт") { it.single().waiting }.single(), KnockReply.Admit)
+        val door = fedor.rooms.doors.until("впустили") { d -> d.any { it.kind == DoorKind.Admitted } }.first { it.kind == DoorKind.Admitted }
+        assertNull(fedor.rooms.knock.value)
+        galya.rooms.visitors.until("стука больше нет") { it.isEmpty() }
+        fedor.rooms.enter(door.starId, door.channelId)
+        fedor.rooms.now.until("вошёл") { it?.name == "Дирекция" && it.phase == StayPhase.Inside }
+        assertTrue(fedor.rooms.doors.value.none { it.channelId == board.id })
+
+        // Вывели: связь закрыта, причина названа.
+        guest.rooms.opened.last().events.ended(RoomEnd.Removed)
+        assertEquals("Вас вывели из Комнаты", fedor.rooms.notice.until("вывели") { it != null })
+        assertNull(fedor.rooms.now.value)
+        TestLogin.room(server, board.id, galya.myId, inside = false)
+        guest.kill(); host.kill()
+    }
+
     @Test fun calls() = runBlocking {
         if (server == null) return@runBlocking
         val phone = Device(); val laptop = Device(); val tablet = Device()

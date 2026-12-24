@@ -49,6 +49,8 @@ class Stars internal constructor(
     private val feeds = MutableStateFlow<Map<String, MutableStateFlow<StarFeed>>>(emptyMap())
     /** Спутник перед глазами. */
     private val active = MutableStateFlow<Pair<String, String>?>(null)
+    /** Звезда, в чьей Комнате мы сейчас: держим свежей, даже если смотрим другую. */
+    private val watched = MutableStateFlow<String?>(null)
     private val refreshing = Mutex()
     /** Растёт с каждым событием Звёзд: ответ, который собирали до события, уже устарел. */
     private val revision = MutableStateFlow(0)
@@ -66,6 +68,13 @@ class Stars internal constructor(
     /** Звезда на экране: выбранная, а если её больше нет — первая. */
     val current: String? get() = _list.value?.let { all -> all.firstOrNull { it.id == _place.value.star } ?: all.firstOrNull() }?.id
 
+    fun isWork(starId: String) = (_stars.value[starId]?.kind ?: _list.value?.firstOrNull { it.id == starId }?.kind) != "gaming"
+
+    internal fun watch(starId: String?) {
+        watched.value = starId
+        if (starId != null && starId !in _stars.value) scope.launch { refreshStar(starId) }
+    }
+
     fun choose(starId: String) {
         _place.update { it.copy(star = starId) }
         remember()
@@ -82,7 +91,7 @@ class Stars internal constructor(
             _stars.update { all -> all.filterKeys { it in mine } }
             _error.value = null
             // Остальные открытые прежде Звёзды обновит выбор: сейчас они не на экране.
-            for (id in setOfNotNull(current, active.value?.first)) fetch(id)
+            for (id in setOfNotNull(current, active.value?.first, watched.value)) fetch(id)
             active.value?.let { (star, channel) -> refreshFeed(star, channel) }
             remember()
         } catch (e: ApiException) { _error.value = e.message }

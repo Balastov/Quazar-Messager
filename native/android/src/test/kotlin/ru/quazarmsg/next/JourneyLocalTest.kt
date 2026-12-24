@@ -21,13 +21,16 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import ru.quazarmsg.core.SoftLines
+import ru.quazarmsg.core.SoftRooms
 import ru.quazarmsg.core.call.CallLines
 import ru.quazarmsg.core.chat.SecretStore
+import ru.quazarmsg.core.room.RoomLines
 import java.io.File
 import javax.crypto.spec.SecretKeySpec
 
 class LocalApp : QuazarApp() {
     override val lines: CallLines = SoftLines()
+    override val roomLines: RoomLines = SoftRooms()
     override fun openStore(): SecretStore = DeviceStore(File(filesDir, "store")) { SecretKeySpec(ByteArray(32) { 3 }, "AES") }
     // Robolectric не сообщает, что приложение вышло на экран.
     override fun onCreate() { super.onCreate(); scope.launch { messenger.wake() } }

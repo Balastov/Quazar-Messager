@@ -63,8 +63,14 @@ import ru.quazarmsg.core.chat.SecretStore
 import ru.quazarmsg.core.chat.SessionState
 import ru.quazarmsg.core.crypto.JvmCrypto
 import ru.quazarmsg.core.okHttpEngine
+import ru.quazarmsg.core.room.KnockReply
+import ru.quazarmsg.core.room.RoomLines
+import ru.quazarmsg.core.room.StayPhase
+import ru.quazarmsg.core.star.Channel
+import ru.quazarmsg.core.star.Star
 import ru.quazarmsg.core.SoftLines
 import ru.quazarmsg.core.SoftPasskeys
+import ru.quazarmsg.core.SoftRooms
 import ru.quazarmsg.core.TestLogin
 import ru.quazarmsg.core.api.QuazarApi
 import java.net.HttpURLConnection
@@ -90,6 +96,7 @@ class Journey(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val borisLines: CallLines = if (sound) WebRtc(InstrumentationRegistry.getInstrumentation().targetContext, microphone = false) else SoftLines()
+    private val borisRooms: RoomLines = if (sound) LiveKitRooms(InstrumentationRegistry.getInstrumentation().targetContext) else SoftRooms()
 
     fun run() {
         val boris = signInBoris()
@@ -666,6 +673,8 @@ class Journey(
         noKeyboard()
         TestLogin.room(BuildConfig.SERVER, meeting.id, boris.myId, false)
         see("0 из ${meeting.capacity}")
+        rooms(boris, office)
+        tap(hasText("Созвездие"))
 
         TestLogin.room(BuildConfig.SERVER, studio.id, boris.myId, true)
         tap(hasText("2 этаж"))
@@ -705,6 +714,89 @@ class Journey(
         tap(hasText("объявления"))
         see("Здесь пишут только владелец и админы")
         tap(hasContentDescription("Назад"))
+        tap(hasText("Чаты"))
+    }
+
+    /** Голос в Комнате: плашка над чатами, вход, микрофон, модератор, звонок вместо Комнаты и закрытая дверь. */
+    private fun rooms(boris: Account, office: Star) {
+        val me = app.account!!
+        val meeting = office.rooms.first { it.name == "Переговорная" }
+        val board = office.rooms.first { it.name == "Дирекция" }
+        /** Кто внутри, сообщает LiveKit; без него — за него мы. */
+        fun inside(who: Account, room: Channel, on: Boolean) { if (!sound) TestLogin.room(BuildConfig.SERVER, room.id, who.myId, on) }
+        fun sit(room: Channel) { boris.rooms.enter(office.id, room.id, speak = false); wait("Борис в Комнате: ${boris.rooms.notice.value}") { boris.rooms.now.first { it?.phase == StayPhase.Inside } }; inside(boris, room, true) }
+        fun rise(room: Channel) { boris.rooms.leave(); inside(boris, room, false) }
+        // Не wait: впустили — входит сам экран, и ему нужно дать поработать.
+        fun settled(name: String) = ui.waitUntil("мы в «$name»", LONG) { me.rooms.now.value.let { it?.name == name && it.phase == StayPhase.Inside } }
+        fun description(text: String) = ui.waitUntilAtLeastOneExists(hasContentDescription(text), LONG)
+        /** Голос дошёл до Бориса: звук приходит, даже если это тишина эмулятора. */
+        fun heard() { if (sound) wait("голос доходит") { boris.rooms.voices.first { me.myId in it } } }
+        val moderator = TestLogin.token(BuildConfig.SERVER, "+79990000002")
+
+        tap(hasText("Чаты"))
+        sit(meeting)
+        see("Борис там")
+        shot("4-live-room")
+        tap(hasText("Борис там"))
+        settled("Переговорная")
+        inside(me, meeting, true)
+        see("Комната, 2 из ${meeting.capacity}")
+        see("Борис Громов")
+        heard()
+        shot("4-voices")
+        tap(hasContentDescription("Выключить микрофон"))
+        see("вас не слышно")
+        if (sound) wait("у Бориса видно, что микрофон выключен") { boris.rooms.open.first { it?.isEmpty() == true } }
+        tap(hasContentDescription("Включить микрофон"))
+        description("Выключить микрофон")
+        if (sound) {
+            wait("микрофон снова включён") { boris.rooms.open.first { it?.contains(me.myId) == true } }
+            TestLogin.moderate(BuildConfig.SERVER, moderator, office.id, meeting.id, me.myId, "mute", """{"muted":true}""")
+            see("Модератор выключил ваш микрофон")
+            TestLogin.moderate(BuildConfig.SERVER, moderator, office.id, meeting.id, me.myId, "mute", """{"muted":false}""")
+            wait("микрофон вернули") { me.rooms.now.first { it?.silenced == false } }
+            wait("старый голос стих") { boris.rooms.voices.first { me.myId !in it } }
+            tap(hasContentDescription("Включить микрофон"))
+            description("Выключить микрофон")
+            heard()
+        }
+
+        // Комната свёрнута: полоска над чатами. Нам звонят — из Комнаты выходим.
+        tap(hasContentDescription("Свернуть"))
+        see("Вас слышно")
+        shot("4-capsule")
+        rise(meeting)
+        val chat = runBlocking { boris.openDirect(me.myId) }
+        boris.calls.start(chat.id, me.myId)
+        wait("нам звонят") { me.calls.now.first { it?.phase == CallPhase.Incoming } }
+        me.calls.accept()
+        wait("Комната уступила звонку") { me.rooms.now.first { it == null } }
+        inside(me, meeting, false)
+        wait("говорим") { me.calls.now.first { it?.phase == CallPhase.Active } }
+        if (sound) wait("голос в звонке") { val his = (borisLines as WebRtc).last!!; while (his.packets().second < 50) delay(200) }
+        boris.calls.hangUp()
+        wait("звонок убран") { me.calls.now.first { it == null } }
+        wait("звонок убран и у Бориса") { boris.calls.now.first { it == null } }
+        see("Непрочитанные")
+
+        // В Дирекции кто-то есть — туда стучатся.
+        sit(board)
+        tap(hasText("Созвездие"))
+        see("1 из ${board.capacity}")
+        tap(hasText("Дирекция"))
+        tap(hasText("Постучаться"))
+        see("Вы постучались в «Дирекция»")
+        shot("4-knock")
+        boris.rooms.answer(wait("Борис слышит стук") { boris.rooms.visitors.first { it.isNotEmpty() } }.single(), KnockReply.Admit)
+        settled("Дирекция")
+        inside(me, board, true)
+        see("Комната, 2 из ${board.capacity}")
+        if (sound) {
+            TestLogin.moderate(BuildConfig.SERVER, moderator, office.id, board.id, me.myId, "remove")
+            wait("нас вывели") { me.rooms.now.first { it == null } }
+        } else { tap(hasContentDescription("Выйти из Комнаты")); inside(me, board, false) }
+        see("Все этажи")
+        rise(board)
         tap(hasText("Чаты"))
     }
 
@@ -827,7 +919,7 @@ class Journey(
 
     /** Второй человек — то же ядро без экрана. */
     private fun signInBoris(): Account = runBlocking {
-        val messenger = Messenger(okHttpEngine(), BuildConfig.SERVER, ClientInfo("android-native/test", "QuazarAndroid/test"), MemoryStore(), MemoryBlobs(), JvmCrypto, scope, lines = borisLines)
+        val messenger = Messenger(okHttpEngine(), BuildConfig.SERVER, ClientInfo("android-native/test", "QuazarAndroid/test"), MemoryStore(), MemoryBlobs(), JvmCrypto, scope, lines = borisLines, roomLines = borisRooms)
         messenger.restore()
         messenger.signIn(TestLogin.token(BuildConfig.SERVER, "+79990000002"))
         val account = (messenger.session.value as SessionState.SignedIn).account

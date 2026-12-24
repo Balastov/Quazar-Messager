@@ -1,5 +1,6 @@
 package ru.quazarmsg.next
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationManager
@@ -8,6 +9,7 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.RingtoneManager
@@ -29,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,6 +41,8 @@ import ru.quazarmsg.core.call.CallPhase
 import ru.quazarmsg.core.call.CallPush
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.SessionState
+import ru.quazarmsg.core.room.Stay
+import ru.quazarmsg.core.room.StayPhase
 import kotlin.time.Instant
 
 /**
@@ -76,9 +81,10 @@ class CallCenter(private val app: QuazarApp) {
         try {
             coroutineScope {
                 launch(Dispatchers.Main) { account.calls.now.collect(::show) }
+                launch(Dispatchers.Main) { account.rooms.now.collect(::sit) }
                 launch { account.calls.unanswered.collect { missed(account, it) } }
             }
-        } finally { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) { show(null) } }
+        } finally { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) { show(null); sit(null) } }
     }
 
     /** Позвонить. Микрофон уже разрешён, а context — экран: из фона Android звонить не даст. */
@@ -128,7 +134,8 @@ class CallCenter(private val app: QuazarApp) {
             if (visible) { ringer.start(); app.startActivity(Intent(app, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } else post(call)
         }
         if (call?.ours == true) {
-            if (before?.ours != true) { app.voices.stop(); audio.begin(); CallService.start(app) }
+            // Звонок сменяет Комнату: звук начинаем заново, уже у уха.
+            if (before?.ours != true) { app.voices.stop(); audio.end(); audio.begin(); CallService.start(app) }
             audio.video(call.camera || call.seen)
         } else if (before?.ours == true) audio.end()
         if (call?.phase == before?.phase && call?.id == before?.id && call?.ringing == before?.ringing) return
@@ -139,6 +146,21 @@ class CallCenter(private val app: QuazarApp) {
             call?.phase == CallPhase.Ended && before?.ours == true -> audio.tone(ToneGenerator.TONE_PROP_PROMPT, 300)
             else -> audio.tone(null)
         }
+    }
+
+    private var room: Stay? = null
+
+    /** Вошли в Комнату или вышли из неё. */
+    private fun sit(stay: Stay?) {
+        val before = room
+        room = stay
+        // Звонок уже забрал звук себе.
+        if (shown?.ours == true) return
+        if (stay != null && before == null) { app.voices.stop(); audio.begin(aloud = true); CallService.start(app) }
+        // Микрофон разрешили уже внутри: службе нужно другое право.
+        else if (stay != null && before?.trouble != null && stay.trouble == null) CallService.start(app)
+        if (stay == null && before != null) audio.end()
+        if (stay?.phase == StayPhase.Inside && before?.phase == StayPhase.Entering) audio.tone(ToneGenerator.TONE_PROP_ACK, 200)
     }
 
     // --- уведомления ---
@@ -186,6 +208,22 @@ class CallCenter(private val app: QuazarApp) {
         return card.build()
     }
 
+    /** То же для Комнаты: слушать её и говорить можно, свернув Quazar. */
+    fun ongoing(stay: Stay): Notification {
+        val leave = PendingIntent.getBroadcast(app, 0, Intent(app, CallActions::class.java).setAction(CallActions.LEAVE), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java).setAction(MainActivity.ROOM).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(app, ONGOING).setSmallIcon(R.drawable.ic_stat_quazar).setColor(Notices.ACCENT)
+            .setCategory(NotificationCompat.CATEGORY_CALL).setOngoing(true).setSilent(true)
+            .setContentTitle(stay.name.ifBlank { if (stay.work) "Комната" else "Планета" })
+            .setContentText(when {
+                stay.phase == StayPhase.Entering -> "Соединяем…"
+                stay.phase == StayPhase.Lost -> "Переподключаемся…"
+                stay.speaks -> "Вы внутри, микрофон включён"
+                else -> "Вы внутри, вас не слышно"
+            })
+            .setContentIntent(open).addAction(0, if (stay.work) "Выйти из Комнаты" else "Покинуть Планету", leave).build()
+    }
+
     private suspend fun missed(account: Account, id: String) {
         val record = try { withTimeoutOrNull(FETCH_MS) { account.calls.missed(id) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return
         if (app.notices.needsPermission) return
@@ -214,10 +252,11 @@ class CallCenter(private val app: QuazarApp) {
     }
 }
 
-/** «Отклонить» и «Завершить» на уведомлении. */
+/** «Отклонить», «Завершить» и «Выйти из Комнаты» на уведомлении. */
 class CallActions : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as QuazarApp
+        if (intent.action == LEAVE) { app.account?.rooms?.leave(); return }
         val id = intent.getStringExtra("callId") ?: return
         val pending = goAsync()
         app.scope.launch {
@@ -229,7 +268,7 @@ class CallActions : BroadcastReceiver() {
         }
     }
 
-    companion object { const val DECLINE = "ru.quazarmsg.next.DECLINE"; const val HANG_UP = "ru.quazarmsg.next.HANG_UP" }
+    companion object { const val DECLINE = "ru.quazarmsg.next.DECLINE"; const val HANG_UP = "ru.quazarmsg.next.HANG_UP"; const val LEAVE = "ru.quazarmsg.next.LEAVE" }
 }
 
 /** Держит разговор, пока Quazar свёрнут или экран погас. Останавливается сама, когда он кончился. */
@@ -240,22 +279,27 @@ class CallService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val app = application as QuazarApp
-        val calls = app.account?.calls
-        val kind = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        val account = app.account
+        val speaks = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        // В Комнату можно войти и слушателем: без права на микрофон такую службу Android не пустит.
+        val kind = when { Build.VERSION.SDK_INT < 30 -> 0; speaks -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE; else -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK }
         // Показать уведомление Android требует, даже если звонок успел кончиться.
-        try { ServiceCompat.startForeground(this, ID, app.center.ongoing(calls?.now?.value), kind) }
+        try { ServiceCompat.startForeground(this, ID, card(app, account?.calls?.now?.value, account?.rooms?.now?.value), kind) }
         catch (e: RuntimeException) { app.reports.add("Звонок без уведомления", e); stopSelf(); return START_NOT_STICKY }
         work?.cancel()
         work = app.scope.launch(Dispatchers.Main) {
-            calls?.now?.first { call ->
-                if (call?.ours == true) getSystemService(NotificationManager::class.java).notify(ID, app.center.ongoing(call))
-                call?.ours != true
+            if (account != null) combine(account.calls.now, account.rooms.now, ::Pair).first { (call, stay) ->
+                val on = call?.ours == true || stay != null
+                if (on) getSystemService(NotificationManager::class.java).notify(ID, card(app, call, stay))
+                !on
             }
             ServiceCompat.stopForeground(this@CallService, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
         }
         return START_NOT_STICKY
     }
+
+    private fun card(app: QuazarApp, call: Call?, stay: Stay?) = if (call?.ours != true && stay != null) app.center.ongoing(stay) else app.center.ongoing(call)
 
     override fun onDestroy() { work?.cancel(); super.onDestroy() }
 

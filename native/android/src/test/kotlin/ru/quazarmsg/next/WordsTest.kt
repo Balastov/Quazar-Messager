@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import ru.quazarmsg.core.api.Presence
+import ru.quazarmsg.next.ui.present
 import ru.quazarmsg.next.ui.Dates
 import ru.quazarmsg.next.ui.Phone
 import ru.quazarmsg.next.ui.PhoneMask
@@ -47,6 +48,13 @@ class WordsTest {
         assertEquals("АВ", initials("Алиса Волкова"))
         assertEquals("BO", initials("bob"))
         assertEquals("1,5 МБ", fileSize(1_572_864))
+    }
+
+    @Test fun whoIsInTheRoom() {
+        assertEquals("Игорь там", present(listOf("Игорь")))
+        assertEquals("Игорь, Мария и Ольга там", present(listOf("Игорь", "Мария", "Ольга")))
+        assertEquals("Игорь, Мария и ещё 4 там", present(listOf("Игорь", "Мария", "Ольга", "Пётр", "Анна", "Яна")))
+        assertEquals("Игорь и ещё 1 там", present(listOf("Игорь", null)))
     }
 
     /** В тексте ошибок бывают данные — в отчёт он не попадает. */

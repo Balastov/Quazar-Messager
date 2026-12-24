@@ -8,26 +8,26 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.suspendCancellableCoroutine
-import org.webrtc.AudioTrack
-import org.webrtc.AudioTrackSink
-import org.webrtc.DataChannel
-import org.webrtc.DefaultVideoDecoderFactory
-import org.webrtc.DefaultVideoEncoderFactory
-import org.webrtc.EglBase
-import org.webrtc.IceCandidate as RtcCandidate
-import org.webrtc.MediaConstraints
-import org.webrtc.MediaStream
-import org.webrtc.MediaStreamTrack
-import org.webrtc.PeerConnection
-import org.webrtc.PeerConnectionFactory
-import org.webrtc.RtpSender
-import org.webrtc.RtpTransceiver
-import org.webrtc.SdpObserver
-import org.webrtc.SessionDescription
-import org.webrtc.VideoFrame
-import org.webrtc.VideoSink
-import org.webrtc.VideoTrack
-import org.webrtc.audio.JavaAudioDeviceModule
+import livekit.org.webrtc.AudioTrack
+import livekit.org.webrtc.AudioTrackSink
+import livekit.org.webrtc.DataChannel
+import livekit.org.webrtc.DefaultVideoDecoderFactory
+import livekit.org.webrtc.DefaultVideoEncoderFactory
+import livekit.org.webrtc.EglBase
+import livekit.org.webrtc.IceCandidate as RtcCandidate
+import livekit.org.webrtc.MediaConstraints
+import livekit.org.webrtc.MediaStream
+import livekit.org.webrtc.MediaStreamTrack
+import livekit.org.webrtc.PeerConnection
+import livekit.org.webrtc.PeerConnectionFactory
+import livekit.org.webrtc.RtpSender
+import livekit.org.webrtc.RtpTransceiver
+import livekit.org.webrtc.SdpObserver
+import livekit.org.webrtc.SessionDescription
+import livekit.org.webrtc.VideoFrame
+import livekit.org.webrtc.VideoSink
+import livekit.org.webrtc.VideoTrack
+import livekit.org.webrtc.audio.JavaAudioDeviceModule
 import ru.quazarmsg.core.call.CallLine
 import ru.quazarmsg.core.call.CallLines
 import ru.quazarmsg.core.call.IceCandidate
@@ -47,7 +47,7 @@ import kotlin.math.sqrt
 /** Звук и видео звонков через WebRTC. microphone = false — только слушать: так вторая сторона в проверках не спорит за микрофон. */
 class WebRtc(private val context: Context, private val microphone: Boolean = true) : CallLines {
     override fun open(servers: List<IceServer>, events: LineEvents): WebRtcLine {
-        if (ready.compareAndSet(false, true)) PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context.applicationContext).createInitializationOptions())
+        if (ready.compareAndSet(false, true)) PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context.applicationContext).setNativeLibraryName("lkjingle_peerconnection_so").createInitializationOptions())
         return WebRtcLine(context.applicationContext, servers, events, microphone).also { last = it; _shown.value = it }
     }
 
@@ -251,7 +251,7 @@ class WebRtcLine(context: Context, servers: List<IceServer>, private val events:
 }
 
 /** Громкость голоса: звук приходит сотню раз в секунду, экрану хватает десяти. */
-private class Meter(private val tell: (Float) -> Unit) {
+internal class Meter(private val tell: (Float) -> Unit) {
     private var sum = 0.0
     private var count = 0
     private var toldAt = 0L

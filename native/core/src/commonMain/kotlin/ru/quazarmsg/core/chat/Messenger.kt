@@ -18,6 +18,7 @@ import ru.quazarmsg.core.api.QuazarApi
 import ru.quazarmsg.core.api.QuazarJson
 import ru.quazarmsg.core.api.User
 import ru.quazarmsg.core.call.CallLines
+import ru.quazarmsg.core.room.RoomLines
 import ru.quazarmsg.core.crypto.AccountKey
 import ru.quazarmsg.core.crypto.PasskeyBackup
 import ru.quazarmsg.core.crypto.PlatformCrypto
@@ -42,6 +43,7 @@ class Messenger(
     private var awake: Boolean = true,
     /** Звук звонков; без него звонить нельзя. */
     private val lines: CallLines? = null,
+    private val roomLines: RoomLines? = null,
 ) {
     @Serializable private data class Saved(val token: String, val user: User)
 
@@ -92,7 +94,7 @@ class Messenger(
             scope.launch { leave(live, SessionState.SignedOut(if (ejected) reason else "Вход на этом устройстве завершён. Войдите снова"), forgetKeys = ejected) }
         }
         val inner = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
-        val account = Account(saved.user, live, store, blobs, platform, inner, lines)
+        val account = Account(saved.user, live, store, blobs, platform, inner, lines, roomLines)
         api = live
         accountScope = inner
         account.start()
@@ -111,6 +113,7 @@ class Messenger(
         val live = api ?: return
         live.onRejected = {}
         account?.calls?.quit()
+        account?.rooms?.quit()
         try { live.endSession() } catch (_: ApiException) { /* Без связи выходим здесь; сеанс можно завершить с другого устройства. */ }
         leave(live, SessionState.SignedOut(), forgetKeys)
     }

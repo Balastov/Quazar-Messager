@@ -4,15 +4,30 @@
     python native/tools/test_server.py [порт]
 Только для разработки: пароли известны, данные прежних запусков стираются. База обязана
 называться *_native, чтобы случайно не стереть чужую.
+
+QUAZAR_LIVEKIT — путь к livekit-server (native/tools/livekit.sh его скачает): с ним в Комнатах есть голос.
+QUAZAR_LIVEKIT_HOST — где его найдёт приложение; для эмулятора 10.0.2.2.
 """
 import asyncio
+import json
 import os
+import secrets
+import signal
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 os.chdir(ROOT / "backend")
+
+PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
+LIVEKIT = os.environ.get("QUAZAR_LIVEKIT")
+LIVEKIT_HOST = os.environ.get("QUAZAR_LIVEKIT_HOST", "127.0.0.1")
+if LIVEKIT:
+    os.environ.update(LIVEKIT_URL="http://127.0.0.1:7880", LIVEKIT_PUBLIC_URL=f"ws://{LIVEKIT_HOST}:7880",
+                      LIVEKIT_API_KEY="native-test", LIVEKIT_API_SECRET=secrets.token_hex(32))
 
 import uvicorn  # noqa: E402
 from sqlalchemy import text  # noqa: E402
@@ -115,6 +130,23 @@ def fake_yandex():
     yandex.profile_from_code = profile
 
 
+def voice_server():
+    """Голос Комнат: настоящий LiveKit с настройками сайта (deploy/livekit), но на этом компьютере."""
+    config = {
+        "port": 7880, "logging": {"level": "info"}, "rtc": {
+            # Эмулятор найдёт нас по node_ip, а Chrome на этом же компьютере — по настоящему адресу.
+            "udp_port": 7882, "tcp_port": 7881, "node_ip": LIVEKIT_HOST, "advertise_internal_ip": True,
+            "use_external_ip": False, "enable_loopback_candidate": True,
+        },
+        "keys": {settings.LIVEKIT_API_KEY: settings.LIVEKIT_API_SECRET},
+        "room": {"auto_create": False, "empty_timeout": 120, "departure_timeout": 20, "max_participants": 25},
+        "webhook": {"api_key": settings.LIVEKIT_API_KEY, "urls": [f"http://127.0.0.1:{PORT}/livekit/webhook"]},
+    }
+    log = open(Path(tempfile.gettempdir()) / "quazar-livekit.log", "w")
+    # JSON — это и YAML тоже.
+    return subprocess.Popen([LIVEKIT, "--config-body", json.dumps(config)], stdout=log, stderr=log)
+
+
 async def main():
     if not settings.DATABASE_URL.rsplit("/", 1)[-1].endswith("_native"):
         sys.exit("DATABASE_URL должен указывать на базу с именем *_native")
@@ -122,8 +154,18 @@ async def main():
     from app.main import app
 
     fake_yandex()
+    # uvicorn, остановившись, повторяет сигнал: без этого он убил бы нас раньше, чем мы остановим LiveKit.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    livekit = voice_server() if LIVEKIT else None
+    try:
+        await serve(app, livekit)
+    finally:
+        if livekit:
+            livekit.terminate()
 
-    server = uvicorn.Server(uvicorn.Config(SitePrefix(app), host="127.0.0.1", port=int(sys.argv[1]) if len(sys.argv) > 1 else 8000,
+
+async def serve(app, livekit):
+    server = uvicorn.Server(uvicorn.Config(SitePrefix(app), host="127.0.0.1", port=PORT,
                                            log_level="warning"))
     task = asyncio.create_task(server.serve())
     while not server.started:
@@ -132,6 +174,8 @@ async def main():
             return
         await asyncio.sleep(0.1)
     await seed()
+    if livekit and livekit.poll() is not None:
+        sys.exit("LiveKit не запустился: заняты порты 7880–7882? Журнал — quazar-livekit.log во временной папке")
     print("ready", flush=True)
     await task
 

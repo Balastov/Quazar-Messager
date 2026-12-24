@@ -29,6 +29,8 @@ import kotlinx.serialization.json.add
 import ru.quazarmsg.core.call.CallLines
 import ru.quazarmsg.core.call.Calls
 import ru.quazarmsg.core.crypto.PasskeyBackup
+import ru.quazarmsg.core.room.RoomLines
+import ru.quazarmsg.core.room.Rooms
 import ru.quazarmsg.core.star.Stars
 import ru.quazarmsg.core.api.Passkey
 import ru.quazarmsg.core.api.ApiException
@@ -90,6 +92,7 @@ class Account internal constructor(
     private val platform: PlatformCrypto,
     private val scope: CoroutineScope,
     lines: CallLines? = null,
+    roomLines: RoomLines? = null,
 ) {
     val myId: String get() = user.id
     private val keyring = Keyring(user.id, api, store, platform)
@@ -97,6 +100,7 @@ class Account internal constructor(
     private val realtime = Realtime(api, scope)
     val calls = Calls(user.id, api, realtime, lines, scope)
     val stars = Stars(user.id, api, scope, ::saveSoon) { name -> attempt { store.read("$SNAPSHOTS$myId/$name")?.decodeToString() } }
+    val rooms = Rooms(user.id, api, stars, calls.now, roomLines, scope)
 
     private val _keys = MutableStateFlow<KeyStatus>(KeyStatus.Checking)
     val keys: StateFlow<KeyStatus> = _keys
@@ -157,6 +161,7 @@ class Account internal constructor(
 
     internal suspend fun close(forgetKeys: Boolean) = withContext(NonCancellable) {
         calls.quit()
+        rooms.quit()
         realtime.stop()
         writes.withLock {
             closed = true
@@ -174,6 +179,7 @@ class Account internal constructor(
         for ((chatId, history) in histories.value) if (history.value.messages.isNotEmpty() || activeChat.value == chatId) refreshLatest(chatId)
         flushOutbox()
         stars.refresh()
+        rooms.refresh()
     }
 
     // --- ключи ---
@@ -673,6 +679,7 @@ class Account internal constructor(
             else -> when {
                 type.startsWith("call_") -> calls.onEvent(type, e)
                 type.startsWith("star_") -> stars.onEvent(type, e)
+                type.startsWith("planet_") || type == "blocks_changed" -> rooms.onEvent(type, e)
             }
         }
     }

@@ -14,11 +14,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
-import org.webrtc.EglBase
-import org.webrtc.EglRenderer
-import org.webrtc.GlRectDrawer
-import org.webrtc.VideoFrame
-import org.webrtc.VideoSink
+import livekit.org.webrtc.EglBase
+import livekit.org.webrtc.EglRenderer
+import livekit.org.webrtc.GlRectDrawer
+import livekit.org.webrtc.VideoFrame
+import livekit.org.webrtc.VideoSink
 import ru.quazarmsg.next.Film
 
 /** Как вписать кадр: Whole — целиком, Fill — заполнить всё место, Near — заполнить, если срезать придётся немного. */

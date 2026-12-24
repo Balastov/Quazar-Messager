@@ -32,6 +32,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
 import ru.quazarmsg.core.call.IceServers
+import ru.quazarmsg.core.room.Knock
+import ru.quazarmsg.core.room.RoomTicket
 import ru.quazarmsg.core.star.Star
 import ru.quazarmsg.core.star.StarInfo
 import ru.quazarmsg.core.star.StarMessage
@@ -199,6 +201,13 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     /** Прочитано всё, что есть сейчас. */
     suspend fun readStarChannel(starId: String, channelId: String) { call(HttpMethod.Post, "${channel(starId, channelId)}/read", json {}) }
     suspend fun starFile(starId: String, fileId: String): ByteArray = call(HttpMethod.Get, "/stars/${seg(starId)}/files/${seg(fileId)}", timeoutMs = TRANSFER_MS).readRawBytes()
+    suspend fun joinRoom(starId: String, channelId: String) = post<RoomTicket>("${planet(starId, channelId)}/join") {}
+    internal suspend fun knock(starId: String, channelId: String) = post<Knock>("${planet(starId, channelId)}/knock") {}
+    suspend fun knocks(starId: String) = get<List<JsonObject>>("/stars/${seg(starId)}/knocks")
+    suspend fun cancelKnock(starId: String, id: String) { call(HttpMethod.Delete, "/stars/${seg(starId)}/knocks/${seg(id)}") }
+    suspend fun answerKnock(starId: String, id: String, action: String) { call(HttpMethod.Post, "/stars/${seg(starId)}/knocks/${seg(id)}/answer", json { put("action", action) }) }
+    suspend fun blocks() = get<List<Block>>("/users/me/blocks/details")
+    private fun planet(starId: String, channelId: String) = "/stars/${seg(starId)}/planets/${seg(channelId)}"
     private fun channel(starId: String, channelId: String) = "/stars/${seg(starId)}/channels/${seg(channelId)}"
 
     // --- звонки ---

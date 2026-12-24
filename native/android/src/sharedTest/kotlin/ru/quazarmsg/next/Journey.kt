@@ -1,5 +1,6 @@
 package ru.quazarmsg.next
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -16,6 +17,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeRight
 import android.app.Activity
 import android.app.Instrumentation
@@ -216,6 +220,21 @@ class Journey(
         }
         ui.onAllNodes(isRoot()).let { it[it.fetchSemanticsNodes().lastIndex] }.performTouchInput { swipeRight() }
         see("2 из 3")
+        // Щипок увеличивает, а не листает; увеличенное двигается пальцем, двойное касание возвращает целое.
+        val full = ui.onAllNodes(hasContentDescription("Фото")).let { all -> all[all.fetchSemanticsNodes().withIndex().maxBy { it.value.size.height }.index] }
+        fun left() = full.fetchSemanticsNode().positionInRoot.x
+        val whole = left()
+        val screen = ui.onAllNodes(isRoot()).let { it[it.fetchSemanticsNodes().lastIndex] }
+        screen.performTouchInput { pinch(center - Offset(60f, 0f), center - Offset(width * 0.4f, 0f), center + Offset(60f, 0f), center + Offset(width * 0.4f, 0f)) }
+        ui.waitUntil("щипок увеличил фото", LONG) { left() < whole - 100 }
+        see("2 из 3")
+        shot("2-zoom")
+        val zoomed = left()
+        screen.performTouchInput { swipe(center, center + Offset(120f, 0f)) }
+        ui.waitUntil("увеличенное фото сдвинулось", LONG) { left() > zoomed + 40 }
+        see("2 из 3")
+        screen.performTouchInput { doubleClick() }
+        ui.waitUntil("фото снова целиком", LONG) { left() == whole }
         shot("2-album")
         tap(hasContentDescription("Закрыть"))
         ui.waitUntil("альбом закрылся", LONG) { ui.onAllNodesWithText("2 из 3").fetchSemanticsNodes().isEmpty() }

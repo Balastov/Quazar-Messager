@@ -63,10 +63,18 @@ private fun FullPhoto(chatId: String, ref: ImageRef, current: Boolean, onClose: 
         val y = area.height * (scale - 1) / 2
         return Offset(offset.x.coerceIn(-x, x), offset.y.coerceIn(-y, y))
     }
-    val gesture = rememberTransformableState { zoom, pan, _ -> scale = (scale * zoom).coerceIn(1f, 6f); shift = limit(shift + pan) }
+    /** Увеличить вокруг точки: то, что под пальцами, там и остаётся. */
+    fun zoom(point: Offset, by: Float, pan: Offset = Offset.Zero) {
+        val next = (scale * by).coerceIn(1f, 6f)
+        val from = point - Offset(area.width / 2f, area.height / 2f)
+        shift = from + (shift - from) * (next / scale) + pan
+        scale = next
+        shift = limit(shift)
+    }
+    val gesture = rememberTransformableState { centroid, by, pan, _ -> zoom(centroid, by, pan) }
     Box(
         Modifier.fillMaxSize().onSizeChanged { area = it }
-            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (scale > 1f) { scale = 1f; shift = Offset.Zero } else scale = 2.5f }, onTap = { if (scale == 1f) onClose() }) }
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (scale > 1f) { scale = 1f; shift = Offset.Zero } else zoom(it, 2.5f) }, onTap = { if (scale == 1f) onClose() }) }
             // Целое фото не двигаем: движение пальца листает альбом.
             .transformable(gesture, canPan = { scale > 1f }),
         Alignment.Center,

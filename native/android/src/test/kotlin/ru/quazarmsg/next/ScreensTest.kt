@@ -131,6 +131,7 @@ class ScreensTest {
         override fun send() {}
         override fun pickPhoto() {}
         override fun pickFile() {}
+        override fun recordRound() {}
         override fun record() {}
         override fun sendRecording() {}
         override fun dropRecording() {}
@@ -192,6 +193,19 @@ class ScreensTest {
     private fun movie(state: MovieState): @Composable () -> Unit = { MoviePanel("Закат.mp4", state, {}, {}, {}, {}, {}) { Box(it.background(Color(0xFF5A3CA0))) } }
     @Test fun movie() = shot("movie", content = movie(MovieState(true, false, 12.0, 42.0, 1280, 720)))
     @Test fun movieFailed() = shot("movie-failed", content = movie(MovieState(error = Movie.UNSUPPORTED)))
+    private fun rounds() = chat().run {
+        val round = FileRef(photo.id, "k", "Кружок.mp4", "video/mp4", 2_000_000.0, VideoMeta(480.0, 480.0, 12.0, photo, true))
+        copy(outbox = emptyList(), history = History(listOf(
+            message("1", boris, Payloads.encodeFile(round), 11), message("2", boris, "Смотри, какой закат", 10),
+            message("3", me, Payloads.encodeFile(round), 7, Message.DELIVERED, reactions = listOf(Reaction(boris.id, "🔥"))),
+        ), complete = true))
+    }
+    @Test fun roundsDark() = shot("rounds") { ChatScreen(rounds(), NoChat) }
+    @Test fun roundsLight() = shot("rounds-light", false) { ChatScreen(rounds(), NoChat) }
+    private fun recorder(state: RoundState): @Composable () -> Unit = { RoundPanel(state, {}, {}, {}, {}) { Box(Modifier.fillMaxSize().background(Color(0xFF5A3CA0))) } }
+    @Test fun roundReady() = shot("round-ready", content = recorder(RoundState(ready = true, canFlip = true)))
+    @Test fun roundRecording() = shot("round-recording", content = recorder(RoundState(ready = true, recording = true, seconds = 21.0)))
+    @Test @Config(qualifiers = "+w320dp-h480dp", fontScale = 1.5f) fun roundSmall() = shot("round-small", content = recorder(RoundState(error = "Камера не включилась. Возможно, она занята другим приложением")))
     @Test fun picked() = shot("picked") {
         val file = PhotoFile(ScreensTest::class.java.getResourceAsStream("/photo.jpg")!!.readBytes(), "image/jpeg", 1200, 900)
         Box(Modifier.padding(24.dp)) { PickedBody(listOf(Outgoing.Photos(List(4) { file })), "Отпуск", {}) }

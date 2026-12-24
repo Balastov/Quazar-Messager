@@ -72,6 +72,7 @@ import ru.quazarmsg.core.chat.Mark
 import ru.quazarmsg.core.chat.Markup
 import ru.quazarmsg.core.chat.Payloads
 import ru.quazarmsg.core.chat.Span
+import ru.quazarmsg.next.Movie
 import ru.quazarmsg.next.Picture
 import ru.quazarmsg.next.Pictures
 
@@ -95,12 +96,15 @@ data class BubbleData(
 @Composable
 fun Bubble(
     data: BubbleData, chatId: String, myId: String, maxWidth: Int,
-    onMenu: () -> Unit, onPhoto: (List<ImageRef>, Int) -> Unit, onVideo: (FileRef) -> Unit, onReaction: (String) -> Unit, onReplyClick: () -> Unit,
+    onMenu: () -> Unit, onPhoto: (List<ImageRef>, Int) -> Unit, onVideo: (FileRef) -> Unit, onReaction: (String) -> Unit, onReplyClick: () -> Unit, movie: Movie? = null,
 ) {
     val opened = remember(data.payload) { Payloads.open(data.payload) }
     val c = colors
     val textColor = if (data.mine) c.outgoingText else c.text
-    val quiet = if (data.mine) c.outgoingMuted else c.muted
+    val video = (opened.content as? Content.File)?.ref?.video
+    // Кружок висит прямо на фоне чата, без пузыря.
+    val round = video?.round == true && video.thumb != null
+    val quiet = if (round) c.muted else if (data.mine) c.outgoingMuted else c.muted
     val shape = RoundedCornerShape(20.dp, 20.dp, if (data.mine && data.tail) 6.dp else 20.dp, if (data.mine || !data.tail) 20.dp else 6.dp)
     val haptic = LocalHapticFeedback.current
     val hold = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onMenu() }
@@ -110,13 +114,12 @@ fun Bubble(
     ) {
         Column(
             Modifier.widthIn(max = maxWidth.dp).clip(shape)
-                .then(if (data.mine) Modifier.background(c.outgoing) else Modifier.background(c.incoming))
-                .border(1.dp, c.line, shape)
+                .then(if (round) Modifier else if (data.mine) Modifier.background(c.outgoing) else Modifier.background(c.incoming))
+                .then(if (round) Modifier else Modifier.border(1.dp, c.line, shape))
                 .combinedClickable(onLongClickLabel = "Действия с сообщением", onLongClick = hold, onClick = { if (data.error != null) onMenu() }),
         ) {
             val inset = Modifier.padding(horizontal = 12.dp)
             val media = LocalMedia.current
-            val video = (opened.content as? Content.File)?.ref?.video
             // Фото или видео без подписей над ним прижимается к краю пузыря.
             val bare = (opened.content is Content.Photos || video?.thumb != null) && data.author == null && opened.forwardedFrom == null && data.replyPayload == null
             Spacer(Modifier.height(if (bare) 4.dp else 9.dp))
@@ -137,7 +140,8 @@ fun Bubble(
                 is Content.File -> {
                     val open = { if (content.ref.isVideo) onVideo(content.ref) else media.open(chatId, content.ref) }
                     val thumb = video?.thumb
-                    if (thumb != null) VideoCover(chatId, content.ref, video, thumb, maxWidth - 8, textColor, quiet, hold, open)
+                    if (round && thumb != null) RoundVideo(chatId, content.ref, video!!, thumb, movie?.takeIf { it.file.id == content.ref.id }, textColor, quiet, hold, open)
+                    else if (thumb != null) VideoCover(chatId, content.ref, video, thumb, maxWidth - 8, textColor, quiet, hold, open)
                     else FileRow(content.ref, textColor, quiet, inset, hold, open)
                 }
                 Content.Sticker -> Later("Стикер", textColor, quiet, inset)

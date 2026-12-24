@@ -13,7 +13,7 @@ image="system-images;android-$api;google_apis;x86_64"
 export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"; mkdir -p "$ANDROID_AVD_HOME"
 yes 2>/dev/null | "$bin/sdkmanager" --install "$image" emulator platform-tools > /dev/null || true
 echo no | "$bin/avdmanager" create avd --force -n quazar -k "$image" -d pixel_5 > /dev/null
-"$ANDROID_HOME/emulator/emulator" -avd quazar -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$out/emulator.log" 2>&1 &
+"$ANDROID_HOME/emulator/emulator" -avd quazar -no-window -no-audio -no-boot-anim -no-snapshot -camera-front emulated -camera-back emulated -gpu swiftshader_indirect > "$out/emulator.log" 2>&1 &
 emulator=$!
 # adb без устройства ждёт вечно, поэтому всё — с пределом времени.
 finish() {
@@ -47,6 +47,7 @@ for scale in window_animation_scale transition_animation_scale animator_duration
 "$adb" install -r -t android/build/outputs/apk/debug/android-debug.apk
 "$adb" install -r -t android/build/outputs/apk/androidTest/debug/android-debug-androidTest.apk
 timeout 480 "$adb" shell am instrument -w ru.quazarmsg.app.next.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt" || true
+timeout 20 "$adb" logcat -d -s System.out | grep -E "Кружок:|ушли за" || true
 "$adb" pull /sdcard/Android/data/ru.quazarmsg.app.next/files/screens "$out/" || true
 # am instrument выходит с нулём и при упавших проверках.
 grep -q '^OK (' "$out/tests.txt" || { echo "::error title=Android $api::Сценарий на эмуляторе не прошёл"; exit 1; }

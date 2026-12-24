@@ -1,5 +1,6 @@
 package ru.quazarmsg.next
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -16,6 +17,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeRight
 import android.app.Activity
 import android.app.Instrumentation
@@ -146,7 +150,7 @@ class Journey(
             wait("удалено у собеседника") { boris.history(chat.id).first { h -> h.messages.none { it.payload == "Идём в восемь" } } }
 
             album(boris, chat.id)
-            if (sound) videos(boris, chat.id)
+            if (sound) { videos(boris, chat.id); rounds(boris, chat.id) }
 
             tap(hasContentDescription("Назад"))
             see("Чаты")
@@ -216,6 +220,21 @@ class Journey(
         }
         ui.onAllNodes(isRoot()).let { it[it.fetchSemanticsNodes().lastIndex] }.performTouchInput { swipeRight() }
         see("2 из 3")
+        // Щипок увеличивает, а не листает; увеличенное двигается пальцем, двойное касание возвращает целое.
+        val full = ui.onAllNodes(hasContentDescription("Фото")).let { all -> all[all.fetchSemanticsNodes().withIndex().maxBy { it.value.size.height }.index] }
+        fun left() = full.fetchSemanticsNode().positionInRoot.x
+        val whole = left()
+        val screen = ui.onAllNodes(isRoot()).let { it[it.fetchSemanticsNodes().lastIndex] }
+        screen.performTouchInput { pinch(center - Offset(60f, 0f), center - Offset(width * 0.4f, 0f), center + Offset(60f, 0f), center + Offset(width * 0.4f, 0f)) }
+        ui.waitUntil("щипок увеличил фото", LONG) { left() < whole - 100 }
+        see("2 из 3")
+        shot("2-zoom")
+        val zoomed = left()
+        screen.performTouchInput { swipe(center, center + Offset(120f, 0f)) }
+        ui.waitUntil("увеличенное фото сдвинулось", LONG) { left() > zoomed + 40 }
+        see("2 из 3")
+        screen.performTouchInput { doubleClick() }
+        ui.waitUntil("фото снова целиком", LONG) { left() == whole }
         shot("2-album")
         tap(hasContentDescription("Закрыть"))
         ui.waitUntil("альбом закрылся", LONG) { ui.onAllNodesWithText("2 из 3").fetchSemanticsNodes().isEmpty() }
@@ -256,9 +275,12 @@ class Journey(
         tap(hasText("Подпись") and hasSetTextAction(), type = "С дачи")
         shot("3-picked")
         tap(hasText("Отправить"))
-        val got = wait("фото и видео у собеседника") {
+        val from = System.nanoTime()
+        // Три шифрования и загрузки подряд: виртуальному Android 8 двадцати секунд хватает не всегда.
+        val got = wait("фото и видео у собеседника", 60_000) {
             boris.history(chatId).first { h -> h.messages.any { "\"video\"" in it.payload } }.messages.takeLast(2).map { Payloads.open(it.payload).content }
         }
+        println("Фото и видео ушли за ${(System.nanoTime() - from) / 1_000_000} мс")
         val photos = got[0] as Content.Photos
         check(photos.images.size == 2 && photos.caption == "С дачи") { "альбом: ${photos.images.size}, ${photos.caption}" }
         val video = (got[1] as Content.File).ref
@@ -268,6 +290,30 @@ class Journey(
         check(wait("обложка скачана") { boris.image(chatId, meta.thumb!!) }!!.let { BitmapFactory.decodeByteArray(it, 0, it.size) }.width == 320) { "обложка не читается" }
         ui.waitUntilAtLeastOneExists(hasContentDescription("Видео закат.mp4"), LONG)
         shot("3-sent")
+    }
+
+    /** Кружок с камеры эмулятора: записать, отправить, посмотреть в ленте. */
+    private fun rounds(boris: Account, chatId: String) {
+        tap(hasContentDescription("Прикрепить"))
+        tap(hasText("Кружок"))
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Записать кружок"), 60_000)
+        tap(hasContentDescription("Записать кружок"))
+        see("Идёт запись")
+        ui.waitUntilAtLeastOneExists(twoSeconds, 60_000)
+        shot("3-round-recording")
+        tap(hasContentDescription("Отправить кружок"))
+        val sent = wait("кружок у собеседника", 60_000) { boris.history(chatId).first { h -> h.messages.any { "\"round\":true" in it.payload } }.messages.last { "\"round\":true" in it.payload } }
+        val ref = (Payloads.open(sent.payload).content as Content.File).ref
+        val meta = ref.video!!
+        check(meta.w == meta.h && meta.dur in 1.0..61.0 && meta.thumb != null) { "кружок: ${meta.copy(thumb = null)}" }
+        val bytes = wait("кружок скачан") { boris.attachment(chatId, ref.id, ref.key) }!!
+        check(String(bytes, 4, 4, Charsets.US_ASCII) == "ftyp") { "кружок не MP4" }
+        println("Кружок: ${meta.w}x${meta.h}, ${meta.dur} с, ${bytes.size / 1024} КБ")
+        tap(hasContentDescription("Смотреть кружок"))
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Остановить кружок"), LONG)
+        shot("3-round")
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Смотреть кружок"), 70_000)
+        check(app.cacheDir.listFiles()!!.none { it.name.startsWith("round") }) { "запись кружка осталась на диске" }
     }
 
     private fun files(boris: Account, chatId: String) {
@@ -293,11 +339,7 @@ class Journey(
     private fun voices(boris: Account, chatId: String) {
         tap(hasContentDescription("Записать голосовое"))
         see("Идёт запись")
-        // Медленный эмулятор может и не застать ровно «0:02».
-        val clock = SemanticsMatcher("прошло две секунды") { node ->
-            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { t -> Regex("0:(\\d\\d)").matchEntire(t.text)?.let { it.groupValues[1].toInt() >= 2 } == true }
-        }
-        ui.waitUntilAtLeastOneExists(clock, LONG)
+        ui.waitUntilAtLeastOneExists(twoSeconds, LONG)
         shot("3-recording")
         tap(hasContentDescription("Отправить голосовое"))
         val sent = wait("голосовое у собеседника") { boris.history(chatId).first { h -> h.messages.any { it.payload.startsWith("VOC1:") } }.messages.last { it.payload.startsWith("VOC1:") } }
@@ -368,6 +410,10 @@ class Journey(
         see("Чаты")
     }
 
+    /** Медленный эмулятор может и не застать ровно «0:02». */
+    private val twoSeconds = SemanticsMatcher("прошло две секунды") { node ->
+        node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { t -> Regex("0:(\\d\\d)").matchEntire(t.text)?.let { it.groupValues[1].toInt() >= 2 } == true }
+    }
     private val composer = hasSetTextAction()
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as QuazarApp
 
@@ -396,7 +442,14 @@ class Journey(
     private fun send(text: String) {
         ui.waitUntilAtLeastOneExists(composer, LONG)
         ui.onNode(composer).performTextInput(text)
-        tap(hasContentDescription("Отправить"))
+        // Клавиатура на медленном эмуляторе выезжает прямо во время касания, и кнопка уходит из-под пальца.
+        // Нажимаем ещё раз, только если текст остался в поле: значит, касание до кнопки не дошло.
+        var tapped = 0L
+        ui.waitUntil("сообщение ушло из поля ввода", LONG) {
+            val sent = ui.onAllNodes(composer and hasText(text)).fetchSemanticsNodes().isEmpty()
+            if (!sent && System.nanoTime() - tapped > 3_000_000_000) { tap(hasContentDescription("Отправить")); tapped = System.nanoTime() }
+            sent
+        }
     }
 
     private fun tap(what: SemanticsMatcher, type: String? = null) {
@@ -438,8 +491,8 @@ class Journey(
 
     private fun see(text: String) = ui.waitUntilAtLeastOneExists(hasText(text, substring = true), LONG)
 
-    private fun <T> wait(what: String, block: suspend () -> T): T =
-        try { runBlocking { withTimeout(LONG) { block() } } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError("Не дождались: $what", e) }
+    private fun <T> wait(what: String, limit: Long = LONG, block: suspend () -> T): T =
+        try { runBlocking { withTimeout(limit) { block() } } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError("Не дождались: $what", e) }
 
     private fun received(who: Account, chatId: String, match: (String) -> Boolean): Message = wait("сообщение у собеседника") {
         who.history(chatId).first { h -> h.messages.any { m -> (Payloads.open(m.payload).content as? Content.Text)?.let { match(it.text) } == true } }.messages.last { match(it.payload) }

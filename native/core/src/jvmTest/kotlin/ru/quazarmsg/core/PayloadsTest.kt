@@ -32,6 +32,13 @@ class PayloadsTest {
         assertTrue(!file("null", "смета.pdf").isVideo)
     }
 
+    @Test fun round() {
+        val ref = file("""{"w":480,"h":480,"dur":12,"thumb":$thumb,"round":true}""")
+        assertTrue(ref.video!!.round)
+        assertEquals("🎬 Кружок 0:12", Content.File(ref).preview())
+        assertTrue(!file("""{"w":480,"h":480}""").video!!.round)
+    }
+
     @Test fun album() {
         val image = ImageRef(id, "k", "image/jpeg", 640.0, 480.0)
         assertTrue(Payloads.encodeAlbum(listOf(image), "").startsWith("IMG1:"))

@@ -13,6 +13,8 @@ export interface VideoMeta {
   dur: number;
   /** Обложка; нет — браузер отправителя не смог достать кадр. */
   thumb?: ImageRef;
+  /** «Кружок» из приложения Quazar Next: показываем круглым и играем прямо в ленте. */
+  round?: boolean;
 }
 
 const VIDEO_NAME_RE = /\.(mp4|m4v|mov|webm|mkv|3gp)$/i;
@@ -31,6 +33,7 @@ export function videoMeta(raw: any): VideoMeta | null {
   const meta: VideoMeta = { w: Math.round(raw.w), h: Math.round(raw.h), dur };
   const thumb = raw.thumb ? imageRef(raw.thumb) : null;
   if (thumb) meta.thumb = thumb;
+  if (raw.round === true) meta.round = true;
   return meta;
 }
 

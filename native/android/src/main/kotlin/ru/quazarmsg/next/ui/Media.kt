@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,6 +54,7 @@ import ru.quazarmsg.core.chat.FileRef
 import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.core.chat.VideoMeta
 import ru.quazarmsg.core.chat.VoiceRef
+import ru.quazarmsg.next.Movie
 import ru.quazarmsg.next.Picture
 import ru.quazarmsg.next.Pictures
 import ru.quazarmsg.next.Playback
@@ -142,12 +145,41 @@ fun VideoCover(chatId: String, file: FileRef, video: VideoMeta, thumb: ImageRef,
     }
 }
 
-/** Знак «видео» поверх кадра, в углу — длительность и размер. */
+/** Кружок: играет на своём месте в ленте. Ушёл с экрана — замолчал. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun BoxScope.PlayMark(seconds: Double, size: Double?) {
+fun RoundVideo(chatId: String, file: FileRef, video: VideoMeta, thumb: ImageRef, movie: Movie?, text: Color, quiet: Color, onMenu: () -> Unit, onOpen: () -> Unit) {
+    val pictures = LocalPictures.current
+    var cover by remember(thumb.id) { mutableStateOf<Picture?>(pictures.cachedPhoto(thumb, FEED_SIDE)?.let(Picture::Ready)) }
+    LaunchedEffect(thumb.id) { if (cover == null) cover = pictures.photo(chatId, thumb, FEED_SIDE) }
+    if (movie == null && (cover == Picture.Gone || cover == Picture.Failed)) return FileRow(file, text, quiet, Modifier.padding(horizontal = 8.dp, vertical = 5.dp), onMenu, onOpen)
+    val state = movie?.state?.collectAsStateWithLifecycle()?.value
+    val activity = LocalContext.current.findActivity()
+    if (movie != null) LifecycleStartEffect(movie) { onStopOrDispose { if (activity?.isChangingConfigurations != true) movie.pause() } }
+    Box(
+        Modifier.padding(horizontal = 4.dp).size(ROUND.dp).clip(CircleShape)
+            .combinedClickable(role = Role.Button, onLongClick = onMenu, onClick = onOpen)
+            .semantics { contentDescription = if (state?.playing == true) "Остановить кружок" else "Смотреть кружок" },
+        Alignment.Center,
+    ) {
+        Box(Modifier.fillMaxSize().padding(5.dp).clip(CircleShape).background(Color.Black)) {
+            (cover as? Picture.Ready)?.let { Image(it.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            if (movie != null && state?.ready == true) MoviePicture(movie, state.playing, Modifier.fillMaxSize())
+        }
+        if (state != null && state.total > 0) Ring((state.seconds / state.total).toFloat(), Modifier.fillMaxSize())
+        if (state != null && !state.ready) CircularProgressIndicator(Modifier.size(36.dp), Color.White, 3.dp)
+        else if (state?.playing != true) PlayMark(video.dur, null, Alignment.BottomCenter)
+    }
+}
+
+private const val ROUND = 220
+
+/** Знак «видео» поверх кадра, внизу — длительность и размер. */
+@Composable
+fun BoxScope.PlayMark(seconds: Double, size: Double?, corner: Alignment = Alignment.BottomStart) {
     Box(Modifier.align(Alignment.Center).size(48.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape), Alignment.Center) { Icon(Icons.Play, null, Modifier.size(22.dp), Color.White) }
     val label = listOfNotNull(seconds.takeIf { it > 0 }?.let(Content::duration), size?.let { fileSize(it.toLong()) }).joinToString(" · ")
-    if (label.isNotEmpty()) Text(label, Modifier.align(Alignment.BottomStart).padding(6.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp), Color.White, fontSize = 12.sp)
+    if (label.isNotEmpty()) Text(label, Modifier.align(corner).padding(if (corner == Alignment.BottomStart) 6.dp else 14.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp), Color.White, fontSize = 12.sp)
 }
 
 /** Прозвучавшее — ярче. */

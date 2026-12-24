@@ -14,9 +14,9 @@ data class ImageRef(val id: String, val key: String, val mime: String, val w: Do
 /** Картинка, готовая к отправке. */
 class PhotoFile(val bytes: ByteArray, val mime: String, val width: Int, val height: Int)
 
-/** Видео внутри файла: размеры, длительность в секундах (0 — неизвестна) и кадр для обложки. */
+/** Видео внутри файла: размеры, длительность в секундах (0 — неизвестна) и кадр для обложки. round — «кружок»: показываем круглым. */
 @Serializable
-data class VideoMeta(val w: Double, val h: Double, val dur: Double = 0.0, val thumb: ImageRef? = null)
+data class VideoMeta(val w: Double, val h: Double, val dur: Double = 0.0, val thumb: ImageRef? = null, val round: Boolean = false)
 
 private val VIDEO = Regex("\\.(mp4|m4v|mov|webm|mkv|3gp)$", RegexOption.IGNORE_CASE)
 
@@ -67,7 +67,7 @@ sealed interface Content {
         is Text -> Markup.plain(text).replace('\n', ' ').trim()
         is Photos -> (if (images.size > 1) "📷 ${images.size} фото" else "📷 Фото") + if (caption.isBlank()) "" else " · ${caption.trim()}"
         is Voice -> "🎤 Голосовое ${duration(ref.dur)}"
-        is File -> (if (ref.isVideo) "🎬 " else "📎 ") + ref.name
+        is File -> if (ref.video?.round == true) "🎬 Кружок ${duration(ref.video.dur)}" else (if (ref.isVideo) "🎬 " else "📎 ") + ref.name
         Sticker -> "Стикер"
         Locked -> "🔒 Сообщение пока не читается"
         Unsupported -> "Сообщение нового вида"

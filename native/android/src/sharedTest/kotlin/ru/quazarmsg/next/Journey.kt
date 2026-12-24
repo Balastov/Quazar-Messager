@@ -491,8 +491,10 @@ class Journey(
                 while (true) {
                     Thread.sleep(200)
                     for ((t, stack) in Thread.getAllStackTraces()) if (t.state == Thread.State.RUNNABLE && t != Thread.currentThread() && stack.isNotEmpty()) {
-                        val own = stack.firstOrNull { it.className.startsWith("ru.quazarmsg") }
-                        seen.merge("${t.name}: ${stack[0]}" + if (own != null) " ← $own" else "", 1, Int::plus)
+                        // Верх стека и ближайшие к нему наши строки: видно и что считается, и кто попросил.
+                        val own = stack.filter { it.className.startsWith("ru.quazarmsg") }.take(3)
+                        val top = stack.map { "${it.className.substringAfterLast('.')}.${it.methodName}" }.distinct().take(if (own.isEmpty()) 6 else 2)
+                        seen.merge("${t.name}: ${top.joinToString(" ← ")}" + if (own.isEmpty()) "" else own.joinToString(" ← ", " … ") { "${it.fileName}:${it.lineNumber}" }, 1, Int::plus)
                     }
                 }
             } catch (_: InterruptedException) {}
@@ -500,7 +502,7 @@ class Journey(
         try { return runBlocking { block() } } finally {
             watcher.interrupt()
             val took = (System.nanoTime() - from) / 1_000_000
-            if (took > limit) { println("Долго: $what, $took мс"); seen.entries.sortedByDescending { it.value }.take(12).forEach { println("  в ${it.value} замерах ${it.key}") } }
+            if (took > limit) { println("Долго: $what, $took мс"); seen.entries.sortedByDescending { it.value }.take(25).forEach { println("  в ${it.value} замерах ${it.key}") } }
         }
     }
 
@@ -591,7 +593,7 @@ class Journey(
     private fun see(text: String) = ui.waitUntilAtLeastOneExists(hasText(text, substring = true), LONG)
 
     private fun <T> wait(what: String, limit: Long = LONG, block: suspend () -> T): T =
-        try { runBlocking { withTimeout(limit) { block() } } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError("Не дождались: $what", e) }
+        try { unhurried(what, 10_000) { withTimeout(limit) { block() } } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError("Не дождались: $what", e) }
 
     private fun received(who: Account, chatId: String, match: (String) -> Boolean): Message = wait("сообщение у собеседника") {
         who.history(chatId).first { h -> h.messages.any { m -> (Payloads.open(m.payload).content as? Content.Text)?.let { match(it.text) } == true } }.messages.last { match(it.payload) }

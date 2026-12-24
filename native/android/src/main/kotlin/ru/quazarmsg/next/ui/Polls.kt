@@ -39,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -122,10 +124,15 @@ fun PollScreen(busy: Boolean, onCreate: (NewPoll) -> Unit, onClose: () -> Unit) 
     var multiple by rememberSaveable { mutableStateOf(false) }
     var anonymous by rememberSaveable { mutableStateOf(false) }
     var minutes by rememberSaveable { mutableStateOf<Int?>(null) }
-    BackHandler(onBack = onClose)
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    // Старый Android сам клавиатуру не убирает, и она осталась бы поверх опубликованного опроса.
+    fun put(then: () -> Unit) { focus.clearFocus(); keyboard?.hide(); then() }
+    BackHandler { put(onClose) }
     PollForm(
         NewPoll(question, options, multiple, anonymous, minutes), busy,
-        { question = it.question; options = it.options; multiple = it.multiple; anonymous = it.anonymous; minutes = it.minutes }, onCreate, onClose,
+        { question = it.question; options = it.options; multiple = it.multiple; anonymous = it.anonymous; minutes = it.minutes },
+        { put { onCreate(it) } }, { put(onClose) },
     )
 }
 

@@ -26,11 +26,12 @@ emulator=$!
 # adb без устройства ждёт вечно, поэтому всё — с пределом времени.
 finish() {
   code=$?
-  sleep 1; [ -n "${log:-}" ] && kill $log 2>/dev/null || true
+  sleep 1; kill ${log:-} ${load:-} 2>/dev/null || true
   echo "--- не отвечали ---"; grep -E "ANR in |FATAL EXCEPTION" -A2 "$out/logcat.txt" | head -30 || true
   if [ $code -ne 0 ]; then
     kill -0 $emulator 2>/dev/null || echo "Эмулятор закрылся сам, посреди проверки"
     echo "--- шаги ---"; grep "System.out: Шаг" "$out/logcat.txt" | tail -5 || true
+    echo "--- процессор ---"; tail -100 "$out/top.txt" 2>/dev/null || true
     echo "--- перед концом ---"; tail -40 "$out/logcat.txt" | cut -c1-220 || true
     echo "--- окно сверху ---"; timeout 10 "$adb" shell dumpsys window 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" || true
     [ -f "$out/release.xml" ] && grep -oE '(text|package)="[^"]+"' "$out/release.xml" | sort -u | head -30
@@ -55,6 +56,13 @@ for scale in window_animation_scale transition_animation_scale animator_duration
 # Прячем только окна: сами зависания и падения, наши тоже, печатает finish.
 "$adb" shell settings put global hide_error_dialogs 1
 "$adb" shell input keyevent 82
+# Программы Google после запуска обновляются и качают своё; на Android 8 запросы нашего приложения из-за этого порой
+# шли по 15 секунд. Проверкам они не нужны, кроме сервисов Google на новом Android: там настоящий Firebase.
+extra="com.google.android.apps.messaging com.google.android.googlequicksearchbox com.android.vending"
+[ "$api" -ge 35 ] || extra="$extra com.google.android.gms"
+for app in $extra; do "$adb" shell pm disable-user --user 0 $app > /dev/null 2>&1 || true; done
+# Кто занимал процессор: пригодится, если что-то не успеет.
+( while sleep 10; do date +%T; timeout 10 "$adb" shell top -b -n 1 -m 6 2>/dev/null | tail -7 | cut -c1-120; done ) > "$out/top.txt" & load=$!
 
 # Проверки ставим и запускаем сами: Gradle после прогона удаляет приложение вместе со снимками.
 "$adb" install -r -t android/build/outputs/apk/debug/android-debug.apk

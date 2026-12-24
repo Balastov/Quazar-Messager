@@ -152,6 +152,20 @@ jobs:
         env:
           QUAZAR_SERVER: http://10.0.2.2:8000
         run: ./gradlew :android:assembleDebug :android:assembleDebugAndroidTest
+      # Хватает одного Android: разница между ними не в том, как договариваются с сайтом.
+      - uses: actions/setup-node@v4
+        if: matrix.api == 35
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Serve the site for calls between it and the app
+        if: matrix.api == 35
+        run: |
+          (cd web && npm ci && npx vite build)
+          mkdir -p "$RUNNER_TEMP/pw" && npm install --prefix "$RUNNER_TEMP/pw" --no-save playwright-core@1.66.1
+          (cd web && nohup npx vite preview --port 3000 --strictPort > "$RUNNER_TEMP/site.log" 2>&1 &)
+          printf 'SITE=1\nPLAYWRIGHT_CHANNEL=chrome\nPLAYWRIGHT_FROM=%s\n' "$RUNNER_TEMP/pw/package.json" >> "$GITHUB_ENV"
       - name: Walk through the app
         run: bash native/tools/with_server.sh bash native/tools/emulator.sh ${{ matrix.api }} $(ls out/*.apk 2>/dev/null | head -1)
       - uses: actions/upload-artifact@v4
@@ -182,7 +196,7 @@ jobs:
         run: |
           set -euo pipefail
           mv out/*.apk Quazar-Next.apk
-          notes="Новое приложение Quazar для Android, сборка $GITHUB_RUN_NUMBER. Ставится рядом с обычным. Уведомлений и звонков пока нет."
+          notes="Новое приложение Quazar для Android, сборка $GITHUB_RUN_NUMBER. Ставится рядом с обычным. Созвездия и видеозвонков пока нет."
           gh release view quazar-next > /dev/null 2>&1 || gh release create quazar-next --target "$GITHUB_SHA" --title "Quazar Next для Android" --notes "$notes" --prerelease --latest=false
           gh release upload quazar-next Quazar-Next.apk --clobber
           gh release edit quazar-next --notes "$notes"

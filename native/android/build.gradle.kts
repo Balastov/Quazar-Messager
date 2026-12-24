@@ -42,6 +42,8 @@ android {
             // Пока сборка тестовая, раздаём ровно тот код, который проверен на эмуляторе. Сжатие R8 включим
             // вместе с его проверкой, перед заменой нынешнего приложения.
             isMinifyEnabled = false
+            // WebRTC — это по 12 МБ на каждый вид процессора. Телефонов на x86 не осталось, для эмулятора есть debug.
+            ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a")
             signingConfig = signingConfigs.findByName("release")
         }
     }
@@ -84,6 +86,8 @@ dependencies {
     // До Android 14 ключи доступа хранят сервисы Google.
     implementation(libs.androidx.credentials.play)
     implementation(libs.lottie.compose)
+    // Звук звонков: сборка WebRTC от Google, которую поддерживает LiveKit.
+    implementation(libs.webrtc)
     implementation(libs.firebase.messaging)
 
     testImplementation(platform(libs.compose.bom))

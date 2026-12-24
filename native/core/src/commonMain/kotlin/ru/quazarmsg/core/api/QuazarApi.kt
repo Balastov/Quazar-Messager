@@ -31,6 +31,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
+import ru.quazarmsg.core.call.IceServers
 
 val QuazarJson = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
 
@@ -173,6 +174,13 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
         decode<Uploaded>(call(HttpMethod.Post, "/chats/${seg(chatId)}/attachments", blob, timeoutMs = TRANSFER_MS)).id
     suspend fun download(chatId: String, attachmentId: String): ByteArray =
         call(HttpMethod.Get, "/chats/${seg(chatId)}/attachments/${seg(attachmentId)}", timeoutMs = TRANSFER_MS).readRawBytes()
+
+    // --- звонки ---
+
+    suspend fun iceServers() = get<IceServers>("/calls/ice-servers").iceServers
+    suspend fun callHistory() = get<List<CallRecord>>("/calls/history") { parameter("limit", 100) }
+    /** Отклонить по ключу из уведомления: входа и живого соединения не нужно. */
+    suspend fun declineCall(id: String, token: String) { call(HttpMethod.Post, "/calls/${seg(id)}/decline", json { put("token", token) }, anonymous = true) }
 
     // --- стикеры ---
 

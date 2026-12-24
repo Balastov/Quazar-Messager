@@ -36,6 +36,9 @@ class Realtime(private val api: QuazarApi, private val scope: CoroutineScope) {
     /** Соединение открылось: за время без связи могли прийти сообщения. */
     var onOpen: suspend () -> Unit = {}
 
+    /** Идёт звонок: обрыв замечаем за секунды и возвращаемся сразу. */
+    @kotlin.concurrent.Volatile var urgent = false
+
     private var job: Job? = null
     private var session: DefaultWebSocketSession? = null
     /** «Попробуй сейчас»: приложение открыли или появилась сеть. */
@@ -80,9 +83,9 @@ class Realtime(private val api: QuazarApi, private val scope: CoroutineScope) {
                         val catchUp = launch { onOpen() }
                         while (true) {
                             // Молчание дольше PING_MS — спрашиваем; нет ответа и на ping — соединение мертво.
-                            val frame = withTimeoutOrNull(PING_MS) { live.incoming.receiveCatching() } ?: run {
+                            val frame = withTimeoutOrNull(if (urgent) URGENT_PING_MS else PING_MS) { live.incoming.receiveCatching() } ?: run {
                                 live.send(Frame.Text(PING))
-                                withTimeoutOrNull(PONG_MS) { live.incoming.receiveCatching() }
+                                withTimeoutOrNull(if (urgent) URGENT_PONG_MS else PONG_MS) { live.incoming.receiveCatching() }
                             }
                             val value = frame?.getOrNull() ?: break
                             gotFrame = true
@@ -105,7 +108,7 @@ class Realtime(private val api: QuazarApi, private val scope: CoroutineScope) {
             } catch (_: Exception) {
                 // Нет сети или сервер не принял — подождём и повторим.
             }
-            val wait = reconnectDelay(if (gotFrame) 0 else failures)
+            val wait = if (urgent) URGENT_WAIT_MS else reconnectDelay(if (gotFrame) 0 else failures)
             if (!gotFrame) failures++
             withTimeoutOrNull(wait) { nudge.receive() }
         }
@@ -121,6 +124,9 @@ class Realtime(private val api: QuazarApi, private val scope: CoroutineScope) {
     companion object {
         private const val PING_MS = 25_000L
         private const val PONG_MS = 10_000L
+        private const val URGENT_PING_MS = 2_500L
+        private const val URGENT_PONG_MS = 3_500L
+        private const val URGENT_WAIT_MS = 700L
         private val PING = buildJsonObject { put("type", "ping") }.toString()
 
         /** 1,5–3 с, дальше вдвое дольше до 15–30 с, со случайным разбросом. */

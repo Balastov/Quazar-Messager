@@ -18,6 +18,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import ru.quazarmsg.core.api.*
+import ru.quazarmsg.core.call.*
 import ru.quazarmsg.core.chat.*
 import ru.quazarmsg.core.crypto.*
 import java.util.concurrent.ConcurrentHashMap
@@ -30,7 +31,7 @@ import kotlin.test.*
 class LiveServerTest {
     private val server = System.getenv("QUAZAR_TEST_SERVER")
     private val password = "quazar-test-1"
-    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003", "dasha" to "+79990000004")
+    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003", "dasha" to "+79990000004", "egor" to "+79990000005", "zoya" to "+79990000006")
 
     private class MemoryStore : SecretStore {
         val files = ConcurrentHashMap<String, ByteArray>()
@@ -48,8 +49,9 @@ class LiveServerTest {
     }
 
     private inner class Device(val store: MemoryStore = MemoryStore(), awake: Boolean = true) {
+        val lines = SoftLines()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val messenger = Messenger(OkHttp.create(), server!!, ClientInfo("android-native/test", "QuazarAndroid/test Android"), store, MemoryBlobs(), JvmCrypto, scope, awake)
+        val messenger = Messenger(OkHttp.create(), server!!, ClientInfo("android-native/test", "QuazarAndroid/test Android"), store, MemoryBlobs(), JvmCrypto, scope, awake, lines)
         lateinit var token: String
         suspend fun signIn(who: String): Account {
             token = TestLogin.token(server, phones.getValue(who))
@@ -95,6 +97,96 @@ class LiveServerTest {
             fresh.kill(); other.kill()
         }
         phone.kill()
+    }
+
+    /** Звонки: сервер настоящий, звук подменный. Люди свои: ключи остальных нужны другим проверкам. */
+    @Test fun calls() = runBlocking {
+        if (server == null) return@runBlocking
+        val phone = Device(); val laptop = Device(); val tablet = Device()
+        val egor = phone.signIn("egor"); val zoya = laptop.signIn("zoya"); val again = tablet.signIn("zoya")
+        for (a in listOf(egor, zoya, again)) a.connected.until("соединение") { it }
+        val chat = egor.openDirect(zoya.myId)
+        suspend fun Account.phase(want: CallPhase?) = calls.now.until("${user.username}: $want, а там ${calls.now.value}") { it?.phase == want }
+        suspend fun ring() {
+            egor.calls.start(chat.id, zoya.myId)
+            egor.calls.now.until("гудки") { it?.ringing == true }
+            for (a in listOf(zoya, again)) assertEquals(chat.id, a.phase(CallPhase.Incoming)!!.chatId)
+        }
+
+        // Разговор: отвечает одно устройство, второе замолкает.
+        ring()
+        zoya.calls.accept()
+        again.phase(null)
+        assertNotNull(egor.phase(CallPhase.Active)!!.since)
+        zoya.phase(CallPhase.Active)
+        val (mine, theirs) = phone.lines.opened.single() to laptop.lines.opened.single()
+        eventually("пути доставлены") { mine.heard > 0 && theirs.heard > 0 }
+        assertTrue(mine.servers.isNotEmpty() && mine.servers.all { it.urls.isNotEmpty() })
+        egor.calls.mute(true)
+        eventually("микрофон выключен") { egor.calls.now.value?.muted == true && mine.muted }
+
+        // Пропал звук: звонивший ищет новый путь и находит.
+        mine.events.link(Link.Lost)
+        egor.calls.now.until("связь прервалась") { it?.lost == Lost.Unknown && it.lostUntil != null }
+        egor.calls.now.until("связь вернулась") { it?.lost == null }
+        assertEquals(1, mine.restarts)
+
+        // Пропало и вернулось живое соединение: разговор продолжается на том же телефоне.
+        phone.messenger.sleep()
+        zoya.calls.now.until("собеседник пропал") { it?.lost == Lost.Peer }
+        egor.calls.now.until("сами без связи") { it?.lost == Lost.Me }
+        phone.messenger.wake()
+        zoya.calls.now.until("собеседник вернулся") { it?.lost == null }
+        egor.calls.now.until("вернулись") { it?.phase == CallPhase.Active && it.lost == null }
+
+        zoya.calls.hangUp()
+        assertNotNull(egor.phase(CallPhase.Ended)!!.talked)
+        eventually("микрофоны отпущены") { mine.closed && theirs.closed }
+        egor.calls.history.until("разговор в истории") { it?.firstOrNull()?.status == "ended" }
+        egor.calls.dismiss()
+        egor.phase(null)
+
+        // Отклонили: гаснет везде.
+        ring()
+        again.calls.hangUp()
+        assertEquals("Звонок отклонён", egor.phase(CallPhase.Ended)!!.end)
+        zoya.phase(null)
+
+        // Сбросили, пока звонило: у вызываемого это пропущенный.
+        val waiting = async { zoya.calls.unanswered.first() }
+        ring()
+        val id = egor.calls.now.value!!.id
+        egor.calls.hangUp()
+        assertEquals(id, withTimeout(15_000) { waiting.await() })
+        assertEquals(id, zoya.calls.missed(id)?.id)
+        zoya.phase(null); again.phase(null)
+
+        // Телефон спал, звонок пришёл уведомлением: сначала «Принять», потом соединение.
+        laptop.messenger.sleep()
+        ring2(egor, chat.id, again)
+        val call = egor.calls.now.value!!
+        zoya.calls.ring(CallPush(call.id, chat.id, egor.myId, "Егор", false, kotlin.time.Clock.System.now() + kotlin.time.Duration.parse("45s"), null))
+        assertEquals("Егор", zoya.phase(CallPhase.Incoming)!!.name)
+        zoya.calls.accept()
+        laptop.messenger.wake()
+        zoya.phase(CallPhase.Active); egor.phase(CallPhase.Active)
+        // Выход посреди разговора его заканчивает.
+        phone.messenger.signOut(false)
+        assertEquals("Звонок завершён", zoya.phase(CallPhase.Ended)!!.end)
+        // Опоздавшее уведомление не звонит.
+        again.calls.ring(CallPush("late", chat.id, egor.myId, "Егор", false, kotlin.time.Clock.System.now(), null))
+        assertNull(again.calls.now.value)
+        listOf(phone, laptop, tablet).forEach { it.kill() }
+    }
+
+    private suspend fun eventually(what: String, test: () -> Boolean) {
+        repeat(300) { if (test()) return; kotlinx.coroutines.delay(50) }
+        fail("не дождались: $what")
+    }
+
+    private suspend fun ring2(from: Account, chatId: String, to: Account) {
+        from.calls.start(chatId, to.myId)
+        to.calls.now.until("звонит") { it?.phase == CallPhase.Incoming }
     }
 
     /** Секрет, открывающий переписку, с телефона не уходит. */

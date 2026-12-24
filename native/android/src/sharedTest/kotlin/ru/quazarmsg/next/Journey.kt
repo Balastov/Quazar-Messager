@@ -36,6 +36,9 @@ import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -47,6 +50,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import ru.quazarmsg.core.api.ClientInfo
 import ru.quazarmsg.core.api.Message
+import ru.quazarmsg.core.call.CallLines
+import ru.quazarmsg.core.call.CallPhase
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.BlobCache
 import ru.quazarmsg.core.chat.Content
@@ -58,6 +63,7 @@ import ru.quazarmsg.core.chat.SecretStore
 import ru.quazarmsg.core.chat.SessionState
 import ru.quazarmsg.core.crypto.JvmCrypto
 import ru.quazarmsg.core.okHttpEngine
+import ru.quazarmsg.core.SoftLines
 import ru.quazarmsg.core.SoftPasskeys
 import ru.quazarmsg.core.TestLogin
 import ru.quazarmsg.core.api.QuazarApi
@@ -83,6 +89,7 @@ class Journey(
     private val shot: (String) -> Unit,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val borisLines: CallLines = if (sound) WebRtc(InstrumentationRegistry.getInstrumentation().targetContext, microphone = false) else SoftLines()
 
     fun run() {
         val boris = signInBoris()
@@ -170,6 +177,7 @@ class Journey(
             }
             notices(boris, chat.id)
             share(boris, chat.id)
+            calls(boris, chat.id)
             // Поиск прямо в списке: свои чаты и новые люди.
             tap(hasText("Поиск в Quazar"))
             tap(hasSetTextAction(), type = "carol")
@@ -502,6 +510,113 @@ class Journey(
         see("Чаты")
     }
 
+    /** Звонки в обе стороны. На эмуляторе голос идёт по-настоящему, на компьютере звук подменён. */
+    private fun calls(boris: Account, chatId: String) {
+        val manager = NotificationManagerCompat.from(app)
+        fun card(tag: String, id: Int) = manager.activeNotifications.firstOrNull { it.tag == tag && it.id == id }?.notification
+        fun phase(what: CallPhase) = wait("у собеседника $what") { boris.calls.now.first { it?.phase == what } }!!
+        fun description(text: String) = ui.waitUntilAtLeastOneExists(hasContentDescription(text), LONG)
+        fun gone(text: String) = ui.waitUntil("«$text» больше нет", LONG) { ui.onAllNodes(hasContentDescription(text)).fetchSemanticsNodes().isEmpty() }
+        /** Robolectric чужой экран не открывает: делаем это за него. */
+        fun screen(): AutoCloseable = if (sound) AutoCloseable {} else ActivityScenario.launch(CallActivity::class.java)
+        fun talking() {
+            phase(CallPhase.Active)
+            description("Выключить микрофон")
+            see("0:0")
+            if (!sound) return
+            val mine = (app.lines as WebRtc).last!!
+            val his = (borisLines as WebRtc).last!!
+            wait("голос доходит") { while (mine.packets().first < 50 || his.packets().second < 50) delay(200) }
+        }
+
+        // Звоним сами, сворачиваем разговор и завершаем его с полоски.
+        tap(hasText("Борис Громов"))
+        tap(hasContentDescription("Позвонить"))
+        screen().use {
+            phase(CallPhase.Incoming)
+            see("Звоним…")
+            boris.calls.accept()
+            talking()
+            shot("9-call")
+            tap(hasContentDescription("Выключить микрофон"))
+            description("Включить микрофон")
+            tap(hasContentDescription("Свернуть звонок"))
+        }
+        gone("Свернуть звонок")
+        description("Завершить звонок")
+        ui.waitUntilAtLeastOneExists(composer, LONG)
+        shot("9-capsule")
+        tap(hasContentDescription("Завершить звонок"))
+        check(phase(CallPhase.Ended).end == "Звонок завершён") { "собеседнику сказали: ${boris.calls.now.value?.end}" }
+        gone("Завершить звонок")
+        wait("звонок убран") { boris.calls.now.first { it == null } }
+        wait("звонок убран и здесь") { app.account!!.calls.now.first { it == null } }
+
+        // Звонят нам.
+        boris.calls.start(chatId, app.account!!.myId)
+        screen().use {
+            see("Входящий звонок")
+            shot("9-incoming")
+            tap(hasContentDescription("Принять"))
+            talking()
+            boris.calls.hangUp()
+            see("Перезвонить")
+            shot("9-ended")
+            tap(hasContentDescription("Закрыть"))
+        }
+        ui.waitUntil("экран звонка закрылся", LONG) { ui.onAllNodes(hasText("Перезвонить")).fetchSemanticsNodes().isEmpty() }
+        boris.calls.dismiss()
+
+        // Quazar свёрнут: звонит уведомление. Отклоняем прямо в нём.
+        away {
+            boris.calls.start(chatId, app.account!!.myId)
+            val call = wait("звонок пришёл") { app.account!!.calls.now.first { it?.phase == CallPhase.Incoming } }!!
+            val tag = CallCenter.tag(call.id)
+            idle("уведомление звонит") { card(tag, CallCenter.RING_ID) != null }
+            val ring = card(tag, CallCenter.RING_ID)!!
+            check(ring.category == NotificationCompat.CATEGORY_CALL && ring.fullScreenIntent != null) { "не похоже на звонок: $ring" }
+            NotificationCompat.getAction(ring, 0)!!.actionIntent!!.send()
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            phase(CallPhase.Ended)
+            idle("уведомление замолчало") { card(tag, CallCenter.RING_ID) == null }
+            boris.calls.dismiss()
+
+            // Не дождались ответа: остаётся «Пропущенный».
+            boris.calls.start(chatId, app.account!!.myId)
+            val missed = CallCenter.tag(wait("звонок пришёл") { app.account!!.calls.now.first { it?.phase == CallPhase.Incoming } }!!.id)
+            boris.calls.hangUp()
+            idle("пропущенный в шторке") { card(missed, CallCenter.MISSED_ID) != null }
+            check(card(missed, CallCenter.RING_ID) == null) { "звонок кончился, а уведомление звонит" }
+        }
+
+        tap(hasContentDescription("Назад"))
+        tap(hasText("Звонки"))
+        see("Пропущенный")
+        see("Вы отклонили")
+        see("Исходящий, ")
+        see("Входящий, ")
+        shot("9-calls")
+        tap(hasText("Пропущенные"))
+        ui.waitUntil("остались одни пропущенные", LONG) { ui.onAllNodes(hasText("Исходящий", substring = true)).fetchSemanticsNodes().isEmpty() }
+        tap(hasText("Чаты"))
+        see("Непрочитанные")
+    }
+
+    /** Ждать, когда на экране нет Quazar: главный поток на компьютере тогда сам не крутится. */
+    private fun idle(what: String, done: () -> Boolean) = ui.waitUntil(what, LONG) { InstrumentationRegistry.getInstrumentation().waitForIdleSync(); done() }
+
+    /** Свернуть Quazar на время. */
+    private fun away(block: () -> Unit) {
+        val scenario = ui.activityRule.scenario()
+        val shown = { ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
+        if (sound) scenario.onActivity { it.moveTaskToBack(true) } else scenario.moveToState(Lifecycle.State.CREATED)
+        idle("Quazar свернулся") { !shown() }
+        block()
+        if (sound) open(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        else scenario.moveToState(Lifecycle.State.RESUMED)
+        if (sound) ui.waitUntil("Quazar снова на экране", LONG) { shown() }
+    }
+
     /** Делает дело, а если оно затянулось, пишет, чем в это время были заняты потоки. */
     private fun <T> unhurried(what: String, limit: Long, block: suspend () -> T): T {
         val seen = ConcurrentHashMap<String, Int>()
@@ -621,7 +736,7 @@ class Journey(
 
     /** Второй человек — то же ядро без экрана. */
     private fun signInBoris(): Account = runBlocking {
-        val messenger = Messenger(okHttpEngine(), BuildConfig.SERVER, ClientInfo("android-native/test", "QuazarAndroid/test"), MemoryStore(), MemoryBlobs(), JvmCrypto, scope)
+        val messenger = Messenger(okHttpEngine(), BuildConfig.SERVER, ClientInfo("android-native/test", "QuazarAndroid/test"), MemoryStore(), MemoryBlobs(), JvmCrypto, scope, lines = borisLines)
         messenger.restore()
         messenger.signIn(TestLogin.token(BuildConfig.SERVER, "+79990000002"))
         val account = (messenger.session.value as SessionState.SignedIn).account

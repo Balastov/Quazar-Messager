@@ -8,7 +8,12 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +39,7 @@ import kotlinx.coroutines.withContext
 import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.Chat
 import ru.quazarmsg.core.api.User
+import ru.quazarmsg.core.call.CallPhase
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.Content
 import ru.quazarmsg.core.chat.FileRef
@@ -60,9 +66,22 @@ private const val NEW = "new"
 private const val SETTINGS = "settings"
 private const val KEYS = "keys"
 private const val PASSKEYS = "passkeys"
+private const val CALLS = "calls"
+private const val DIAL = "dial"
 private const val CHAT = "chat/"
 
 tailrec fun Context.findActivity(): Activity? = this as? Activity ?: (this as? ContextWrapper)?.baseContext?.findActivity()
+
+private fun pictures(app: QuazarApp, account: Account) = object : PictureSource {
+    override fun cachedAvatar(path: String) = app.pictures.cachedAvatar(path)
+    override suspend fun avatar(path: String) = app.pictures.avatar(account, path)
+    override fun cachedPhoto(ref: ImageRef, side: Int) = app.pictures.cachedPhoto(ref, side)
+    override suspend fun photo(chatId: String, ref: ImageRef, side: Int) = app.pictures.photo(account, chatId, ref, side)
+}
+
+/** Аватарки для экрана звонка: он живёт отдельно от остальных. */
+@Composable
+fun WithAvatars(app: QuazarApp, account: Account, content: @Composable () -> Unit) = WithPictures(remember(account) { pictures(app, account) }, content = content)
 
 @Composable
 private fun Home(app: QuazarApp, account: Account) {
@@ -71,14 +90,9 @@ private fun Home(app: QuazarApp, account: Account) {
     val scope = rememberCoroutineScope()
     fun push(screen: String) { if (stack.lastOrNull() != screen) stack = stack + screen }
     fun pop() { stack.lastOrNull()?.let { saved.removeState(it) }; stack = stack.dropLast(1) }
-    val pictures = remember {
-        object : PictureSource {
-            override fun cachedAvatar(path: String) = app.pictures.cachedAvatar(path)
-            override suspend fun avatar(path: String) = app.pictures.avatar(account, path)
-            override fun cachedPhoto(ref: ImageRef, side: Int) = app.pictures.cachedPhoto(ref, side)
-            override suspend fun photo(chatId: String, ref: ImageRef, side: Int) = app.pictures.photo(account, chatId, ref, side)
-        }
-    }
+    fun go(tab: Tab) { stack.forEach(saved::removeState); stack = when (tab) { Tab.Chats -> emptyList(); Tab.Calls -> listOf(CALLS); Tab.Settings -> listOf(SETTINGS) } }
+    val pictures = remember { pictures(app, account) }
+    val dial = rememberDialer(app, account)
     val media = remember {
         object : MediaSource {
             override val busy get() = app.files.busy
@@ -120,51 +134,64 @@ private fun Home(app: QuazarApp, account: Account) {
         // Android 15 порой оставляет клавиатуру от закрытого чата: она сжимает следующий экран и прячет низ.
         // Стоит до самого экрана: тот, которому клавиатура нужна сразу (новый чат), откроет её уже после.
         LaunchedEffect(screen) { context.findActivity()?.window?.let { WindowCompat.getInsetsController(it, it.decorView).hide(WindowInsetsCompat.Type.ime()) } }
-        saved.SaveableStateProvider(screen) {
-            when {
-                screen == NEW -> NewChatRoute(account, ::pop) { chat -> stack = listOf(CHAT + chat.id) }
-                screen == KEYS -> KeysRoute(app, account, viewModel(key = "keys/${account.hashCode()}") { KeysModel(account) }, ::pop)
-                screen == PASSKEYS -> PasskeysRoute(app, account, viewModel(key = "passkeys/${account.hashCode()}") { PasskeysModel(account) }, ::pop)
-                screen == SETTINGS -> {
-                    val theme by app.appearance.theme.collectAsStateWithLifecycle()
-                    val chats by account.chats.collectAsStateWithLifecycle()
-                    var leaving by remember { mutableStateOf(false) }
-                    val hasBackup by produceState<Boolean?>(null) { value = try { account.hasBackup() } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
-                    SettingsScreen(
-                        account.user, theme, "${BuildConfig.VERSION_NAME}, сборка ${BuildConfig.VERSION_CODE}", chats.sumOf { it.unreadCount }, leaving, noticeSetting(app, account), hasBackup,
-                        app.appearance::choose, ::sendReport,
-                        onSignOut = { forget -> leaving = true; app.scope.launch { app.messenger.signOut(forget) } },
-                        onEject = {
-                            leaving = true
-                            app.scope.launch {
-                                try { app.messenger.eject() } catch (_: ApiException) {
-                                    withContext(Dispatchers.Main) { leaving = false; Toast.makeText(app, "Не удалось связаться с сервером, ничего не изменилось. Попробуйте ещё раз", Toast.LENGTH_LONG).show() }
+        val call by account.calls.now.collectAsStateWithLifecycle()
+        Column(Modifier.fillMaxSize()) {
+            val running = call?.takeIf { it.phase != CallPhase.Ended }
+            if (running != null) {
+                val person = app.center.person(running)
+                CallCapsule(app.center.name(running), person?.avatarUrl, running, { app.center.open(context) }, account.calls::hangUp, Modifier.statusBarsPadding())
+            }
+            // Полоска звонка уже отступила от строки состояния: экрану под ней отступать не нужно.
+            Box(Modifier.weight(1f).then(if (running != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
+                saved.SaveableStateProvider(screen) {
+                    when {
+                        screen == NEW -> NewChatRoute(account, ::pop) { chat -> stack = listOf(CHAT + chat.id) }
+                        screen == CALLS -> CallsRoute(account, dial, { push(CHAT + it.id) }, { push(DIAL) }, ::go)
+                        screen == DIAL -> NewChatRoute(account, ::pop, calling = true) { chat -> pop(); dial(chat) }
+                        screen == KEYS -> KeysRoute(app, account, viewModel(key = "keys/${account.hashCode()}") { KeysModel(account) }, ::pop)
+                        screen == PASSKEYS -> PasskeysRoute(app, account, viewModel(key = "passkeys/${account.hashCode()}") { PasskeysModel(account) }, ::pop)
+                        screen == SETTINGS -> {
+                            val theme by app.appearance.theme.collectAsStateWithLifecycle()
+                            val chats by account.chats.collectAsStateWithLifecycle()
+                            var leaving by remember { mutableStateOf(false) }
+                            val hasBackup by produceState<Boolean?>(null) { value = try { account.hasBackup() } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
+                            SettingsScreen(
+                                account.user, theme, "${BuildConfig.VERSION_NAME}, сборка ${BuildConfig.VERSION_CODE}", chats.sumOf { it.unreadCount }, leaving, noticeSetting(app, account), hasBackup,
+                                app.appearance::choose, ::sendReport,
+                                onSignOut = { forget -> leaving = true; app.scope.launch { app.messenger.signOut(forget) } },
+                                onEject = {
+                                    leaving = true
+                                    app.scope.launch {
+                                        try { app.messenger.eject() } catch (_: ApiException) {
+                                            withContext(Dispatchers.Main) { leaving = false; Toast.makeText(app, "Не удалось связаться с сервером, ничего не изменилось. Попробуйте ещё раз", Toast.LENGTH_LONG).show() }
+                                        }
+                                    }
+                                },
+                                onTab = ::go,
+                                onPasskeys = { push(PASSKEYS) },
+                            )
+                        }
+                        screen.startsWith(CHAT) -> {
+                            val id = screen.removePrefix(CHAT)
+                            val model = viewModel(key = "${account.hashCode()}/$screen") { ChatModel(account, id, app.scope) { file -> Movie(app, app.scope, file) { app.files.bytes(account, id, file) } } }
+                            LaunchedEffect(shared) { shared?.takeIf { it.chatId == id }?.let { app.shared.value = null; model.take(context.contentResolver, it) } }
+                            ChatRoute(model, app.scope, ::pop, dial) { push(KEYS) }
+                        }
+                        else -> ChatListRoute(account, crashed, object : ChatListActions {
+                            override fun open(chat: Chat) = push(CHAT + chat.id)
+                            override fun openPerson(user: User) {
+                                scope.launch {
+                                    try { push(CHAT + account.openDirect(user.id).id) } catch (e: ApiException) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
                                 }
                             }
-                        },
-                        onTab = { pop() },
-                        onPasskeys = { push(PASSKEYS) },
-                    )
-                }
-                screen.startsWith(CHAT) -> {
-                    val id = screen.removePrefix(CHAT)
-                    val model = viewModel(key = "${account.hashCode()}/$screen") { ChatModel(account, id, app.scope) { file -> Movie(app, app.scope, file) { app.files.bytes(account, id, file) } } }
-                    LaunchedEffect(shared) { shared?.takeIf { it.chatId == id }?.let { app.shared.value = null; model.take(context.contentResolver, it) } }
-                    ChatRoute(model, app.scope, ::pop) { push(KEYS) }
-                }
-                else -> ChatListRoute(account, crashed, object : ChatListActions {
-                    override fun open(chat: Chat) = push(CHAT + chat.id)
-                    override fun openPerson(user: User) {
-                        scope.launch {
-                            try { push(CHAT + account.openDirect(user.id).id) } catch (e: ApiException) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
-                        }
+                            override fun newChat() = push(NEW)
+                            override fun tab(tab: Tab) = go(tab)
+                            override fun keys() = push(KEYS)
+                            override fun report() = sendReport()
+                            override fun dismissReport() { crashed = false; app.reports.markSeen() }
+                        })
                     }
-                    override fun newChat() = push(NEW)
-                    override fun settings() = push(SETTINGS)
-                    override fun keys() = push(KEYS)
-                    override fun report() = sendReport()
-                    override fun dismissReport() { crashed = false; app.reports.markSeen() }
-                })
+                }
             }
         }
     }

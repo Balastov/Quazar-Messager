@@ -104,7 +104,11 @@ class PushService : FirebaseMessagingService() {
     /** Пока метод не вернулся, Android не даст приложению уснуть. */
     override fun onMessageReceived(message: RemoteMessage) = runBlocking {
         val ready = message.notification
-        if (ready != null) app.notices.plain(ready.title, ready.body) else app.notices.receive(message.data)
+        when {
+            ready != null -> app.notices.plain(ready.title, ready.body)
+            message.data["kind"].orEmpty().startsWith("call") -> app.center.receive(message.data)
+            else -> app.notices.receive(message.data)
+        }
     }
 
     /**

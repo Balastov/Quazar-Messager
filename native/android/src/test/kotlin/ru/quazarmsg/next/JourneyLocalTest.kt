@@ -20,11 +20,14 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import ru.quazarmsg.core.SoftLines
+import ru.quazarmsg.core.call.CallLines
 import ru.quazarmsg.core.chat.SecretStore
 import java.io.File
 import javax.crypto.spec.SecretKeySpec
 
 class LocalApp : QuazarApp() {
+    override val lines: CallLines = SoftLines()
     override fun openStore(): SecretStore = DeviceStore(File(filesDir, "store")) { SecretKeySpec(ByteArray(32) { 3 }, "AES") }
     // Robolectric не сообщает, что приложение вышло на экран.
     override fun onCreate() { super.onCreate(); scope.launch { messenger.wake() } }
@@ -43,7 +46,7 @@ class JourneyLocalTest {
     private fun deliver(intent: Intent) = compose.activityRule.scenario.onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, intent) }.let {}
 
     @Test fun journey() {
-        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.RECORD_AUDIO)
         // Android знает тип по расширению, а Robolectric — только подсказанное.
         shadowOf(MimeTypeMap.getSingleton()).addExtensionMimeTypeMapping("jpg", "image/jpeg")
         Journey(compose, ::deliver) { name -> compose.onRoot().captureRoboImage("build/journey/$name.png") }.run()

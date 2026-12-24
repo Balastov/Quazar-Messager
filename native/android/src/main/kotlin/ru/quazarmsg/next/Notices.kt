@@ -71,7 +71,7 @@ class Notices(private val app: QuazarApp) {
     val needsPermission: Boolean get() = Build.VERSION.SDK_INT >= 33 &&
         app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
 
-    /** Пришло от сервера. Звёзд и звонков в этом приложении пока нет — о них не сообщаем. */
+    /** Пришло от сервера. Звонки показывает CallCenter, а Звёзд в этом приложении пока нет — о них не сообщаем. */
     suspend fun receive(data: Map<String, String>) {
         if (data["kind"] != "message") return
         val chatId = data["chatId"] ?: return
@@ -221,7 +221,7 @@ class Notices(private val app: QuazarApp) {
         private const val UNREAD = "Новое сообщение"
         private const val OURSELVES = "Quazar Next"
         private const val ID = 1
-        private const val ACCENT = 0xFFA855F7.toInt()
+        const val ACCENT = 0xFFA855F7.toInt()
         /** На всё про всё Android даёт разбуженному приложению секунд двадцать, старый — десять. */
         private const val FETCH_MS = 6_000L
         private const val FACE_MS = 2_000L

@@ -73,6 +73,7 @@ class JourneyTest {
     }
 
     private fun shot(name: String) {
+        println("Шаг: $name")
         compose.waitForIdle()
         val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "screens").apply { mkdirs() }
         InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.let { image ->

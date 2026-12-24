@@ -13,14 +13,22 @@ image="system-images;android-$api;google_apis;x86_64"
 export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"; mkdir -p "$ANDROID_AVD_HOME"
 yes 2>/dev/null | "$bin/sdkmanager" --install "$image" emulator platform-tools > /dev/null || true
 echo no | "$bin/avdmanager" create avd --force -n quazar -k "$image" -d pixel_5 > /dev/null
+# Экран вчетверо меньше точек, но тех же размеров в dp: рисует его процессор, и вместе с записью с камеры
+# Android 15 не успевал или вовсе ронял эмулятор.
+config="$ANDROID_AVD_HOME/quazar.avd/config.ini"
+sed -i -E '/^(hw\.lcd\.(width|height|density)|skin\.(name|path))[ =]/d' "$config"
+printf 'hw.lcd.width=540\nhw.lcd.height=1170\nhw.lcd.density=220\nskin.name=540x1170\nskin.path=540x1170\n' >> "$config"
 "$ANDROID_HOME/emulator/emulator" -avd quazar -no-window -no-audio -no-boot-anim -no-snapshot -camera-front emulated -camera-back emulated -gpu swiftshader_indirect > "$out/emulator.log" 2>&1 &
 emulator=$!
 # adb без устройства ждёт вечно, поэтому всё — с пределом времени.
 finish() {
   code=$?
-  timeout 20 "$adb" logcat -d > "$out/logcat.txt" 2>/dev/null || true
+  sleep 1; [ -n "${log:-}" ] && kill $log 2>/dev/null || true
   echo "--- не отвечали ---"; grep -E "ANR in |FATAL EXCEPTION" -A2 "$out/logcat.txt" | head -30 || true
   if [ $code -ne 0 ]; then
+    kill -0 $emulator 2>/dev/null || echo "Эмулятор закрылся сам, посреди проверки"
+    echo "--- шаги ---"; grep "System.out: Шаг" "$out/logcat.txt" | tail -5 || true
+    echo "--- перед концом ---"; tail -40 "$out/logcat.txt" | cut -c1-220 || true
     echo "--- окно сверху ---"; timeout 10 "$adb" shell dumpsys window 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" || true
     [ -f "$out/release.xml" ] && grep -oE '(text|package)="[^"]+"' "$out/release.xml" | sort -u | head -30
     echo "--- эмулятор ---"; tail -30 "$out/emulator.log"
@@ -37,6 +45,8 @@ for _ in $(seq 140); do
 done
 [ "$(timeout 10 "$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { echo "Эмулятор не загрузился за 7 минут"; exit 1; }
 echo "Эмулятор загрузился"
+# Журнал пишем сразу: если эмулятор упадёт, спросить его будет уже нельзя.
+"$adb" logcat > "$out/logcat.txt" 2>/dev/null & log=$!
 for scale in window_animation_scale transition_animation_scale animator_duration_scale; do "$adb" shell settings put global $scale 0; done
 # На медленной машине системные программы не успевают ответить, и окно «… не отвечает» закрывает наше приложение.
 # Прячем только окна: сами зависания и падения, наши тоже, печатает finish.
@@ -47,7 +57,7 @@ for scale in window_animation_scale transition_animation_scale animator_duration
 "$adb" install -r -t android/build/outputs/apk/debug/android-debug.apk
 "$adb" install -r -t android/build/outputs/apk/androidTest/debug/android-debug-androidTest.apk
 timeout 480 "$adb" shell am instrument -w ru.quazarmsg.app.next.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt" || true
-timeout 20 "$adb" logcat -d -s System.out | grep -E "Кружок:|ушли за" || true
+grep -E "System.out: .*(Кружок:|ушли за)" "$out/logcat.txt" || true
 "$adb" pull /sdcard/Android/data/ru.quazarmsg.app.next/files/screens "$out/" || true
 # am instrument выходит с нулём и при упавших проверках.
 grep -q '^OK (' "$out/tests.txt" || { echo "::error title=Android $api::Сценарий на эмуляторе не прошёл"; exit 1; }

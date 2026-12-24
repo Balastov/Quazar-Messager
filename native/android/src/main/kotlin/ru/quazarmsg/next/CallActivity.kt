@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,6 +34,8 @@ import ru.quazarmsg.core.chat.SessionState
 import ru.quazarmsg.next.ui.CallActs
 import ru.quazarmsg.next.ui.CallScreen
 import ru.quazarmsg.next.ui.CallView
+import ru.quazarmsg.next.ui.FilmView
+import ru.quazarmsg.next.ui.Fit
 import ru.quazarmsg.next.ui.QuazarTheme
 import ru.quazarmsg.next.ui.WithAvatars
 import ru.quazarmsg.next.ui.colors
@@ -40,9 +43,14 @@ import ru.quazarmsg.next.ui.colors
 /** Экран звонка. Открывается и поверх блокировки: ответить и говорить можно, не разблокируя телефон. */
 class CallActivity : ComponentActivity() {
     private val app get() = application as QuazarApp
-    private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) app.account?.calls?.accept()
-        else Toast.makeText(this, "Без микрофона не ответить. Разрешить его можно в настройках Android", Toast.LENGTH_LONG).show()
+    private val answering = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
+        if (!has(Manifest.permission.RECORD_AUDIO)) return@registerForActivityResult say("Без микрофона не ответить. Разрешить его можно в настройках Android")
+        val asked = Manifest.permission.CAMERA in answers
+        if (asked && !has(Manifest.permission.CAMERA)) say(NO_CAMERA)
+        app.account?.calls?.accept(camera = asked && has(Manifest.permission.CAMERA))
+    }
+    private val filming = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) app.account?.calls?.camera(true) else say(NO_CAMERA)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -76,9 +84,10 @@ class CallActivity : ComponentActivity() {
             finish()
         }
         val now = call ?: return
-        LaunchedEffect(now.phase) {
+        val watching = now.phase == CallPhase.Incoming || now.ours && (now.camera || now.seen)
+        LaunchedEffect(watching) {
             val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-            if (now.phase == CallPhase.Incoming) window.addFlags(flag) else window.clearFlags(flag)
+            if (watching) window.addFlags(flag) else window.clearFlags(flag)
         }
         val chats by account.chats.collectAsStateWithLifecycle()
         val speaker by app.center.audio.speaker.collectAsStateWithLifecycle()
@@ -86,20 +95,38 @@ class CallActivity : ComponentActivity() {
         BackHandler { leave() }
         WithAvatars(app, account) {
             CallScreen(CallView(now, person?.title ?: now.name ?: "Собеседник", person?.avatarUrl, account.user, speaker), account.calls.voices, object : CallActs {
-                override fun accept() = answer()
+                override fun accept(camera: Boolean) = answer(camera)
                 override fun hangUp() = account.calls.hangUp()
                 override fun reply(text: String) {
                     account.calls.hangUp()
                     app.scope.launch { account.sendText(now.chatId, text) }
                 }
                 override fun mute(on: Boolean) = account.calls.mute(on)
+                override fun camera(on: Boolean) = when {
+                    !on || has(Manifest.permission.CAMERA) -> account.calls.camera(on)
+                    else -> unlocked { filming.launch(Manifest.permission.CAMERA) }
+                }
+                override fun flip() = account.calls.flip()
                 override fun speaker(on: Boolean) = app.center.audio.speaker(on)
                 override fun chat() = unlocked { startActivity(app.notices.openIntent(now.chatId)); finish() }
                 override fun again() = account.calls.start(now.chatId, now.peerId)
                 override fun minimize() = leave()
-            })
+            }) { mine, fit, modifier -> Picture(mine, fit, modifier) }
         }
     }
+
+    @androidx.compose.runtime.Composable
+    private fun Picture(mine: Boolean, fit: Fit, modifier: Modifier) {
+        val line = (app.lines as? WebRtc)?.shown?.collectAsStateWithLifecycle()?.value ?: return
+        val front by line.mirror.collectAsStateWithLifecycle()
+        // Новый звонок — новая связь: рисуем заново.
+        key(line) { FilmView(if (mine) line.myFilm else line.theirFilm, line.graphics, fit, mine && front, modifier) }
+    }
+
+    override fun onStart() { super.onStart(); app.account?.calls?.hidden(false) }
+
+    /** Камера снимает, только пока виден экран звонка: иначе легко забыть, что она включена. */
+    override fun onStop() { super.onStop(); if (!isChangingConfigurations) app.account?.calls?.hidden(true) }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); take(intent) }
 
@@ -111,10 +138,15 @@ class CallActivity : ComponentActivity() {
         }
     }
 
-    private fun answer() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) app.account?.calls?.accept()
-        else unlocked { microphone.launch(Manifest.permission.RECORD_AUDIO) }
+    private fun answer(camera: Boolean = false) {
+        val need = listOfNotNull(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA.takeIf { camera })
+        if (need.all(::has)) app.account?.calls?.accept(camera)
+        else unlocked { answering.launch(need.toTypedArray()) }
     }
+
+    private fun has(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun say(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     private val locked get() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
@@ -134,5 +166,8 @@ class CallActivity : ComponentActivity() {
         finish()
     }
 
-    companion object { const val ANSWER = "ru.quazarmsg.next.ANSWER" }
+    companion object {
+        const val ANSWER = "ru.quazarmsg.next.ANSWER"
+        private const val NO_CAMERA = "Камера не разрешена, вас не увидят. Разрешить её можно в настройках Android"
+    }
 }

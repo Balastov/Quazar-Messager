@@ -53,11 +53,18 @@ data class Call(
     /** У собеседника уже звонит. */
     val ringing: Boolean = false,
     val muted: Boolean = false,
+    /** Своя камера включена. Собеседник её не видит, пока экран звонка скрыт. */
+    val camera: Boolean = false,
+    /** Почему камера не работает, словами для человека. */
+    val cameraTrouble: String? = null,
+    val peerCamera: Boolean = false, val peerScreen: Boolean = false,
     val since: Instant? = null,
     val lost: Lost? = null, val lostUntil: Instant? = null,
     /** Чем кончилось, словами для человека; только в Ended. */
     val end: String? = null, val talked: Duration? = null,
 ) {
+    /** Есть на что смотреть. */
+    val seen: Boolean get() = phase == CallPhase.Active && (peerCamera || peerScreen)
     /** Идёт наш разговор или дозвон, а не чужой звонок и не итог. */
     val ours: Boolean get() = phase == CallPhase.Outgoing || phase == CallPhase.Connecting || phase == CallPhase.Active
 }
@@ -103,6 +110,8 @@ class Calls internal constructor(
         var theirEarly: MutableList<IceCandidate>? = mutableListOf()
         /** Сервер знает, что звонок идёт на этом устройстве. */
         var known = false
+        /** Экран звонка не виден: камеру на это время выключаем. */
+        var hidden = false
         var meLost = false; var peerLost = false; var soundLost = false
         var patience: Job? = null
         var restarts: Job? = null
@@ -118,6 +127,7 @@ class Calls internal constructor(
         fun described(line: CallLine) { theirEarly.orEmpty().also { theirEarly = null }.forEach(line::candidate) }
         override fun link(link: Link) = mine { onLink(this, link) }
         override fun broken(message: String) = mine { fail(message) }
+        override fun blind(message: String) = mine { _now.update { it?.copy(camera = false, cameraTrouble = message) }; show(this) }
         fun event(type: String, more: JsonObjectBuilder.() -> Unit = {}) = buildJsonObject { put("type", type); put("call_id", id); more() }
     }
 
@@ -143,10 +153,12 @@ class Calls internal constructor(
         call.scope.launch { delay(RING_MS); if (_now.value?.phase == CallPhase.Outgoing) fail("Нет ответа") }
     } }
 
-    /** Микрофон уже разрешён. Соединения с сервером может ещё не быть: телефон только что проснулся. */
-    fun accept() { scope.launch {
+    /** Микрофон уже разрешён, а для camera — и камера. Соединения с сервером может ещё не быть: телефон только что проснулся. */
+    fun accept(camera: Boolean = false) { scope.launch {
         val call = live ?: return@launch
         if (_now.value?.phase != CallPhase.Incoming) return@launch
+        // Видеозвонок сайт начинает с включённой камерой; что она выключена, он скажет сам.
+        _now.update { it?.copy(camera = camera, peerCamera = it.video) }
         connecting(call)
         openLine(call)
         call.scope.launch { if (deliver(call.event("call_accept") { put("device_id", device) })) call.known = true else finish(NO_SERVER) }
@@ -176,6 +188,24 @@ class Calls internal constructor(
         if (live == null) return@launch
         _now.update { it?.copy(muted = on) }
         live?.line?.mute(on)
+    } }
+
+    /** Камера уже разрешена. */
+    fun camera(on: Boolean) { scope.launch {
+        val call = live ?: return@launch
+        if (_now.value?.ours != true) return@launch
+        _now.update { it?.copy(camera = on, cameraTrouble = null) }
+        show(call)
+    } }
+
+    fun flip() { scope.launch { if (_now.value?.camera == true) live?.line?.flip() } }
+
+    /** Экран звонка скрыли или показали снова. */
+    fun hidden(on: Boolean) { scope.launch {
+        val call = live ?: return@launch
+        if (call.hidden == on) return@launch
+        call.hidden = on
+        if (_now.value?.camera == true) show(call)
     } }
 
     /** Закрыть итог звонка. */
@@ -236,6 +266,7 @@ class Calls internal constructor(
         try {
             call.line = line
             line.mute(_now.value?.muted == true)
+            line.camera(call.films)
             launch { line.voices.collect { _voices.value = it } }
             for (task in call.tasks) {
                 try { task(line) } catch (e: CancellationException) { throw e } catch (_: Exception) {
@@ -258,7 +289,7 @@ class Calls internal constructor(
                 call.soundLost = false
                 call.restarts?.cancel()
                 _now.update { it?.copy(phase = CallPhase.Active, since = it.since ?: Clock.System.now()) }
-                call.scope.launch { showNothing(call) }
+                call.scope.launch { tellVideo(call) }
                 weigh(call)
             }
             (link == Link.Lost || link == Link.Failed) && phase == CallPhase.Active -> {
@@ -312,8 +343,16 @@ class Calls internal constructor(
         weigh(call)
     }
 
-    /** Видео в приложении пока нет: говорим об этом собеседнику, чтобы он не ждал картинку. */
-    private suspend fun showNothing(call: Live) { realtime.send(call.event("call_media") { put("video", false); put("screen", false) }) }
+    private val Live.films get() = _now.value?.camera == true && !hidden
+
+    /** Включить или выключить камеру по-настоящему и предупредить собеседника. */
+    private suspend fun show(call: Live) {
+        call.line?.camera(call.films)
+        if (_now.value?.phase == CallPhase.Active) tellVideo(call)
+    }
+
+    /** Собеседник по этому сообщению решает, показать картинку или аватарку. */
+    private suspend fun tellVideo(call: Live) { realtime.send(call.event("call_media") { put("video", call.films); put("screen", false) }) }
 
     /** Дальше нельзя: сказать собеседнику и показать почему. */
     private fun fail(why: String) {
@@ -372,6 +411,7 @@ class Calls internal constructor(
                 val candidate = QuazarJson.decodeFromJsonElement<IceCandidate>(found)
                 if (candidate.candidate.isNotEmpty()) call.tasks.trySend { line -> call.theirEarly?.add(candidate) ?: line.candidate(candidate) }
             }
+            "call_media" -> _now.update { it?.copy(peerCamera = e.flag("video"), peerScreen = e.flag("screen")) }
             "call_reject" -> if (phase == CallPhase.Incoming) close() else finish("Звонок отклонён")
             "call_hangup" -> when {
                 phase == CallPhase.Incoming -> lapsed()
@@ -381,7 +421,7 @@ class Calls internal constructor(
                 else -> finish(DONE)
             }
             "call_reconnecting" -> if (e.string("user_id") != myId) { call.peerLost = true; weigh(call) }
-            "call_reconnected" -> if (e.string("user_id") != myId) { call.peerLost = false; weigh(call); showNothing(call); restart(call, now = true) }
+            "call_reconnected" -> if (e.string("user_id") != myId) { call.peerLost = false; weigh(call); tellVideo(call); restart(call, now = true) }
             // Сервер звонка уже не помнит. Если и звука нет, продолжать нечего.
             "call_resume_failed" -> if (call.link != Link.Connected) finish(BROKE)
             "call_busy" -> finish("Собеседник сейчас говорит с кем-то ещё")
@@ -399,7 +439,7 @@ class Calls internal constructor(
     private suspend fun invited(id: String, e: JsonObject) {
         if (e.string("callee_id") != myId || live?.id == id) return
         if (live != null) { realtime.send(buildJsonObject { put("type", "call_reject"); put("call_id", id); put("reason", "busy") }); return }
-        val video = ((e["media"] as? JsonObject)?.get("video") as? JsonPrimitive)?.booleanOrNull == true
+        val video = (e["media"] as? JsonObject)?.flag("video") == true
         incoming(Call(id, e.string("chat_id") ?: return, e.string("caller_id") ?: return, CallPhase.Incoming, video = video), RING_MS.milliseconds, null)
     }
 
@@ -419,3 +459,5 @@ class Calls internal constructor(
         const val NO_SERVER = "Нет связи с сервером Quazar"
     }
 }
+
+private fun JsonObject.flag(name: String) = (get(name) as? JsonPrimitive)?.booleanOrNull == true

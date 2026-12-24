@@ -1,7 +1,8 @@
 // Сайт в настоящем Chrome на другом конце провода: отвечает приложению, договаривает и перезванивает сам.
 //   node native/tools/site_call.mjs [папка для снимков]
 // Нужны test_server.py на порту 8000, собранный сайт (`npx vite build && npx vite preview --port 3000` в web/) и playwright. Пару ему составляет
-// JourneyTest.callsWithTheSite на эмуляторе. Вместо микрофона Chrome подаёт писк — его приложение и должно услышать.
+// JourneyTest.callsWithTheSite на эмуляторе. Вместо микрофона Chrome подаёт писк, вместо камеры — рисованную картинку:
+// их приложение и должно услышать и увидеть.
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 
@@ -22,22 +23,33 @@ await page.addInitScript(() => {
   const Real = window.RTCPeerConnection;
   window.links = [];
   window.RTCPeerConnection = class extends Real { constructor(...a) { super(...a); window.links.push(this); } };
+  // У Chrome без окна экрана нет: показываем нарисованный — широкий, с меняющимися цифрами.
+  navigator.mediaDevices.getDisplayMedia = async () => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 1600, height: 900 }), pen = canvas.getContext("2d");
+    let n = 0;
+    setInterval(() => { pen.fillStyle = "#0b3d2e"; pen.fillRect(0, 0, 1600, 900); pen.fillStyle = "#fff"; pen.font = "120px sans-serif"; pen.fillText(`Экран ${++n}`, 500, 480); }, 200);
+    return canvas.captureStream(5);
+  };
 });
 
 const step = async (name) => { console.log(`Сайт: ${name}`); await page.screenshot({ path: `${out}/${name}.png` }); };
-/** Сколько звуковых пакетов дошло от приложения в последнем разговоре. */
-const heard = () => page.evaluate(async () => {
-  let packets = 0;
-  for (const s of (await window.links.at(-1)?.getStats() ?? new Map()).values()) if (s.type === "inbound-rtp" && s.kind === "audio") packets += s.packetsReceived;
-  return packets;
-});
-async function talking() {
-  await page.getByLabel("Завершить", { exact: true }).first().waitFor();
+/** Сколько звуковых пакетов или кадров прошло в последнем разговоре. */
+const count = (type, kind, field) => page.evaluate(async ([type, kind, field]) => {
+  let sum = 0;
+  for (const s of (await window.links.at(-1)?.getStats() ?? new Map()).values()) if (s.type === type && s.kind === kind) sum += s[field] ?? 0;
+  return sum;
+}, [type, kind, field]);
+async function reach(what, least, ...stat) {
   const until = Date.now() + 30_000;
-  while ((await heard()) < 50) {
-    if (Date.now() > until) throw new Error(`от приложения дошло только ${await heard()} пакетов`);
+  while ((await count(...stat)) < least) {
+    if (Date.now() > until) throw new Error(`${what}: только ${await count(...stat)} из ${least}`);
     await page.waitForTimeout(200);
   }
+}
+const press = (label) => page.getByLabel(label, { exact: true }).first().dispatchEvent("click");
+async function talking() {
+  await page.getByLabel("Завершить", { exact: true }).first().waitFor();
+  await reach("звук от приложения", 50, "inbound-rtp", "audio", "packetsReceived");
 }
 
 try {
@@ -60,6 +72,9 @@ try {
   // Кнопка покачивается, и обычный click ждал бы, пока она замрёт. А другие могла бы закрыть подсказка сайта.
   await page.getByLabel("Принять", { exact: true }).dispatchEvent("click", {}, { timeout: 120_000 });
   await talking();
+  await page.locator('button[aria-label="Включить камеру"]:enabled').first().waitFor();
+  await press("Включить камеру");
+  await reach("видео от приложения", 15, "inbound-rtp", "video", "framesDecoded");
   await step("2-answered");
   const again = page.getByRole("button", { name: "Перезвонить" });
   await again.waitFor({ timeout: 60_000 });
@@ -70,7 +85,12 @@ try {
   // Сайт перезванивает и кладёт трубку сам.
   await step("3-calling");
   await talking();
-  await step("4-talking");
+  await page.locator('button[aria-label="Показать экран"]:enabled').first().waitFor();
+  await press("Показать экран");
+  await page.getByRole("dialog").getByRole("button", { name: "Выбрать источник и начать" }).click();
+  await reach("показ экрана", 5, "outbound-rtp", "video", "framesEncoded");
+  await step("4-screen");
+  await page.waitForTimeout(6_000);
   await page.waitForTimeout(3_000);
   await page.getByLabel("Завершить", { exact: true }).first().dispatchEvent("click");
   await page.getByRole("button", { name: "Перезвонить" }).waitFor();

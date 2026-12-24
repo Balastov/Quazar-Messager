@@ -78,6 +78,7 @@ class JourneyTest {
     @Test fun callsWithTheSite() {
         assumeTrue("нужен сайт", InstrumentationRegistry.getArguments().getString("site") == "1")
         allow(Manifest.permission.RECORD_AUDIO)
+        allow(Manifest.permission.CAMERA)
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as QuazarApp
         runBlocking { app.messenger.signIn(TestLogin.token(BuildConfig.SERVER, "+79990000001")) }
         val account = app.account!!
@@ -95,14 +96,25 @@ class JourneyTest {
 
         compose.activityRule.scenario.onActivity { app.center.call(it, account, chat.id, chat.peer(account.myId)!!.id) }
         talking()
+        // Сайт включает камеру первым, мы — следом.
+        fun watching(what: String, more: Long = 15) {
+            compose.waitUntilAtLeastOneExists(hasContentDescription(what), 60_000)
+            val line = (app.lines as WebRtc).last!!
+            runBlocking { withTimeout(30_000) { val before = line.frames().second; while (line.frames().second < before + more) delay(200) } }
+        }
+        watching("Видео собеседника")
+        tap("Включить камеру")
+        runBlocking { withTimeout(30_000) { val line = (app.lines as WebRtc).last!!; while (line.frames().first < 15) delay(200) } }
         shot("site-1-talking")
-        Thread.sleep(2_000) // Сайт за это время убеждается, что слышит нас.
+        Thread.sleep(5_000) // Сайт за это время убеждается, что слышит и видит нас.
         tap("Завершить звонок")
         see("Звонок завершён")
         // Теперь звонит сайт, и он же кладёт трубку.
         tap("Принять")
         talking()
-        shot("site-2-answered")
+        // Экран почти не меняется, поэтому и кадров в нём немного.
+        watching("Экран собеседника", 1)
+        shot("site-2-screen")
         see("Звонок завершён")
         shot("site-3-ended")
     }

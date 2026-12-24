@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,10 +55,22 @@ private fun FullPhoto(chatId: String, ref: ImageRef, current: Boolean, onClose: 
     val pictures = LocalPictures.current
     var picture by remember { mutableStateOf<Picture?>(pictures.cachedPhoto(ref, FEED_SIDE)?.let(Picture::Ready)) }
     LaunchedEffect(ref.id) { pictures.photo(chatId, ref, FULL_SIDE).let { if (it is Picture.Ready || picture == null) picture = it } }
+    Zoomable(Modifier.fillMaxSize(), current, onClose) { zoom ->
+        when (val p = picture) {
+            is Picture.Ready -> Image(p.image, "Фото", Modifier.fillMaxSize().then(zoom), contentScale = ContentScale.Fit)
+            null -> CircularProgressIndicator(Modifier.size(36.dp), Color.White, 3.dp)
+            else -> Text("Фото не открылось", color = Color.White)
+        }
+    }
+}
+
+/** Щипок и двойное касание увеличивают, палец двигает увеличенное. Одиночное касание целой картинки — onTap. */
+@Composable
+fun Zoomable(modifier: Modifier, current: Boolean = true, onTap: () -> Unit, content: @Composable BoxScope.(Modifier) -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }
     var shift by remember { mutableStateOf(Offset.Zero) }
     var area by remember { mutableStateOf(IntSize.Zero) }
-    // Перелистнули — вернёмся уже к целому фото.
+    // Перелистнули — вернёмся уже к целой картинке.
     LaunchedEffect(current) { if (!current) { scale = 1f; shift = Offset.Zero } }
     fun limit(offset: Offset): Offset {
         val x = area.width * (scale - 1) / 2
@@ -71,20 +85,15 @@ private fun FullPhoto(chatId: String, ref: ImageRef, current: Boolean, onClose: 
         scale = next
         shift = limit(shift)
     }
+    val tapped by rememberUpdatedState(onTap)
     val gesture = rememberTransformableState { centroid, by, pan, _ -> zoom(centroid, by, pan) }
     Box(
-        Modifier.fillMaxSize().onSizeChanged { area = it }
-            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (scale > 1f) { scale = 1f; shift = Offset.Zero } else zoom(it, 2.5f) }, onTap = { if (scale == 1f) onClose() }) }
-            // Целое фото не двигаем: движение пальца листает альбом.
+        modifier.onSizeChanged { area = it }
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (scale > 1f) { scale = 1f; shift = Offset.Zero } else zoom(it, 2.5f) }, onTap = { if (scale == 1f) tapped() }) }
+            // Целую картинку не двигаем: движение пальца листает альбом.
             .transformable(gesture, canPan = { scale > 1f }),
         Alignment.Center,
-    ) {
-        when (val p = picture) {
-            is Picture.Ready -> Image(p.image, "Фото", Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = shift.x; translationY = shift.y }, contentScale = ContentScale.Fit)
-            null -> CircularProgressIndicator(Modifier.size(36.dp), Color.White, 3.dp)
-            else -> Text("Фото не открылось", color = Color.White)
-        }
-    }
+    ) { content(Modifier.graphicsLayer { scaleX = scale; scaleY = scale; translationX = shift.x; translationY = shift.y }) }
 }
 
 private const val FULL_SIDE = 2048

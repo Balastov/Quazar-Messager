@@ -5,22 +5,28 @@ import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.webrtc.AudioTrack
 import org.webrtc.AudioTrackSink
 import org.webrtc.DataChannel
+import org.webrtc.DefaultVideoDecoderFactory
+import org.webrtc.DefaultVideoEncoderFactory
+import org.webrtc.EglBase
 import org.webrtc.IceCandidate as RtcCandidate
 import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
 import org.webrtc.MediaStreamTrack
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
+import org.webrtc.RtpSender
 import org.webrtc.RtpTransceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
-import org.webrtc.SoftwareVideoDecoderFactory
-import org.webrtc.SoftwareVideoEncoderFactory
+import org.webrtc.VideoFrame
+import org.webrtc.VideoSink
+import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
 import ru.quazarmsg.core.call.CallLine
 import ru.quazarmsg.core.call.CallLines
@@ -32,27 +38,40 @@ import ru.quazarmsg.core.call.Voices
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.sqrt
 
-/** Звук звонков через WebRTC. microphone = false — только слушать: так вторая сторона в проверках не спорит за микрофон. */
+/** Звук и видео звонков через WebRTC. microphone = false — только слушать: так вторая сторона в проверках не спорит за микрофон. */
 class WebRtc(private val context: Context, private val microphone: Boolean = true) : CallLines {
     override fun open(servers: List<IceServer>, events: LineEvents): WebRtcLine {
         if (ready.compareAndSet(false, true)) PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context.applicationContext).createInitializationOptions())
-        return WebRtcLine(context.applicationContext, servers, events, microphone).also { last = it }
+        return WebRtcLine(context.applicationContext, servers, events, microphone).also { last = it; _shown.value = it }
     }
 
     /** Последний открытый звонок: на него смотрят проверки. */
     @Volatile internal var last: WebRtcLine? = null
 
+    private val _shown = MutableStateFlow<WebRtcLine?>(null)
+    /** Чьё видео рисовать. */
+    val shown: StateFlow<WebRtcLine?> = _shown
+
     private companion object { val ready = AtomicBoolean() }
 }
 
+/** Видеопоток, который смотрят сразу несколько экранов или ни одного; переживает замену дорожки. */
+class Film : VideoSink {
+    private val sinks = CopyOnWriteArrayList<VideoSink>()
+    fun add(sink: VideoSink) { sinks += sink }
+    fun remove(sink: VideoSink) { sinks -= sink }
+    override fun onFrame(frame: VideoFrame) = sinks.forEach { it.onFrame(frame) }
+}
+
 /**
- * Одна звуковая дорожка в каждую сторону. Видео и экран, которые предлагает сайт, отклоняем
- * (inactive): по этому он понимает, что здесь их пока нет (web/src/calls/peer.ts, canSendVideo).
+ * Порядок дорожек общий с сайтом (web/src/calls/peer.ts): голос, видео — камера или экран, — и звук экрана.
+ * Все три есть с самого начала, поэтому камера включается без нового договора. Показ своего экрана пока не умеем.
  */
 class WebRtcLine(context: Context, servers: List<IceServer>, private val events: LineEvents, microphone: Boolean) : CallLine {
     override val voices = MutableStateFlow(Voices())
@@ -68,9 +87,18 @@ class WebRtcLine(context: Context, servers: List<IceServer>, private val events:
             override fun onWebRtcAudioRecordError(message: String?) = events.broken(NO_MICROPHONE)
         })
         .createAudioDeviceModule()
-    // Видео не показываем, но сайт предлагает его всегда, а без единого кодека WebRTC на таком предложении роняет приложение.
+    /** Общая графика: кадры идут из камеры в кодек и на экран, не покидая видеопамяти. */
+    private val egl = EglBase.create()
+    val graphics: EglBase.Context get() = egl.eglBaseContext
+    // Без единого видеокодека WebRTC роняет приложение на первом же предложении сайта.
     private val factory = PeerConnectionFactory.builder().setAudioDeviceModule(device)
-        .setVideoDecoderFactory(SoftwareVideoDecoderFactory()).setVideoEncoderFactory(SoftwareVideoEncoderFactory()).createPeerConnectionFactory()
+        .setVideoDecoderFactory(DefaultVideoDecoderFactory(graphics)).setVideoEncoderFactory(DefaultVideoEncoderFactory(graphics, true, false)).createPeerConnectionFactory()
+    val theirFilm = Film()
+    private val filming = Filming(context, factory, graphics, events)
+    val myFilm get() = filming.film
+    /** Передняя камера: себя показываем как в зеркале. */
+    val mirror: StateFlow<Boolean> get() = filming.front
+    private var picture: RtpSender? = null
     private val source = if (microphone) factory.createAudioSource(MediaConstraints()) else null
     private val voice = source?.let { factory.createAudioTrack("voice", it) }
     private var heard: AudioTrack? = null
@@ -109,7 +137,11 @@ class WebRtcLine(context: Context, servers: List<IceServer>, private val events:
     private var started = false
 
     override suspend fun offer(restart: Boolean): String = noted("запрос") {
-        if (!started) link.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO, RtpTransceiver.RtpTransceiverInit(direction)).attach()
+        if (!started) {
+            link.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO, RtpTransceiver.RtpTransceiverInit(direction)).attach()
+            link.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)).show()
+            link.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY))
+        }
         started = true
         describe { link.createOffer(it, MediaConstraints().apply { if (restart) mandatory += MediaConstraints.KeyValuePair("IceRestart", "true") }) }
     }
@@ -119,11 +151,18 @@ class WebRtcLine(context: Context, servers: List<IceServer>, private val events:
         // Каждое обращение к link.transceivers делает прежние объекты негодными вместе с их звуком: берём список один раз.
         heard?.removeSink(sink)
         heard = null
+        picture = null
         val all = link.transceivers
         // Первая звуковая — голос, вторая — звук чужого экрана.
         val first = all.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO }
-        for (one in all) one.setDirection(if (one === first) direction else RtpTransceiver.RtpTransceiverDirection.INACTIVE)
+        val video = all.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }
+        for (one in all) one.setDirection(when (one) {
+            first -> direction
+            video -> RtpTransceiver.RtpTransceiverDirection.SEND_RECV
+            else -> if (one.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO) RtpTransceiver.RtpTransceiverDirection.RECV_ONLY else RtpTransceiver.RtpTransceiverDirection.INACTIVE
+        })
         first?.attach()
+        video?.show()
         describe { link.createAnswer(it, MediaConstraints()) }
     }
 
@@ -137,20 +176,36 @@ class WebRtcLine(context: Context, servers: List<IceServer>, private val events:
 
     override fun mute(on: Boolean) { muted = on; voice?.setEnabled(!on) }
 
+    override fun camera(on: Boolean) {
+        filming.run(on)
+        picture?.setTrack(filming.track.takeIf { filming.on }, false)
+    }
+
+    override fun flip() = filming.flip()
+
     override fun close() {
         heard?.removeSink(sink)
+        picture = null
+        filming.stop()
         link.dispose()
+        filming.close()
         voice?.dispose()
         source?.dispose()
         factory.dispose()
         device.release()
+        egl.release()
     }
 
+    /** Сколько кадров отправлено и показано — для проверок. */
+    internal suspend fun frames(): Pair<Long, Long> = count("video", "framesEncoded", "framesDecoded")
+
     /** Сколько звуковых пакетов отправлено и получено: по ним проверки видят, что голос и правда идёт. */
-    internal suspend fun packets(): Pair<Long, Long> = suspendCancellableCoroutine { waiting ->
+    internal suspend fun packets(): Pair<Long, Long> = count("audio", "packetsSent", "packetsReceived")
+
+    private suspend fun count(kind: String, sent: String, received: String): Pair<Long, Long> = suspendCancellableCoroutine { waiting ->
         link.getStats { report ->
-            fun sum(type: String, name: String) = report.statsMap.values.filter { it.type == type && it.members["kind"] == "audio" }.sumOf { (it.members[name] as? Number)?.toLong() ?: 0 }
-            waiting.resume(sum("outbound-rtp", "packetsSent") to sum("inbound-rtp", "packetsReceived"))
+            fun sum(type: String, name: String) = report.statsMap.values.filter { it.type == type && it.members["kind"] == kind }.sumOf { (it.members[name] as? Number)?.toLong() ?: 0 }
+            waiting.resume(sum("outbound-rtp", sent) to sum("inbound-rtp", received))
         }
     }
 
@@ -159,6 +214,12 @@ class WebRtcLine(context: Context, servers: List<IceServer>, private val events:
     private fun RtpTransceiver.attach() {
         if (voice != null && sender.track() == null) sender.setTrack(voice, false)
         if (heard == null) heard = (receiver.track() as? AudioTrack)?.also { it.addSink(sink) }
+    }
+
+    private fun RtpTransceiver.show() {
+        // sender живёт, пока список дорожек не запросят снова.
+        picture = sender.also { if (filming.on) it.setTrack(filming.track, false) }
+        (receiver.track() as? VideoTrack)?.addSink(theirFilm)
     }
 
     private suspend fun describe(make: (SdpObserver) -> Unit): String {

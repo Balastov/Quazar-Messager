@@ -28,6 +28,8 @@ class CallAudio(context: Context) {
     private val _speaker = MutableStateFlow(false)
     val speaker: StateFlow<Boolean> = _speaker
     private var running = false
+    private var video = false
+    private var headset = false
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         .setOnAudioFocusChangeListener {}.build()
@@ -45,6 +47,7 @@ class CallAudio(context: Context) {
     fun begin() {
         if (running) return
         running = true
+        video = false
         _speaker.value = false
         audio.requestAudioFocus(focus)
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
@@ -66,10 +69,17 @@ class CallAudio(context: Context) {
 
     fun speaker(on: Boolean) { _speaker.value = on; route() }
 
+    /** На видео смотрят, а не подносят телефон к уху: без наушников включаем громкую связь, и экран больше не гаснет. */
+    fun video(on: Boolean) {
+        if (on == video || !running) return
+        video = on
+        if (on && !headset) _speaker.value = true
+        route()
+    }
+
     private fun route() {
         if (!running) return
         val loud = _speaker.value
-        val headset: Boolean
         if (Build.VERSION.SDK_INT >= 31) {
             val all = audio.availableCommunicationDevices
             fun pick(kinds: List<Int>) = kinds.firstNotNullOfOrNull { kind -> all.firstOrNull { it.type == kind } }
@@ -86,7 +96,7 @@ class CallAudio(context: Context) {
             if (sco != audio.isBluetoothScoOn) { if (sco) audio.startBluetoothSco() else audio.stopBluetoothSco(); audio.isBluetoothScoOn = sco }
             audio.isSpeakerphoneOn = loud
         }
-        near(!loud && !headset)
+        near(!loud && !headset && !video)
     }
 
     @SuppressLint("WakelockTimeout") // Держим ровно столько, сколько идёт разговор: end() отпускает.

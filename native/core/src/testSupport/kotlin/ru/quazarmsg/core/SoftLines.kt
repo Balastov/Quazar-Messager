@@ -14,6 +14,8 @@ class SoftLines : CallLines {
         val restarts get() = offers - 1
         @Volatile var offers = 0
         @Volatile var muted = false
+        @Volatile var camera = false
+        @Volatile var flips = 0
         @Volatile var closed = false
         @Volatile var heard = 0
         private var described = false
@@ -28,6 +30,8 @@ class SoftLines : CallLines {
         override suspend fun accept(answer: String) { check(answer == "answer to offer $offers"); described = true; events.link(Link.Connected) }
         override fun candidate(candidate: IceCandidate) { check(described) { "путь раньше описания" }; heard++ }
         override fun mute(on: Boolean) { muted = on }
+        override fun camera(on: Boolean) { camera = on }
+        override fun flip() { flips++ }
         override fun close() { closed = true }
     }
 }

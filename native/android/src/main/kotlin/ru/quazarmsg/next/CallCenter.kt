@@ -129,6 +129,7 @@ class CallCenter(private val app: QuazarApp) {
         }
         if (call?.ours == true) {
             if (before?.ours != true) { app.voices.stop(); audio.begin(); CallService.start(app) }
+            audio.video(call.camera || call.seen)
         } else if (before?.ours == true) audio.end()
         if (call?.phase == before?.phase && call?.id == before?.id && call?.ringing == before?.ringing) return
         when {

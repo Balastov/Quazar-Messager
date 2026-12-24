@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -58,9 +57,11 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -85,12 +86,17 @@ import kotlin.time.Instant
 
 data class CallView(val call: Call, val name: String, val face: String?, val me: User, val speaker: Boolean = false)
 
+/** Нарисовать видео: своё или собеседника. */
+typealias Films = @Composable (mine: Boolean, fit: Fit, modifier: Modifier) -> Unit
+
 interface CallActs {
-    fun accept()
+    fun accept(camera: Boolean = false)
     fun hangUp()
     /** Отклонить и ответить сообщением. */
     fun reply(text: String)
     fun mute(on: Boolean)
+    fun camera(on: Boolean)
+    fun flip()
     fun speaker(on: Boolean)
     fun chat()
     fun again()
@@ -112,73 +118,120 @@ private const val SPEAKS = 0.06f
  * Всегда в тёмном виде, как космос.
  */
 @Composable
-fun CallScreen(view: CallView, voices: StateFlow<Voices>, act: CallActs) = Box(Modifier.fillMaxSize().sky(60)) {
+fun CallScreen(view: CallView, voices: StateFlow<Voices>, act: CallActs, film: Films) = Box(Modifier.fillMaxSize().sky(60)) {
     when (view.call.phase) {
         CallPhase.Incoming -> Incoming(view, act)
         CallPhase.Ended -> Ended(view, act)
-        else -> Talk(view, voices, act)
+        else -> Talk(view, voices, act, film)
     }
 }
 
 @Composable
-private fun Talk(view: CallView, voices: StateFlow<Voices>, act: CallActs) = Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+private fun Talk(view: CallView, voices: StateFlow<Voices>, act: CallActs, film: Films) = Box(Modifier.fillMaxSize()) {
     val call = view.call
     val levels by voices.collectAsStateWithLifecycle()
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        IconAction(Icons.Minimize, "Свернуть звонок", act::minimize)
-        Row(
-            Modifier.padding(end = 8.dp).background(colors.surfaceHigh, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
-        ) {
-            val since = call.since
-            Box(Modifier.size(8.dp).background(if (since != null && call.lost == null) colors.online else EjectYellow, CircleShape))
-            if (since != null) Ticking { Text(clock(it - since), fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
-            else Text(status(call), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        }
+    // Касание убирает кнопки, чтобы не мешали смотреть. Без картинки они нужны всегда.
+    var bare by remember(call.seen) { mutableStateOf(false) }
+    if (call.seen) Zoomable(Modifier.fillMaxSize().background(Color.Black).semantics { contentDescription = if (call.peerScreen) "Экран собеседника" else "Видео собеседника" }, onTap = { bare = !bare }) { zoom ->
+        film(false, if (call.peerScreen) Fit.Whole else Fit.Near, Modifier.fillMaxSize().then(zoom).alpha(if (call.lost != null) 0.45f else 1f))
     }
-    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-        val peer = minOf(maxWidth * 0.44f, maxHeight * 0.36f, 190.dp)
-        val mine = peer * 0.44f
-        Orbit(call.since != null && call.lost == null)
-        val peerLost = call.lost == Lost.Peer || call.lost == Lost.Unknown
-        val speaks = levels.peer > SPEAKS && call.lost == null
-        Column(Modifier.align(Alignment.TopCenter).offset(y = maxHeight * 0.1f).alpha(if (peerLost) 0.55f else 1f).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Star(view.name, call.peerId, view.face, peer, if (call.lost != null) 0f else levels.peer)
-            Text(view.name, Modifier.padding(top = peer * 0.16f), fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(
-                when { peerLost -> "нет связи"; call.since == null -> status(call); speaks -> "говорит"; else -> "" },
-                Modifier.padding(top = 2.dp), if (speaks) colors.online else colors.muted, fontSize = 15.sp,
-            )
-        }
-        Column(Modifier.offset(maxWidth * 0.72f - mine / 2, maxHeight * 0.74f).alpha(if (call.lost == Lost.Me) 0.55f else 1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box {
-                Star(view.me.title, view.me.id, view.me.avatarUrl, mine, if (call.muted || call.lost != null) 0f else levels.mine)
-                if (call.muted) Box(Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).size(28.dp).background(colors.surface, CircleShape).border(1.dp, colors.line, CircleShape), Alignment.Center) {
-                    Icon(Icons.MicOff, "Микрофон выключен", Modifier.size(15.dp), colors.danger)
-                }
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        if (!bare) Head(view, levels, act)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (!call.seen) Pair(view, levels, act, film)
+            else if (call.camera) Box(Modifier.align(Alignment.BottomEnd).padding(12.dp).size(108.dp, 152.dp).clip(RoundedCornerShape(20.dp)).background(colors.surface).border(1.dp, colors.line, RoundedCornerShape(20.dp))) {
+                film(true, Fit.Fill, Modifier.fillMaxSize())
+                FlipCamera(act, Modifier.align(Alignment.BottomEnd))
             }
-            Text("Вы", Modifier.padding(top = 8.dp), colors.muted, fontSize = 13.sp)
         }
+        if (call.lost != null) LostCard(call, Modifier.align(Alignment.CenterHorizontally))
+        else if (call.cameraTrouble != null) Hint(call.cameraTrouble!!, Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 16.dp).background(colors.surfaceHigh, RoundedCornerShape(18.dp)).padding(horizontal = 18.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, center = true)
+        if (!bare) Controls(view, act)
     }
-    if (call.lost != null) Column(
-        Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 16.dp).background(colors.surfaceHigh, RoundedCornerShape(18.dp)).border(1.dp, EjectYellow.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
-            .padding(horizontal = 18.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Ticking { now -> Text("Переподключаемся…" + (call.lostUntil?.let { " ${(it - now).inWholeSeconds.coerceAtLeast(0)} с" } ?: ""), color = EjectYellow, fontWeight = FontWeight.SemiBold) }
-        val why = when (call.lost) { Lost.Me -> "Пропала связь с интернетом. Ждём, когда сеть вернётся"; Lost.Peer -> "У собеседника пропала связь"; else -> null }
-        if (why != null) Hint(why, center = true)
-    }
+}
+
+@Composable
+private fun Head(view: CallView, levels: Voices, act: CallActs) = Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+    val call = view.call
+    IconAction(Icons.Minimize, "Свернуть звонок", act::minimize, if (call.seen) Modifier.background(colors.surfaceHigh.copy(alpha = 0.85f), CircleShape) else Modifier)
+    // Пока видна картинка, имя и «говорит» живут здесь: звезды на экране нет.
+    Box(Modifier.weight(1f)) { if (call.seen) Text(
+        view.name, Modifier.background(colors.surfaceHigh.copy(alpha = 0.85f), CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
+        if (levels.peer > SPEAKS && call.lost == null) colors.online else colors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    ) }
     Row(
-        Modifier.fillMaxWidth().padding(12.dp).background(colors.surface, RoundedCornerShape(28.dp)).border(1.dp, colors.line, RoundedCornerShape(28.dp)).padding(horizontal = 6.dp, vertical = 12.dp),
-        Arrangement.SpaceEvenly, Alignment.Top,
+        Modifier.padding(end = 8.dp).background(colors.surfaceHigh, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
-        val white = Color(0xFFF4F1FF)
-        Dock(if (call.muted) Icons.MicOff else Icons.Mic, "Микрофон", if (call.muted) "Включить микрофон" else "Выключить микрофон", if (call.muted) white else colors.surfaceHigh, if (call.muted) colors.background else colors.text, Modifier.weight(1f)) { act.mute(!call.muted) }
-        Dock(Icons.Speaker, "Динамик", if (view.speaker) "Выключить динамик" else "Включить динамик", if (view.speaker) colors.selected else colors.surfaceHigh, if (view.speaker) colors.onSelected else colors.text, Modifier.weight(1f)) { act.speaker(!view.speaker) }
-        Dock(Icons.Chats, "Чат", "Открыть чат", colors.surfaceHigh, colors.text, Modifier.weight(1f), act::chat)
-        Dock(Icons.PhoneOff, "Завершить", "Завершить звонок", EndRed, Color.White, Modifier.weight(1f), act::hangUp)
+        val since = call.since
+        Box(Modifier.size(8.dp).background(if (since != null && call.lost == null) colors.online else EjectYellow, CircleShape))
+        if (since != null) Ticking { Text(clock(it - since), fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+        else Text(status(call), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
+}
+
+/** Двойная звезда. Своя камера светится прямо в своей звезде. */
+@Composable
+private fun Pair(view: CallView, levels: Voices, act: CallActs, film: Films) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val call = view.call
+    val films = call.camera && call.phase != CallPhase.Outgoing
+    val peer = minOf(maxWidth * 0.44f, maxHeight * 0.36f, 190.dp)
+    val mine = peer * if (films) 0.66f else 0.44f
+    Orbit(call.since != null && call.lost == null)
+    val peerLost = call.lost == Lost.Peer || call.lost == Lost.Unknown
+    val speaks = levels.peer > SPEAKS && call.lost == null
+    Column(Modifier.align(Alignment.TopCenter).offset(y = maxHeight * 0.1f).alpha(if (peerLost) 0.55f else 1f).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Star(view.name, call.peerId, view.face, peer, if (call.lost != null) 0f else levels.peer)
+        Text(view.name, Modifier.padding(top = peer * 0.16f), fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            when { peerLost -> "нет связи"; call.since == null -> status(call); speaks -> "говорит"; else -> "" },
+            Modifier.padding(top = 2.dp), if (speaks) colors.online else colors.muted, fontSize = 15.sp,
+        )
+    }
+    Column(Modifier.offset(maxWidth * 0.72f - mine / 2, maxHeight * if (films) 0.68f else 0.74f).alpha(if (call.lost == Lost.Me) 0.55f else 1f), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box {
+            Star(view.me.title, view.me.id, view.me.avatarUrl, mine, if (call.muted || call.lost != null) 0f else levels.mine)
+            if (films) {
+                film(true, Fit.Fill, Modifier.size(mine).clip(CircleShape))
+                FlipCamera(act, Modifier.align(Alignment.TopEnd).offset(14.dp, (-14).dp))
+            }
+            if (call.muted) Box(Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).size(28.dp).background(colors.surface, CircleShape).border(1.dp, colors.line, CircleShape), Alignment.Center) {
+                Icon(Icons.MicOff, "Микрофон выключен", Modifier.size(15.dp), colors.danger)
+            }
+        }
+        Text("Вы", Modifier.padding(top = 8.dp), colors.muted, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun FlipCamera(act: CallActs, modifier: Modifier) =
+    Box(modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Сменить камеру", role = Role.Button, onClick = act::flip), Alignment.Center) {
+        Box(Modifier.size(34.dp).background(colors.surfaceHigh.copy(alpha = 0.9f), CircleShape), Alignment.Center) { Icon(Icons.Flip, "Сменить камеру", Modifier.size(18.dp), colors.text) }
+    }
+
+@Composable
+private fun LostCard(call: Call, modifier: Modifier) = Column(
+    modifier.padding(horizontal = 16.dp).background(colors.surfaceHigh, RoundedCornerShape(18.dp)).border(1.dp, EjectYellow.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+        .padding(horizontal = 18.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+    horizontalAlignment = Alignment.CenterHorizontally,
+) {
+    Ticking { now -> Text("Переподключаемся…" + (call.lostUntil?.let { " ${(it - now).inWholeSeconds.coerceAtLeast(0)} с" } ?: ""), color = EjectYellow, fontWeight = FontWeight.SemiBold) }
+    val why = when (call.lost) { Lost.Me -> "Пропала связь с интернетом. Ждём, когда сеть вернётся"; Lost.Peer -> "У собеседника пропала связь"; else -> null }
+    if (why != null) Hint(why, center = true)
+}
+
+@Composable
+private fun Controls(view: CallView, act: CallActs) = Row(
+    Modifier.fillMaxWidth().padding(12.dp).background(colors.surface, RoundedCornerShape(28.dp)).border(1.dp, colors.line, RoundedCornerShape(28.dp)).padding(horizontal = 6.dp, vertical = 12.dp),
+    Arrangement.SpaceEvenly, Alignment.Top,
+) {
+    val call = view.call
+    val white = Color(0xFFF4F1FF)
+    Dock(if (call.muted) Icons.MicOff else Icons.Mic, "Микрофон", if (call.muted) "Включить микрофон" else "Выключить микрофон", if (call.muted) white else colors.surfaceHigh, if (call.muted) colors.background else colors.text, Modifier.weight(1f)) { act.mute(!call.muted) }
+    Dock(if (call.camera) Icons.Camera else Icons.CameraOff, "Камера", if (call.camera) "Выключить камеру" else "Включить камеру", if (call.camera) colors.selected else colors.surfaceHigh, if (call.camera) colors.onSelected else colors.text, Modifier.weight(1f)) { act.camera(!call.camera) }
+    Dock(Icons.Speaker, "Динамик", if (view.speaker) "Выключить динамик" else "Включить динамик", if (view.speaker) colors.selected else colors.surfaceHigh, if (view.speaker) colors.onSelected else colors.text, Modifier.weight(1f)) { act.speaker(!view.speaker) }
+    Dock(Icons.Chats, "Чат", "Открыть чат", colors.surfaceHigh, colors.text, Modifier.weight(1f), act::chat)
+    Dock(Icons.PhoneOff, "Завершить", "Завершить звонок", EndRed, Color.White, Modifier.weight(1f), act::hangUp)
 }
 
 private fun status(call: Call) = when {
@@ -218,8 +271,11 @@ private fun Star(name: String, id: String, face: String?, size: Dp, level: Float
 @Composable
 private fun Dock(icon: ImageVector, text: String, label: String, back: Color, tint: Color, modifier: Modifier, onClick: () -> Unit) =
     Column(modifier.clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = label, role = Role.Button, onClick = onClick).padding(vertical = 2.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
-        Box(Modifier.size(56.dp).background(back, CircleShape), Alignment.Center) { Icon(icon, label, Modifier.size(24.dp), tint) }
-        Text(text, color = colors.muted, lineHeight = 16.sp, maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 12.sp, 0.5.sp))
+        Box(Modifier.size(52.dp).background(back, CircleShape), Alignment.Center) { Icon(icon, label, Modifier.size(24.dp), tint) }
+        // Крупный шрифт на узком экране: самая длинная подпись всё равно помещается в пятую часть ряда.
+        val fits = (LocalWindowInfo.current.containerDpSize.width - 36.dp) / 5 / 6f
+        val size = with(LocalDensity.current) { minOf(12.sp.toDp(), fits).toSp() }
+        Text(text, color = colors.muted, fontSize = size, lineHeight = 16.sp, maxLines = 1, softWrap = false)
     }
 
 @Composable
@@ -236,8 +292,15 @@ private fun Incoming(view: CallView, act: CallActs) = Column(
             })
             Text(view.name, Modifier.padding(top = star * 0.24f), fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(if (view.call.video) "Входящий видеозвонок" else "Входящий звонок", Modifier.padding(top = 6.dp), colors.muted, fontSize = 16.sp)
-            if (view.call.video) Hint("Ответить можно голосом", Modifier.padding(top = 4.dp), center = true)
         }
+    }
+    if (view.call.video) Row(
+        Modifier.padding(bottom = 14.dp).heightIn(min = 48.dp).clip(CircleShape).background(colors.surfaceHigh).border(1.dp, colors.online.copy(alpha = 0.5f), CircleShape)
+            .clickable(role = Role.Button) { act.accept(camera = true) }.padding(horizontal = 20.dp, vertical = 12.dp),
+        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Camera, null, Modifier.size(20.dp), colors.online)
+        Text("Ответить с камерой", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
     Swipe(act)
     Replies(act)
@@ -276,7 +339,7 @@ private fun Swipe(act: CallActs) = BoxWithConstraints(Modifier.fillMaxWidth()) {
     ) {
         Answer(Icons.PhoneOff, "Отклонить", EndRed, Color.White, act::hangUp)
         Text("‹ отклонить · принять ›", Modifier.weight(1f), colors.muted, fontSize = 13.sp, textAlign = TextAlign.Center)
-        Answer(Icons.Phone, "Принять", colors.online, colors.onOnline, act::accept)
+        Answer(Icons.Phone, "Принять", colors.online, colors.onOnline) { act.accept() }
     }
 }
 

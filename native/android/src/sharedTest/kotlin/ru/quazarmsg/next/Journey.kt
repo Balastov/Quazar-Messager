@@ -540,8 +540,23 @@ class Journey(
             shot("9-call")
             tap(hasContentDescription("Выключить микрофон"))
             description("Включить микрофон")
+            // Камера: собеседник видит нас, пока мы на экране звонка.
+            tap(hasContentDescription("Включить камеру"))
+            wait("собеседник знает о камере") { boris.calls.now.first { it?.seen == true } }
+            description("Сменить камеру")
+            if (sound) {
+                val mine = (app.lines as WebRtc).last!!
+                val his = (borisLines as WebRtc).last!!
+                wait("собеседник видит нас") { while (his.frames().second < 15) delay(200) }
+                tap(hasContentDescription("Сменить камеру"))
+                wait("камера сменилась") { mine.mirror.first { !it } }
+                val before = wait("кадры сосчитаны") { his.frames() }!!.second
+                wait("видно и со второй камеры") { while (his.frames().second < before + 15) delay(200) }
+            }
+            shot("9-camera")
             tap(hasContentDescription("Свернуть звонок"))
         }
+        wait("свернули, и камера выключилась") { boris.calls.now.first { it?.seen == false } }
         gone("Свернуть звонок")
         description("Завершить звонок")
         ui.waitUntilAtLeastOneExists(composer, LONG)
@@ -559,6 +574,12 @@ class Journey(
             shot("9-incoming")
             tap(hasContentDescription("Принять"))
             talking()
+            boris.calls.camera(true)
+            description("Видео собеседника")
+            if (sound) wait("мы видим собеседника") { val mine = (app.lines as WebRtc).last!!; while (mine.frames().second < 15) delay(200) }
+            shot("9-video")
+            boris.calls.camera(false)
+            gone("Видео собеседника")
             boris.calls.hangUp()
             see("Перезвонить")
             shot("9-ended")

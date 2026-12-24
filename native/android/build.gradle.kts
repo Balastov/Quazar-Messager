@@ -80,6 +80,7 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.video)
     implementation(libs.androidx.camera.view)
+    implementation(libs.lottie.compose)
     implementation(libs.firebase.messaging)
 
     testImplementation(platform(libs.compose.bom))

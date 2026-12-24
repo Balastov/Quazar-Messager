@@ -2,6 +2,7 @@ package ru.quazarmsg.next
 
 import android.Manifest
 import android.content.Intent
+import android.webkit.MimeTypeMap
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.test.platform.app.InstrumentationRegistry
@@ -43,6 +44,8 @@ class JourneyLocalTest {
 
     @Test fun journey() {
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        // Android знает тип по расширению, а Robolectric — только подсказанное.
+        shadowOf(MimeTypeMap.getSingleton()).addExtensionMimeTypeMapping("jpg", "image/jpeg")
         Journey(compose, ::deliver) { name -> compose.onRoot().captureRoboImage("build/journey/$name.png") }.run()
     }
 }

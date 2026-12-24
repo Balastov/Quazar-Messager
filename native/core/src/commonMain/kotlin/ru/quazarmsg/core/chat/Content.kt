@@ -56,7 +56,12 @@ sealed interface Content {
     data class Photos(val images: List<ImageRef>, val caption: String) : Content
     data class Voice(val ref: VoiceRef) : Content
     data class File(val ref: FileRef) : Content
-    data object Sticker : Content
+    /** Анимация из набора: сам рисунок берём из каталога (Account.stickers). */
+    data class Sticker(val pack: String, val id: String) : Content {
+        /** В наборе Noto Emoji имя стикера — это коды самого эмодзи: его видно и без каталога. */
+        val emoji: String? get() = if (pack != "noto") null else id.split('_').map { it.toIntOrNull(16)?.takeIf { code -> code in 0x20..0x1ffff && code !in 0xd800..0xdfff } ?: return null }
+            .joinToString("") { code -> if (code < 0x10000) code.toChar().toString() else charArrayOf(Char(0xd7c0 + (code shr 10)), Char(0xdc00 + (code and 0x3ff))).concatToString() }
+    }
     /** Зашифровано ключом, которого на этом устройстве нет. */
     data object Locked : Content
     /** Служебный формат, который эта версия ещё не показывает. */
@@ -68,7 +73,7 @@ sealed interface Content {
         is Photos -> (if (images.size > 1) "📷 ${images.size} фото" else "📷 Фото") + if (caption.isBlank()) "" else " · ${caption.trim()}"
         is Voice -> "🎤 Голосовое ${duration(ref.dur)}"
         is File -> if (ref.video?.round == true) "🎬 Кружок ${duration(ref.video.dur)}" else (if (ref.isVideo) "🎬 " else "📎 ") + ref.name
-        Sticker -> "Стикер"
+        is Sticker -> listOfNotNull("Стикер", emoji).joinToString(" ")
         Locked -> "🔒 Сообщение пока не читается"
         Unsupported -> "Сообщение нового вида"
     }
@@ -89,7 +94,7 @@ object Payloads {
     const val ALBUM = 6
 
     private val ID = Regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
-    private val STICKER = Regex("^STK1:[a-z0-9_]{2,32}/[A-Za-z0-9_-]{1,64}$")
+    private val STICKER = Regex("^STK1:([a-z0-9_]{2,32})/([A-Za-z0-9_-]{1,64})$")
     private val IMAGE_TYPES = setOf("image/jpeg", "image/png", "image/gif", "image/webp")
 
     @Serializable private data class Forward(val from: String, val body: String)
@@ -110,6 +115,7 @@ object Payloads {
     fun encodeAlbum(images: List<ImageRef>, caption: String): String =
         if (images.size == 1 && caption.isEmpty()) encodeImage(images[0]) else "IMG2:" + QuazarJson.encodeToString(Album(images, caption))
     fun encodeFile(ref: FileRef): String = "FILE1:" + QuazarJson.encodeToString(ref)
+    fun encodeSticker(pack: String, id: String): String = "STK1:$pack/$id"
     fun encodeVoice(ref: VoiceRef): String = "VOC1:" + QuazarJson.encodeToString(ref)
 
     private fun content(p: String): Content {
@@ -117,7 +123,7 @@ object Payloads {
         body<Album>(p, "IMG2:")?.takeIf { it.images.size in 1..ALBUM && it.images.all(::valid) }?.let { return Content.Photos(it.images, it.text) }
         body<VoiceRef>(p, "VOC1:")?.takeIf { ID.matches(it.id) && it.dur > 0 }?.let { return Content.Voice(it.copy(wave = it.wave.take(VoiceRef.BARS).map { v -> v.coerceIn(0.0, VoiceRef.TOP.toDouble()) })) }
         file(p)?.takeIf { ID.matches(it.id) && it.size >= 0 }?.let { return Content.File(it.copy(name = fileName(it.name), video = it.video?.let(::video))) }
-        if (STICKER.matches(p)) return Content.Sticker
+        STICKER.matchEntire(p)?.destructured?.let { (pack, id) -> return Content.Sticker(pack, id) }
         // Обращение в поддержку: показываем текст из него.
         if (p.startsWith("TKT1:")) {
             val text = body<JsonObject>(p, "TKT1:")?.get("text")?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }

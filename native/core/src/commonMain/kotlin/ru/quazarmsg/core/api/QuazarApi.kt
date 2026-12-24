@@ -156,6 +156,15 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun download(chatId: String, attachmentId: String): ByteArray =
         call(HttpMethod.Get, "/chats/${seg(chatId)}/attachments/${seg(attachmentId)}", timeoutMs = TRANSFER_MS).readRawBytes()
 
+    // --- стикеры ---
+
+    suspend fun stickerPacks() = get<List<StickerPack>>("/stickers/packs")
+    /** Адрес приходит из каталога; за пределы стикеров по нему не ходим. */
+    suspend fun stickerFile(url: String): ByteArray {
+        if (!url.startsWith("/stickers/files/") || ".." in url) throw ApiException(404, "Стикер недоступен")
+        return call(HttpMethod.Get, url).readRawBytes()
+    }
+
     // --- уведомления на телефон ---
 
     /** version решает, в каком виде сервер пришлёт уведомление (backend/app/core/fcm.py). */

@@ -120,6 +120,18 @@ class LiveServerTest {
         alice.delete(alice.history(chat.id).value.messages.last())
         bob.history(chat.id).until("удаление") { it.messages.size == 2 }
 
+        // Стикер: в сообщении только имя, рисунок — из каталога.
+        alice.loadStickers()
+        val pack = alice.stickers.value.single { it.id == "noto" }
+        assertTrue(pack.license.isNotEmpty() && pack.licenseUrl.startsWith("https://"))
+        assertTrue(alice.stickerFile(pack.stickers.first()).decodeToString().startsWith("{"))
+        for (s in pack.stickers) assertEquals(s.emoji.replace("\uFE0F", ""), Content.Sticker(pack.id, s.id).emoji?.replace("\uFE0F", ""))
+        alice.sendText(chat.id, Payloads.encodeSticker(pack.id, pack.stickers.first().id))
+        val sticker = bob.history(chat.id).until("стикер") { it.messages.size == 3 }.messages.last()
+        assertEquals(Content.Sticker(pack.id, pack.stickers.first().id), Payloads.open(sticker.payload).content)
+        alice.delete(alice.history(chat.id).until("свой стикер") { it.messages.size == 3 }.messages.last())
+        bob.history(chat.id).until("стикер удалён") { it.messages.size == 2 }
+
         // Альбом с подписью и видео с обложкой.
         val photos = List(3) { PhotoFile(JvmCrypto.random(50_000), "image/jpeg", 640, 480 + it) }
         alice.sendPhotos(chat.id, photos, " Отпуск ")

@@ -12,6 +12,7 @@ splashscreen = "1.2.0"
 exifinterface = "1.4.2"
 browser = "1.10.0"
 camera = "1.7.0"
+lottie = "6.7.1"
 firebase-messaging = "26.0.3"
 robolectric = "4.18.1"
 roborazzi = "1.82.0"
@@ -39,6 +40,7 @@ androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", versi
 androidx-camera-video = { module = "androidx.camera:camera-video", version.ref = "camera" }
 androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "camera" }
 androidx-exifinterface = { module = "androidx.exifinterface:exifinterface", version.ref = "exifinterface" }
+lottie-compose = { module = "com.airbnb.android:lottie-compose", version.ref = "lottie" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebase-messaging" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
 compose-material3 = { module = "androidx.compose.material3:material3" }

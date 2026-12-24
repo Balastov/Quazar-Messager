@@ -31,6 +31,10 @@ class JourneyTest {
         allow(Manifest.permission.CAMERA)
         if (Build.VERSION.SDK_INT >= 33) allow(Manifest.permission.POST_NOTIFICATIONS)
         Journey(compose, rotate = ::rotate, sound = true, shot = ::shot).run()
+        // Адрес для уведомлений спрашивают при входе, а не по кругу: иначе садится батарея и нагружается сервер.
+        val asked = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as QuazarApp).pushes.asked.get()
+        println("Адрес: у Firebase спросили $asked раз")
+        assertTrue("адрес у Firebase спросили $asked раз", asked <= 10)
     }
 
     /** Настоящий Firebase: настройки верны, и телефон получает адрес. На старом образе сервисы Google слишком старые. */

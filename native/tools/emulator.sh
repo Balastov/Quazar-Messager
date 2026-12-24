@@ -69,7 +69,7 @@ for app in $extra; do "$adb" shell pm disable-user --user 0 $app > /dev/null 2>&
 "$adb" install -r -t android/build/outputs/apk/debug/android-debug.apk
 "$adb" install -r -t android/build/outputs/apk/androidTest/debug/android-debug-androidTest.apk
 timeout 480 "$adb" shell am instrument -w ru.quazarmsg.app.next.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt" || true
-grep -E "System.out: .*(Кружок:|ушли за|Долго:|  в )" "$out/logcat.txt" || true
+grep -E "System.out: .*(Кружок:|Адрес:|ушли за|Долго:|  в )" "$out/logcat.txt" || true
 "$adb" pull /sdcard/Android/data/ru.quazarmsg.app.next/files/screens "$out/" || true
 # am instrument выходит с нулём и при упавших проверках.
 grep -q '^OK (' "$out/tests.txt" || { echo "::error title=Android $api::Сценарий на эмуляторе не прошёл"; exit 1; }

@@ -3,6 +3,7 @@ package ru.quazarmsg.next.ui
 import android.content.ClipData
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -11,9 +12,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -116,12 +122,18 @@ fun SatelliteRoute(account: Account, starId: String, channelId: String, root: St
     )
     BackHandler(model.replyTo != null || model.editing != null) { model.cancelExtra() }
 
+    // Android 8 отдаёт фокус исчезнувшего поля первому же полю на экране, то есть строке сообщения, и клавиатура
+    // закрывает опубликованный опрос. Поэтому, уходя, забираем фокус сюда.
+    val aside = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    Box(Modifier.focusRequester(aside).focusTarget())
+    fun asked() { asking = false; aside.requestFocus(); keyboard?.hide() }
     if (asking) return PollScreen(publishing, { poll ->
         publishing = true
         model.attempt {
-            try { stars.createPoll(starId, channelId, poll.question, poll.options, poll.multiple, poll.anonymous, poll.minutes); asking = false } finally { publishing = false }
+            try { stars.createPoll(starId, channelId, poll.question, poll.options, poll.multiple, poll.anonymous, poll.minutes); asked() } finally { publishing = false }
         }
-    }) { asking = false }
+    }, ::asked)
 
     ChatScreen(state, object : ChatActions {
         override fun back() = onBack()

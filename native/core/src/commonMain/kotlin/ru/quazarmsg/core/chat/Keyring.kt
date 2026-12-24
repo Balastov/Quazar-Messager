@@ -77,6 +77,13 @@ internal class Keyring(private val userId: String, private val api: QuazarApi, p
 
     suspend fun accept(key: AccountKey, archived: List<AccountKey>) = lock.withLock { loadLocked(); install(key, archived) }
 
+    /** Чужой или устаревший ключ не ставим: false — ключ аккаунта другой. */
+    suspend fun acceptIfCurrent(key: AccountKey): Boolean {
+        if (api.publicKey(userId) != key.publicKey) return false
+        accept(key, emptyList())
+        return true
+    }
+
     private suspend fun install(key: AccountKey, archived: List<AccountKey>) {
         val rest = (listOfNotNull(current) + archived + old).filter { it.publicKey != key.publicKey }.distinctBy { it.publicKey }
         save(key, rest)

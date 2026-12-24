@@ -30,7 +30,7 @@ import kotlin.test.*
 class LiveServerTest {
     private val server = System.getenv("QUAZAR_TEST_SERVER")
     private val password = "quazar-test-1"
-    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003")
+    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003", "dasha" to "+79990000004")
 
     private class MemoryStore : SecretStore {
         val files = ConcurrentHashMap<String, ByteArray>()
@@ -63,6 +63,50 @@ class LiveServerTest {
 
     private suspend fun <T> Flow<T>.until(what: String, test: (T) -> Boolean): T =
         try { withTimeout(15_000) { first(test) } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { fail("не дождались: $what") }
+
+    /** Ключ доступа на настоящем сервере: добавить, войти им на новом телефоне, открыть переписку. */
+    @Test fun passkeys() = runBlocking {
+        if (server == null) return@runBlocking
+        val phone = Device()
+        val account = phone.signIn("dasha")
+        account.keys.until("ключ Дарьи") { it == KeyStatus.Ready }
+        for (atOnce in listOf(true, false)) {
+            val finger = SoftPasskeys(atOnce)
+            val added = account.addPasskey(finger, "Телефон Дарьи")
+            assertNotNull(added.keyBackup, "переписка легла в ключ доступа")
+            assertEquals(if (atOnce) 1 else 2, finger.touches)
+            assertTrue(account.passkeys().any { it.id == added.id && it.name == "Телефон Дарьи" })
+
+            // Новый телефон: ни звонка, ни второго устройства, и экран «Откройте переписку» не мелькает.
+            val fresh = Device()
+            fresh.messenger.signIn(finger)
+            assertTrue(fresh.store.files.keys.any { it.startsWith("keys/") }, "ключ переписки на месте до первого экрана")
+            fresh.account().keys.until("переписка открыта") { it != KeyStatus.Checking }.let { assertEquals(KeyStatus.Ready, it) }
+
+            // Вошли иначе, переписку открыли ключом доступа.
+            val other = Device()
+            val again = other.signIn("dasha")
+            again.keys.until("ключей нет") { it is KeyStatus.NeedsKeys }
+            again.openWithPasskey(finger, again.passkeys())
+            assertEquals(KeyStatus.Ready, again.keys.value)
+
+            again.removePasskey(added)
+            assertFailsWith<ApiException> { Device().messenger.signIn(finger) }.let { assertEquals(401, it.status) }
+            fresh.kill(); other.kill()
+        }
+        phone.kill()
+    }
+
+    /** Секрет, открывающий переписку, с телефона не уходит. */
+    @Test fun passkeySecretStaysOnThePhone() = runBlocking {
+        val ask = Json.parseToJsonElement("""{"challenge":"AAAA","rpId":"quazar-msg.ru","allowCredentials":[]}""").jsonObject
+        val finger = SoftPasskeys()
+        finger.create("""{"challenge":"AAAA","rp":{"id":"quazar-msg.ru"},"user":{"id":"dQ"}}""")
+        val answer = PasskeyAnswer.signed(finger, ask, ByteArray(32))
+        assertEquals(32, answer.prf?.size)
+        assertEquals(JsonObject(emptyMap()), answer.json["clientExtensionResults"])
+        assertFalse("prf" in answer.json.toString())
+    }
 
     @Test fun wholeConversation() = runBlocking {
         if (server == null) { println("QUAZAR_TEST_SERVER не задан — пропуск"); return@runBlocking }

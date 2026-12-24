@@ -12,6 +12,7 @@ import { encryptBackup } from "../src/crypto/backup";
 import { pairBinding, pairKeys, receiverSecret, sealDeviceKeys } from "../src/crypto/deviceTransfer";
 import { computeFingerprint } from "../src/crypto/fingerprint";
 import { sealArchive } from "../src/crypto/keyArchive";
+import { prfSalt, sealSeed } from "../src/crypto/passkeyBackup";
 import { commitNonce, keyNumber } from "../src/crypto/keyNumber";
 import { encryptMessage } from "../src/crypto/message";
 import { derivePublicKeyFromSeed, saveIdentitySeed } from "../src/crypto/webcrypto";
@@ -60,6 +61,7 @@ const flow: PairView = { id: "12345678-1234-4321-8123-123456789abc", kind: "keys
   commitment: await commitNonce(receiver.publicKey, receiverNonce), approver_nonce: approverNonce, receiver_nonce: receiverNonce };
 
 const file = nacl.randomBytes(3000), sealedFile = encryptFile(file);
+const prf = key();
 console.log(JSON.stringify({
   boxes, messages,
   alice: { seed: b64(alice), publicKey: alicePublic }, bob: { seed: b64(bob), publicKey: bobPublic }, old: { seed: b64(old), publicKey: derivePublicKeyFromSeed(old) },
@@ -67,6 +69,7 @@ console.log(JSON.stringify({
   backup: { password: "пароль Alice 1", blob: await encryptBackup(alice, "пароль Alice 1") },
   transfer: { flow, receiverSeed: b64(receiver.secretKey), receiverNonce, secretLength: receiverSecret().length,
     binding: await pairBinding(flow), number: await keyNumber(flow), box: await sealDeviceKeys(flow, approver) },
+  passkey: { salt: b64(await prfSalt()), prf: b64(prf), userId: "alice-id", blob: await sealSeed(alice, prf, "alice-id") },
   fingerprint: await computeFingerprint(alicePublic, bobPublic),
   file: { plain: b64(file), key: sealedFile.key, blob: b64(sealedFile.blob) },
 }, null, 1));

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +75,8 @@ import ru.quazarmsg.core.api.LoginProviders
 import ru.quazarmsg.core.api.OAuthLogin
 import ru.quazarmsg.core.api.OAuthProvider
 import ru.quazarmsg.core.chat.Messenger
+import ru.quazarmsg.core.chat.PasskeyCancelled
+import ru.quazarmsg.core.chat.PasskeyDevice
 import ru.quazarmsg.core.crypto.JvmCrypto
 import ru.quazarmsg.next.QuazarApp
 
@@ -98,6 +103,7 @@ interface LoginActions {
     fun verify()
     fun codeLogin()
     fun oauth(provider: OAuthProvider)
+    fun passkey()
     fun submitCode(code: String)
     fun back()
 }
@@ -168,6 +174,15 @@ class LoginModel(private val messenger: Messenger, private val saved: SavedState
         _browser.trySend(login.startUrl(api.server, JvmCrypto))
     }
 
+    private val _finger = Channel<Unit>(Channel.CONFLATED)
+    /** Пора показать окно отпечатка: его открывает экран. */
+    val finger = _finger.receiveAsFlow()
+    override fun passkey() { if (!_state.value.busy) _finger.trySend(Unit) }
+    fun signIn(device: PasskeyDevice) = run {
+        messenger.signIn(device)
+        _state.update { LoginState(providers = it.providers) }
+    }
+
     /** Браузер вернул человека: quazar://auth/<провайдер>#code=… или #error=…. */
     fun returned(link: Uri) {
         val provider = OAuthProvider.entries.firstOrNull { it.id == link.lastPathSegment } ?: return
@@ -210,7 +225,7 @@ class LoginModel(private val messenger: Messenger, private val saved: SavedState
         work?.cancel()
         _state.update { it.copy(busy = true, error = null) }
         work = viewModelScope.launch {
-            try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            try { block() } catch (e: CancellationException) { throw e } catch (_: PasskeyCancelled) { _state.update { it.copy(busy = false) } } catch (e: Exception) {
                 // Звонок уже не проверить — возвращаемся к номеру.
                 if (_state.value.step is LoginStep.Call) back(e.message ?: "Не удалось проверить звонок")
                 else _state.update { it.copy(busy = false, error = e.message ?: "Не удалось войти") }
@@ -232,13 +247,16 @@ fun LoginRoute(app: QuazarApp, model: LoginModel, notice: String?) {
         }
     }
     LaunchedEffect(model) { app.returns.collect(model::returned) }
+    val ask = rememberPasskeys(app)
+    val now by rememberUpdatedState(ask)
+    LaunchedEffect(model) { model.finger.collect { now?.invoke(model::signIn) } }
     BackHandler(state.step != LoginStep.Phone) { model.back() }
-    LoginScreen(state, notice, model)
+    LoginScreen(state, notice, model, passkeys = ask != null)
 }
 
 /** Вход всегда ночной, под небо: тему человек выбирает уже внутри (см. MainActivity). */
 @Composable
-fun LoginScreen(state: LoginState, notice: String?, act: LoginActions) = Column(
+fun LoginScreen(state: LoginState, notice: String?, act: LoginActions, passkeys: Boolean = true) = Column(
     Modifier.fillMaxSize().sky(110).systemBarsPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally,
 ) {
     // Знаку достаётся место, свободное от полей и клавиатуры; если его почти нет, знака не видно.
@@ -253,7 +271,7 @@ fun LoginScreen(state: LoginState, notice: String?, act: LoginActions) = Column(
     ) {
         Text("Quazar", Modifier.fillMaxWidth(), fontSize = 44.sp, lineHeight = 48.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, textAlign = TextAlign.Center)
         when (val step = state.step) {
-            LoginStep.Phone -> PhoneStep(state, notice, act)
+            LoginStep.Phone -> PhoneStep(state, notice, act, passkeys)
             is LoginStep.Call -> CallStep(state, step)
             LoginStep.Telegram -> CodeStep(state, act, 6, "Код из Telegram", "Мы отправили код в Telegram аккаунта с номером ${Phone.display(state.e164.orEmpty())}. Код действует 5 минут.")
             is LoginStep.Code -> {
@@ -272,7 +290,7 @@ fun LoginScreen(state: LoginState, notice: String?, act: LoginActions) = Column(
 private fun rememberNow() = produceState(Instant.now()) { while (true) { value = Instant.now(); delay(1_000) } }
 
 @Composable
-private fun PhoneStep(state: LoginState, notice: String?, act: LoginActions) {
+private fun PhoneStep(state: LoginState, notice: String?, act: LoginActions, passkeys: Boolean) {
     Text(notice?.takeIf { state.error == null } ?: "Войдите по номеру телефона", Modifier.fillMaxWidth().padding(bottom = 4.dp), colors.outgoingMuted, lineHeight = 22.sp, textAlign = TextAlign.Center)
     val ready = state.e164 != null && !state.busy
     Field(
@@ -283,6 +301,7 @@ private fun PhoneStep(state: LoginState, notice: String?, act: LoginActions) {
     val foreign = state.e164?.let(Phone::isForeign) == true
     MainButton(if (foreign && state.providers.telegramCodes) "Войти с кодом из Telegram" else "Войти по звонку", act::verify, enabled = ready || state.busy, busy = state.busy)
     SecondButton("Получить код в Quazar", act::codeLogin, enabled = ready)
+    if (passkeys) SecondButton("Войти по отпечатку или лицу", act::passkey, enabled = !state.busy) { Icon(Icons.Fingerprint, null, Modifier.size(22.dp), colors.accentText) }
     if (state.providers.yandex || state.providers.bitrix24) {
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             HorizontalDivider(Modifier.weight(1f), color = colors.line)
@@ -305,15 +324,21 @@ private fun Badge(text: String, color: Color) = Box(Modifier.background(color, C
     Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
 }
 
+/** Проверочный номер и «Позвонить». */
 @Composable
-private fun CallStep(state: LoginState, step: LoginStep.Call) {
+fun CallButton(phone: String, busy: Boolean = false) {
     val context = LocalContext.current
-    Text("Позвоните с номера ${Phone.display(state.e164.orEmpty())} на проверочный номер", Modifier.fillMaxWidth(), fontSize = 17.sp, lineHeight = 24.sp, textAlign = TextAlign.Center)
-    SelectionContainer { Text(Phone.display(step.callPhone), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = colors.accentText) }
+    SelectionContainer { Text(Phone.display(phone), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = colors.accentText) }
     MainButton("Позвонить", {
         // Открываем набор номера: звонит сам человек, разрешение на звонки не нужно.
-        try { context.startActivity(Intent(Intent.ACTION_DIAL, "tel:${step.callPhone}".toUri())) } catch (_: ActivityNotFoundException) {}
-    }, busy = state.busy)
+        try { context.startActivity(Intent(Intent.ACTION_DIAL, "tel:$phone".toUri())) } catch (_: ActivityNotFoundException) {}
+    }, busy = busy)
+}
+
+@Composable
+private fun CallStep(state: LoginState, step: LoginStep.Call) {
+    Text("Позвоните с номера ${Phone.display(state.e164.orEmpty())} на проверочный номер", Modifier.fillMaxWidth(), fontSize = 17.sp, lineHeight = 24.sp, textAlign = TextAlign.Center)
+    CallButton(step.callPhone, state.busy)
     Hint(
         "Говорить и вводить код не нужно: робот скажет, что номер подтверждён, и вы войдёте. " +
             if (Phone.isForeign(state.e164.orEmpty())) "Проверочный номер российский: оператор может взять плату за международный звонок." else "Звонок из России бесплатный.",

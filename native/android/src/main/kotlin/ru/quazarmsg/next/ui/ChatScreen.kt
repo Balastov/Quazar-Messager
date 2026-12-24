@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -50,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -68,6 +70,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -83,8 +86,11 @@ import java.time.Duration
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ru.quazarmsg.core.api.Chat
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.api.Presence
@@ -95,6 +101,7 @@ import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.core.chat.KeyStatus
 import ru.quazarmsg.core.chat.OutboxItem
 import ru.quazarmsg.core.chat.Payloads
+import ru.quazarmsg.core.chat.Search
 
 /** Порядок и набор — web/src/chat/reactions.ts. */
 val REACTIONS = listOf("👍", "👎", "❤️", "🔥", "😂", "😮", "😢", "🎉")
@@ -106,7 +113,12 @@ data class ChatState(
     val recording: Recording? = null, val preparing: Boolean = false,
     /** Кружок, который сейчас открыт в ленте. */
     val round: Movie? = null,
-)
+    val search: ChatSearch? = null,
+    /** Сообщение, к которому нужно перейти. */
+    val target: String? = null,
+) {
+    fun nameOf(id: String?): String? = if (id == myId) "Вы" else chat.members.firstOrNull { it.user.id == id }?.user?.title ?: chat.peer(myId)?.title
+}
 
 interface ChatActions {
     fun back()
@@ -127,6 +139,13 @@ interface ChatActions {
     fun loadOlder()
     fun retryUpload()
     fun dropUpload()
+    fun stickers()
+    /** null — закончить поиск. */
+    fun search(query: String?)
+    fun deeper()
+    fun jump(message: Message)
+    /** Перешли к target. */
+    fun arrived()
 }
 
 @Composable
@@ -175,12 +194,20 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
     }
     LifecycleStartEffect(model) { onStopOrDispose { model.pauseRecording() } }
     LaunchedEffect(model) { model.problems.collect { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
-    BackHandler(model.editing != null || model.replyTo != null) { model.cancelExtra() }
+    var stickering by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val words = remember(model.query) { Search.words(model.query.orEmpty()) }
+    val hits by produceState<List<Search.Hit>?>(null, history.messages, words) {
+        value = if (Search.ready(words)) withContext(Dispatchers.Default) { Search.find(history.messages, words) } else null
+    }
+    BackHandler(model.query != null) { model.query = null }
+    BackHandler(model.query == null && (model.editing != null || model.replyTo != null)) { model.cancelExtra() }
 
     ChatScreen(
         ChatState(
             chat, account.myId, history, outbox.filter { it.chatId == chat.id }, connected, keys, presence[chat.peer(account.myId)?.id], typing[chat.id].orEmpty(),
             model.draft, model.replyTo, model.editing, model.upload, model.recording, model.preparing, model.watching?.takeIf { it.file.video?.round == true },
+            model.query?.let { ChatSearch(it, hits, model.deepening) }, model.target,
         ),
         object : ChatActions {
             override fun back() = onBack()
@@ -210,6 +237,11 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
             override fun loadOlder() = model.loadOlder()
             override fun retryUpload() = model.retryUpload()
             override fun dropUpload() = model.dropUpload()
+            override fun stickers() { keyboard?.hide(); stickering = true }
+            override fun search(query: String?) { model.query = query }
+            override fun deeper() = model.deeper()
+            override fun jump(message: Message) { keyboard?.hide(); model.query = null; model.target = message.id }
+            override fun arrived() { model.target = null }
         },
     )
 
@@ -232,6 +264,7 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
     }
     if (model.picked.isNotEmpty()) PickedDialog(model.picked, model.caption, { model.caption = it }, model::sendPicked, model::dropPicked)
     model.viewing?.let { PhotoViewer(chat.id, it) { model.viewing = null } }
+    if (stickering) StickerSheet({ stickering = false; model.sendSticker(it) }) { stickering = false }
     if (rounding) RoundScreen({ model.sendRound(context.contentResolver, it) }) { rounding = false }
     model.watching?.takeIf { it.file.video?.round != true }?.let { movie ->
         MovieViewer(movie, onSave = { saving = Payloads.encodeFile(movie.file); saver.launch(movie.file.name) }, onOpenElsewhere = { model.closeMovie(); media.open(chat.id, movie.file) }, onClose = model::closeMovie)
@@ -247,8 +280,7 @@ private sealed interface Row {
 
 private fun rows(state: ChatState): List<Row> {
     val me = state.myId
-    val names = state.chat.members.associate { it.user.id to it.user.title }
-    fun name(id: String?) = if (id == me) "Вы" else names[id] ?: state.chat.peer(me)?.title
+    val name = HashMap<String?, String?>().let { known -> { id: String? -> known.getOrPut(id) { state.nameOf(id) } } }
     val out = ArrayList<Row>()
     var day: LocalDate? = null
     var previous: Message? = null
@@ -279,7 +311,13 @@ private fun rows(state: ChatState): List<Row> {
 @Composable
 fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize().imePadding()) {
     val peer = state.chat.peer(state.myId)
-    TopBar(act::back, {
+    if (state.search != null) {
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { focus.requestFocus() }
+        Box(Modifier.background(colors.background).statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
+            SearchField(state.search.query, act::search, "Поиск в этом чате", Modifier.focusRequester(focus), { act.search(null) })
+        }
+    } else TopBar(act::back, {
         ChatAvatar(state.chat, state.myId, 40, state.connected && state.presence?.online == true, colors.surface)
         Column(Modifier.weight(1f)) {
             Text(state.chat.title(state.myId), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -294,10 +332,14 @@ fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize
             }
             if (subtitle.isNotEmpty()) Text(subtitle, color = if (live || (state.connected && state.presence?.online == true)) colors.online else colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-    }, colors.surface)
+    }, colors.surface) { IconAction(Icons.Search, "Поиск в чате", { act.search("") }, tint = colors.muted) }
     Column(Modifier.weight(1f).sky()) {
-        Feed(state, act, Modifier.weight(1f))
-        Bottom(state, act)
+        Box(Modifier.weight(1f)) {
+            // Лента остаётся под найденным: закончил искать — она на том же месте.
+            Feed(state, act, if (state.search == null) Modifier else Modifier.clearAndSetSemantics {})
+            if (state.search != null) SearchResults(state.search, state.history.complete, { state.nameOf(it) ?: "Удалённый аккаунт" }, act::jump, act::deeper)
+        }
+        if (state.search == null) Bottom(state, act)
     }
 }
 
@@ -308,10 +350,27 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
     val rows = remember(state.history.messages, state.outbox, state.chat.members) { rows(state) }
     val bubble = minOf((maxWidth.value * 0.8f).toInt(), 480)
     val newest = rows.firstOrNull()
-    // Своё сообщение показываем всегда; чужое — если человек и так у конца ленты.
+    // Своё сообщение показываем всегда; чужое — если человек и так у конца ленты. Отправленное меняет ключ,
+    // когда приходит ответ сервера, и прокрутка начинается заново: одной очередью отправки судить нельзя.
+    var seen by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(newest?.key) {
-        val mine = (newest as? Row.Item)?.data?.let { it.mine && it.message == null } == true
-        if (list.firstVisibleItemIndex <= 2 || mine) list.animateScrollToItem(0)
+        val fresh = seen != null && seen != newest?.key
+        seen = newest?.key
+        if (list.firstVisibleItemIndex <= 2 || fresh && (newest as? Row.Item)?.data?.mine == true) list.animateScrollToItem(0)
+    }
+    var flash by remember { mutableStateOf<String?>(null) }
+    suspend fun show(key: String?, scroll: suspend (Int) -> Unit) {
+        val index = rows.indexOfFirst { it.key == key }
+        if (index < 0) return
+        scroll(index)
+        // Подсветка гаснет сама: видно, какое сообщение искали.
+        scope.launch { flash = key; delay(1_200); if (flash == key) flash = null }
+    }
+    LaunchedEffect(state.target) {
+        if (state.target == null) return@LaunchedEffect
+        // Не у самого края: видно и то, что было рядом.
+        show(state.target) { list.scrollToItem(it, -list.layoutInfo.viewportSize.height / 3) }
+        act.arrived()
     }
     LaunchedEffect(list, state.history.complete) {
         if (!state.history.complete) snapshotFlow { list.layoutInfo.run { (visibleItemsInfo.lastOrNull()?.index ?: 0) >= totalItemsCount - 10 } to list.layoutInfo.totalItemsCount }
@@ -336,10 +395,9 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
                     row.data, state.chat.id, state.myId, bubble, { act.menu(row.data) }, act::photos, act::video,
                     onReaction = { emoji -> row.data.message?.let { act.react(it, emoji) } },
                     onReplyClick = {
-                        val target = rows.indexOfFirst { it.key == row.data.message?.replyTo?.id }
-                        if (target >= 0) scope.launch { list.animateScrollToItem(target) }
+                        scope.launch { show(row.data.message?.replyTo?.id, list::animateScrollToItem) }
                     },
-                    movie = state.round,
+                    movie = state.round, flash = flash == row.key,
                 )
             }
         }
@@ -412,6 +470,7 @@ private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMax
                     }
                 },
             )
+            if (state.editing == null) IconAction(Icons.Smile, "Стикеры", act::stickers, Modifier.padding(vertical = 4.dp), colors.muted)
         }
         val ready = state.draft.text.isNotBlank()
         if (!ready && state.editing == null) Round(Icons.Mic, "Записать голосовое", free, act::record)

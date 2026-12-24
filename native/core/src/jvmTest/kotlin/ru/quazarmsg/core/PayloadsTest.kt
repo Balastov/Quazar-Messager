@@ -45,4 +45,14 @@ class PayloadsTest {
         val sent = Content.Photos(listOf(image, image), "Отпуск")
         assertEquals(sent, Payloads.open(Payloads.encodeAlbum(sent.images, sent.caption)).content)
     }
+
+    @Test fun stickers() {
+        val sticker = Payloads.open(Payloads.encodeSticker("noto", "1f635_200d_1f4ab")).content as Content.Sticker
+        assertEquals("noto" to "1f635_200d_1f4ab", sticker.pack to sticker.id)
+        assertEquals("Стикер 😵\u200D💫", sticker.preview())
+        assertEquals("Стикер ❤\uFE0F\u200D🔥", Content.Sticker("noto", "2764_fe0f_200d_1f525").preview())
+        // Имя не из кодов или набор чужой: эмодзи неизвестен, но сообщение остаётся стикером.
+        for (other in listOf(Content.Sticker("noto", "cat"), Content.Sticker("noto", "d83d"), Content.Sticker("my_pack", "1f602"))) assertEquals("Стикер", other.preview())
+        for (bad in listOf("STK1:noto/../x", "STK1:Noto/1f602", "STK1:noto/", "STK1:noto/1f602 и текст")) assertEquals(Content.Text(bad), Payloads.open(bad).content)
+    }
 }

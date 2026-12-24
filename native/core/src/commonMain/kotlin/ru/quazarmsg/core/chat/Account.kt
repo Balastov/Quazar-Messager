@@ -36,6 +36,8 @@ import ru.quazarmsg.core.api.QuazarJson
 import ru.quazarmsg.core.api.Reaction
 import ru.quazarmsg.core.api.Realtime
 import ru.quazarmsg.core.api.Reply
+import ru.quazarmsg.core.api.StickerInfo
+import ru.quazarmsg.core.api.StickerPack
 import ru.quazarmsg.core.api.User
 import ru.quazarmsg.core.api.string
 import ru.quazarmsg.core.api.strings
@@ -103,6 +105,12 @@ class Account internal constructor(
     /** Чат → кто сейчас печатает. */
     val typing: StateFlow<Map<String, Set<String>>> = _typing
     val connected: StateFlow<Boolean> = realtime.connected
+
+    private val _stickers = MutableStateFlow<List<StickerPack>>(emptyList())
+    /** Наборы стикеров; пусто, пока не попросили loadStickers. */
+    val stickers: StateFlow<List<StickerPack>> = _stickers
+    private val stickersLoading = Mutex()
+    private var stickersFresh = false
 
     private val histories = MutableStateFlow<Map<String, MutableStateFlow<History>>>(emptyMap())
     private val peerKeys = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -513,6 +521,27 @@ class Account internal constructor(
     suspend fun image(chatId: String, ref: ImageRef): ByteArray? = attachment(chatId, ref.id, ref.key)
 
     suspend fun avatar(path: String): ByteArray = api.avatar(path)
+
+    /** Каталог стикеров: сначала сохранённый, затем с сервера — один раз за запуск. */
+    suspend fun loadStickers(): Unit = stickersLoading.withLock {
+        if (stickersFresh) return@withLock
+        if (_stickers.value.isEmpty()) load<List<StickerPack>>("stickers")?.let { _stickers.value = it }
+        try {
+            val packs = api.stickerPacks()
+            _stickers.value = packs
+            stickersFresh = true
+            save("stickers") { QuazarJson.encodeToString(packs) }
+        } catch (e: ApiException) {
+            // Без связи хватит и сохранённого.
+            if (_stickers.value.isEmpty()) throw e
+        }
+    }
+
+    /** Анимация Lottie. По её адресу всегда один и тот же файл, поэтому хватает одной загрузки. */
+    suspend fun stickerFile(sticker: StickerInfo): ByteArray {
+        val name = "sticker" + sticker.url.map { if (it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '-') it else '.' }.joinToString("")
+        return blobs.read(name) ?: api.stickerFile(sticker.url).also { blobs.write(name, it) }
+    }
 
     suspend fun edit(message: Message, text: String) {
         val chat = _chats.value.firstOrNull { it.id == message.chatId } ?: return

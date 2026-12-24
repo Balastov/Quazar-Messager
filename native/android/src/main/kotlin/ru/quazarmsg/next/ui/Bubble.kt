@@ -1,5 +1,7 @@
 package ru.quazarmsg.next.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -96,26 +98,28 @@ data class BubbleData(
 @Composable
 fun Bubble(
     data: BubbleData, chatId: String, myId: String, maxWidth: Int,
-    onMenu: () -> Unit, onPhoto: (List<ImageRef>, Int) -> Unit, onVideo: (FileRef) -> Unit, onReaction: (String) -> Unit, onReplyClick: () -> Unit, movie: Movie? = null,
+    onMenu: () -> Unit, onPhoto: (List<ImageRef>, Int) -> Unit, onVideo: (FileRef) -> Unit, onReaction: (String) -> Unit, onReplyClick: () -> Unit, movie: Movie? = null, flash: Boolean = false,
 ) {
     val opened = remember(data.payload) { Payloads.open(data.payload) }
     val c = colors
     val textColor = if (data.mine) c.outgoingText else c.text
     val video = (opened.content as? Content.File)?.ref?.video
-    // Кружок висит прямо на фоне чата, без пузыря.
     val round = video?.round == true && video.thumb != null
-    val quiet = if (round) c.muted else if (data.mine) c.outgoingMuted else c.muted
+    // Кружок и стикер висят прямо на фоне чата, без пузыря.
+    val free = round || opened.content is Content.Sticker
+    val quiet = if (free) c.muted else if (data.mine) c.outgoingMuted else c.muted
     val shape = RoundedCornerShape(20.dp, 20.dp, if (data.mine && data.tail) 6.dp else 20.dp, if (data.mine || !data.tail) 20.dp else 6.dp)
     val haptic = LocalHapticFeedback.current
     val hold = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onMenu() }
+    val glow by animateColorAsState(if (flash) c.accent.copy(alpha = 0.28f) else Color.Transparent, tween(400), "подсветка")
     Column(
-        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (data.joined) 3.dp else 8.dp),
+        Modifier.fillMaxWidth().background(glow).padding(start = 12.dp, end = 12.dp, top = if (data.joined) 3.dp else 8.dp),
         horizontalAlignment = if (data.mine) Alignment.End else Alignment.Start,
     ) {
         Column(
             Modifier.widthIn(max = maxWidth.dp).clip(shape)
-                .then(if (round) Modifier else if (data.mine) Modifier.background(c.outgoing) else Modifier.background(c.incoming))
-                .then(if (round) Modifier else Modifier.border(1.dp, c.line, shape))
+                .then(if (free) Modifier else if (data.mine) Modifier.background(c.outgoing) else Modifier.background(c.incoming))
+                .then(if (free) Modifier else Modifier.border(1.dp, c.line, shape))
                 .combinedClickable(onLongClickLabel = "Действия с сообщением", onLongClick = hold, onClick = { if (data.error != null) onMenu() }),
         ) {
             val inset = Modifier.padding(horizontal = 12.dp)
@@ -126,7 +130,7 @@ fun Bubble(
             if (data.author != null) Text(data.author, inset.padding(bottom = 2.dp), c.accentText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             if (opened.forwardedFrom != null) Text("Переслано от ${opened.forwardedFrom}", inset.padding(bottom = 2.dp), quiet, fontSize = 13.sp, fontStyle = FontStyle.Italic)
             if (data.replyPayload != null) Quoted(
-                data.replyAuthor, data.replyPayload, textColor, if (data.mine && c.dark) c.readTick else c.accentText,
+                data.replyAuthor, data.replyPayload, if (free) c.text else textColor, if (data.mine && c.dark) c.readTick else c.accentText,
                 Modifier.padding(start = 9.dp, end = 9.dp, bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color.White.copy(alpha = 0.1f) else c.accentText.copy(alpha = 0.12f))
                     .combinedClickable(onLongClick = hold, onClick = onReplyClick),
             )
@@ -144,7 +148,7 @@ fun Bubble(
                     else if (thumb != null) VideoCover(chatId, content.ref, video, thumb, maxWidth - 8, textColor, quiet, hold, open)
                     else FileRow(content.ref, textColor, quiet, inset, hold, open)
                 }
-                Content.Sticker -> Later("Стикер", textColor, quiet, inset)
+                is Content.Sticker -> StickerView(content, hold)
                 Content.Unsupported -> Later("Сообщение нового вида", textColor, quiet, inset)
                 Content.Locked -> Row(inset, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     Icon(Icons.Lock, null, Modifier.size(18.dp), quiet)

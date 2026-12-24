@@ -13,16 +13,30 @@ image="system-images;android-$api;google_apis;x86_64"
 export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"; mkdir -p "$ANDROID_AVD_HOME"
 yes 2>/dev/null | "$bin/sdkmanager" --install "$image" emulator platform-tools > /dev/null || true
 echo no | "$bin/avdmanager" create avd --force -n quazar -k "$image" -d pixel_5 > /dev/null
-"$ANDROID_HOME/emulator/emulator" -avd quazar -no-window -no-audio -no-boot-anim -no-snapshot -camera-front emulated -camera-back emulated -gpu swiftshader_indirect > "$out/emulator.log" 2>&1 &
+# Стикеры (Lottie) на Android 15 роняют сам эмулятор, если OpenGL за видеокарту считает SwiftShader напрямую:
+# дважды подряд на открытии панели. Там рисуем через ANGLE.
+gpu=swiftshader_indirect; [ "$api" -ge 35 ] && gpu=swangle_indirect
+# Экран вчетверо меньше точек, но тех же размеров в dp: рисует его процессор, и запись с камеры на Android 15
+# порой не укладывалась во время.
+config="$ANDROID_AVD_HOME/quazar.avd/config.ini"
+sed -i -E '/^(hw\.lcd\.(width|height|density)|skin\.(name|path))[ =]/d' "$config"
+printf 'hw.lcd.width=540\nhw.lcd.height=1170\nhw.lcd.density=220\nskin.name=540x1170\nskin.path=540x1170\n' >> "$config"
+# Со своими двумя ядрами и двумя гигабайтами Android 15 сам не помещался в память и вытеснял наше приложение.
+"$ANDROID_HOME/emulator/emulator" -avd quazar -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 -camera-front emulated -camera-back emulated -gpu "$gpu" > "$out/emulator.log" 2>&1 &
 emulator=$!
 # adb без устройства ждёт вечно, поэтому всё — с пределом времени.
 finish() {
   code=$?
-  timeout 20 "$adb" logcat -d > "$out/logcat.txt" 2>/dev/null || true
+  sleep 1; kill ${log:-} ${load:-} 2>/dev/null || true
   echo "--- не отвечали ---"; grep -E "ANR in |FATAL EXCEPTION" -A2 "$out/logcat.txt" | head -30 || true
   if [ $code -ne 0 ]; then
+    kill -0 $emulator 2>/dev/null || echo "Эмулятор закрылся сам, посреди проверки"
+    echo "--- шаги ---"; grep "System.out: Шаг" "$out/logcat.txt" | tail -5 || true
+    echo "--- процессор ---"; tail -100 "$out/top.txt" 2>/dev/null || true
+    echo "--- перед концом ---"; tail -40 "$out/logcat.txt" | cut -c1-220 || true
     echo "--- окно сверху ---"; timeout 10 "$adb" shell dumpsys window 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" || true
     [ -f "$out/release.xml" ] && grep -oE '(text|package)="[^"]+"' "$out/release.xml" | sort -u | head -30
+    echo "--- звук и видео ---"; grep -E "NuPlayer|MediaPlayer|MediaCodec|CCodec|AudioTrack|AudioFlinger|MediaFocusControl" "$out/logcat.txt" | tail -60 | cut -c1-200 || true
     echo "--- эмулятор ---"; tail -30 "$out/emulator.log"
     echo "--- приложение ---"; grep -E "AndroidRuntime|TestRunner|System.err|quazar" "$out/logcat.txt" | tail -80 || true
   fi
@@ -37,17 +51,26 @@ for _ in $(seq 140); do
 done
 [ "$(timeout 10 "$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { echo "Эмулятор не загрузился за 7 минут"; exit 1; }
 echo "Эмулятор загрузился"
+# Журнал пишем сразу: если эмулятор упадёт, спросить его будет уже нельзя.
+"$adb" logcat > "$out/logcat.txt" 2>/dev/null & log=$!
 for scale in window_animation_scale transition_animation_scale animator_duration_scale; do "$adb" shell settings put global $scale 0; done
 # На медленной машине системные программы не успевают ответить, и окно «… не отвечает» закрывает наше приложение.
 # Прячем только окна: сами зависания и падения, наши тоже, печатает finish.
 "$adb" shell settings put global hide_error_dialogs 1
 "$adb" shell input keyevent 82
+# Программы Google после запуска обновляются и качают своё; на Android 8 запросы нашего приложения из-за этого порой
+# шли по 15 секунд. Проверкам они не нужны, кроме сервисов Google на новом Android: там настоящий Firebase.
+extra="com.google.android.apps.messaging com.google.android.googlequicksearchbox com.android.vending"
+[ "$api" -ge 35 ] || extra="$extra com.google.android.gms"
+for app in $extra; do "$adb" shell pm disable-user --user 0 $app > /dev/null 2>&1 || true; done
+# Кто занимал процессор: пригодится, если что-то не успеет.
+( while sleep 10; do date +%T; timeout 10 "$adb" shell top -b -n 1 -m 6 2>/dev/null | tail -7 | cut -c1-120; done ) > "$out/top.txt" & load=$!
 
 # Проверки ставим и запускаем сами: Gradle после прогона удаляет приложение вместе со снимками.
 "$adb" install -r -t android/build/outputs/apk/debug/android-debug.apk
 "$adb" install -r -t android/build/outputs/apk/androidTest/debug/android-debug-androidTest.apk
 timeout 480 "$adb" shell am instrument -w ru.quazarmsg.app.next.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt" || true
-timeout 20 "$adb" logcat -d -s System.out | grep -E "Кружок:|ушли за" || true
+grep -E "System.out: .*(Кружок:|Адрес:|ушли за|Долго:|  в )" "$out/logcat.txt" || true
 "$adb" pull /sdcard/Android/data/ru.quazarmsg.app.next/files/screens "$out/" || true
 # am instrument выходит с нулём и при упавших проверках.
 grep -q '^OK (' "$out/tests.txt" || { echo "::error title=Android $api::Сценарий на эмуляторе не прошёл"; exit 1; }

@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteractionCollection
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -135,6 +136,8 @@ class Journey(
             files(boris, chat.id)
             if (sound) voices(boris, chat.id)
 
+            findInChat()
+
             // Поворот: экран создаётся заново, чат и черновик остаются.
             ui.onNode(composer).performTextInput("черновик")
             rotate()
@@ -149,6 +152,7 @@ class Journey(
             tap(hasText("Удалить"))
             wait("удалено у собеседника") { boris.history(chat.id).first { h -> h.messages.none { it.payload == "Идём в восемь" } } }
 
+            stickers(boris, chat.id)
             album(boris, chat.id)
             if (sound) { videos(boris, chat.id); rounds(boris, chat.id) }
 
@@ -164,6 +168,7 @@ class Journey(
                 noKeyboard()
             }
             notices(boris, chat.id)
+            share(boris, chat.id)
             // Поиск прямо в списке: свои чаты и новые люди.
             tap(hasText("Поиск в Quazar"))
             tap(hasSetTextAction(), type = "carol")
@@ -316,6 +321,73 @@ class Journey(
         check(app.cacheDir.listFiles()!!.none { it.name.startsWith("round") }) { "запись кружка осталась на диске" }
     }
 
+    private fun stickers(boris: Account, chatId: String) {
+        tap(hasContentDescription("Стикеры"))
+        val any = SemanticsMatcher("стикер в панели") { node -> node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith("Стикер ") } }
+        ui.waitUntil("стикеры в панели", LONG) { ui.onAllNodes(any).fetchSemanticsNodes().size >= 8 }
+        // Панель ещё выезжает: нажатие по движущемуся стикеру могло бы уйти мимо.
+        still(ui.onAllNodes(any))
+        shot("2-stickers")
+        ui.onAllNodes(any)[2].performClick()
+        val sent = wait("стикер у собеседника") { boris.history(chatId).first { h -> h.messages.any { it.payload.startsWith("STK1:") } }.messages.last { it.payload.startsWith("STK1:") } }
+        val sticker = Payloads.open(sent.payload).content as Content.Sticker
+        ui.waitUntilAtLeastOneExists(hasContentDescription(sticker.preview()), LONG)
+        ui.waitUntil("анимация стикера", LONG) { app.stickers.cached(sticker) != null }
+        runBlocking { boris.sendText(chatId, Payloads.encodeSticker("noto", "1f525")) }
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Стикер 🔥"), LONG)
+        ui.waitUntil("анимация чужого стикера", LONG) { app.stickers.cached(Content.Sticker("noto", "1f525")) != null }
+        shot("2-sticker-sent")
+    }
+
+    private fun findInChat() {
+        tap(hasContentDescription("Поиск в чате"))
+        tap(hasSetTextAction(), type = "восемь идем")
+        see("Найдено: 1")
+        shot("2-search")
+        tap(hasText("Идём в восемь"))
+        ui.waitUntil("поиск закрылся", LONG) { ui.onAllNodes(hasText("Найдено", substring = true)).fetchSemanticsNodes().isEmpty() }
+        see("Идём в восемь")
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Стикеры"), LONG)
+    }
+
+    /** «Поделиться» из другого приложения: сначала фото с подписью, затем просто ссылка. */
+    private fun share(boris: Account, chatId: String) {
+        runBlocking { boris.sendFile(chatId, photo(), "маршрут.jpg", "") }
+        val mine = (app.messenger.session.value as SessionState.SignedIn).account
+        val ref = wait("файл с фото") { mine.chats.first { c -> c.any { it.id == chatId && "маршрут.jpg" in it.lastMessage?.payload.orEmpty() } }.first { it.id == chatId } }
+            .let { (Payloads.open(it.lastMessage!!.payload).content as Content.File).ref }
+        val uri = wait("файл готов") { app.files.prepare(mine, chatId, ref) }
+        fun give(intent: Intent) = open(intent.setClass(app, MainActivity::class.java).setAction(Intent.ACTION_SEND).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+        // Адресом file:// чужое приложение могло бы указать на наши собственные файлы.
+        check(Shared.of(Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, Uri.fromFile(app.filesDir))) == null) { "принят адрес file://" }
+        // На компьютере окно с полем ввода Robolectric раскладывает без конца, и проверка не дождалась бы покоя.
+        if (sound) {
+            give(Intent().setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_TEXT, "Маршрут"))
+            see("Кому отправить?")
+            shot("5-share")
+            tap(hasText("Борис Громов"))
+            see("Отправить фото?")
+            tap(hasText("Отправить"))
+            val got = wait("фото из другого приложения", 60_000) { boris.history(chatId).first { h -> h.messages.any { "Маршрут" in it.payload && it.payload.startsWith("IMG2:") } }.messages.last { it.payload.startsWith("IMG2:") } }
+            check((Payloads.open(got.payload).content as Content.Photos).caption == "Маршрут") { "подпись: ${got.payload.take(40)}" }
+        }
+
+        give(Intent().setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://example.com/route"))
+        see("Кому отправить?")
+        tap(hasText("Борис Громов"))
+        ui.waitUntilAtLeastOneExists(composer and hasText("https://example.com/route"), LONG)
+        tap(hasContentDescription("Отправить"))
+        received(boris, chatId) { it == "https://example.com/route" }
+
+        give(Intent().setType("text/plain").putExtra(Intent.EXTRA_TEXT, "передумал"))
+        see("Кому отправить?")
+        tap(hasContentDescription("Не отправлять"))
+        ui.waitUntilAtLeastOneExists(composer, LONG)
+        tap(hasContentDescription("Назад"))
+        see("Чаты")
+    }
+
     private fun files(boris: Account, chatId: String) {
         val bytes = ByteArray(300_000) { (it * 31).toByte() }
         runBlocking { boris.sendFile(chatId, bytes, "смета.xlsx", "") }
@@ -360,7 +432,7 @@ class Journey(
         fun arrives(text: String): Message {
             runBlocking { boris.sendText(chatId, text) }
             val message = received(boris, chatId) { it == text }
-            runBlocking {
+            unhurried("уведомление", 3_000) {
                 app.notices.receive(mapOf("kind" to "message", "chatId" to chatId, "messageId" to message.id, "chatType" to "direct",
                     "senderId" to boris.myId, "sender" to "Борис Громов", "body" to "Новое сообщение", "sentAt" to message.createdAt))
             }
@@ -408,6 +480,30 @@ class Journey(
         check(card() == null) { "карточка при открытом чате" }
         tap(hasContentDescription("Назад"))
         see("Чаты")
+    }
+
+    /** Делает дело, а если оно затянулось, пишет, чем в это время были заняты потоки. */
+    private fun <T> unhurried(what: String, limit: Long, block: suspend () -> T): T {
+        val seen = ConcurrentHashMap<String, Int>()
+        val from = System.nanoTime()
+        val watcher = thread(isDaemon = true) {
+            try {
+                while (true) {
+                    Thread.sleep(200)
+                    for ((t, stack) in Thread.getAllStackTraces()) if (t.state == Thread.State.RUNNABLE && t != Thread.currentThread() && stack.isNotEmpty()) {
+                        // Верх стека и ближайшие к нему наши строки: видно и что считается, и кто попросил.
+                        val own = stack.filter { it.className.startsWith("ru.quazarmsg") }.take(3)
+                        val top = stack.map { "${it.className.substringAfterLast('.')}.${it.methodName}" }.distinct().take(if (own.isEmpty()) 6 else 2)
+                        seen.merge("${t.name}: ${top.joinToString(" ← ")}" + if (own.isEmpty()) "" else own.joinToString(" ← ", " … ") { "${it.fileName}:${it.lineNumber}" }, 1, Int::plus)
+                    }
+                }
+            } catch (_: InterruptedException) {}
+        }
+        try { return runBlocking { block() } } finally {
+            watcher.interrupt()
+            val took = (System.nanoTime() - from) / 1_000_000
+            if (took > limit) { println("Долго: $what, $took мс"); seen.entries.sortedByDescending { it.value }.take(25).forEach { println("  в ${it.value} замерах ${it.key}") } }
+        }
     }
 
     /** Медленный эмулятор может и не застать ровно «0:02». */
@@ -466,18 +562,23 @@ class Journey(
         ui.waitForIdle()
         val all = ui.onAllNodes(hasText(text))
         // Лента ещё едет (закрывается клавиатура, пришло сообщение) — нажатие попало бы в соседнее.
-        var last: Any? = null
-        var since = System.nanoTime()
-        ui.waitUntil("лента остановилась", LONG) {
-            val now = all.fetchSemanticsNodes().map { it.boundsInWindow }
-            if (now != last) { last = now; since = System.nanoTime() }
-            now.isNotEmpty() && System.nanoTime() - since > 1_000_000_000
-        }
+        still(all)
         // Тот же текст бывает и в цитате; само сообщение ниже всех.
         val lowest = all.fetchSemanticsNodes().withIndex().maxBy { it.value.boundsInRoot.top }.index
         all[lowest].performTouchInput { longClick() }
         ui.waitUntilAtLeastOneExists(hasText("Ответить"), LONG)
         ui.waitForIdle()
+    }
+
+    /** Дождаться, пока всё это перестанет двигаться. */
+    private fun still(all: SemanticsNodeInteractionCollection) {
+        var last: Any? = null
+        var since = System.nanoTime()
+        ui.waitUntil("экран остановился", LONG) {
+            val now = all.fetchSemanticsNodes().map { it.boundsInWindow }
+            if (now != last) { last = now; since = System.nanoTime() }
+            now.isNotEmpty() && System.nanoTime() - since > 1_000_000_000
+        }
     }
 
     private fun noKeyboard(hide: Boolean = false) = ui.waitUntil("клавиатура закрылась", LONG) {
@@ -492,7 +593,7 @@ class Journey(
     private fun see(text: String) = ui.waitUntilAtLeastOneExists(hasText(text, substring = true), LONG)
 
     private fun <T> wait(what: String, limit: Long = LONG, block: suspend () -> T): T =
-        try { runBlocking { withTimeout(limit) { block() } } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError("Не дождались: $what", e) }
+        try { unhurried(what, 10_000) { withTimeout(limit) { block() } } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError("Не дождались: $what", e) }
 
     private fun received(who: Account, chatId: String, match: (String) -> Boolean): Message = wait("сообщение у собеседника") {
         who.history(chatId).first { h -> h.messages.any { m -> (Payloads.open(m.payload).content as? Content.Text)?.let { match(it.text) } == true } }.messages.last { match(it.payload) }

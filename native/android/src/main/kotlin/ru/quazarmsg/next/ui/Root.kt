@@ -35,6 +35,7 @@ import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.Chat
 import ru.quazarmsg.core.api.User
 import ru.quazarmsg.core.chat.Account
+import ru.quazarmsg.core.chat.Content
 import ru.quazarmsg.core.chat.FileRef
 import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.core.chat.KeyStatus
@@ -87,6 +88,15 @@ private fun Home(app: QuazarApp, account: Account) {
             override fun stop() = app.voices.stop()
         }
     }
+    val stickers = remember {
+        object : StickerSource {
+            override val packs get() = account.stickers
+            override suspend fun refresh(): String? = try { account.loadStickers(); null } catch (e: ApiException) { e.message }
+            override fun cached(sticker: Content.Sticker) = app.stickers.cached(sticker)
+            override suspend fun load(sticker: Content.Sticker) = app.stickers.load(account, sticker)
+        }
+    }
+    val shared by app.shared.collectAsStateWithLifecycle()
     // Ключей на телефоне нет — один раз предлагаем открыть переписку сразу; дальше напоминает полоска.
     val keys by account.keys.collectAsStateWithLifecycle()
     var offered by rememberSaveable { mutableStateOf(false) }
@@ -98,7 +108,13 @@ private fun Home(app: QuazarApp, account: Account) {
     fun sendReport() { crashed = false; app.reports.share(context, app.messenger.session.value) }
 
     BackHandler(stack.isNotEmpty()) { pop() }
-    WithPictures(pictures, media) {
+    WithPictures(pictures, media, stickers) {
+        shared?.takeIf { it.chatId == null }?.let { what ->
+            fun give(chat: Chat) { app.shared.value = what.copy(chatId = chat.id); stack = listOf(CHAT + chat.id) }
+            return@WithPictures ShareRoute(account, what, ::give, {
+                scope.launch { try { give(account.openSaved()) } catch (e: ApiException) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() } }
+            }) { app.shared.value = null }
+        }
         val screen = stack.lastOrNull() ?: "list"
         // Android 15 порой оставляет клавиатуру от закрытого чата: она сжимает следующий экран и прячет низ.
         // Стоит до самого экрана: тот, которому клавиатура нужна сразу (новый чат), откроет её уже после.
@@ -129,7 +145,9 @@ private fun Home(app: QuazarApp, account: Account) {
                 }
                 screen.startsWith(CHAT) -> {
                     val id = screen.removePrefix(CHAT)
-                    ChatRoute(viewModel(key = "${account.hashCode()}/$screen") { ChatModel(account, id, app.scope) { file -> Movie(app, app.scope, file) { app.files.bytes(account, id, file) } } }, app.scope, ::pop) { push(KEYS) }
+                    val model = viewModel(key = "${account.hashCode()}/$screen") { ChatModel(account, id, app.scope) { file -> Movie(app, app.scope, file) { app.files.bytes(account, id, file) } } }
+                    LaunchedEffect(shared) { shared?.takeIf { it.chatId == id }?.let { app.shared.value = null; model.take(context.contentResolver, it) } }
+                    ChatRoute(model, app.scope, ::pop) { push(KEYS) }
                 }
                 else -> ChatListRoute(account, crashed, object : ChatListActions {
                     override fun open(chat: Chat) = push(CHAT + chat.id)

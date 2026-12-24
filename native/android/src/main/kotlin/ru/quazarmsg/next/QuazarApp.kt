@@ -18,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -36,6 +37,7 @@ open class QuazarApp : Application() {
     lateinit var reports: Reports private set
     lateinit var messenger: Messenger private set
     lateinit var pictures: Pictures private set
+    val stickers = Stickers()
     lateinit var appearance: Appearance private set
     lateinit var files: Files private set
     lateinit var voices: Voices private set
@@ -57,6 +59,9 @@ open class QuazarApp : Application() {
     /** Чаты, которые просят открыть нажатием на уведомление. */
     val opens = _opens.receiveAsFlow()
     fun openChat(id: String) { _opens.trySend(id) }
+
+    /** Чем поделились из другого приложения и ещё не отдали в чат. */
+    val shared = MutableStateFlow<Shared?>(null)
 
     /** Страница входа — вкладкой браузера поверх приложения. Проверки подменяют. */
     var openPage: (Context, String, Int) -> Unit = { context, url, scheme ->

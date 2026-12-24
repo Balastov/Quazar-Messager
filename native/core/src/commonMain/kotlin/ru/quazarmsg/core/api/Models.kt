@@ -146,3 +146,14 @@ data class Contact(val user: User, val name: String = "") { val title: String ge
 
 @Serializable
 data class Contacts(val contacts: List<Contact> = emptyList())
+
+/** Стикер набора: url — адрес анимации Lottie от корня API, с версией. */
+@Serializable
+data class StickerInfo(val id: String, val emoji: String = "", val url: String)
+
+@Serializable
+data class StickerPack(
+    val id: String, val title: String = "", val author: String = "", val license: String = "",
+    @SerialName("license_url") val licenseUrl: String = "",
+    val stickers: List<StickerInfo> = emptyList(),
+)

@@ -7,16 +7,29 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
+import java.io.File
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,10 +44,11 @@ import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.api.Presence
 import ru.quazarmsg.core.api.Reaction
 import ru.quazarmsg.core.api.Reply
+import ru.quazarmsg.core.api.StickerInfo
+import ru.quazarmsg.core.api.StickerPack
 import ru.quazarmsg.core.api.User
-import kotlinx.coroutines.flow.MutableStateFlow
+import ru.quazarmsg.core.chat.Content
 import ru.quazarmsg.core.chat.FileRef
-import ru.quazarmsg.core.chat.VoiceRef
 import ru.quazarmsg.core.chat.History
 import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.core.chat.KeyRequestState
@@ -42,10 +56,14 @@ import ru.quazarmsg.core.chat.KeyStatus
 import ru.quazarmsg.core.chat.OutboxItem
 import ru.quazarmsg.core.chat.Payloads
 import ru.quazarmsg.core.chat.PhotoFile
+import ru.quazarmsg.core.chat.Search
 import ru.quazarmsg.core.chat.VideoMeta
+import ru.quazarmsg.core.chat.VoiceRef
 import ru.quazarmsg.next.ui.*
-import java.time.Instant
-import java.time.temporal.ChronoUnit
+import ru.quazarmsg.next.ui.ChatSearch
+import ru.quazarmsg.next.ui.ShareScreen
+import ru.quazarmsg.next.ui.StickerPanel
+import ru.quazarmsg.next.ui.StickerSource
 
 /** Рисует экраны на вымышленных данных; снимки — в build/screens (в CI — в файлах сборки). */
 @RunWith(RobolectricTestRunner::class)
@@ -143,6 +161,11 @@ class ScreensTest {
         override fun loadOlder() {}
         override fun retryUpload() {}
         override fun dropUpload() {}
+        override fun stickers() {}
+        override fun search(query: String?) {}
+        override fun deeper() {}
+        override fun jump(message: Message) {}
+        override fun arrived() {}
     }
 
     private fun chat() = ChatState(
@@ -206,6 +229,54 @@ class ScreensTest {
     @Test fun roundReady() = shot("round-ready", content = recorder(RoundState(ready = true, canFlip = true)))
     @Test fun roundRecording() = shot("round-recording", content = recorder(RoundState(ready = true, recording = true, seconds = 21.0)))
     @Test @Config(qualifiers = "+w320dp-h480dp", fontScale = 1.5f) fun roundSmall() = shot("round-small", content = recorder(RoundState(error = "Камера не включилась. Возможно, она занята другим приложением")))
+    /** Настоящие анимации набора, того же, что раздаёт сервер. */
+    private val stickers = object : StickerSource {
+        private val dir = File("../../backend/stickers/noto")
+        private val all = Json.parseToJsonElement(File(dir, "manifest.json").readText()).jsonObject.getValue("stickers").jsonArray.map { it.jsonObject }
+        private fun JsonObject.text(name: String) = getValue(name).jsonPrimitive.content
+        override val packs = MutableStateFlow(listOf(StickerPack("noto", "Noto Emoji", "Google", "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/", all.map { StickerInfo(it.text("id"), it.text("emoji"), "/x") })))
+        override suspend fun refresh(): String? = null
+        override fun cached(sticker: Content.Sticker) = all.firstOrNull { it.text("id") == sticker.id }?.let { Stickers.parse(File(dir, it.text("file")).readBytes()) }
+        override suspend fun load(sticker: Content.Sticker) = cached(sticker)
+    }
+    private fun stuck() = chat().run {
+        copy(outbox = emptyList(), history = History(listOf(
+            message("1", boris, "Ну что, едем?", 12),
+            message("2", me, Payloads.encodeSticker("noto", "1f602"), 11, reactions = listOf(Reaction(boris.id, "🔥"))),
+            message("3", boris, Payloads.encodeSticker("noto", "2764_fe0f_200d_1f525"), 10, reply = Reply("2", me.id, Payloads.encodeSticker("noto", "1f602"))),
+            message("4", me, Payloads.encodeSticker("noto", "1f600x"), 9),
+        ), complete = true))
+    }
+    @Test fun stickersDark() = shot("stickers") { WithPictures(source, stickers = stickers) { ChatScreen(stuck(), NoChat) } }
+    @Test fun stickersLight() = shot("stickers-light", false) { WithPictures(source, stickers = stickers) { ChatScreen(stuck(), NoChat) } }
+    @Test fun stickerPanel() = shot("sticker-panel") { WithPictures(source, stickers = stickers) { StickerPanel {} } }
+
+    private fun searching(query: String, complete: Boolean = false) = chat().run {
+        val words = Search.words(query)
+        copy(outbox = emptyList(), history = history.copy(complete = complete), search = ChatSearch(query, if (Search.ready(words)) Search.find(history.messages, words) else null))
+    }
+    @Test fun chatSearch() = shot("chat-search") { ChatScreen(searching("термос"), NoChat) }
+    @Test fun chatSearchLight() = shot("chat-search-light", false) { ChatScreen(searching("термос", true), NoChat) }
+    @Test fun chatSearchNothing() = shot("chat-search-none") { ChatScreen(searching("палатка", true), NoChat) }
+    @Test fun share() = shot("share") { ShareScreen(Shared("Маршрут на субботу https://example.com/route", emptyList()), list().chats, me.id, "", {}, {}, {}, {}) }
+
+    /** Перешли к найденному: сообщение на экране, а лента под результатами для чтеца экрана не видна. */
+    @Test fun jumpShowsTheMessage() {
+        val many = chat().copy(outbox = emptyList(), history = History(List(80) { message("m$it", boris, "Сообщение номер $it", 200L - it) }, complete = true))
+        var state by mutableStateOf(many.copy(search = ChatSearch("7", null)))
+        compose.setContent { QuazarTheme(true) { ChatScreen(state, object : ChatActions by NoChat { override fun arrived() { state = state.copy(target = null) } }) } }
+        compose.onNodeWithText("Сообщение номер 79").assertDoesNotExist()
+        state = state.copy(search = null, target = "m7")
+        compose.waitUntil(5_000) { state.target == null }
+        compose.onNodeWithText("Сообщение номер 7").assertIsDisplayed()
+        // Чужое новое ленту не дёргает, а своё видно, даже если сервер ответил раньше, чем лента доехала.
+        fun arrives(m: Message) { state = state.copy(history = state.history.copy(messages = state.history.messages + m)); compose.waitForIdle() }
+        arrives(message("other", boris, "Чужое новое", 1))
+        compose.onNodeWithText("Сообщение номер 7").assertIsDisplayed()
+        arrives(message("own", me, "Своё новое", 0))
+        compose.onNodeWithText("Своё новое").assertIsDisplayed()
+    }
+
     @Test fun picked() = shot("picked") {
         val file = PhotoFile(ScreensTest::class.java.getResourceAsStream("/photo.jpg")!!.readBytes(), "image/jpeg", 1200, 900)
         Box(Modifier.padding(24.dp)) { PickedBody(listOf(Outgoing.Photos(List(4) { file })), "Отпуск", {}) }

@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.SessionState
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -47,7 +48,10 @@ class Pushes(private val app: QuazarApp) {
     }
 
     /** null — сервер знает адрес, иначе почему нет. */
-    suspend fun register(account: Account): String? = try {
+    suspend fun register(account: Account): String? = tell(account) { address() }
+
+    /** Сообщить серверу готовый адрес, не спрашивая Firebase. */
+    suspend fun tell(account: Account, address: suspend () -> String): String? = try {
         prefs.edit { putBoolean(KNOWN, true) }
         account.registerPush(address(), BuildConfig.VERSION_NAME)
         null
@@ -68,9 +72,13 @@ class Pushes(private val app: QuazarApp) {
      * полем token: Google принимает там и то и другое, пока идёт переход.
      */
     internal suspend fun address(): String {
+        asked.incrementAndGet()
         FirebaseMessaging.getInstance().register().await()
         return FirebaseInstallations.getInstance().id.await()
     }
+
+    /** Сколько раз спрашивали адрес у Firebase: проверка следит, чтобы это не повторялось по кругу. */
+    internal val asked = AtomicInteger()
 
     private suspend fun forget() {
         try {
@@ -99,6 +107,9 @@ class PushService : FirebaseMessagingService() {
         if (ready != null) app.notices.plain(ready.title, ready.body) else app.notices.receive(message.data)
     }
 
-    /** Номер сменился без нас. После нашего же register() серверу он уже известен, повтор не вредит. */
-    override fun onRegistered(installationId: String) { app.scope.launch { app.signedIn()?.let { app.pushes.register(it) } } }
+    /**
+     * Номер мог смениться без нас. Firebase зовёт сюда после каждого register(), даже если номер прежний,
+     * поэтому просить register() отсюда нельзя: получится бесконечный круг. Берём номер, который дали.
+     */
+    override fun onRegistered(installationId: String) { app.scope.launch { app.signedIn()?.let { app.pushes.tell(it) { installationId } } } }
 }

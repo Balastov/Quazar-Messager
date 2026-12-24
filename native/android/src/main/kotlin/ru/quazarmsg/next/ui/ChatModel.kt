@@ -31,6 +31,7 @@ import ru.quazarmsg.next.Movie
 import ru.quazarmsg.next.Pictures
 import ru.quazarmsg.next.PickedFile
 import ru.quazarmsg.next.RecordedVoice
+import ru.quazarmsg.next.Shared
 import ru.quazarmsg.next.VoiceRecorder
 import java.io.File
 import java.io.IOException
@@ -66,6 +67,11 @@ class ChatModel(val account: Account, val chatId: String, private val app: Corou
     var viewing by mutableStateOf<Viewing?>(null)
     var watching by mutableStateOf<Movie?>(null); private set
     var upload by mutableStateOf<Upload?>(null); private set
+    /** Поиск в чате; null — не ищем. */
+    var query by mutableStateOf<String?>(null)
+    var deepening by mutableStateOf(false); private set
+    /** Сообщение, к которому нужно перейти в ленте. */
+    var target by mutableStateOf<String?>(null)
     var recording by mutableStateOf<Recording?>(null); private set
     private var recorder: VoiceRecorder? = null
     private var beforeEdit = TextFieldValue()
@@ -111,18 +117,52 @@ class ChatModel(val account: Account, val chatId: String, private val app: Corou
         app.launch { account.sendText(chatId, text, reply) }
     }
 
+    fun sendSticker(sticker: Content.Sticker) {
+        val reply = replyTo
+        replyTo = null
+        app.launch { account.sendText(chatId, Payloads.encodeSticker(sticker.pack, sticker.id), reply) }
+    }
+
+    /** Искать дальше в прошлом: десять страниц за раз. */
+    fun deeper() {
+        if (deepening) return
+        deepening = true
+        attempt {
+            try {
+                val history = account.history(chatId)
+                repeat(10) {
+                    val before = history.first { !it.loading }
+                    if (before.complete) return@attempt
+                    account.loadOlder(chatId)
+                    val after = history.first { !it.loading }
+                    if (after.messages.size == before.messages.size && !after.complete) throw IOException(after.error ?: "Не удалось загрузить историю")
+                }
+            } finally { deepening = false }
+        }
+    }
+
     /** Фото уйдут одним альбомом, каждое видео — своим сообщением. */
-    fun pick(resolver: ContentResolver, uris: List<Uri>) = prepare {
+    fun pick(resolver: ContentResolver, uris: List<Uri>) = prepare { gather(resolver, uris, Payloads.ALBUM) }
+
+    /** Из другого приложения: текст встаёт в поле ввода, остальное — на последний взгляд перед отправкой. */
+    fun take(resolver: ContentResolver, shared: Shared) {
+        cancelEdit()
+        if (shared.text.isNotEmpty()) listOf(draft.text, shared.text).filter { it.isNotBlank() }.joinToString("\n").let { draft = TextFieldValue(it, TextRange(it.length)) }
+        if (shared.uris.isNotEmpty()) prepare { gather(resolver, shared.uris, SHARED) }
+    }
+
+    private suspend fun gather(resolver: ContentResolver, uris: List<Uri>, limit: Int) {
         val photos = ArrayList<PhotoFile>()
-        val videos = ArrayList<Outgoing>()
+        val others = ArrayList<Outgoing>()
         // Старые телефоны без системного выбора фото предела не знают.
-        if (uris.size > Payloads.ALBUM) _problems.send("За раз можно отправить ${Payloads.ALBUM}, остальные не взяли")
-        for (uri in uris.take(Payloads.ALBUM)) {
-            try { if (resolver.getType(uri)?.startsWith("video/") == true) videos += fileOrVideo(resolver, uri) else photos += Pictures.prepare(resolver, uri) }
+        if (uris.size > limit) _problems.send("За раз можно отправить $limit, остальные не взяли")
+        for (uri in uris.take(limit)) {
+            try { if (resolver.getType(uri)?.startsWith("image/") == true) photos += Pictures.prepare(resolver, uri) else others += fileOrVideo(resolver, uri) }
             catch (e: IOException) { _problems.send(e.message ?: "Не удалось открыть выбранное") }
+            catch (_: SecurityException) { _problems.send("Другое приложение не дало прочитать файл") }
         }
         if (photos.isNotEmpty()) caption = if (editing == null) draft.text else ""
-        picked = listOfNotNull(photos.takeIf { it.isNotEmpty() }?.let { Outgoing.Photos(it) }) + videos
+        picked = photos.chunked(Payloads.ALBUM).map { Outgoing.Photos(it) } + others
     }
 
     fun pickFile(resolver: ContentResolver, uri: Uri) = prepare { picked = listOf(fileOrVideo(resolver, uri)) }
@@ -141,7 +181,9 @@ class ChatModel(val account: Account, val chatId: String, private val app: Corou
     fun dropPicked() { picked = emptyList(); caption = "" }
 
     fun sendPicked() {
-        val what = picked.map { if (it is Outgoing.Photos) it.copy(caption = caption.trim()) else it }
+        // Подпись одна, даже если фото не поместились в один альбом.
+        val captioned = picked.indexOfFirst { it is Outgoing.Photos }
+        val what = picked.mapIndexed { i, it -> if (i == captioned) (it as Outgoing.Photos).copy(caption = caption.trim()) else it }
         if (what.isEmpty()) return
         // Набранное в поле сообщения стало подписью.
         if (editing == null && what.any { it is Outgoing.Photos }) draft = TextFieldValue()
@@ -233,5 +275,10 @@ class ChatModel(val account: Account, val chatId: String, private val app: Corou
 
     private fun attempt(block: suspend () -> Unit) {
         viewModelScope.launch { try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { _problems.send(e.message ?: "Не получилось") } }
+    }
+
+    private companion object {
+        /** Сколько вложений берём из другого приложения за раз. */
+        const val SHARED = 30
     }
 }

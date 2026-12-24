@@ -42,7 +42,9 @@ fun PickedDialog(picked: List<Outgoing>, caption: String, onCaption: (String) ->
 fun pickedTitle(picked: List<Outgoing>): String {
     val photos = picked.sumOf { (it as? Outgoing.Photos)?.photos?.size ?: 0 }
     val videos = picked.count { it is Outgoing.Video }
+    val files = picked.count { it is Outgoing.File }
     return when {
+        files > 0 && photos + videos > 0 || files > 1 -> "Отправить файлы: ${photos + videos + files}?"
         photos > 0 && videos > 0 -> "Отправить фото и видео?"
         photos > 0 -> if (photos == 1) "Отправить фото?" else "Отправить $photos фото?"
         videos > 0 -> if (videos == 1) "Отправить видео?" else "Отправить $videos видео?"

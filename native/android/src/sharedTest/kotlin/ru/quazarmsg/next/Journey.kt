@@ -21,6 +21,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
@@ -304,6 +305,12 @@ class Journey(
     private fun menu(text: String) {
         // У неотправленного меню другое, а собеседник порой видит сообщение раньше, чем приходит ответ сервера.
         ui.waitUntil("сообщение отправлено", LONG) { ui.onAllNodes(hasContentDescription("Ждёт отправки")).fetchSemanticsNodes().isEmpty() }
+        // На медленном эмуляторе клавиатура выезжает через секунду после касания поля и сдвигает ленту прямо под пальцем.
+        ui.activityRule.scenario().onActivity {
+            it.window.decorView.findFocus()?.clearFocus()
+            WindowCompat.getInsetsController(it.window, it.window.decorView).hide(WindowInsetsCompat.Type.ime())
+        }
+        noKeyboard()
         ui.waitForIdle()
         val all = ui.onAllNodes(hasText(text))
         // Лента ещё едет (закрывается клавиатура, пришло сообщение) — нажатие попало бы в соседнее.
@@ -312,7 +319,7 @@ class Journey(
         ui.waitUntil("лента остановилась", LONG) {
             val now = all.fetchSemanticsNodes().map { it.boundsInWindow }
             if (now != last) { last = now; since = System.nanoTime() }
-            now.isNotEmpty() && System.nanoTime() - since > 500_000_000
+            now.isNotEmpty() && System.nanoTime() - since > 1_000_000_000
         }
         // Тот же текст бывает и в цитате; само сообщение ниже всех.
         val lowest = all.fetchSemanticsNodes().withIndex().maxBy { it.value.boundsInRoot.top }.index

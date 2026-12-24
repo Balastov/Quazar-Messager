@@ -2,9 +2,11 @@ package ru.quazarmsg.next
 
 import android.Manifest
 import android.app.UiAutomation
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -25,10 +27,8 @@ class JourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test fun journey() {
-        InstrumentationRegistry.getInstrumentation().run {
-            uiAutomation.grantRuntimePermission(targetContext.packageName, Manifest.permission.RECORD_AUDIO)
-            if (Build.VERSION.SDK_INT >= 33) uiAutomation.grantRuntimePermission(targetContext.packageName, Manifest.permission.POST_NOTIFICATIONS)
-        }
+        allow(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) allow(Manifest.permission.POST_NOTIFICATIONS)
         Journey(compose, rotate = ::rotate, sound = true, shot = ::shot).run()
     }
 
@@ -48,6 +48,13 @@ class JourneyTest {
         assertNull(DeviceStore(dir).read("keys/2"))
         dir.deleteRecursively()
         Unit
+    }
+
+    /** Командой, а не grantRuntimePermission: того на Android 8 ещё нет. */
+    private fun allow(permission: String) = InstrumentationRegistry.getInstrumentation().run {
+        val output = uiAutomation.executeShellCommand("pm grant ${targetContext.packageName} $permission")
+        ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
+        check(targetContext.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) { "не разрешено: $permission" }
     }
 
     private fun rotate() {

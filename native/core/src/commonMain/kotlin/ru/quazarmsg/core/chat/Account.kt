@@ -454,25 +454,37 @@ class Account internal constructor(
 
     /** Фото уже подготовлено (уменьшено, JPEG). */
     suspend fun sendPhoto(chatId: String, bytes: ByteArray, mime: String, width: Int, height: Int, replyTo: Message? = null) {
+        attach(chatId, bytes, replyTo) { id, key -> Payloads.encodeImage(ImageRef(id, key, mime, width.toDouble(), height.toDouble(), bytes.size.toDouble())) }
+    }
+
+    suspend fun sendFile(chatId: String, bytes: ByteArray, name: String, mime: String, replyTo: Message? = null) =
+        attach(chatId, bytes, replyTo) { id, key -> Payloads.encodeFile(FileRef(id, key, Payloads.fileName(name), mime, bytes.size.toDouble())) }
+
+    suspend fun sendVoice(chatId: String, bytes: ByteArray, mime: String, seconds: Double, wave: List<Double>, replyTo: Message? = null) =
+        attach(chatId, bytes, replyTo) { id, key -> Payloads.encodeVoice(VoiceRef(id, key, mime, seconds, bytes.size.toDouble(), wave)) }
+
+    /** Вложение шифруем своим ключом, а ключ уходит в самом сообщении. */
+    private suspend fun attach(chatId: String, bytes: ByteArray, replyTo: Message?, payload: (id: String, key: String) -> String) {
         val chat = _chats.value.firstOrNull { it.id == chatId } ?: throw KeyException("Чат недоступен")
         val key = platform.random(Nacl.KEY_BYTES)
         val nonce = platform.random(Nacl.NONCE_BYTES)
         val blob = nonce + Nacl.secretbox(bytes, nonce, key)
         val clientId = platform.random(16).toHex()
         val id = api.upload(chatId, blob)
-        blobs.write(id, blob)
-        val ref = ImageRef(id, key.toBase64(), mime, width.toDouble(), height.toDouble(), bytes.size.toDouble())
-        insert(open(api.send(chatId, seal(chat, Payloads.encodeImage(ref)), clientId, replyTo?.id, id)))
+        if (blob.size <= CACHED_BLOB) blobs.write(id, blob)
+        insert(open(api.send(chatId, seal(chat, payload(id, key.toBase64())), clientId, replyTo?.id, id)))
     }
 
     /** null — вложение удалено по сроку хранения или повреждено. */
-    suspend fun image(chatId: String, ref: ImageRef): ByteArray? {
-        val key = ref.key.fromBase64()?.takeIf { it.size == Nacl.KEY_BYTES } ?: return null
-        val blob = blobs.read(ref.id) ?: try { api.download(chatId, ref.id).also { blobs.write(ref.id, it) } }
+    suspend fun attachment(chatId: String, id: String, key64: String): ByteArray? {
+        val key = key64.fromBase64()?.takeIf { it.size == Nacl.KEY_BYTES } ?: return null
+        val blob = blobs.read(id) ?: try { api.download(chatId, id).also { if (it.size <= CACHED_BLOB) blobs.write(id, it) } }
             catch (e: ApiException) { if (e.status == 404) return null else throw e }
         if (blob.size <= Nacl.NONCE_BYTES) return null
         return Nacl.secretboxOpen(blob.copyOfRange(Nacl.NONCE_BYTES, blob.size), blob.copyOf(Nacl.NONCE_BYTES), key)
     }
+
+    suspend fun image(chatId: String, ref: ImageRef): ByteArray? = attachment(chatId, ref.id, ref.key)
 
     suspend fun avatar(path: String): ByteArray = api.avatar(path)
 
@@ -690,6 +702,8 @@ class Account internal constructor(
         /** Сколько последних сообщений смотреть ради одного из уведомления. */
         const val RECENT = 20
         const val CACHED = 200
+        /** Вложения крупнее в кэше не держим: он занял бы весь телефон. */
+        const val CACHED_BLOB = 20 * 1024 * 1024
         const val RETRY_MS = 20_000L
     }
 }

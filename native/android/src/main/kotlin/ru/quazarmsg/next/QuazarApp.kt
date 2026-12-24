@@ -21,6 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ru.quazarmsg.core.api.ClientInfo
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.Messenger
@@ -36,6 +37,8 @@ open class QuazarApp : Application() {
     lateinit var messenger: Messenger private set
     lateinit var pictures: Pictures private set
     lateinit var appearance: Appearance private set
+    lateinit var files: Files private set
+    lateinit var voices: Voices private set
     lateinit var notices: Notices private set
     lateinit var pushes: Pushes private set
 
@@ -72,10 +75,13 @@ open class QuazarApp : Application() {
             // Нас могло разбудить уведомление: соединяемся, только когда приложение на экране.
             awake = false,
         )
+        files = Files(this)
+        voices = Voices(this)
         notices = Notices(this)
         pushes = Pushes(this)
+        scope.launch { files.clear() }
         scope.launch { messenger.restore() }
-        scope.launch { messenger.session.collect { if (it is SessionState.SignedOut) pictures.clear() } }
+        scope.launch { messenger.session.collect { if (it is SessionState.SignedOut) { pictures.clear(); files.clear(); withContext(Dispatchers.Main) { voices.stop() } } } }
         scope.launch { pushes.follow() }
         scope.launch {
             messenger.session.collectLatest { s -> (s as? SessionState.SignedIn)?.account?.read?.collect { chats -> chats.forEach { notices.cancel(it) } } }

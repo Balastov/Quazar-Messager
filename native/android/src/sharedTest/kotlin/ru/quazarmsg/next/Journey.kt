@@ -62,6 +62,8 @@ class Journey(
     private val open: (Intent) -> Unit = { InstrumentationRegistry.getInstrumentation().targetContext.startActivity(it) },
     /** Поворот: на эмуляторе — настоящий, туда и обратно. */
     private val rotate: () -> Unit = { ui.activityRule.scenario().recreate() },
+    /** Есть ли настоящие микрофон и звук: на компьютере их нет. */
+    private val sound: Boolean = false,
     private val shot: (String) -> Unit,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -116,6 +118,9 @@ class Journey(
             ui.waitUntilAtLeastOneExists(hasContentDescription("Фото"), LONG)
             ui.waitUntil("фото расшифровалось", LONG) { ui.onAllNodes(hasText("Не загрузилось", substring = true)).fetchSemanticsNodes().isEmpty() }
 
+            files(boris, chat.id)
+            if (sound) voices(boris, chat.id)
+
             // Поворот: экран создаётся заново, чат и черновик остаются.
             ui.onNode(composer).performTextInput("черновик")
             rotate()
@@ -165,6 +170,42 @@ class Journey(
             runCatching { shot("failure") }
             throw AssertionError("${e.message}\nНа экране:\n$screen", e)
         } finally { scope.cancel() }
+    }
+
+    private fun files(boris: Account, chatId: String) {
+        val bytes = ByteArray(300_000) { (it * 31).toByte() }
+        runBlocking { boris.sendFile(chatId, bytes, "смета.xlsx", "") }
+        see("смета.xlsx")
+        val mine = (app.messenger.session.value as SessionState.SignedIn).account
+        val got = (Payloads.open(mine.history(chatId).value.messages.last().payload).content as Content.File).ref
+        // Другая программа получит ровно то, что отправили.
+        val uri = wait("файл готов") { app.files.prepare(mine, chatId, got) }
+        check(app.contentResolver.openInputStream(uri)!!.use { it.readBytes() }.contentEquals(bytes)) { "файл испортился" }
+
+        // Отправка: системный выбор файла не трогаем, начинаем с выбранного.
+        val picked = wait("файл выбран") { PickedFile.of(app.contentResolver, uri) }
+        check(picked.name == "смета.xlsx" && picked.size == 300_000L) { "выбран ${picked.name}, ${picked.size}" }
+        runBlocking { mine.sendFile(chatId, picked.read(), "ответ.xlsx", picked.mime) }
+        val sent = wait("файл у собеседника") { boris.history(chatId).first { h -> h.messages.any { "ответ.xlsx" in it.payload } }.messages.last { "ответ.xlsx" in it.payload } }
+        val ref = (Payloads.open(sent.payload).content as Content.File).ref
+        check(wait("файл скачан") { boris.attachment(chatId, ref.id, ref.key) }.contentEquals(bytes)) { "файл испортился по дороге" }
+        see("ответ.xlsx")
+    }
+
+    private fun voices(boris: Account, chatId: String) {
+        tap(hasContentDescription("Записать голосовое"))
+        see("Идёт запись")
+        ui.waitUntil("секунды идут", LONG) { ui.onAllNodesWithText("0:02").fetchSemanticsNodes().isNotEmpty() }
+        shot("3-recording")
+        tap(hasContentDescription("Отправить голосовое"))
+        val sent = wait("голосовое у собеседника") { boris.history(chatId).first { h -> h.messages.any { it.payload.startsWith("VOC1:") } }.messages.last { it.payload.startsWith("VOC1:") } }
+        val ref = (Payloads.open(sent.payload).content as Content.Voice).ref
+        val bytes = wait("голосовое скачано") { boris.attachment(chatId, ref.id, ref.key) }!!
+        // Сайт узнаёт MP4 по этой подписи (web/src/attachments/voice.ts, detectVoiceMime).
+        check(String(bytes, 4, 4, Charsets.US_ASCII) == "ftyp" && ref.dur in 1.5..15.0 && ref.wave.size == 48) { "голосовое: ${ref.copy(key = "")}" }
+        tap(hasContentDescription("Слушать голосовое", substring = true))
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Пауза", substring = true), LONG)
+        ui.waitUntil("доиграло до конца", LONG) { app.voices.now.value == null }
     }
 
     /** Уведомления — без Firebase: то же, что пришло бы от сервера, отдаём приложению сами. */

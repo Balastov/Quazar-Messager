@@ -109,6 +109,14 @@ class LiveServerTest {
         val photo = bob.history(chat.id).until("фото") { it.messages.size == 3 }.messages.last()
         val ref = (Payloads.open(photo.payload).content as Content.Photos).images.single()
         assertContentEquals(picture, bob.image(chat.id, ref))
+        alice.sendFile(chat.id, picture, "../смета\u0000.pdf", "application/pdf")
+        val file = (Payloads.open(bob.history(chat.id).until("файл") { it.messages.size == 4 }.messages.last().payload).content as Content.File).ref
+        assertEquals("смета.pdf", file.name)
+        assertContentEquals(picture, bob.attachment(chat.id, file.id, file.key))
+        alice.sendVoice(chat.id, picture, "audio/mp4", 3.4, VoiceRef.wave(listOf(0, 10, 500, 1000)))
+        val voice = (Payloads.open(bob.history(chat.id).until("голосовое") { it.messages.size == 5 }.messages.last().payload).content as Content.Voice).ref
+        assertEquals(listOf(0.0, 0.0, 16.0, 31.0), voice.wave.filterIndexed { i, _ -> i % 12 == 0 })
+        repeat(2) { n -> alice.delete(alice.history(chat.id).until("своё") { it.messages.size == 5 - n }.messages.last()); alice.history(chat.id).until("удалено") { it.messages.size == 4 - n } }
         alice.delete(alice.history(chat.id).value.messages.last())
         bob.history(chat.id).until("удаление") { it.messages.size == 2 }
 

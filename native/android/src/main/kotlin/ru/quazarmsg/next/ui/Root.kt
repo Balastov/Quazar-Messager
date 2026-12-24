@@ -3,6 +3,7 @@ package ru.quazarmsg.next.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -26,9 +27,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import ru.quazarmsg.core.api.Chat
 import ru.quazarmsg.core.chat.Account
+import ru.quazarmsg.core.chat.FileRef
 import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.core.chat.KeyStatus
 import ru.quazarmsg.core.chat.SessionState
+import ru.quazarmsg.core.chat.VoiceRef
 import ru.quazarmsg.next.BuildConfig
 import ru.quazarmsg.next.QuazarApp
 
@@ -64,6 +67,16 @@ private fun Home(app: QuazarApp, account: Account) {
             override suspend fun photo(chatId: String, ref: ImageRef, side: Int) = app.pictures.photo(account, chatId, ref, side)
         }
     }
+    val media = remember {
+        object : MediaSource {
+            override val busy get() = app.files.busy
+            override val playback get() = app.voices.now
+            override fun open(chatId: String, file: FileRef) = app.files.open(account, chatId, file)
+            override fun save(chatId: String, file: FileRef, target: Uri) = app.files.save(account, chatId, file, target)
+            override fun toggle(chatId: String, voice: VoiceRef) = app.voices.toggle(account, chatId, voice)
+            override fun stop() = app.voices.stop()
+        }
+    }
     // Ключей на телефоне нет — один раз предлагаем открыть переписку сразу; дальше напоминает полоска.
     val keys by account.keys.collectAsStateWithLifecycle()
     var offered by rememberSaveable { mutableStateOf(false) }
@@ -75,7 +88,7 @@ private fun Home(app: QuazarApp, account: Account) {
     fun sendReport() { crashed = false; app.reports.share(context, app.messenger.session.value) }
 
     BackHandler(stack.isNotEmpty()) { pop() }
-    WithPictures(pictures) {
+    WithPictures(pictures, media) {
         val screen = stack.lastOrNull() ?: "list"
         // Android 15 порой оставляет клавиатуру от закрытого чата: она сжимает следующий экран и прячет низ.
         // Стоит до самого экрана: тот, которому клавиатура нужна сразу (новый чат), откроет её уже после.

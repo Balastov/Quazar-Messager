@@ -1,5 +1,12 @@
 package ru.quazarmsg.next.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.ClipData
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -91,7 +98,8 @@ val REACTIONS = listOf("👍", "👎", "❤️", "🔥", "😂", "😮", "😢",
 data class ChatState(
     val chat: Chat, val myId: String, val history: History, val outbox: List<OutboxItem> = emptyList(), val connected: Boolean = true,
     val keys: KeyStatus = KeyStatus.Ready, val presence: Presence? = null, val typing: Set<String> = emptySet(),
-    val draft: TextFieldValue = TextFieldValue(), val replyTo: Message? = null, val editing: Message? = null, val upload: PhotoUpload? = null,
+    val draft: TextFieldValue = TextFieldValue(), val replyTo: Message? = null, val editing: Message? = null, val upload: Upload? = null,
+    val recording: Recording? = null,
 )
 
 interface ChatActions {
@@ -100,6 +108,10 @@ interface ChatActions {
     fun type(value: TextFieldValue)
     fun send()
     fun pickPhoto()
+    fun pickFile()
+    fun record()
+    fun sendRecording()
+    fun dropRecording()
     fun cancelExtra()
     fun menu(data: BubbleData)
     fun react(message: Message, emoji: String)
@@ -137,13 +149,26 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
     var menu by remember { mutableStateOf<BubbleData?>(null) }
     var viewing by remember { mutableStateOf<ImageRef?>(null) }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) model.pick(context.contentResolver, uri) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) model.pickFile(context.contentResolver, uri) }
+    val media = LocalMedia.current
+    // Что сохраняем, пока открыт системный выбор места: сообщение целиком, чтобы пережить выгрузку из памяти.
+    var saving by rememberSaveable { mutableStateOf<String?>(null) }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { target ->
+        val file = saving?.let { Payloads.open(it).content as? Content.File }
+        saving = null
+        if (target != null && file != null) media.save(model.chatId, file.ref, target)
+    }
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) model.record(context) else Toast.makeText(context, "Без микрофона голосовое не записать. Разрешить его можно в настройках Android", Toast.LENGTH_LONG).show()
+    }
+    LifecycleStartEffect(model) { onStopOrDispose { model.pauseRecording() } }
     LaunchedEffect(model) { model.problems.collect { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
     BackHandler(model.editing != null || model.replyTo != null) { model.cancelExtra() }
 
     ChatScreen(
         ChatState(
             chat, account.myId, history, outbox.filter { it.chatId == chat.id }, connected, keys, presence[chat.peer(account.myId)?.id], typing[chat.id].orEmpty(),
-            model.draft, model.replyTo, model.editing, model.upload,
+            model.draft, model.replyTo, model.editing, model.upload, model.recording,
         ),
         object : ChatActions {
             override fun back() = onBack()
@@ -151,6 +176,14 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
             override fun type(value: TextFieldValue) = model.type(value)
             override fun send() = model.send()
             override fun pickPhoto() = picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+            override fun pickFile() = filePicker.launch("*/*")
+            override fun record() {
+                media.stop()
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) model.record(context)
+                else microphone.launch(Manifest.permission.RECORD_AUDIO)
+            }
+            override fun sendRecording() = model.sendRecording()
+            override fun dropRecording() = model.dropRecording()
             override fun cancelExtra() = model.cancelExtra()
             override fun menu(data: BubbleData) { menu = data }
             override fun react(message: Message, emoji: String) = model.react(message, emoji)
@@ -175,14 +208,15 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
             onHide = { data.message?.let(model::hide) },
             onRetry = { model.retry(data.key) },
             onDiscard = { model.discard(data.key) },
+            onSave = { (Payloads.open(data.payload).content as? Content.File)?.let { saving = data.payload; saver.launch(it.ref.name) } },
         )
     }
-    model.picked?.let { photo ->
-        val image = remember(photo) { Pictures.thumbnail(photo) }
+    model.picked?.let { picked ->
+        val image = remember(picked) { (picked as? Outgoing.Photo)?.let { Pictures.thumbnail(it.photo) } }
         AlertDialog(
             onDismissRequest = model::dropPicked,
-            title = { Text("Отправить фото?") },
-            text = { if (image != null) Image(image, "Выбранное фото", Modifier.fillMaxWidth().heightIn(max = 380.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Fit) },
+            title = { Text(if (picked is Outgoing.File) "Отправить файл?" else "Отправить фото?") },
+            text = { if (picked is Outgoing.File) Text(listOfNotNull(picked.file.name, picked.file.size?.let(::fileSize)).joinToString(", ")) else if (image != null) Image(image, "Выбранное фото", Modifier.fillMaxWidth().heightIn(max = 380.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Fit) },
             confirmButton = { TextButton(model::sendPicked) { Text("Отправить", color = colors.accentText) } },
             dismissButton = { TextButton(model::dropPicked) { Text("Отмена", color = colors.accentText) } },
         )
@@ -308,9 +342,10 @@ private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMax
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             if (upload.error == null) {
                 CircularProgressIndicator(Modifier.size(18.dp), colors.accent, 2.dp)
-                Text("Отправляем фото…", Modifier.padding(vertical = 10.dp), colors.muted, fontSize = 14.sp)
+                Text(when (upload.what) { is Outgoing.Photo -> "Отправляем фото…"; is Outgoing.File -> "Отправляем файл…"; is Outgoing.Voice -> "Отправляем голосовое…" }, Modifier.padding(vertical = 10.dp), colors.muted, fontSize = 14.sp)
             } else {
-                Text("Фото не отправлено: ${upload.error}", Modifier.weight(1f), colors.danger, fontSize = 14.sp)
+                val failed = when (upload.what) { is Outgoing.Photo -> "Фото не отправлено"; is Outgoing.File -> "Файл не отправлен"; is Outgoing.Voice -> "Голосовое не отправлено" }
+                Text("$failed: ${upload.error}", Modifier.weight(1f), colors.danger, fontSize = 14.sp)
                 LinkButton("Повторить", act::retryUpload)
                 IconAction(Icons.Close, "Не отправлять", act::dropUpload, tint = colors.muted)
             }
@@ -330,8 +365,17 @@ private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMax
         Quoted(author, extra.payload, colors.text, colors.muted, Modifier.weight(1f))
         IconAction(Icons.Close, "Отменить", act::cancelExtra, tint = colors.muted)
     }
+    if (state.recording != null) { RecordingBar(state.recording, act); return@Column }
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
-        if (state.editing == null) IconAction(Icons.Photo, "Прикрепить фото", act::pickPhoto, tint = colors.muted, enabled = state.upload?.let { it.error != null } ?: true)
+        val free = state.upload?.let { it.error != null } ?: true
+        if (state.editing == null) Box {
+            var choosing by remember { mutableStateOf(false) }
+            IconAction(Icons.Attach, "Прикрепить", { choosing = true }, tint = colors.muted, enabled = free)
+            DropdownMenu(choosing, { choosing = false }, containerColor = colors.surface) {
+                DropdownMenuItem({ Text("Фото", color = colors.text, fontSize = 16.sp) }, { choosing = false; act.pickPhoto() }, leadingIcon = { Icon(Icons.Photo, null, tint = colors.text) })
+                DropdownMenuItem({ Text("Файл", color = colors.text, fontSize = 16.sp) }, { choosing = false; act.pickFile() }, leadingIcon = { Icon(Icons.File, null, tint = colors.text) })
+            }
+        }
         val shape = RoundedCornerShape(24.dp)
         BasicTextField(
             state.draft, act::type, Modifier.weight(1f).padding(horizontal = 2.dp).focusRequester(focus),
@@ -345,6 +389,7 @@ private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMax
             },
         )
         val ready = state.draft.text.isNotBlank()
+        if (!ready && state.editing == null) { IconAction(Icons.Mic, "Записать голосовое", act::record, tint = colors.muted, enabled = free); return@Row }
         Box(
             Modifier.padding(start = 4.dp).size(48.dp).clip(CircleShape).then(if (ready) Modifier.background(colors.button) else Modifier)
                 .clickable(ready, role = Role.Button, onClickLabel = "Отправить", onClick = act::send),
@@ -353,11 +398,24 @@ private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMax
     }
 }
 
+@Composable
+private fun RecordingBar(recording: Recording, act: ChatActions) =
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        IconAction(Icons.Delete, "Удалить запись", act::dropRecording, tint = colors.danger)
+        // Точка дышит вместе с голосом: видно, что микрофон слышит.
+        Box(Modifier.size(24.dp), Alignment.Center) { Box(Modifier.size((8 + 16 * kotlin.math.sqrt(recording.level)).dp).background(colors.danger, CircleShape)) }
+        Text(Content.duration(recording.seconds), color = colors.text, fontSize = 17.sp)
+        Text(if (recording.live) "Идёт запись" else "Запись остановлена", Modifier.weight(1f), colors.muted, fontSize = 14.sp, maxLines = 1)
+        Box(Modifier.size(48.dp).clip(CircleShape).background(colors.button).clickable(role = Role.Button, onClick = act::sendRecording), Alignment.Center) {
+            Icon(Icons.Send, "Отправить голосовое", tint = colors.buttonText)
+        }
+    }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MessageMenu(
     data: BubbleData, chat: Chat, myId: String, onClose: () -> Unit, onReact: (String) -> Unit, onReply: () -> Unit, onCopy: (String) -> Unit,
-    onEdit: () -> Unit, onDelete: () -> Unit, onHide: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit,
+    onEdit: () -> Unit, onDelete: () -> Unit, onHide: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit, onSave: () -> Unit,
 ) {
     var confirm by remember { mutableStateOf(false) }
     if (confirm) {
@@ -369,14 +427,14 @@ private fun MessageMenu(
         return
     }
     ModalBottomSheet(onClose, containerColor = colors.surface) {
-        MenuBody(data, chat, myId, { action -> action(); onClose() }, onReact, onReply, onCopy, onEdit, { confirm = true }, onHide, onRetry, onDiscard)
+        MenuBody(data, chat, myId, { action -> action(); onClose() }, onReact, onReply, onCopy, onEdit, { confirm = true }, onHide, onRetry, onDiscard, onSave)
     }
 }
 
 @Composable
 fun MenuBody(
     data: BubbleData, chat: Chat, myId: String, run: (() -> Unit) -> Unit, onReact: (String) -> Unit, onReply: () -> Unit, onCopy: (String) -> Unit,
-    onEdit: () -> Unit, onDelete: () -> Unit, onHide: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit,
+    onEdit: () -> Unit, onDelete: () -> Unit, onHide: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit, onSave: () -> Unit = {},
 ) = Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)) {
     val content = remember(data.payload) { Payloads.open(data.payload).content }
     val text = when (content) { is Content.Text -> content.text; is Content.Photos -> content.caption.takeIf { it.isNotBlank() }; else -> null }
@@ -398,6 +456,7 @@ fun MenuBody(
     }
     if (readable && writable) MenuItem(Icons.Reply, "Ответить") { run(onReply) }
     if (text != null) MenuItem(Icons.Copy, "Скопировать текст") { run { onCopy(text) } }
+    if (content is Content.File) MenuItem(Icons.Save, "Сохранить") { run(onSave) }
     if (data.mine && content is Content.Text && chat.type != "support") MenuItem(Icons.Edit, "Изменить") { run(onEdit) }
     if (writable) MenuItem(Icons.Hide, "Удалить у себя") { run(onHide) }
     if (data.mine && writable && chat.type != "saved") MenuItem(Icons.Delete, "Удалить у всех", danger = true, onClick = onDelete)

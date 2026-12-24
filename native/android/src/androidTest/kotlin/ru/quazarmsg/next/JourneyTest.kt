@@ -22,8 +22,11 @@ class JourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test fun journey() {
-        if (Build.VERSION.SDK_INT >= 33) InstrumentationRegistry.getInstrumentation().run { uiAutomation.grantRuntimePermission(targetContext.packageName, Manifest.permission.POST_NOTIFICATIONS) }
-        Journey(compose, rotate = ::rotate, shot = ::shot).run()
+        InstrumentationRegistry.getInstrumentation().run {
+            uiAutomation.grantRuntimePermission(targetContext.packageName, Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33) uiAutomation.grantRuntimePermission(targetContext.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
+        Journey(compose, rotate = ::rotate, sound = true, shot = ::shot).run()
     }
 
     @Test fun keystoreKeepsRecords() = runBlocking {

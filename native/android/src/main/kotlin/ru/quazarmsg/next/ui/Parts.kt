@@ -213,4 +213,5 @@ fun Centered(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
     Column(modifier.fillMaxSize().padding(32.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) { content() }
 
 @Composable
-fun WithPictures(source: PictureSource, content: @Composable () -> Unit) = CompositionLocalProvider(LocalPictures provides source, content = content)
+fun WithPictures(source: PictureSource, media: MediaSource = MediaSource.None, content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalPictures provides source, LocalMedia provides media, content = content)

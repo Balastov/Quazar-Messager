@@ -122,8 +122,8 @@ fun Bubble(
                     Photos(chatId, content.images, maxWidth - 8, onPhoto, hold)
                     if (content.caption.isNotBlank()) MarkupText(content.caption, textColor, quiet, inset.padding(top = 6.dp))
                 }
-                is Content.Voice -> Later("Голосовое ${Content.duration(content.seconds)}", textColor, quiet, inset)
-                is Content.File -> Later("${content.name}, ${fileSize(content.size)}", textColor, quiet, inset)
+                is Content.Voice -> VoiceRow(chatId, content.ref, textColor, quiet, inset, hold)
+                is Content.File -> FileRow(chatId, content.ref, textColor, quiet, inset, hold)
                 Content.Sticker -> Later("Стикер", textColor, quiet, inset)
                 Content.Unsupported -> Later("Сообщение нового вида", textColor, quiet, inset)
                 Content.Locked -> Row(inset, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {

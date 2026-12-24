@@ -28,6 +28,9 @@ import ru.quazarmsg.core.api.Presence
 import ru.quazarmsg.core.api.Reaction
 import ru.quazarmsg.core.api.Reply
 import ru.quazarmsg.core.api.User
+import kotlinx.coroutines.flow.MutableStateFlow
+import ru.quazarmsg.core.chat.FileRef
+import ru.quazarmsg.core.chat.VoiceRef
 import ru.quazarmsg.core.chat.History
 import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.core.chat.KeyRequestState
@@ -115,6 +118,10 @@ class ScreensTest {
         override fun type(value: TextFieldValue) {}
         override fun send() {}
         override fun pickPhoto() {}
+        override fun pickFile() {}
+        override fun record() {}
+        override fun sendRecording() {}
+        override fun dropRecording() {}
         override fun cancelExtra() {}
         override fun menu(data: BubbleData) {}
         override fun react(message: Message, emoji: String) {}
@@ -146,6 +153,18 @@ class ScreensTest {
         ChatScreen(chat().copy(history = History(), outbox = emptyList(), connected = false, keys = KeyStatus.NeedsKeys(false)), NoChat)
     }
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun chatSmallScreenLargeText() = shot("chat-small") { ChatScreen(chat(), NoChat) }
+    private fun media() = chat().run {
+        val wave = List(VoiceRef.BARS) { (it * 7 % 29 + 2).toDouble() }
+        copy(outbox = emptyList(), history = History(listOf(
+            message("1", boris, Payloads.encodeVoice(VoiceRef(photo.id, "k", "audio/webm", 14.0, wave = wave)), 11),
+            message("2", me, Payloads.encodeVoice(VoiceRef(photo.id.replace('1', '2'), "k", "audio/mp4", 73.0, wave = wave)), 9),
+            message("3", boris, Payloads.encodeFile(FileRef(photo.id, "k", "Смета на поездку, окончательный вариант.xlsx", "", 48_300.0)), 8),
+            message("4", me, Payloads.encodeFile(FileRef(photo.id, "k", "Билеты.pdf", "", 2_400_000.0)), 7, Message.DELIVERED),
+        ), complete = true))
+    }
+    private val playing = object : MediaSource by MediaSource.None { override val playback = MutableStateFlow<Playback?>(Playback(photo.id, 6.0, playing = true)) }
+    @Test fun mediaDark() = shot("media") { WithPictures(source, playing) { ChatScreen(media().copy(recording = Recording(7.0, 0.5f)), NoChat) } }
+    @Test fun mediaLight() = shot("media-light", false) { WithPictures(source, playing) { ChatScreen(media(), NoChat) } }
     @Test fun menu() = shot("menu") {
         val data = chat().history.messages[4].let { BubbleData(it.id, it.payload, true, it.createdAt, it.copy(reactions = listOf(Reaction(me.id, "👍")))) }
         Box(Modifier.fillMaxWidth()) { MenuBody(data, chat().chat, me.id, {}, {}, {}, {}, {}, {}, {}, {}, {}) }

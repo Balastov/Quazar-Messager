@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ru.quazarmsg.next.Movie
 import java.time.Duration
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
@@ -103,6 +104,8 @@ data class ChatState(
     val keys: KeyStatus = KeyStatus.Ready, val presence: Presence? = null, val typing: Set<String> = emptySet(),
     val draft: TextFieldValue = TextFieldValue(), val replyTo: Message? = null, val editing: Message? = null, val upload: Upload? = null,
     val recording: Recording? = null, val preparing: Boolean = false,
+    /** Кружок, который сейчас открыт в ленте. */
+    val round: Movie? = null,
 )
 
 interface ChatActions {
@@ -112,6 +115,7 @@ interface ChatActions {
     fun send()
     fun pickPhoto()
     fun pickFile()
+    fun recordRound()
     fun record()
     fun sendRecording()
     fun dropRecording()
@@ -164,6 +168,11 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) model.record(context) else Toast.makeText(context, "Без микрофона голосовое не записать. Разрешить его можно в настройках Android", Toast.LENGTH_LONG).show()
     }
+    var rounding by remember { mutableStateOf(false) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (granted.isNotEmpty() && granted.values.all { it }) rounding = true
+        else Toast.makeText(context, "Без камеры и микрофона кружок не записать. Разрешить их можно в настройках Android", Toast.LENGTH_LONG).show()
+    }
     LifecycleStartEffect(model) { onStopOrDispose { model.pauseRecording() } }
     LaunchedEffect(model) { model.problems.collect { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
     BackHandler(model.editing != null || model.replyTo != null) { model.cancelExtra() }
@@ -171,7 +180,7 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
     ChatScreen(
         ChatState(
             chat, account.myId, history, outbox.filter { it.chatId == chat.id }, connected, keys, presence[chat.peer(account.myId)?.id], typing[chat.id].orEmpty(),
-            model.draft, model.replyTo, model.editing, model.upload, model.recording, model.preparing,
+            model.draft, model.replyTo, model.editing, model.upload, model.recording, model.preparing, model.watching?.takeIf { it.file.video?.round == true },
         ),
         object : ChatActions {
             override fun back() = onBack()
@@ -180,6 +189,12 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
             override fun send() = model.send()
             override fun pickPhoto() = picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageAndVideo))
             override fun pickFile() = filePicker.launch("*/*")
+            override fun recordRound() {
+                media.stop()
+                model.closeMovie()
+                val missing = listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO).filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
+                if (missing.isEmpty()) rounding = true else camera.launch(missing.toTypedArray())
+            }
             override fun record() {
                 media.stop()
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) model.record(context)
@@ -217,7 +232,8 @@ fun ChatRoute(model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onKeys:
     }
     if (model.picked.isNotEmpty()) PickedDialog(model.picked, model.caption, { model.caption = it }, model::sendPicked, model::dropPicked)
     model.viewing?.let { PhotoViewer(chat.id, it) { model.viewing = null } }
-    model.watching?.let { movie ->
+    if (rounding) RoundScreen({ model.sendRound(context.contentResolver, it) }) { rounding = false }
+    model.watching?.takeIf { it.file.video?.round != true }?.let { movie ->
         MovieViewer(movie, onSave = { saving = Payloads.encodeFile(movie.file); saver.launch(movie.file.name) }, onOpenElsewhere = { model.closeMovie(); media.open(chat.id, movie.file) }, onClose = model::closeMovie)
     }
 }
@@ -323,6 +339,7 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
                         val target = rows.indexOfFirst { it.key == row.data.message?.replyTo?.id }
                         if (target >= 0) scope.launch { list.animateScrollToItem(target) }
                     },
+                    movie = state.round,
                 )
             }
         }
@@ -348,9 +365,9 @@ private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMax
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             if (upload.error == null) {
                 CircularProgressIndicator(Modifier.size(18.dp), colors.accent, 2.dp)
-                Text(when (upload.what.first()) { is Outgoing.Photos -> "Отправляем фото…"; is Outgoing.Video -> "Отправляем видео…"; is Outgoing.File -> "Отправляем файл…"; is Outgoing.Voice -> "Отправляем голосовое…" }, Modifier.padding(vertical = 10.dp), colors.muted, fontSize = 14.sp)
+                Text(when (upload.what.first()) { is Outgoing.Photos -> "Отправляем фото…"; is Outgoing.Video -> "Отправляем видео…"; is Outgoing.Round -> "Отправляем кружок…"; is Outgoing.File -> "Отправляем файл…"; is Outgoing.Voice -> "Отправляем голосовое…" }, Modifier.padding(vertical = 10.dp), colors.muted, fontSize = 14.sp)
             } else {
-                val failed = when (upload.what.first()) { is Outgoing.Photos -> "Фото не отправлено"; is Outgoing.Video -> "Видео не отправлено"; is Outgoing.File -> "Файл не отправлен"; is Outgoing.Voice -> "Голосовое не отправлено" }
+                val failed = when (upload.what.first()) { is Outgoing.Photos -> "Фото не отправлено"; is Outgoing.Video -> "Видео не отправлено"; is Outgoing.Round -> "Кружок не отправлен"; is Outgoing.File -> "Файл не отправлен"; is Outgoing.Voice -> "Голосовое не отправлено" }
                 Text("$failed: ${upload.error}", Modifier.weight(1f), colors.danger, fontSize = 14.sp)
                 LinkButton("Повторить", act::retryUpload)
                 IconAction(Icons.Close, "Не отправлять", act::dropUpload, tint = colors.muted)
@@ -380,6 +397,7 @@ private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMax
                 IconAction(Icons.Attach, "Прикрепить", { choosing = true }, tint = colors.muted, enabled = free)
                 DropdownMenu(choosing, { choosing = false }, shape = RoundedCornerShape(20.dp), containerColor = colors.surface) {
                     DropdownMenuItem({ Text("Фото или видео", color = colors.text) }, { choosing = false; act.pickPhoto() }, leadingIcon = { Icon(Icons.Photo, null, tint = colors.accentText) })
+                    DropdownMenuItem({ Text("Кружок", color = colors.text) }, { choosing = false; act.recordRound() }, leadingIcon = { Icon(Icons.Circle, null, tint = colors.accentText) })
                     DropdownMenuItem({ Text("Файл", color = colors.text) }, { choosing = false; act.pickFile() }, leadingIcon = { Icon(Icons.File, null, tint = colors.accentText) })
                 }
             }

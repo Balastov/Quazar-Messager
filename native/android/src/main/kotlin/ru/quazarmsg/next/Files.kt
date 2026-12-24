@@ -102,7 +102,11 @@ class Files(private val app: QuazarApp) {
         return FileProvider.getUriForFile(app, "${app.packageName}.files", file)
     }
 
-    fun clear() { dir.deleteRecursively() }
+    fun clear() {
+        dir.deleteRecursively()
+        // Недописанные голосовые и кружки, если приложение закрыли прямо во время записи.
+        app.cacheDir.listFiles { f -> f.isFile && (f.name.startsWith("voice") || f.name.startsWith("round")) }?.forEach { it.delete() }
+    }
 
     suspend fun bytes(account: Account, chatId: String, ref: FileRef): ByteArray {
         if (ref.size > MAX_OPEN) throw IOException("Такой большой файл пока открывает только обычный Quazar")

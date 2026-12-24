@@ -65,6 +65,13 @@ describe("video files", () => {
     expect(videoMeta({ w: 10, h: 10, dur: "x" })).toEqual({ w: 10, h: 10, dur: 0 });
   });
 
+  it("keeps the round mark only when it is exactly true", () => {
+    const round = { ...ref, video: { ...ref.video!, dur: 12, round: true } };
+    expect(parseFile(encodeFile(round))).toEqual(round);
+    expect(filePreview(round)).toBe("🎬 Кружок 0:12");
+    expect(videoMeta({ w: 10, h: 10, dur: 1, round: "yes" })).toEqual({ w: 10, h: 10, dur: 1 });
+  });
+
   it("shows a film icon in previews", () => {
     expect(filePreview(ref)).toBe("🎬 ScreenRecording.mov");
     expect(filePreview({ name: "a.pdf" })).toBe("📎 a.pdf");

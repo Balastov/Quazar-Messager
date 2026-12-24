@@ -150,7 +150,7 @@ class Journey(
             wait("удалено у собеседника") { boris.history(chat.id).first { h -> h.messages.none { it.payload == "Идём в восемь" } } }
 
             album(boris, chat.id)
-            if (sound) videos(boris, chat.id)
+            if (sound) { videos(boris, chat.id); rounds(boris, chat.id) }
 
             tap(hasContentDescription("Назад"))
             see("Чаты")
@@ -289,6 +289,30 @@ class Journey(
         shot("3-sent")
     }
 
+    /** Кружок с камеры эмулятора: записать, отправить, посмотреть в ленте. */
+    private fun rounds(boris: Account, chatId: String) {
+        tap(hasContentDescription("Прикрепить"))
+        tap(hasText("Кружок"))
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Записать кружок"), 60_000)
+        tap(hasContentDescription("Записать кружок"))
+        see("Идёт запись")
+        ui.waitUntilAtLeastOneExists(twoSeconds, 60_000)
+        shot("3-round-recording")
+        tap(hasContentDescription("Отправить кружок"))
+        val sent = wait("кружок у собеседника") { boris.history(chatId).first { h -> h.messages.any { "\"round\":true" in it.payload } }.messages.last { "\"round\":true" in it.payload } }
+        val ref = (Payloads.open(sent.payload).content as Content.File).ref
+        val meta = ref.video!!
+        check(meta.w == meta.h && meta.dur in 1.0..61.0 && meta.thumb != null) { "кружок: ${meta.copy(thumb = null)}" }
+        val bytes = wait("кружок скачан") { boris.attachment(chatId, ref.id, ref.key) }!!
+        check(String(bytes, 4, 4, Charsets.US_ASCII) == "ftyp") { "кружок не MP4" }
+        println("Кружок: ${meta.w}x${meta.h}, ${meta.dur} с, ${bytes.size / 1024} КБ")
+        tap(hasContentDescription("Смотреть кружок"))
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Остановить кружок"), LONG)
+        shot("3-round")
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Смотреть кружок"), 70_000)
+        check(app.cacheDir.listFiles()!!.none { it.name.startsWith("round") }) { "запись кружка осталась на диске" }
+    }
+
     private fun files(boris: Account, chatId: String) {
         val bytes = ByteArray(300_000) { (it * 31).toByte() }
         runBlocking { boris.sendFile(chatId, bytes, "смета.xlsx", "") }
@@ -312,11 +336,7 @@ class Journey(
     private fun voices(boris: Account, chatId: String) {
         tap(hasContentDescription("Записать голосовое"))
         see("Идёт запись")
-        // Медленный эмулятор может и не застать ровно «0:02».
-        val clock = SemanticsMatcher("прошло две секунды") { node ->
-            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { t -> Regex("0:(\\d\\d)").matchEntire(t.text)?.let { it.groupValues[1].toInt() >= 2 } == true }
-        }
-        ui.waitUntilAtLeastOneExists(clock, LONG)
+        ui.waitUntilAtLeastOneExists(twoSeconds, LONG)
         shot("3-recording")
         tap(hasContentDescription("Отправить голосовое"))
         val sent = wait("голосовое у собеседника") { boris.history(chatId).first { h -> h.messages.any { it.payload.startsWith("VOC1:") } }.messages.last { it.payload.startsWith("VOC1:") } }
@@ -387,6 +407,10 @@ class Journey(
         see("Чаты")
     }
 
+    /** Медленный эмулятор может и не застать ровно «0:02». */
+    private val twoSeconds = SemanticsMatcher("прошло две секунды") { node ->
+        node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { t -> Regex("0:(\\d\\d)").matchEntire(t.text)?.let { it.groupValues[1].toInt() >= 2 } == true }
+    }
     private val composer = hasSetTextAction()
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as QuazarApp
 

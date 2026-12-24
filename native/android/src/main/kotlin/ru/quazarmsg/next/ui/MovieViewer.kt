@@ -57,12 +57,12 @@ fun MovieViewer(movie: Movie, onSave: () -> Unit, onOpenElsewhere: () -> Unit, o
     LifecycleStartEffect(movie) { onStopOrDispose { if (activity?.isChangingConfigurations != true) movie.pause() } }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val state by movie.state.collectAsStateWithLifecycle()
-        MoviePanel(movie.file.name, state, movie::toggle, movie::seek, onSave, onOpenElsewhere, onClose) { modifier -> Picture(movie, state.playing, modifier) }
+        MoviePanel(movie.file.name, state, movie::toggle, movie::seek, onSave, onOpenElsewhere, onClose) { modifier -> MoviePicture(movie, state.playing, modifier) }
     }
 }
 
 @Composable
-private fun Picture(movie: Movie, playing: Boolean, modifier: Modifier) = AndroidView(
+fun MoviePicture(movie: Movie, playing: Boolean, modifier: Modifier) = AndroidView(
     { context ->
         TextureView(context).apply {
             surfaceTextureListener = object : TextureView.SurfaceTextureListener {

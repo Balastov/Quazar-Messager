@@ -5,6 +5,7 @@
  */
 import { inAndroidApp } from "../platform/android";
 import { androidFilesPlugin, saveInAndroidApp } from "../platform/androidFiles";
+import { formatDuration } from "./voice";
 import { looksLikeVideo, videoMeta, type VideoMeta } from "./video";
 
 export const FILE_PREFIX = "FILE1:";
@@ -83,6 +84,7 @@ export function cleanFileName(name: string): string {
 }
 
 export function filePreview(ref: { name: string; mime?: string; video?: VideoMeta }): string {
+  if (ref.video?.round) return `🎬 Кружок ${formatDuration(ref.video.dur)}`;
   return `${ref.video || looksLikeVideo(ref) ? "🎬" : "📎"} ${ref.name}`;
 }
 

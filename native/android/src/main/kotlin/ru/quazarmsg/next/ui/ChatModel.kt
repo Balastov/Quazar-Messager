@@ -15,8 +15,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.Content
@@ -30,11 +32,13 @@ import ru.quazarmsg.next.Pictures
 import ru.quazarmsg.next.PickedFile
 import ru.quazarmsg.next.RecordedVoice
 import ru.quazarmsg.next.VoiceRecorder
+import java.io.File
 import java.io.IOException
 
 sealed interface Outgoing {
     data class Photos(val photos: List<PhotoFile>, val caption: String = "") : Outgoing
     data class Video(val file: PickedFile, val meta: VideoMeta, val cover: PhotoFile?) : Outgoing
+    class Round(val bytes: ByteArray, val meta: VideoMeta, val cover: PhotoFile?) : Outgoing
     data class File(val file: PickedFile) : Outgoing
     data class Voice(val voice: RecordedVoice) : Outgoing
 }
@@ -145,7 +149,25 @@ class ChatModel(val account: Account, val chatId: String, private val app: Corou
         attach(what)
     }
 
-    fun watch(file: FileRef) { closeMovie(); watching = movie(file) }
+    /** Открыть видео; кружок, который уже открыт, — остановить или продолжить. */
+    fun watch(file: FileRef) {
+        watching?.let { if (it.file.id == file.id) return it.toggle() }
+        closeMovie()
+        val fresh = movie(file).also { watching = it }
+        // Кружок играет прямо в ленте: доиграл или не открылся — снова обложка.
+        if (file.video?.round == true) viewModelScope.launch {
+            val last = fresh.state.first { it.error != null || it.ready && !it.playing && it.total > 0 && it.seconds >= it.total }
+            last.error?.let { _problems.send(it) }
+            if (watching === fresh) closeMovie()
+        }
+    }
+
+    /** Записанный кружок: файл из кэша читаем и сразу стираем. */
+    fun sendRound(resolver: ContentResolver, file: File) = prepare {
+        val (bytes, probe) = try { withContext(Dispatchers.IO) { file.readBytes() } to Movie.probe(resolver, Uri.fromFile(file)) } finally { file.delete() }
+        val (meta, cover) = probe ?: throw IOException("Кружок не записался. Попробуйте ещё раз")
+        attach(listOf(Outgoing.Round(bytes, meta.copy(round = true), cover)))
+    }
     fun closeMovie() { watching?.close(); watching = null }
 
     private fun attach(what: List<Outgoing>) {
@@ -188,6 +210,7 @@ class ChatModel(val account: Account, val chatId: String, private val app: Corou
                     when (val what = left.what.first()) {
                         is Outgoing.Photos -> account.sendPhotos(chatId, what.photos, what.caption, left.replyTo)
                         is Outgoing.Video -> account.sendVideo(chatId, what.file.read(), what.file.name, what.file.mime, what.meta, what.cover, left.replyTo)
+                        is Outgoing.Round -> account.sendVideo(chatId, what.bytes, "Кружок.mp4", "video/mp4", what.meta, what.cover, left.replyTo)
                         is Outgoing.File -> account.sendFile(chatId, what.file.read(), what.file.name, what.file.mime, left.replyTo)
                         is Outgoing.Voice -> what.voice.run { account.sendVoice(chatId, bytes, mime, seconds, wave, left.replyTo) }
                     }

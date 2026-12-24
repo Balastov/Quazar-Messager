@@ -28,6 +28,7 @@ class JourneyTest {
 
     @Test fun journey() {
         allow(Manifest.permission.RECORD_AUDIO)
+        allow(Manifest.permission.CAMERA)
         if (Build.VERSION.SDK_INT >= 33) allow(Manifest.permission.POST_NOTIFICATIONS)
         Journey(compose, rotate = ::rotate, sound = true, shot = ::shot).run()
     }

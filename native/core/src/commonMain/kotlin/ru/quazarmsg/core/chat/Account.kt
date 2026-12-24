@@ -28,6 +28,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
 import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.Chat
+import ru.quazarmsg.core.api.Contact
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.api.Presence
 import ru.quazarmsg.core.api.QuazarApi
@@ -286,6 +287,9 @@ class Account internal constructor(
     }
 
     suspend fun search(query: String): List<User> = if (query.trim().length < 2) emptyList() else api.searchUsers(query.trim()).filter { it.id != myId }
+    suspend fun contacts(): List<Contact> = api.contacts().filter { it.user.id != myId }
+    /** Есть ли на сервере резервная копия ключей. */
+    suspend fun hasBackup(): Boolean = api.keyBackup() != null
     suspend fun openDirect(userId: String): Chat = remember(api.openDirect(userId))
     suspend fun openSaved(): Chat = remember(api.openSaved())
 

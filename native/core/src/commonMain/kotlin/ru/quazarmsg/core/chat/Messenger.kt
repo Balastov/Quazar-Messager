@@ -67,7 +67,10 @@ class Messenger(
 
     private suspend fun open(saved: Saved) {
         val live = QuazarApi(engine, server, client).also { it.token = saved.token }
-        live.onRejected = { scope.launch { leave(live, SessionState.SignedOut("Вход на этом устройстве завершён. Войдите снова"), forgetKeys = false) } }
+        live.onRejected = { reason ->
+            val ejected = reason == EJECTED
+            scope.launch { leave(live, SessionState.SignedOut(if (ejected) reason else "Вход на этом устройстве завершён. Войдите снова"), forgetKeys = ejected) }
+        }
         val inner = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
         val account = Account(saved.user, live, store, blobs, platform, inner)
         api = live
@@ -91,6 +94,20 @@ class Messenger(
         leave(live, SessionState.SignedOut(), forgetKeys)
     }
 
+    /** Выйти на всех устройствах и стереть ключи на них. Не получилось — ничего не изменилось. */
+    suspend fun eject() {
+        val live = api ?: return
+        // Свой же отказ после выхода — не новость; без ответа сервера всё остаётся как было.
+        val rejected = live.onRejected
+        live.onRejected = {}
+        try { live.eject() } catch (e: Throwable) {
+            live.onRejected = rejected
+            if (e is ApiException && e.status == 401) rejected(e.message.orEmpty())
+            throw e
+        }
+        leave(live, SessionState.SignedOut(), forgetKeys = true)
+    }
+
     private suspend fun leave(which: QuazarApi, next: SessionState, forgetKeys: Boolean) = lock.withLock {
         // Запоздавший отказ по прежнему входу нового не касается.
         if (api !== which) return@withLock
@@ -103,5 +120,9 @@ class Messenger(
         accountScope = null
     }
 
-    private companion object { const val SESSION = "session" }
+    private companion object {
+        const val SESSION = "session"
+        /** backend/app/core/security.py, EJECTED_DETAIL. */
+        const val EJECTED = "Катапультирование: ключи на устройстве удалены. Войдите снова"
+    }
 }

@@ -23,7 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -69,7 +71,7 @@ fun FileRow(chatId: String, file: FileRef, text: Color, quiet: Color, modifier: 
         Modifier.combinedClickable(role = Role.Button, onClickLabel = "Открыть файл", onLongClick = onMenu) { media.open(chatId, file) }.then(modifier),
         Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
     ) {
-        Round(text) { if (file.id in busy) CircularProgressIndicator(Modifier.size(22.dp), text, 2.dp) else Icon(Icons.File, null, Modifier.size(22.dp), text) }
+        Round(SolidColor(text.copy(alpha = 0.14f))) { if (file.id in busy) CircularProgressIndicator(Modifier.size(22.dp), text, 2.dp) else Icon(Icons.File, null, Modifier.size(22.dp), text) }
         Column {
             Text(file.name, color = text, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
             Text(if (file.id in busy) "Скачиваем…" else fileSize(file.size.toLong()), color = quiet, fontSize = 13.sp)
@@ -87,10 +89,12 @@ fun VoiceRow(chatId: String, voice: VoiceRef, text: Color, quiet: Color, modifie
         Modifier.combinedClickable(role = Role.Button, onLongClick = onMenu) { media.toggle(chatId, voice) }.then(modifier),
         Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
     ) {
-        Round(text) {
-            if (mine?.loading == true) CircularProgressIndicator(Modifier.size(22.dp), text, 2.dp)
-            else if (mine?.playing == true) Icon(Icons.Pause, "Пауза", Modifier.size(22.dp), text)
-            else Icon(Icons.Play, "Слушать голосовое", Modifier.size(22.dp), text)
+        // На своём пузыре фиолетовая кнопка слилась бы с фоном.
+        val mark = if (colors.dark && text == colors.outgoingText) text else colors.buttonText
+        Round(if (mark == text) SolidColor(text.copy(alpha = 0.18f)) else colors.button) {
+            if (mine?.loading == true) CircularProgressIndicator(Modifier.size(22.dp), mark, 2.dp)
+            else if (mine?.playing == true) Icon(Icons.Pause, "Пауза", Modifier.size(20.dp), mark)
+            else Icon(Icons.Play, "Слушать голосовое", Modifier.size(20.dp), mark)
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Wave(voice, ((mine?.seconds ?: 0.0) / voice.dur).toFloat(), text, quiet)
@@ -100,8 +104,8 @@ fun VoiceRow(chatId: String, voice: VoiceRef, text: Color, quiet: Color, modifie
 }
 
 @Composable
-private fun Round(tint: Color, content: @Composable () -> Unit) =
-    Box(Modifier.size(44.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)), Alignment.Center) { content() }
+private fun Round(background: Brush, content: @Composable () -> Unit) =
+    Box(Modifier.size(44.dp).clip(CircleShape).background(background), Alignment.Center) { content() }
 
 /** Прозвучавшее — ярче. */
 @Composable

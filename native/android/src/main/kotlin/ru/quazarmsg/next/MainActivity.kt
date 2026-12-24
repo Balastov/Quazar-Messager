@@ -24,7 +24,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val theme by app.appearance.theme.collectAsStateWithLifecycle()
-            val dark = isDark(theme)
+            val session by app.messenger.session.collectAsStateWithLifecycle()
+            val dark = isDark(theme) || session is SessionState.SignedOut
             // Значки в строке состояния — под тему приложения, а не системы.
             LaunchedEffect(dark) {
                 val clear = android.graphics.Color.TRANSPARENT

@@ -30,7 +30,7 @@ import kotlin.test.*
 class LiveServerTest {
     private val server = System.getenv("QUAZAR_TEST_SERVER")
     private val password = "quazar-test-1"
-    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002")
+    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003")
 
     private class MemoryStore : SecretStore {
         val files = ConcurrentHashMap<String, ByteArray>()
@@ -186,6 +186,29 @@ class LiveServerTest {
         back.messenger.signOut(forgetKeys = false)
         assertEquals(setOf("keys/${alice.myId}"), back.store.files.keys.toSet())
         back.kill(); tablet.kill(); laptop.kill()
+    }
+
+    @Test fun ejectWipesKeysEverywhere() = runBlocking {
+        if (server == null) { println("QUAZAR_TEST_SERVER не задан — пропуск"); return@runBlocking }
+        val phone = Device()
+        val vera = phone.signIn("carol")
+        vera.keys.until("ключ Веры") { it == KeyStatus.Ready }
+        assertEquals(emptyList(), vera.contacts())
+        assertFalse(vera.hasBackup())
+        val key = Keyring.name(vera.myId)
+        val tablet = Device(MemoryStore().apply { files[key] = phone.store.files.getValue(key) })
+        tablet.signIn("carol").keys.until("ключ на втором устройстве") { it == KeyStatus.Ready }
+
+        tablet.messenger.eject()
+        assertEquals(SessionState.SignedOut(), tablet.messenger.session.value)
+        // Второе устройство узнаёт от сервера и стирает ключи само.
+        val out = phone.messenger.session.until("второе устройство вышло") { it is SessionState.SignedOut } as SessionState.SignedOut
+        assertTrue("Катапультирование" in out.notice.orEmpty(), "причина: ${out.notice}")
+        for ((name, device) in mapOf("планшет" to tablet, "телефон" to phone)) {
+            withTimeout(5_000) { while (device.store.files.containsKey(key)) kotlinx.coroutines.delay(50) }
+            assertTrue(device.store.files.isEmpty(), "$name: остались ${device.store.files.keys}")
+            device.kill()
+        }
     }
 
     private fun savedSeed(store: MemoryStore) =

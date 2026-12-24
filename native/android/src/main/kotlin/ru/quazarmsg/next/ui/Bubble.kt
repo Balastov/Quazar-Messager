@@ -61,6 +61,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.chat.Block
 import ru.quazarmsg.core.chat.Content
@@ -72,7 +73,6 @@ import ru.quazarmsg.core.chat.Payloads
 import ru.quazarmsg.core.chat.Span
 import ru.quazarmsg.next.Picture
 import ru.quazarmsg.next.Pictures
-import java.util.Locale
 
 /** Что показать в одном пузыре — и отправленное, и ещё стоящее в очереди. */
 data class BubbleData(
@@ -83,6 +83,8 @@ data class BubbleData(
     val replyAuthor: String? = null, val replyPayload: String? = null,
     /** Сообщение того же автора чуть раньше: отступ меньше. */
     val joined: Boolean = false,
+    /** Последнее подряд: уголок у края острый. */
+    val tail: Boolean = true,
     val showStatus: Boolean = true,
     /** Для очереди: null — ждёт, иначе причина отказа. */
     val error: String? = null,
@@ -98,24 +100,30 @@ fun Bubble(
     val c = colors
     val textColor = if (data.mine) c.outgoingText else c.text
     val quiet = if (data.mine) c.outgoingMuted else c.muted
-    val shape = RoundedCornerShape(18.dp, 18.dp, if (data.mine) 6.dp else 18.dp, if (data.mine) 18.dp else 6.dp)
+    val shape = RoundedCornerShape(20.dp, 20.dp, if (data.mine && data.tail) 6.dp else 20.dp, if (data.mine || !data.tail) 20.dp else 6.dp)
     val haptic = LocalHapticFeedback.current
     val hold = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onMenu() }
     Column(
-        Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = if (data.joined) 2.dp else 8.dp),
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (data.joined) 3.dp else 8.dp),
         horizontalAlignment = if (data.mine) Alignment.End else Alignment.Start,
     ) {
         Column(
             Modifier.widthIn(max = maxWidth.dp).clip(shape)
                 .then(if (data.mine) Modifier.background(c.outgoing) else Modifier.background(c.incoming))
-                .then(if (c.dark) Modifier else Modifier.border(1.dp, c.line, shape))
+                .border(1.dp, c.line, shape)
                 .combinedClickable(onLongClickLabel = "Действия с сообщением", onLongClick = hold, onClick = { if (data.error != null) onMenu() }),
         ) {
             val inset = Modifier.padding(horizontal = 12.dp)
-            Spacer(Modifier.height(8.dp))
+            // Фото без подписей над ним прижимается к краю пузыря.
+            val bare = opened.content is Content.Photos && data.author == null && opened.forwardedFrom == null && data.replyPayload == null
+            Spacer(Modifier.height(if (bare) 4.dp else 9.dp))
             if (data.author != null) Text(data.author, inset.padding(bottom = 2.dp), c.accentText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             if (opened.forwardedFrom != null) Text("Переслано от ${opened.forwardedFrom}", inset.padding(bottom = 2.dp), quiet, fontSize = 13.sp, fontStyle = FontStyle.Italic)
-            if (data.replyPayload != null) Quoted(data.replyAuthor, data.replyPayload, textColor, quiet, inset.padding(bottom = 6.dp).clip(RoundedCornerShape(6.dp)).combinedClickable(onLongClick = hold, onClick = onReplyClick))
+            if (data.replyPayload != null) Quoted(
+                data.replyAuthor, data.replyPayload, textColor, if (data.mine && c.dark) c.readTick else c.accentText,
+                Modifier.padding(start = 9.dp, end = 9.dp, bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color.White.copy(alpha = 0.1f) else c.accentText.copy(alpha = 0.12f))
+                    .combinedClickable(onLongClick = hold, onClick = onReplyClick),
+            )
             when (val content = opened.content) {
                 is Content.Text -> MarkupText(content.text, textColor, quiet, inset)
                 is Content.Photos -> {
@@ -148,12 +156,12 @@ fun Bubble(
             reactions.groupBy { it.payload }.forEach { (emoji, who) ->
                 val own = who.any { it.userId == myId }
                 Row(
-                    Modifier.clip(CircleShape).background(if (own) c.accent.copy(alpha = 0.28f) else c.surface).border(1.dp, if (own) c.accent else c.line, CircleShape)
+                    Modifier.clip(CircleShape).background(if (own) c.selected else c.surfaceHigh).border(1.dp, if (own) c.accent else c.line, CircleShape)
                         .clickable(onClickLabel = if (own) "Снять реакцию" else "Поставить такую же") { onReaction(emoji) }.padding(horizontal = 9.dp, vertical = 5.dp),
                     Arrangement.spacedBy(4.dp), Alignment.CenterVertically,
                 ) {
                     Text(emoji, fontSize = 14.sp)
-                    if (who.size > 1) Text(who.size.toString(), fontSize = 12.sp, color = c.text)
+                    if (who.size > 1) Text(who.size.toString(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (own) c.onSelected else c.text)
                 }
             }
         }
@@ -162,20 +170,17 @@ fun Bubble(
 
 @Composable
 private fun OutgoingStatus(status: String, tint: Color) = when (status) {
-    Message.READ -> Icon(Icons.Read, "Прочитано", Modifier.size(16.dp), if (colors.dark) Color(0xFF6EF0BE) else colors.jet)
+    Message.READ -> Icon(Icons.Read, "Прочитано", Modifier.size(16.dp), colors.readTick)
     Message.DELIVERED -> Icon(Icons.Read, "Доставлено", Modifier.size(16.dp), tint)
     else -> Icon(Icons.Sent, "Отправлено", Modifier.size(16.dp), tint)
 }
 
 @Composable
-fun Quoted(author: String?, payload: String, text: Color, quiet: Color, modifier: Modifier = Modifier) {
+fun Quoted(author: String?, payload: String, text: Color, accent: Color, modifier: Modifier = Modifier) {
     val preview = remember(payload) { Payloads.open(payload).content.preview() }
-    Row(modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.width(3.dp).fillMaxHeight().background(colors.jet, CircleShape))
-        Column(Modifier.padding(vertical = 2.dp)) {
-            Text(author ?: "Сообщение", color = text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(preview, color = quiet, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+    Column(modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
+        Text(author ?: "Сообщение", color = accent, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(preview, color = text, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -227,7 +232,7 @@ private fun Photo(chatId: String, ref: ImageRef, modifier: Modifier, onPhoto: (I
     var picture by remember(ref.id) { mutableStateOf<Picture?>(pictures.cachedPhoto(ref, FEED_SIDE)?.let(Picture::Ready)) }
     LaunchedEffect(ref.id, attempt) { if (picture !is Picture.Ready) { picture = null; picture = pictures.photo(chatId, ref, FEED_SIDE) } }
     Box(
-        modifier.clip(RoundedCornerShape(14.dp)).background(colors.dim.copy(alpha = 0.25f))
+        modifier.clip(RoundedCornerShape(16.dp)).background(colors.muted.copy(alpha = 0.25f))
             .combinedClickable(onClickLabel = "Открыть фото", onLongClick = onMenu) { if (picture is Picture.Failed) attempt++ else if (picture is Picture.Ready) onPhoto(ref) }
             .semantics { contentDescription = "Фото" },
         Alignment.Center,

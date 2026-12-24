@@ -139,3 +139,10 @@ data class Presence(
 /** Пробное уведомление: ушло ли, а если нет — почему, словами для человека. */
 @Serializable
 data class PushTest(val ok: Boolean, val error: String? = null)
+
+/** Человек из телефонной книги: name — как он записан в ней. */
+@Serializable
+data class Contact(val user: User, val name: String = "") { val title: String get() = name.ifBlank { user.title } }
+
+@Serializable
+data class Contacts(val contacts: List<Contact> = emptyList())

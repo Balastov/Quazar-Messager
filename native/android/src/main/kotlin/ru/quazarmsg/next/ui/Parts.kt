@@ -13,17 +13,25 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -44,6 +52,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -51,6 +60,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,8 +101,8 @@ fun QuazarMark(size: Dp, modifier: Modifier = Modifier) {
 }
 
 private val AVATARS = listOf(
-    0xFF7C3AED to 0xFFA855F7, 0xFF2563EB to 0xFF38BDF8, 0xFF0F766E to 0xFF34D399, 0xFFB45309 to 0xFFF59E0B,
-    0xFFBE185D to 0xFFF472B6, 0xFF4338CA to 0xFF818CF8,
+    0xFF17806A to 0xFF0F5F55, 0xFFD42E7C to 0xFFA31C5E, 0xFF2F74E0 to 0xFF1E55B5, 0xFF9A48E6 to 0xFF6D28D9,
+    0xFFC2571A to 0xFF93380F, 0xFF1583A0 to 0xFF0D5C74,
 ).map { (from, to) -> Brush.linearGradient(listOf(Color(from), Color(to))) }
 
 fun initials(name: String): String {
@@ -101,7 +111,7 @@ fun initials(name: String): String {
 }
 
 @Composable
-fun Avatar(name: String, id: String, path: String?, size: Dp, modifier: Modifier = Modifier, icon: ImageVector? = null, online: Boolean = false) {
+fun Avatar(name: String, id: String, path: String?, size: Dp, modifier: Modifier = Modifier, icon: ImageVector? = null, online: Boolean = false, behind: Color = colors.background) {
     val pictures = LocalPictures.current
     var image by remember(path) { mutableStateOf(path?.let(pictures::cachedAvatar)) }
     LaunchedEffect(path) { if (path != null && image == null) image = (pictures.avatar(path) as? Picture.Ready)?.image }
@@ -110,11 +120,11 @@ fun Avatar(name: String, id: String, path: String?, size: Dp, modifier: Modifier
             val picture = image
             when {
                 picture != null -> Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                icon != null -> Icon(icon, null, Modifier.size(size * 0.5f), Color.White)
-                else -> Text(initials(name), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.36f).sp)
+                icon != null -> Icon(icon, null, Modifier.size(size * 0.46f), Color.White)
+                else -> Text(initials(name), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.35f).sp)
             }
         }
-        if (online) Box(Modifier.align(Alignment.BottomEnd).size(size * 0.28f).background(colors.background, CircleShape).padding(2.dp).background(colors.online, CircleShape))
+        if (online) Box(Modifier.align(Alignment.BottomEnd).size(size * 0.28f).background(behind, CircleShape).padding(2.dp).background(colors.online, CircleShape))
     }
 }
 
@@ -122,7 +132,7 @@ fun Avatar(name: String, id: String, path: String?, size: Dp, modifier: Modifier
 fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, busy: Boolean = false) {
     val active = enabled && !busy
     Box(
-        modifier.fillMaxWidth().heightIn(min = 52.dp).alpha(if (enabled) 1f else 0.45f).clip(RoundedCornerShape(16.dp)).background(colors.button)
+        modifier.fillMaxWidth().heightIn(min = 56.dp).alpha(if (enabled) 1f else 0.45f).clip(RoundedCornerShape(28.dp)).background(colors.button)
             .clickable(active, role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         Alignment.Center,
     ) {
@@ -133,22 +143,21 @@ fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 
 @Composable
 fun SecondButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false, icon: (@Composable () -> Unit)? = null) {
-    val shape = RoundedCornerShape(16.dp)
     Box(
-        modifier.fillMaxWidth().heightIn(min = 52.dp).alpha(if (enabled) 1f else 0.45f).clip(shape).background(colors.surface).border(1.dp, colors.line, shape)
+        modifier.fillMaxWidth().heightIn(min = 56.dp).alpha(if (enabled) 1f else 0.45f).clip(RoundedCornerShape(28.dp)).background(colors.surfaceHigh)
             .clickable(enabled, role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         Alignment.Center,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             icon?.invoke()
-            Text(text, color = if (danger) colors.danger else colors.text, fontWeight = FontWeight.Medium, fontSize = 16.sp, textAlign = TextAlign.Center)
+            Text(text, color = if (danger) colors.danger else colors.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, textAlign = TextAlign.Center)
         }
     }
 }
 
 @Composable
 fun LinkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) =
-    TextButton(onClick, modifier.heightIn(min = 48.dp), enabled) { Text(text, color = if (enabled) colors.accentText else colors.dim, fontSize = 15.sp) }
+    TextButton(onClick, modifier.heightIn(min = 48.dp), enabled) { Text(text, color = if (enabled) colors.accentText else colors.muted, fontSize = 15.sp) }
 
 @Composable
 fun Hint(text: String, modifier: Modifier = Modifier, center: Boolean = false, color: Color = colors.muted) =
@@ -158,13 +167,13 @@ fun Hint(text: String, modifier: Modifier = Modifier, center: Boolean = false, c
 fun Field(
     value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, error: String? = null,
     keyboard: KeyboardOptions = KeyboardOptions.Default, actions: KeyboardActions = KeyboardActions.Default,
-    visual: VisualTransformation = VisualTransformation.None, placeholder: String? = null, style: TextStyle = TextStyle(fontSize = 17.sp),
+    visual: VisualTransformation = VisualTransformation.None, placeholder: String? = null, style: TextStyle = TextStyle(fontSize = 18.sp),
     trailing: (@Composable () -> Unit)? = null,
 ) = OutlinedTextField(
     value, onChange, modifier.fillMaxWidth(), enabled = enabled, singleLine = true, label = { Text(label) },
-    placeholder = placeholder?.let { { Text(it, color = colors.dim) } }, isError = error != null,
+    placeholder = placeholder?.let { { Text(it, color = colors.muted) } }, isError = error != null,
     supportingText = error?.let { { Text(it, fontSize = 13.sp) } }, keyboardOptions = keyboard, keyboardActions = actions,
-    visualTransformation = visual, textStyle = style, shape = RoundedCornerShape(16.dp), trailingIcon = trailing,
+    visualTransformation = visual, textStyle = LocalTextStyle.current.merge(style), shape = RoundedCornerShape(18.dp), trailingIcon = trailing,
     colors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = colors.surface, unfocusedContainerColor = colors.surface, disabledContainerColor = colors.surface,
         errorContainerColor = colors.surface, unfocusedBorderColor = colors.line, focusedLabelColor = colors.accentText,
@@ -174,13 +183,13 @@ fun Field(
 @Composable
 fun IconAction(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = colors.text, enabled: Boolean = true) =
     Box(modifier.size(48.dp).clip(CircleShape).clickable(enabled, onClickLabel = label, role = Role.Button, onClick = onClick), Alignment.Center) {
-        Icon(icon, label, Modifier.size(24.dp), if (enabled) tint else colors.dim)
+        Icon(icon, label, Modifier.size(24.dp), if (enabled) tint else colors.muted)
     }
 
 /** Верхняя полоса экрана. */
 @Composable
-fun TopBar(onBack: (() -> Unit)?, title: @Composable RowScope.() -> Unit, actions: @Composable RowScope.() -> Unit = {}) = Row(
-    Modifier.fillMaxWidth().background(colors.background).windowInsetsPadding(WindowInsets.statusBars).heightIn(min = 60.dp).padding(horizontal = 6.dp),
+fun TopBar(onBack: (() -> Unit)?, title: @Composable RowScope.() -> Unit, background: Color = colors.background, actions: @Composable RowScope.() -> Unit = {}) = Row(
+    Modifier.fillMaxWidth().background(background).windowInsetsPadding(WindowInsets.statusBars).heightIn(min = 64.dp).padding(horizontal = 4.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
     if (onBack != null) IconAction(Icons.Back, "Назад", onBack)
@@ -190,7 +199,68 @@ fun TopBar(onBack: (() -> Unit)?, title: @Composable RowScope.() -> Unit, action
 
 @Composable
 fun Title(text: String, modifier: Modifier = Modifier) =
-    Text(text, modifier, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text, modifier, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+/** Поле поиска. before — значок слева. */
+@Composable
+fun SearchField(
+    value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
+    before: @Composable () -> Unit = { Icon(Icons.Search, null, Modifier.size(22.dp), colors.muted) },
+) = BasicTextField(
+    value, onChange, modifier.fillMaxWidth(), singleLine = true, textStyle = LocalTextStyle.current.merge(TextStyle(colors.text, fontSize = 16.sp)), cursorBrush = SolidColor(colors.accent),
+    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+    decorationBox = { inner ->
+        Row(
+            Modifier.heightIn(min = 56.dp).background(colors.surfaceHigh, RoundedCornerShape(28.dp)).padding(start = 16.dp, end = 4.dp),
+            Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+        ) {
+            before()
+            Box(Modifier.weight(1f), Alignment.CenterStart) {
+                if (value.isEmpty()) Text(placeholder, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                inner()
+            }
+            if (value.isNotEmpty()) IconAction(Icons.Close, "Очистить", { onChange("") }, tint = colors.muted)
+        }
+    },
+)
+
+@Composable
+fun Subtitle(text: String, modifier: Modifier = Modifier) =
+    Text(text, modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp), colors.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+
+enum class Tab(val title: String, val icon: ImageVector) { Chats("Чаты", Icons.Chats), Settings("Настройки", Icons.Settings) }
+
+/** Нижнее меню. Здесь только готовые разделы: «Звонки» и «Созвездие» появятся вместе со своими экранами. */
+@Composable
+fun BottomMenu(now: Tab, unread: Int, onTab: (Tab) -> Unit) = Column(Modifier.background(colors.surface)) {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+    Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup()) {
+        Tab.entries.forEach { tab ->
+            val chosen = tab == now
+            Column(
+                Modifier.weight(1f).selectable(chosen, role = Role.Tab) { if (!chosen) onTab(tab) }.padding(top = 9.dp, bottom = 7.dp),
+                Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.size(60.dp, 32.dp)) {
+                    Box(Modifier.fillMaxSize().background(if (chosen) colors.selected else Color.Transparent, CircleShape), Alignment.Center) {
+                        Icon(tab.icon, null, Modifier.size(23.dp), if (chosen) colors.onSelected else colors.muted)
+                    }
+                    if (tab == Tab.Chats && unread > 0) Counter(unread, Modifier.align(Alignment.TopEnd).offset((-5).dp, (-3).dp), small = true)
+                }
+                Text(tab.title, color = if (chosen) colors.text else colors.muted, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium)
+            }
+        }
+    }
+}
+
+@Composable
+fun Counter(count: Int, modifier: Modifier = Modifier, small: Boolean = false) {
+    val side = if (small) 18.dp else 22.dp
+    val top = if (small) 99 else 999
+    Box(modifier.heightIn(min = side).widthIn(min = side).background(colors.online, CircleShape).padding(horizontal = if (small) 5.dp else 7.dp), Alignment.Center) {
+        Text(if (count > top) "$top+" else count.toString(), color = colors.onOnline, fontSize = if (small) 11.sp else 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
+    }
+}
 
 /** Полоска-предупреждение с действием. */
 @Composable

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -13,7 +14,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -24,8 +27,13 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.Chat
+import ru.quazarmsg.core.api.User
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.FileRef
 import ru.quazarmsg.core.chat.ImageRef
@@ -57,6 +65,7 @@ private tailrec fun Context.findActivity(): Activity? = this as? Activity ?: (th
 private fun Home(app: QuazarApp, account: Account) {
     var stack by rememberSaveable { mutableStateOf(listOf<String>()) }
     val saved = rememberSaveableStateHolder()
+    val scope = rememberCoroutineScope()
     fun push(screen: String) { if (stack.lastOrNull() != screen) stack = stack + screen }
     fun pop() { stack.lastOrNull()?.let { saved.removeState(it) }; stack = stack.dropLast(1) }
     val pictures = remember {
@@ -99,9 +108,23 @@ private fun Home(app: QuazarApp, account: Account) {
                 screen == KEYS -> KeysRoute(account, viewModel(key = "keys/${account.hashCode()}") { KeysModel(account) }, ::pop)
                 screen == SETTINGS -> {
                     val theme by app.appearance.theme.collectAsStateWithLifecycle()
+                    val chats by account.chats.collectAsStateWithLifecycle()
                     var leaving by remember { mutableStateOf(false) }
-                    SettingsScreen(account.user, theme, "${BuildConfig.VERSION_NAME}, сборка ${BuildConfig.VERSION_CODE}", leaving, noticeSetting(app, account), app.appearance::choose, ::sendReport,
-                        { forget -> leaving = true; app.scope.launch { app.messenger.signOut(forget) } }, ::pop)
+                    val hasBackup by produceState<Boolean?>(null) { value = try { account.hasBackup() } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
+                    SettingsScreen(
+                        account.user, theme, "${BuildConfig.VERSION_NAME}, сборка ${BuildConfig.VERSION_CODE}", chats.sumOf { it.unreadCount }, leaving, noticeSetting(app, account), hasBackup,
+                        app.appearance::choose, ::sendReport,
+                        onSignOut = { forget -> leaving = true; app.scope.launch { app.messenger.signOut(forget) } },
+                        onEject = {
+                            leaving = true
+                            app.scope.launch {
+                                try { app.messenger.eject() } catch (_: ApiException) {
+                                    withContext(Dispatchers.Main) { leaving = false; Toast.makeText(app, "Не удалось связаться с сервером, ничего не изменилось. Попробуйте ещё раз", Toast.LENGTH_LONG).show() }
+                                }
+                            }
+                        },
+                        onTab = { pop() },
+                    )
                 }
                 screen.startsWith(CHAT) -> {
                     val id = screen.removePrefix(CHAT)
@@ -109,6 +132,11 @@ private fun Home(app: QuazarApp, account: Account) {
                 }
                 else -> ChatListRoute(account, crashed, object : ChatListActions {
                     override fun open(chat: Chat) = push(CHAT + chat.id)
+                    override fun openPerson(user: User) {
+                        scope.launch {
+                            try { push(CHAT + account.openDirect(user.id).id) } catch (e: ApiException) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
+                        }
+                    }
                     override fun newChat() = push(NEW)
                     override fun settings() = push(SETTINGS)
                     override fun keys() = push(KEYS)

@@ -79,7 +79,7 @@ class Journey(
             tap(hasText("Получить код в Quazar"))
             tap(hasText("Код из сообщения") and hasSetTextAction(), type = loginCode(oldDevice))
 
-            tap(hasContentDescription("Новый чат"))
+            tap(hasText("Написать"))
             tap(hasText("Имя, никнейм или номер") and hasSetTextAction(), type = "bob")
             tap(hasText("Борис Громов"))
             see("Чат зашифрован")
@@ -148,7 +148,14 @@ class Journey(
                 noKeyboard()
             }
             notices(boris, chat.id)
-            tap(hasContentDescription("Настройки"))
+            // Поиск прямо в списке: свои чаты и новые люди.
+            tap(hasText("Поиск в Quazar") and hasSetTextAction(), type = "carol")
+            see("Вера Седова")
+            shot("5-search")
+            tap(hasContentDescription("Очистить"))
+            see("Непрочитанные")
+            noKeyboard(hide = true)
+            tap(hasText("Настройки"))
             noKeyboard()
             shot("6-settings")
             tap(hasText("Выйти"))
@@ -159,12 +166,19 @@ class Journey(
             // Яндекс: браузер подменяем, остальное настоящее — сервер, возврат по quazar://, обмен кода.
             val link = AtomicReference<String>()
             app.openPage = { _, url, _ -> thread { link.set(redirects(url)) } }
-            tap(hasText("Войти с Яндекс ID"))
+            tap(hasText("Яндекс ID"))
             ui.waitUntil(20_000) { link.get() != null }
             comeBack(link.get())
             see("Чаты")
             see("Борис Громов")
             shot("7-yandex")
+
+            tap(hasText("Настройки"))
+            tap(hasText("Катапультирование"))
+            see("Вы действительно хотите выйти на всех устройствах")
+            shot("8-eject")
+            tap(hasText("Да"))
+            see("Войти по звонку")
         } catch (e: Throwable) {
             // Снимок из CI не всегда под рукой; что было на экране, говорит и само сообщение.
             val screen = runCatching { ui.onAllNodes(isRoot()).printToString(Int.MAX_VALUE) }.getOrElse { "экран не прочитан: $it" }

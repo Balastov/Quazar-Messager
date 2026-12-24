@@ -1,22 +1,19 @@
 package ru.quazarmsg.next.ui
 
 import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.ClipData
+import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +22,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -39,8 +37,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,13 +52,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -73,8 +80,12 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Duration
+import java.time.LocalDate
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -89,8 +100,6 @@ import ru.quazarmsg.core.chat.KeyStatus
 import ru.quazarmsg.core.chat.OutboxItem
 import ru.quazarmsg.core.chat.Payloads
 import ru.quazarmsg.next.Pictures
-import java.time.Duration
-import java.time.LocalDate
 
 /** Порядок и набор — web/src/chat/reactions.ts. */
 val REACTIONS = listOf("👍", "👎", "❤️", "🔥", "😂", "😮", "😢", "🎉")
@@ -242,6 +251,8 @@ private fun rows(state: ChatState): List<Row> {
         val at = Dates.parse(m.createdAt)
         if (at != null && at.toLocalDate() != day) { day = at.toLocalDate(); out += Row.Day(day); previous = null }
         val joined = previous != null && previous.senderId == m.senderId && at != null && Dates.parse(previous.createdAt)?.let { Duration.between(it, at).toMinutes() < 5 } == true
+        // Уголок-«хвост» — только у последнего из сообщений подряд.
+        if (joined) (out.last() as Row.Item).let { out[out.lastIndex] = Row.Item(it.data.copy(tail = false)) }
         out += Row.Item(BubbleData(
             m.id, m.payload, m.senderId == me, m.createdAt, m,
             author = if (state.chat.type == "group" && m.senderId != me && !joined) name(m.senderId) ?: "Удалённый аккаунт" else null,
@@ -264,7 +275,7 @@ private fun rows(state: ChatState): List<Row> {
 fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize().imePadding()) {
     val peer = state.chat.peer(state.myId)
     TopBar(act::back, {
-        ChatAvatar(state.chat, state.myId, 40, state.connected && state.presence?.online == true)
+        ChatAvatar(state.chat, state.myId, 40, state.connected && state.presence?.online == true, colors.surface)
         Column(Modifier.weight(1f)) {
             Text(state.chat.title(state.myId), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val live = state.typing.isNotEmpty() && state.connected
@@ -278,9 +289,30 @@ fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize
             }
             if (subtitle.isNotEmpty()) Text(subtitle, color = if (live || (state.connected && state.presence?.online == true)) colors.online else colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-    })
-    Feed(state, act, Modifier.weight(1f))
-    Bottom(state, act)
+    }, colors.surface)
+    Column(Modifier.weight(1f).sky()) {
+        Feed(state, act, Modifier.weight(1f))
+        Bottom(state, act)
+    }
+}
+
+/** Небо за лентой: отсветы туманности, в тёмной теме — звёзды. */
+@Composable
+private fun Modifier.sky(): Modifier {
+    val dark = colors.dark
+    return drawWithCache {
+        val unit = 1.dp.toPx()
+        fun glow(color: Long, x: Float, y: Float, radius: Float) =
+            Brush.radialGradient(listOf(Color(color), Color(color).copy(alpha = 0f)), Offset(size.width * x, size.height * y), radius * unit)
+        val glows = if (dark) listOf(glow(0x4D7C3AED, 0.85f, 0.15f, 300f), glow(0x422B28BE, 0f, 0.85f, 280f)) else listOf(glow(0x1FA855F7, 0.9f, 0.1f, 320f))
+        // Звёзды всегда на одних и тех же местах.
+        val random = Random(4)
+        val stars = if (dark) List(46) { Triple(random.nextFloat(), random.nextFloat(), 0.6f + random.nextFloat() * 0.8f) } else emptyList()
+        onDrawBehind {
+            glows.forEach { drawRect(it) }
+            stars.forEach { (x, y, r) -> drawCircle(Color.White.copy(alpha = 0.45f), r * unit, Offset(x * size.width, y * size.height)) }
+        }
+    }
 }
 
 @Composable
@@ -288,7 +320,7 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val rows = remember(state.history.messages, state.outbox, state.chat.members) { rows(state) }
-    val bubble = minOf((maxWidth.value * 0.82f).toInt(), 480)
+    val bubble = minOf((maxWidth.value * 0.8f).toInt(), 480)
     val newest = rows.firstOrNull()
     // Своё сообщение показываем всегда; чужое — если человек и так у конца ленты.
     LaunchedEffect(newest?.key) {
@@ -312,7 +344,7 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
         items(rows, { it.key }, { if (it is Row.Day) "day" else "bubble" }) { row ->
             when (row) {
                 is Row.Day -> Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
-                    Text(Dates.day(row.date), Modifier.background(colors.surface, CircleShape).padding(horizontal = 12.dp, vertical = 5.dp), colors.muted, fontSize = 13.sp)
+                    Text(Dates.day(row.date), Modifier.background(colors.surfaceHigh, CircleShape).padding(horizontal = 14.dp, vertical = 5.dp), colors.muted, fontSize = 13.sp)
                 }
                 is Row.Item -> Bubble(
                     row.data, state.chat.id, state.myId, bubble, { act.menu(row.data) }, act::photo,
@@ -325,7 +357,7 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
             }
         }
         if (state.history.loading && rows.isNotEmpty() && !state.history.complete) item("loading") {
-            Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), colors.dim, 2.dp) }
+            Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), colors.muted, 2.dp) }
         }
     }
     val away by remember { derivedStateOf { list.firstVisibleItemIndex > 4 } }
@@ -337,7 +369,7 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
 }
 
 @Composable
-private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxWidth().background(colors.background).navigationBarsPadding()) {
+private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
     state.upload?.let { upload ->
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             if (upload.error == null) {
@@ -360,55 +392,57 @@ private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMax
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(extra?.id) { if (extra != null) { focus.requestFocus(); keyboard?.show() } }
-    if (extra != null) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (extra != null) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         val author = when { state.editing != null -> "Изменить сообщение"; extra.senderId == state.myId -> "Ответ себе"; else -> "Ответ: ${state.chat.members.firstOrNull { it.user.id == extra.senderId }?.user?.title ?: state.chat.title(state.myId)}" }
-        Quoted(author, extra.payload, colors.text, colors.muted, Modifier.weight(1f))
+        Quoted(author, extra.payload, colors.text, colors.accentText, Modifier.weight(1f).background(colors.surfaceHigh, RoundedCornerShape(14.dp)))
         IconAction(Icons.Close, "Отменить", act::cancelExtra, tint = colors.muted)
     }
     if (state.recording != null) { RecordingBar(state.recording, act); return@Column }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
         val free = state.upload?.let { it.error != null } ?: true
-        if (state.editing == null) Box {
-            var choosing by remember { mutableStateOf(false) }
-            IconAction(Icons.Attach, "Прикрепить", { choosing = true }, tint = colors.muted, enabled = free)
-            DropdownMenu(choosing, { choosing = false }, containerColor = colors.surface) {
-                DropdownMenuItem({ Text("Фото", color = colors.text, fontSize = 16.sp) }, { choosing = false; act.pickPhoto() }, leadingIcon = { Icon(Icons.Photo, null, tint = colors.text) })
-                DropdownMenuItem({ Text("Файл", color = colors.text, fontSize = 16.sp) }, { choosing = false; act.pickFile() }, leadingIcon = { Icon(Icons.File, null, tint = colors.text) })
-            }
-        }
-        val shape = RoundedCornerShape(24.dp)
-        BasicTextField(
-            state.draft, act::type, Modifier.weight(1f).padding(horizontal = 2.dp).focusRequester(focus),
-            textStyle = TextStyle(colors.text, fontSize = 16.sp, lineHeight = 21.sp), cursorBrush = SolidColor(colors.accent), maxLines = 6,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            decorationBox = { inner ->
-                Box(Modifier.clip(shape).background(colors.surface).border(1.dp, colors.line, shape).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp), Alignment.CenterStart) {
-                    if (state.draft.text.isEmpty()) Text("Сообщение", color = colors.dim, fontSize = 16.sp)
-                    inner()
+        Row(Modifier.weight(1f).background(colors.surfaceHigh, RoundedCornerShape(28.dp)).heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.Bottom) {
+            if (state.editing == null) Box(Modifier.padding(vertical = 4.dp)) {
+                var choosing by remember { mutableStateOf(false) }
+                IconAction(Icons.Attach, "Прикрепить", { choosing = true }, tint = colors.muted, enabled = free)
+                DropdownMenu(choosing, { choosing = false }, shape = RoundedCornerShape(20.dp), containerColor = colors.surface) {
+                    DropdownMenuItem({ Text("Фото", color = colors.text) }, { choosing = false; act.pickPhoto() }, leadingIcon = { Icon(Icons.Photo, null, tint = colors.accentText) })
+                    DropdownMenuItem({ Text("Файл", color = colors.text) }, { choosing = false; act.pickFile() }, leadingIcon = { Icon(Icons.File, null, tint = colors.accentText) })
                 }
-            },
-        )
+            }
+            BasicTextField(
+                state.draft, act::type, Modifier.weight(1f).focusRequester(focus),
+                textStyle = LocalTextStyle.current.merge(TextStyle(colors.text, fontSize = 16.sp, lineHeight = 21.sp)), cursorBrush = SolidColor(colors.accent), maxLines = 6,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                decorationBox = { inner ->
+                    Box(Modifier.heightIn(min = 56.dp).padding(start = if (state.editing == null) 4.dp else 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp), Alignment.CenterStart) {
+                        if (state.draft.text.isEmpty()) Text("Сообщение", color = colors.muted)
+                        inner()
+                    }
+                },
+            )
+        }
         val ready = state.draft.text.isNotBlank()
-        if (!ready && state.editing == null) { IconAction(Icons.Mic, "Записать голосовое", act::record, tint = colors.muted, enabled = free); return@Row }
-        Box(
-            Modifier.padding(start = 4.dp).size(48.dp).clip(CircleShape).then(if (ready) Modifier.background(colors.button) else Modifier)
-                .clickable(ready, role = Role.Button, onClickLabel = "Отправить", onClick = act::send),
-            Alignment.Center,
-        ) { Icon(if (state.editing != null) Icons.Check else Icons.Send, if (state.editing != null) "Сохранить" else "Отправить", tint = if (ready) colors.buttonText else colors.dim) }
+        if (!ready && state.editing == null) Round(Icons.Mic, "Записать голосовое", free, act::record)
+        else Round(if (state.editing != null) Icons.Check else Icons.Send, if (state.editing != null) "Сохранить" else "Отправить", ready, act::send)
     }
 }
 
+/** Главная кнопка внизу чата. */
+@Composable
+private fun Round(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) = Box(
+    Modifier.size(56.dp).alpha(if (enabled) 1f else 0.45f).clip(CircleShape).background(colors.button).clickable(enabled, onClickLabel = label, role = Role.Button, onClick = onClick),
+    Alignment.Center,
+) { Icon(icon, label, tint = colors.buttonText) }
+
 @Composable
 private fun RecordingBar(recording: Recording, act: ChatActions) =
-    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         IconAction(Icons.Delete, "Удалить запись", act::dropRecording, tint = colors.danger)
         // Точка дышит вместе с голосом: видно, что микрофон слышит.
         Box(Modifier.size(24.dp), Alignment.Center) { Box(Modifier.size((8 + 16 * kotlin.math.sqrt(recording.level)).dp).background(colors.danger, CircleShape)) }
         Text(Content.duration(recording.seconds), color = colors.text, fontSize = 17.sp)
         Text(if (recording.live) "Идёт запись" else "Запись остановлена", Modifier.weight(1f), colors.muted, fontSize = 14.sp, maxLines = 1)
-        Box(Modifier.size(48.dp).clip(CircleShape).background(colors.button).clickable(role = Role.Button, onClick = act::sendRecording), Alignment.Center) {
-            Icon(Icons.Send, "Отправить голосовое", tint = colors.buttonText)
-        }
+        Round(Icons.Send, "Отправить голосовое", onClick = act::sendRecording)
     }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -447,11 +481,12 @@ fun MenuBody(
     }
     val readable = content != Content.Locked
     val writable = chat.type != "news"
-    if (readable && writable) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), Arrangement.SpaceBetween) {
-
+    if (readable && writable) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp), Arrangement.SpaceBetween) {
         REACTIONS.forEach { emoji ->
             val chosen = message.reactions.any { it.payload == emoji && it.userId == myId }
-            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape).background(if (chosen) colors.accent.copy(alpha = 0.3f) else colors.surface).clickable { run { onReact(emoji) } }, Alignment.Center) { Text(emoji, fontSize = 24.sp) }
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { run { onReact(emoji) } }, Alignment.Center) {
+                Box(Modifier.size(42.dp).background(if (chosen) colors.selected else colors.surfaceHigh, CircleShape), Alignment.Center) { Text(emoji, fontSize = 22.sp) }
+            }
         }
     }
     if (readable && writable) MenuItem(Icons.Reply, "Ответить") { run(onReply) }
@@ -459,13 +494,13 @@ fun MenuBody(
     if (content is Content.File) MenuItem(Icons.Save, "Сохранить") { run(onSave) }
     if (data.mine && content is Content.Text && chat.type != "support") MenuItem(Icons.Edit, "Изменить") { run(onEdit) }
     if (writable) MenuItem(Icons.Hide, "Удалить у себя") { run(onHide) }
+    if (data.mine && writable && chat.type != "saved") Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).height(1.dp).background(colors.line))
     if (data.mine && writable && chat.type != "saved") MenuItem(Icons.Delete, "Удалить у всех", danger = true, onClick = onDelete)
 }
 
 @Composable
 private fun MenuItem(icon: ImageVector, text: String, danger: Boolean = false, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 20.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-        val tint = if (danger) colors.danger else colors.text
-        Icon(icon, null, Modifier.size(22.dp), tint)
-        Text(text, color = tint, fontSize = 16.sp)
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 24.dp), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(23.dp), if (danger) colors.danger else colors.accentText)
+        Text(text, color = if (danger) colors.danger else colors.text, fontWeight = FontWeight.Medium)
     }

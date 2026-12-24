@@ -6,16 +6,15 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -40,8 +39,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -56,6 +58,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import java.time.Instant
+import java.time.OffsetDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -72,8 +76,7 @@ import ru.quazarmsg.core.api.OAuthProvider
 import ru.quazarmsg.core.chat.Messenger
 import ru.quazarmsg.core.crypto.JvmCrypto
 import ru.quazarmsg.next.QuazarApp
-import java.time.Instant
-import java.time.OffsetDateTime
+import ru.quazarmsg.next.R
 
 private const val VERIFIER = "oauth-verifier"
 
@@ -236,15 +239,18 @@ fun LoginRoute(app: QuazarApp, model: LoginModel, notice: String?) {
     LoginScreen(state, notice, model)
 }
 
+/** Вход всегда ночной, под небо: тему человек выбирает уже внутри (см. MainActivity). */
 @Composable
-fun LoginScreen(state: LoginState, notice: String?, act: LoginActions) = Column(
-    Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 32.dp),
-    Arrangement.Center, Alignment.CenterHorizontally,
-) {
-    Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
-        QuazarMark(76.dp)
-        Text("Quazar", fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
+fun LoginScreen(state: LoginState, notice: String?, act: LoginActions) = Box(Modifier.fillMaxSize()) {
+    Image(painterResource(R.drawable.login_sky), null, Modifier.fillMaxSize(), Alignment.TopCenter, ContentScale.Crop)
+    val night = colors.background
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to night.copy(alpha = 0.1f), 0.3f to night.copy(alpha = 0.15f), 0.56f to night.copy(alpha = 0.92f), 1f to night)))
+    Column(
+        // reverseScrolling: на низком экране и с клавиатурой сначала видны поле и кнопки, а не заголовок.
+        Modifier.align(Alignment.BottomCenter).systemBarsPadding().imePadding().verticalScroll(rememberScrollState(), reverseScrolling = true).widthIn(max = 460.dp).fillMaxWidth().padding(24.dp),
+        Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Quazar", fontSize = 44.sp, lineHeight = 48.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
         when (val step = state.step) {
             LoginStep.Phone -> PhoneStep(state, notice, act)
             is LoginStep.Call -> CallStep(state, step)
@@ -253,10 +259,10 @@ fun LoginScreen(state: LoginState, notice: String?, act: LoginActions) = Column(
                 CodeStep(state, act, 5, "Код из сообщения", "Код пришёл от Quazar_Admin_bot. Откройте Quazar на телефоне или компьютере, где вы уже вошли.")
                 val now by rememberNow()
                 val wait = step.resendAt.epochSecond - now.epochSecond
-                LinkButton(if (wait > 0) "Новый код через $wait с" else "Отправить код ещё раз", act::codeLogin, enabled = wait <= 0 && !state.busy)
+                LinkButton(if (wait > 0) "Новый код через $wait с" else "Отправить код ещё раз", act::codeLogin, Modifier.fillMaxWidth(), enabled = wait <= 0 && !state.busy)
             }
         }
-        if (state.step != LoginStep.Phone) LinkButton("Другой номер или способ", act::back)
+        if (state.step != LoginStep.Phone) LinkButton("Другой номер или способ", act::back, Modifier.fillMaxWidth())
     }
 }
 
@@ -266,12 +272,12 @@ private fun rememberNow() = produceState(Instant.now()) { while (true) { value =
 
 @Composable
 private fun PhoneStep(state: LoginState, notice: String?, act: LoginActions) {
-    if (notice != null && state.error == null) Hint(notice, center = true)
+    Text(notice?.takeIf { state.error == null } ?: "Войдите по номеру телефона", Modifier.padding(bottom = 4.dp), colors.outgoingMuted, lineHeight = 22.sp)
     val ready = state.e164 != null && !state.busy
     Field(
         state.phone, act::phone, "Номер телефона", Modifier.semantics { contentType = ContentType.PhoneNumber }, error = state.error, placeholder = "+7 (999) 000-00-00",
         keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
-        actions = KeyboardActions { if (ready) act.verify() }, visual = PhoneMask, style = TextStyle(fontSize = 20.sp),
+        actions = KeyboardActions { if (ready) act.verify() }, visual = PhoneMask, style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Medium),
     )
     val foreign = state.e164?.let(Phone::isForeign) == true
     MainButton(if (foreign && state.providers.telegramCodes) "Войти с кодом из Telegram" else "Войти по звонку", act::verify, enabled = ready || state.busy, busy = state.busy)
@@ -279,11 +285,13 @@ private fun PhoneStep(state: LoginState, notice: String?, act: LoginActions) {
     if (state.providers.yandex || state.providers.bitrix24) {
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             HorizontalDivider(Modifier.weight(1f), color = colors.line)
-            Hint("или", color = colors.dim)
+            Hint("или")
             HorizontalDivider(Modifier.weight(1f), color = colors.line)
         }
-        if (state.providers.bitrix24) SecondButton("Войти через Битрикс24", { act.oauth(OAuthProvider.Bitrix24) }, enabled = !state.busy) { Badge("Б24", Color(0xFF0B7FAB)) }
-        if (state.providers.yandex) SecondButton("Войти с Яндекс ID", { act.oauth(OAuthProvider.Yandex) }, enabled = !state.busy) { Badge("Я", Color(0xFFFC3F1D)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (state.providers.bitrix24) SecondButton("Битрикс24", { act.oauth(OAuthProvider.Bitrix24) }, Modifier.weight(1f), enabled = !state.busy) { Badge("Б24", Color(0xFF0B7FA8)) }
+            if (state.providers.yandex) SecondButton("Яндекс ID", { act.oauth(OAuthProvider.Yandex) }, Modifier.weight(1f), enabled = !state.busy) { Badge("Я", Color(0xFFE0301E)) }
+        }
     }
 }
 
@@ -295,7 +303,7 @@ private fun Badge(text: String, color: Color) = Box(Modifier.background(color, C
 @Composable
 private fun CallStep(state: LoginState, step: LoginStep.Call) {
     val context = LocalContext.current
-    Text("Позвоните с номера ${Phone.display(state.e164.orEmpty())} на проверочный номер", fontSize = 17.sp, lineHeight = 24.sp, textAlign = TextAlign.Center)
+    Text("Позвоните с номера ${Phone.display(state.e164.orEmpty())} на проверочный номер", fontSize = 17.sp, lineHeight = 24.sp)
     SelectionContainer { Text(Phone.display(step.callPhone), fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = colors.accentText) }
     MainButton("Позвонить", {
         // Открываем набор номера: звонит сам человек, разрешение на звонки не нужно.
@@ -304,10 +312,9 @@ private fun CallStep(state: LoginState, step: LoginStep.Call) {
     Hint(
         "Говорить и вводить код не нужно: робот скажет, что номер подтверждён, и вы войдёте. " +
             if (Phone.isForeign(state.e164.orEmpty())) "Проверочный номер российский: оператор может взять плату за международный звонок." else "Звонок из России бесплатный.",
-        center = true,
     )
     val now by rememberNow()
-    Hint("Ждём звонка, осталось ${Dates.left(step.until, now)}", center = true, color = colors.dim)
+    Hint("Ждём звонка, осталось ${Dates.left(step.until, now)}")
 }
 
 @Composable
@@ -316,7 +323,7 @@ private fun CodeStep(state: LoginState, act: LoginActions, length: Int, label: S
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(state.error) { if (state.error != null) code = "" }
-    Hint(text, center = true)
+    Hint(text)
     Field(
         code, { value ->
             val digits = value.filter { it in '0'..'9' }.take(length)

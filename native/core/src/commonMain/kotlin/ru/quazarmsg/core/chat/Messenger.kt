@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.decodeFromJsonElement
 import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.ClientInfo
 import ru.quazarmsg.core.api.QuazarApi
@@ -54,6 +55,26 @@ class Messenger(
     private val lock = Mutex()
     private var api: QuazarApi? = null
     private var accountScope: CoroutineScope? = null
+
+    /**
+     * Забрать вход и ключи прежнего приложения; звать до restore(). Связь не нужна: ключи сверим с сервером, как всегда,
+     * при первом соединении. Вернулись без ошибки — всё лежит в нашем хранилище, прежнее можно стирать.
+     * Повторить безопасно; то, что в новом приложении уже есть, не заменяем.
+     */
+    suspend fun takeOver(old: OldApp) = lock.withLock {
+        val keys = old.keys.mapNotNull { saved -> saved.open()?.let { saved to it } }
+        for ((account, mine) in keys.groupBy { it.first.account }) {
+            if (account == null) { Keyring.addStrays(store, mine.map { it.second }); continue }
+            val current = mine.firstOrNull { it.first.current }?.second
+            Keyring(account, login, store, platform).adopt(current, mine.map { it.second })
+        }
+        val user = old.user?.let { try { QuazarJson.decodeFromJsonElement<User>(it) } catch (_: IllegalArgumentException) { null } }
+        // Без профиля не войти, пока нет связи: тогда человек войдёт сам, а ключи его уже ждут.
+        if (old.token != null && user != null) {
+            old.trusted?.let { store.write(trustName(user.id), it.toString().encodeToByteArray()) }
+            if (store.read(SESSION) == null) store.write(SESSION, QuazarJson.encodeToString(Saved(old.token, user)).encodeToByteArray())
+        }
+    }
 
     /** Поднять сохранённый вход. Связь для этого не нужна. */
     suspend fun restore() = lock.withLock {
@@ -150,3 +171,6 @@ class Messenger(
         const val EJECTED = "Катапультирование: ключи на устройстве удалены. Войдите снова"
     }
 }
+
+/** Чьи коды человек сверил в прежнем приложении. Сверки кодов здесь ещё нет; храним, чтобы не сверять заново. */
+internal fun trustName(userId: String) = "trust/$userId"

@@ -167,7 +167,7 @@ class Account internal constructor(
         writes.withLock {
             closed = true
             store.deleteAll("$SNAPSHOTS$myId/")
-            if (forgetKeys) store.delete(Keyring.name(myId))
+            if (forgetKeys) { store.delete(Keyring.name(myId)); store.delete(Keyring.STRAYS); store.delete(trustName(myId)) }
         }
         blobs.clear()
     }

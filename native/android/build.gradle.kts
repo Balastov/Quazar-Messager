@@ -82,6 +82,7 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.video)
     implementation(libs.androidx.camera.view)
+    implementation(libs.zxing)
     implementation(libs.androidx.credentials)
     // До Android 14 ключи доступа хранят сервисы Google.
     implementation(libs.androidx.credentials.play)

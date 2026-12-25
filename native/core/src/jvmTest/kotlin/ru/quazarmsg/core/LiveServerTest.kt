@@ -39,7 +39,7 @@ import kotlin.time.Duration.Companion.hours
 class LiveServerTest {
     private val server = System.getenv("QUAZAR_TEST_SERVER")
     private val password = "quazar-test-1"
-    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003", "dasha" to "+79990000004", "egor" to "+79990000005", "zoya" to "+79990000006", "galya" to "+79990000007", "fedor" to "+79990000008")
+    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003", "dasha" to "+79990000004", "egor" to "+79990000005", "zoya" to "+79990000006", "galya" to "+79990000007", "fedor" to "+79990000008", "ira" to "+79990000009", "kirill" to "+79990000010")
 
     private class MemoryStore : SecretStore {
         val files = ConcurrentHashMap<String, ByteArray>()
@@ -122,7 +122,10 @@ class LiveServerTest {
 
         val profile = buildJsonObject { put("id", account.myId); put("username", "egor"); put("theme", "quazar"); put("is_premium", false) }
         val old = OldApp(laptop.token, profile, listOf(key(seed, account.myId, true), key(older, account.myId, false), key(stray, null, false),
-            key(stranger, "somebody", false), key(fresh(), account.myId, false).copy(publicKey = "другой")), trusted = buildJsonObject { put("x", 1) })
+            key(stranger, "somebody", false), key(fresh(), account.myId, false).copy(publicKey = "другой")), trusted = buildJsonObject {
+            put("x", 1)
+            putJsonObject("somebody") { put("publicKey", "ключ"); put("fingerprint", "1"); put("trustedAt", "2026-01-01T00:00:00Z"); put("verifiedAt", "2026-01-02T00:00:00Z") }
+        })
         val phone = Device()
         repeat(2) { phone.messenger.takeOver(old) }
         assertEquals(setOf("session", "keys/${account.myId}", "keys/somebody", "stray-keys", "trust/${account.myId}"), phone.store.files.keys.toSet())
@@ -130,6 +133,7 @@ class LiveServerTest {
         phone.messenger.restore()
         val moved = phone.account()
         assertEquals(account.myId, moved.myId)
+        assertEquals(mapOf("somebody" to PeerKey("ключ", PeerKey.State.Verified)), moved.peers.value, "сверенное в прежнем приложении остаётся сверенным")
         moved.keys.until("переписка открыта сразу") { it != KeyStatus.Checking }.let { assertEquals(KeyStatus.Ready, it) }
 
         // Прежний ключ попал в архив аккаунта, ничей — нет.
@@ -158,6 +162,70 @@ class LiveServerTest {
         phone.messenger.signOut(forgetKeys = true)
         assertEquals(setOf("keys/somebody"), phone.store.files.keys.toSet())
         listOf(laptop, phone, unsure).forEach { it.kill() }
+    }
+
+    /** Собеседник меняет ключ: не сверенный принимаем с пометкой, сверенный останавливает отправку. */
+    @Test fun safetyCodes() = runBlocking {
+        if (server == null) return@runBlocking
+        val phone = Device()
+        val kirill = phone.signIn("kirill")
+        kirill.keys.until("ключ Кирилла") { it == KeyStatus.Ready }
+        val hers = TestLogin.token(server, phones.getValue("ira"))
+        fun key() = AccountKey(JvmCrypto.random(32))
+        fun change(key: AccountKey) = TestLogin.changeKey(server, hers, key.publicKey)
+        val first = key(); change(first)
+        val ira = kirill.search("ira").single { it.username == "ira" }
+        val chat = kirill.openDirect(ira.id)
+        suspend fun peer(what: String, account: Account = kirill, test: (PeerKey) -> Boolean) = account.peers.until(what) { it[ira.id]?.let(test) == true }.getValue(ira.id)
+        val raw = QuazarApi(OkHttp.create(), server, ClientInfo("t", "t")).also { it.token = hers }
+        suspend fun sent(text: String, key: AccountKey) = withTimeout(15_000) {
+            while (raw.messages(chat.id).none { Envelope.decrypt(it.payload, listOf(key.seed)) == text }) kotlinx.coroutines.delay(50)
+        }
+
+        kirill.setActive(chat.id)
+        assertEquals(PeerKey(first.publicKey, PeerKey.State.Unverified), peer("ключ Ирины") { true })
+        kirill.sendText(chat.id, "раз")
+        sent("раз", first)
+
+        val second = key(); change(second)
+        val rekeyed = peer("новый ключ принят") { it.state == PeerKey.State.Rekeyed }
+        kirill.sendText(chat.id, "два")
+        sent("два", second)
+        kirill.dismissRekey(ira.id)
+        assertEquals(PeerKey.State.Unverified, kirill.peers.value.getValue(ira.id).state)
+
+        // Код у обоих один и тот же; старый код новый ключ не подтверждает.
+        val mine = raw.publicKey(kirill.myId)!!
+        assertEquals(SafetyCode.of(second.publicKey, mine, JvmCrypto), kirill.safetyCode(rekeyed))
+        kirill.verifyPeer(ira.id, second.publicKey)
+        assertEquals(PeerKey.State.Verified, kirill.peers.value.getValue(ira.id).state)
+
+        val third = key(); change(third)
+        val changed = peer("сверенный ключ сменился") { it.state == PeerKey.State.Changed }
+        assertEquals(third.publicKey, changed.publicKey)
+        kirill.sendText(chat.id, "три")
+        val stuck = kirill.outbox.until("не отправлено") { it.singleOrNull()?.error != null }.single()
+        assertTrue("Ключ собеседника изменился" in stuck.error!!)
+        assertFailsWith<KeyException> { kirill.sendFile(chat.id, byteArrayOf(1), "a.txt", "text/plain") }
+        // Подтвердили код уже устаревшего ключа: отправка по-прежнему стоит.
+        kirill.verifyPeer(ira.id, second.publicKey)
+        assertEquals(PeerKey.State.Changed, kirill.peers.value.getValue(ira.id).state)
+
+        // Перезапуск ничего не забывает, и ответ из уведомления тоже не уходит.
+        phone.kill()
+        val later = Device(phone.store, awake = false)
+        later.messenger.restore()
+        val again = later.account()
+        assertTrue("Ключ собеседника изменился" in again.answer(chat.id, "четыре")?.error.orEmpty())
+        again.verifyPeer(ira.id, third.publicKey)
+        again.retry(stuck.clientId)
+        again.flush()
+        sent("три", third)
+        assertEquals(PeerKey.State.Verified, again.peers.value.getValue(ira.id).state)
+
+        later.messenger.signOut(forgetKeys = false)
+        assertTrue("trust/${again.myId}" in later.store.files.keys, "вернётся на этот телефон — сверенное на месте")
+        later.kill()
     }
 
     /** «Созвездие»: этажи, люди в Комнатах, переписка в Спутнике. */
@@ -782,7 +850,7 @@ class LiveServerTest {
         assertTrue(tablet.store.files.isEmpty(), tablet.store.files.keys.toString())
         assertIs<SessionState.SignedOut>(tablet.messenger.session.value)
         back.messenger.signOut(forgetKeys = false)
-        assertEquals(setOf("keys/${alice.myId}"), back.store.files.keys.toSet())
+        assertEquals(setOf("keys/${alice.myId}", "trust/${alice.myId}"), back.store.files.keys.toSet())
         back.kill(); tablet.kill(); laptop.kill()
     }
 

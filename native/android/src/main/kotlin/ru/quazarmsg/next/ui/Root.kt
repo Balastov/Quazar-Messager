@@ -79,6 +79,8 @@ private const val FLOORS = "floors"
 /** Комната, в которой мы сейчас. */
 private const val ROOM = "room"
 private const val CHAT = "chat/"
+/** Дальше — собеседник. */
+private const val SAFETY = "safety/"
 /** Звезда и Спутник: satellite/<звезда>/<спутник>. */
 private const val SATELLITES = "satellite/"
 private const val NEW_STAR = "new-star"
@@ -221,6 +223,7 @@ private fun Home(app: QuazarApp, account: Account) {
                         screen == ROOM -> RoomRoute(app, account, ::pop) { star, channel -> push("$SATELLITES$star/$channel") }
                         screen == DIAL -> NewChatRoute(account, ::pop, calling = true) { chat -> pop(); dial(chat) }
                         screen == KEYS -> KeysRoute(app, account, viewModel(key = "keys/${account.hashCode()}") { KeysModel(account) }, ::pop)
+                        screen.startsWith(SAFETY) -> SafetyRoute(account, screen.removePrefix(SAFETY), ::pop)
                         screen == PASSKEYS -> PasskeysRoute(app, account, viewModel(key = "passkeys/${account.hashCode()}") { PasskeysModel(account) }, ::pop)
                         screen == SETTINGS -> {
                             val theme by app.appearance.theme.collectAsStateWithLifecycle()
@@ -247,7 +250,7 @@ private fun Home(app: QuazarApp, account: Account) {
                             val id = screen.removePrefix(CHAT)
                             val model = viewModel(key = "${account.hashCode()}/$screen") { ChatModel(ChatTalk(account, id), app.scope) { file -> Movie(app, app.scope, file) { app.files.bytes(account, id, file) } } }
                             LaunchedEffect(shared) { shared?.takeIf { it.chatId == id }?.let { app.shared.value = null; model.take(context.contentResolver, it) } }
-                            ChatRoute(account, id, model, app.scope, ::pop, dial) { push(KEYS) }
+                            ChatRoute(account, id, model, app.scope, ::pop, dial, { push(SAFETY + it) }) { push(KEYS) }
                         }
                         else -> ChatListRoute(account, crashed, object : ChatListActions {
                             override fun open(chat: Chat) = push(CHAT + chat.id)

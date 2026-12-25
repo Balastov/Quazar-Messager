@@ -21,6 +21,17 @@ object TestLogin {
         check(call.responseCode == 204) { "Комната: ${call.responseCode}" }
     }
 
+    /** Человек сменил ключ переписки на другом своём устройстве. */
+    fun changeKey(server: String, token: String, publicKey: String) {
+        val call = URI("$server/api/users/me/key/rotate").toURL().openConnection() as HttpURLConnection
+        call.requestMethod = "POST"
+        call.doOutput = true
+        call.setRequestProperty("Content-Type", "application/json")
+        call.setRequestProperty("Authorization", "Bearer $token")
+        call.outputStream.use { it.write("""{"public_key":"$publicKey","password":"quazar-test-1"}""".encodeToByteArray()) }
+        check(call.responseCode == 200) { "Смена ключа: ${call.responseCode}" }
+    }
+
     /** Модератор: mute — выключить или вернуть микрофон, remove — вывести из Комнаты. */
     fun moderate(server: String, token: String, starId: String, roomId: String, userId: String, what: String, body: String = "") {
         val call = URI("$server/api/stars/$starId/planets/$roomId/voice/$userId/$what").toURL().openConnection() as HttpURLConnection

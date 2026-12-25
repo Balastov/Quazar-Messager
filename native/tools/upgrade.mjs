@@ -67,7 +67,7 @@ async function enter(page, who) {
   const later = page.getByRole("button", { name: "Напомнить позже" });
   await later.waitFor({ timeout: 15_000 }).then(() => later.click(), () => {});
 }
-const write = async (page, text) => { const field = page.locator('textarea[aria-label="Сообщение"]:visible').last(); await field.fill(text); await field.press("Enter"); };
+const write = async (page, text) => { const field = page.locator('textarea[aria-label="Сообщение"]:visible').last(); await field.fill(text); await page.locator('button[aria-label="Отправить"]:visible').last().dispatchEvent("click"); };
 const open = (page, name) => page.getByText(name, { exact: true }).first().dispatchEvent("click");
 const reads = (page, text) => page.locator(`text="${text}" >> visible=true`).first().waitFor();
 
@@ -156,16 +156,17 @@ try {
     // Звонок: в сжатой сборке WebRTC на месте.
     await bob.getByTitle("Аудиозвонок").first().dispatchEvent("click");
     await tap("Принять", (n) => n.text === "Принять" || n.label === "Принять", 60);
-    await see("разговор", "Завершить");
+    await see("разговор идёт", (n) => /^\d\d?:\d\d$/.test(n.text), 60);
     await bob.getByLabel("Завершить", { exact: true }).first().waitFor();
     await sleep(5000);
     snap("4-call");
     await bob.getByLabel("Завершить", { exact: true }).first().dispatchEvent("click");
-    await see("вернулись", (n) => n.label === "Позвонить", 60);
+    await see("итог звонка", "Перезвонить", 60);
+    await tap("Закрыть");
     say("поговорили");
 
     // Комната: LiveKit.
-    shell("input", "keyevent", "BACK"); await sleep(500);
+    await tap("Назад");
     await tap("Созвездие");
     await tap("Переговорная");
     await see("голос в Комнате", "Вас слышно", 60);
@@ -187,7 +188,7 @@ try {
   }
   say("всё на месте");
 } catch (e) {
-  if (!dry) snap("failure");
+  if (!dry) { snap("failure"); console.error("На телефоне:", screen().flatMap((n) => [n.text, n.label]).filter(Boolean).join(" | ").slice(0, 1500)); }
   await bob?.screenshot({ path: `${out}/failure-site.png` }).catch(() => {});
   console.error("Обновление не прошло:", e.message);
   process.exitCode = 1;

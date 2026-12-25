@@ -86,6 +86,8 @@ async function confirm(version) {
   await tap("системное окно установки", (n) => n.id === "android:id/button1", 90);
   for (let i = 0; i < 90 && installed() !== version; i++) await sleep(1000);
   if (installed() !== version) throw new Error(`стоит ${installed()}, а не ${version}`);
+  // «Приложение установлено: Готово, Открыть» иначе осталось бы поверх него.
+  await tap("итог установки", (n) => /^(Done|Готово)$/i.test(n.text));
   say(`стоит ${version}`);
 }
 const launch = () => shell("am", "start", "-W", "-n", `${APP}/${APP}.MainActivity`);

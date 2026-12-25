@@ -1,8 +1,8 @@
 name: Native apps
 
 # Нативный Quazar (native/): проверки ядра и экранов, тестовый APK, полный сценарий на эмуляторе
-# самого старого поддерживаемого Android и свежего. APK лежит в файлах сборки; из main он после всех
-# проверок попадает ещё и в выпуск quazar-next — эту ссылку сайт показывает на Android рядом с обычным приложением.
+# самого старого поддерживаемого Android и свежего, обновление поверх прежнего приложения. Людям приложение
+# отсюда не уходит: его собирает для выпуска desktop.yml и публикует desktop-release.yml вместе с настольными.
 on:
   workflow_dispatch:
   push:
@@ -260,29 +260,3 @@ jobs:
           name: native-upgrade
           retention-days: 7
           path: native/android/build/emulator
-
-  publish:
-    name: Ссылка на Quazar Next
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [tests, apk, emulator, upgrade]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: quazar-next-apk
-          path: out
-      # Адрес не меняется от сборки к сборке: web/src/platform/desktopDownloads.ts, ANDROID_NEXT_URL.
-      - name: Replace the APK in the release
-        run: |
-          set -euo pipefail
-          mv out/*.apk Quazar-Next.apk
-          notes="Новое приложение Quazar для Android, сборка $GITHUB_RUN_NUMBER. Ставится рядом с обычным. В Комнатах пока только голос, без камер и экранов; показа своего экрана тоже ещё нет."
-          gh release view quazar-next > /dev/null 2>&1 || gh release create quazar-next --target "$GITHUB_SHA" --title "Quazar Next для Android" --notes "$notes" --prerelease --latest=false
-          gh release upload quazar-next Quazar-Next.apk --clobber
-          gh release edit quazar-next --notes "$notes"

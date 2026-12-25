@@ -109,7 +109,7 @@ class Files(private val app: QuazarApp) {
     }
 
     suspend fun bytes(account: Account, chatId: String, ref: FileRef): ByteArray {
-        if (ref.size > MAX_OPEN) throw IOException("Такой большой файл пока открывает только обычный Quazar")
+        if (ref.size > MAX_OPEN) throw IOException("Такой большой файл пока открывается только на сайте quazar-msg.ru")
         return account.attachment(chatId, ref.id, ref.key) ?: throw IOException("Файл больше не хранится на сервере")
     }
 

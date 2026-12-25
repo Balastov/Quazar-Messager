@@ -3,6 +3,10 @@ import { ANDROID_UPDATE_POLL_INTERVAL, androidShell, latestAndroidRelease, type 
   type AndroidRelease, type AndroidUpdater, type ListenerHandle } from "../platform/android";
 import s from "./DesktopUpdates.module.css";
 
+// С 4.0.0 приложение нативное (native/): ему нужен Android 8, а черновики из хранилища сайта оно не забирает.
+const NATIVE_VERSION_CODE = 40_000;
+const tooOldForNative = () => /Android [1-7](?!\d)/.test(navigator.userAgent);
+
 /** В приложении для Android: есть новая версия — предлагаем обновиться (системное окно «Обновить?»). */
 export default function AndroidUpdates() {
   const shell = androidShell();
@@ -48,6 +52,8 @@ function AndroidUpdateBanner({ shell }: { shell: AndroidUpdater }) {
   }, [shell]);
 
   if (!app || !release || release.versionCode <= app.versionCode || dismissed === release.version) return null;
+  const native = release.versionCode >= NATIVE_VERSION_CODE;
+  if (native && tooOldForNative()) return null;
 
   const install = async () => {
     setError(""); setProgress(0);
@@ -65,6 +71,7 @@ function AndroidUpdateBanner({ shell }: { shell: AndroidUpdater }) {
       <strong>{progress !== null ? `Загружаем обновление: ${progress}%` : `Доступна версия ${release.version} для Android`}</strong>
       <p>{app.canInstall
         ? "Скачаем обновление, а Android спросит, установить ли его. Ваши чаты и вход сохранятся."
+          + (native ? " Это новое приложение: начатые сообщения отправьте заранее, черновики в него не переходят." : "")
         : "Чтобы обновляться без магазина, один раз разрешите Quazar устанавливать приложения: откроются настройки, включите переключатель и вернитесь сюда."}</p>
     </div>
     <div className={s.actions}>

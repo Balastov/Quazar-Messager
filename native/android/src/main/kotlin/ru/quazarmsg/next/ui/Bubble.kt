@@ -210,7 +210,7 @@ fun Quoted(author: String?, payload: String, text: Color, accent: Color, modifie
 @Composable
 private fun Later(title: String, text: Color, quiet: Color, modifier: Modifier) = Column(modifier) {
     Text(title, color = text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-    Text("Откроется в обычном Quazar", color = quiet, fontSize = 13.sp)
+    Text("Откроется на сайте quazar-msg.ru", color = quiet, fontSize = 13.sp)
 }
 
 fun fileSize(bytes: Long): String {

@@ -72,6 +72,19 @@ describe("android update feed", () => {
 });
 
 describe("android update banner", () => {
+  it("offers the native app with a word about drafts, but not to phones that cannot run it", async () => {
+    const native = { version: "4.0.0", versionCode: 40000, sha256: SHA, url: `${window.location.origin}/desktop-updates/android/Quazar-4.0.0-android.apk` };
+    install(shell(), native);
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8)" });
+    await render();
+    expect(host.textContent).toContain("Доступна версия 4.0.0 для Android");
+    expect(host.textContent).toContain("черновики в него не переходят");
+    await act(async () => root.render(null));
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Linux; Android 7.1.1; Nexus 5X)" });
+    await render();
+    expect(host.textContent).toBe("");
+  });
+
   it("offers a newer version and installs it", async () => {
     const updater = shell();
     install(updater, { ...release, url: `${window.location.origin}/desktop-updates/android/Quazar-1.3.0-android.apk` });

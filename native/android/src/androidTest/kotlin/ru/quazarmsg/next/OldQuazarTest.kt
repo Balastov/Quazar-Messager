@@ -1,6 +1,8 @@
 package ru.quazarmsg.next
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -74,8 +76,11 @@ class OldQuazarTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(view::destroy)
     }
 
+    // Не page.postDelayed: у страницы, которой нет на экране, он ждёт, пока её покажут.
+    private val main = Handler(Looper.getMainLooper())
+
     private fun poll(page: WebView, done: CountDownLatch) {
-        page.evaluateJavascript("window.saved === true") { if (it == "true") done.countDown() else page.postDelayed({ poll(page, done) }, 100) }
+        page.evaluateJavascript("window.saved === true") { if (it == "true") done.countDown() else main.postDelayed({ poll(page, done) }, 100) }
     }
 
     private companion object {

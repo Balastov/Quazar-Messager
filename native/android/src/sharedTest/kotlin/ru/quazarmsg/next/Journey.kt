@@ -967,11 +967,18 @@ class Journey(
         val his = (borisRooms as LiveKitRooms).last!!
         fun frames(what: String, line: LiveKitLine, whose: Account) {
             val seen = AtomicInteger()
+            val shot = AtomicInteger()
             val sink = VideoSink { seen.incrementAndGet() }
             val sight = Sight(detailed = false).apply { change(640, 360); change(shown = true) }
             val reel = line.reel(Picture(whose.myId))!!
+            // Сколько кадров сняла сама камера: видно, медленный ли это эмулятор или кадры теряются в пути.
+            val filming = ((if (whose === me) app.roomLines else borisRooms) as LiveKitRooms).last!!.reel(Picture(whose.myId))!!
+            val counter = VideoSink { shot.incrementAndGet() }
+            filming.add(counter, sight)
             reel.add(sink, sight)
-            try { wait(what) { while (seen.get() < 15) delay(200) } } finally { reel.remove(sink) }
+            // Камеру рисует и сжимает процессор, втроём с экраном: на загруженной машине CI это пара кадров в секунду.
+            try { wait(what, 3 * LONG) { while (seen.get() < 15) delay(200) } }
+            finally { reel.remove(sink); filming.remove(counter); println("Кадры: $what, снято ${shot.get()}, дошло ${seen.get()}") }
         }
         frames("Борис видит нас", his, me)
         tap(hasContentDescription("Сменить камеру"))

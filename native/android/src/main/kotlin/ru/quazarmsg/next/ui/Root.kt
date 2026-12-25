@@ -244,6 +244,7 @@ private fun Home(app: QuazarApp, account: Account) {
                                 },
                                 onTab = ::go,
                                 onPasskeys = { push(PASSKEYS) },
+                                onSite = { browser.openUri(BuildConfig.SERVER) },
                             )
                         }
                         screen.startsWith(CHAT) -> {

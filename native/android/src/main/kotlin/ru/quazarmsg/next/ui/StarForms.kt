@@ -97,7 +97,7 @@ fun NewStarScreen(
     val locked = work == true && limits?.work == false
     FormScreen("Новая Звезда", onBack, "Создать Звезду", name.isNotBlank() && work != null && !locked && !full, busy, error, onCreate) {
         if (full) {
-            Hint("У вас уже ${limits!!.owned} ${plural(limits.owned, "своя Звезда", "свои Звезды", "своих Звёзд")}, больше пока нельзя. Удалите одну, передайте её другому участнику или подключите Quazar Premium: всё это есть в обычном Quazar.")
+            Hint("У вас уже ${limits!!.owned} ${plural(limits.owned, "своя Звезда", "свои Звезды", "своих Звёзд")}, больше пока нельзя. Удалите одну, передайте её другому участнику или подключите Quazar Premium: всё это есть на сайте quazar-msg.ru.")
             return@FormScreen
         }
         Field(name, { onName(it.take(64)) }, "Название", keyboard = SENTENCES)
@@ -105,7 +105,7 @@ fun NewStarScreen(
             Kind("Работа", "Комнаты для разговоров на этажах офиса и сколько угодно Спутников.${if (limits?.work == false) " Нужен Quazar Premium." else ""}", work == true) { onWork(true) }
             Kind("Игры", "Несколько Планет для голоса и Спутников для переписки.", work == false) { onWork(false) }
         }
-        if (locked) Hint("Звёзды «Работа» создаются с Quazar Premium, в пробном месяце тоже. Подключить его можно в обычном Quazar.")
+        if (locked) Hint("Звёзды «Работа» создаются с Quazar Premium, в пробном месяце тоже. Подключить его можно на сайте quazar-msg.ru.")
         else Hint("Тип Звезды потом не сменить.")
         if (limits != null) Hint("${limits.most?.let { "Создано ${limits.owned} из $it. " }.orEmpty()}В одной Звезде до ${limits.members} ${plural(limits.members, "участника", "участников", "участников")}.")
     }
@@ -258,7 +258,7 @@ fun NewPlaceScreen(star: Star, room: Boolean, new: NewPlace, busy: Boolean, erro
             Chip("По приглашениям", new.byInvite) { onChange(new.copy(byInvite = true)) }
         }
         Hint(if (!new.byInvite) "Заходит любой участник Звезды." else "${if (star.isWork) "В пустую Комнату" else "На пустую Планету"} заходит кто угодно и становится главным. Пока внутри кто-то есть, остальные стучатся.")
-        Hint("Число мест и другие настройки можно поменять в обычном Quazar.")
+        Hint("Число мест и другие настройки можно поменять на сайте quazar-msg.ru.")
     }
 
 private val RoomKind.label get() = when (this) {

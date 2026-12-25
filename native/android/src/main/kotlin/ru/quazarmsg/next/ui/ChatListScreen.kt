@@ -306,7 +306,7 @@ fun NewChatRoute(account: Account, onBack: () -> Unit, calling: Boolean = false,
     val found = search(account, query)
     val chats by account.chats.collectAsStateWithLifecycle()
     val presence by account.presence.collectAsStateWithLifecycle()
-    // Телефонную книгу сверяют на сайте или в обычном Quazar; без связи покажем тех, с кем уже переписывались.
+    // Телефонную книгу сверяют на сайте; без связи покажем тех, с кем уже переписывались.
     var book by remember { mutableStateOf<List<Contact>>(emptyList()) }
     LaunchedEffect(Unit) { try { book = account.contacts() } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
     val contacts = remember(book, chats) {

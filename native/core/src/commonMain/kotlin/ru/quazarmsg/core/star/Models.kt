@@ -229,7 +229,7 @@ data class StarMessage(
     )
 
     private fun payload(): String {
-        val later = "Откроется в обычном Quazar"
+        val later = "Откроется на сайте quazar-msg.ru"
         val body = when {
             // Размеров картинки сервер не знает: в ленте она обрезана под 4:3, целиком — по нажатию.
             kind == "file" && file != null && file.mime in Payloads.IMAGE_TYPES && file.size <= PHOTO_BYTES ->

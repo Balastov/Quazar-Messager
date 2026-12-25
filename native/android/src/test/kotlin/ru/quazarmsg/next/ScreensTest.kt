@@ -66,6 +66,9 @@ import ru.quazarmsg.core.chat.History
 import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.core.chat.KeyRequestState
 import ru.quazarmsg.core.chat.KeyStatus
+import ru.quazarmsg.core.chat.NoticeLevel
+import ru.quazarmsg.core.chat.NoticeRule
+import ru.quazarmsg.core.chat.NoticeScope
 import ru.quazarmsg.core.chat.OutboxItem
 import ru.quazarmsg.core.chat.Payloads
 import ru.quazarmsg.core.chat.PhotoFile
@@ -95,6 +98,8 @@ import ru.quazarmsg.core.star.StarReply
 import ru.quazarmsg.core.star.StarUnread
 import ru.quazarmsg.next.ui.*
 import ru.quazarmsg.next.ui.ChatSearch
+import ru.quazarmsg.next.ui.NoticeBody
+import ru.quazarmsg.next.ui.StarSearch
 import ru.quazarmsg.next.ui.ShareScreen
 import ru.quazarmsg.next.ui.StickerPanel
 import ru.quazarmsg.next.ui.StickerSource
@@ -234,6 +239,7 @@ class ScreensTest {
     private object NoStars : StarsActs {
         override fun pickStar() {}
         override fun people() {}
+        override fun notices() {}
         override fun floor(floor: Floor) {}
         override fun allFloors() {}
         override fun room(room: Channel) {}
@@ -255,7 +261,7 @@ class ScreensTest {
     )
     private fun sky() = StarsState(
         listOf(StarInfo("s1", office.name), StarInfo("s2", "Ночная смена", "gaming")), office, "f1",
-        listOf(StarUnread("s1", "t1", 12, 1), StarUnread("s1", "t3", 1), StarUnread("s2", "x", 3)).associateBy { it.channelId }, 2,
+        listOf(StarUnread("s1", "t1", 12, 1), StarUnread("s1", "t3", 1), StarUnread("s2", "x", 3)).associateBy { it.channelId }, 2, silent = false, quiet = setOf("t2", "t3"),
     )
     @Test fun stars() = shot("stars") { androidx.compose.runtime.CompositionLocalProvider(LocalMentions provides 1) { StarsScreen(sky(), NoStars) } }
     @Test fun starsLight() = shot("stars-light", false) { StarsScreen(sky().copy(floor = "f3"), NoStars) }
@@ -311,7 +317,21 @@ class ScreensTest {
         said("4", null, "Сборка 512 прошла", 30, "bot", "Сборщик"),
         said("5", me, "Отлично, подключусь из дома", 5),
     ), complete = true), me)
-    @Test fun satellite() = shot("satellite") { ChatScreen(satellite("t1"), NoChat) }
+    private fun ChatState.silent(on: Boolean) = copy(satellite = satellite!!.copy(silent = on))
+    @Test fun satellite() = shot("satellite") { ChatScreen(satellite("t1").silent(true), NoChat) }
+    private fun starSearching(query: String, search: StarSearch, deeper: Boolean = false) = satellite("t1").run {
+        val words = Search.words(query)
+        copy(search = ChatSearch(query, if (Search.ready(words)) Search.find(history.messages, words) else null, deeper, search))
+    }
+    @Test fun starSearch() = shot("star-search") {
+        ChatScreen(starSearching("созвон", StarSearch(true, false, authors = mapOf("2" to "Вера Седова"), places = mapOf("2" to "общий, в ветке"))), NoChat)
+    }
+    @Test fun starSearchLight() = shot("star-search-light", false) { ChatScreen(starSearching("буду", StarSearch(), true), NoChat) }
+    @Test fun starSearchFailed() = shot("star-search-failed") { ChatScreen(starSearching("палатка", StarSearch(complete = false, error = "Нет связи с сервером")), NoChat) }
+    @Test fun notices() = shot("notices") { NoticeBody("общий", null, NoticeLevel.All, false, null, {}, {}) }
+    @Test fun noticesLight() = shot("notices-light", false) {
+        NoticeBody(office.name, NoticeRule(NoticeScope.Star, "s1", NoticeLevel.Mentions, java.time.OffsetDateTime.now().plusDays(1).withHour(9).withMinute(0).toString()), null, false, "Нет связи с сервером", {}, {})
+    }
     @Test fun satelliteClosed() = shot("satellite-closed", false) { ChatScreen(satellite("t3"), NoChat) }
     @Test fun satelliteRules() = shot("satellite-rules") { ChatScreen(satellite("t1", office.copy(rules = "1. Уважаем друг друга\n2. Важное пишем в **объявления**", rulesAccepted = false)), NoChat) }
     private fun poll(multiple: Boolean, mine: List<Int>, closed: Boolean = false) = Poll(
@@ -410,6 +430,8 @@ class ScreensTest {
         compose.setContent { QuazarTheme(true) { ChatScreen(state, object : ChatActions by NoChat { override fun arrived() { state = state.copy(target = null) } }) } }
         compose.onNodeWithText("Сообщение номер 79").assertDoesNotExist()
         state = state.copy(search = null, target = "m7")
+        // Robolectric меряет и рисует, только когда его просят: сам waitUntil этого не делает.
+        compose.waitForIdle()
         compose.waitUntil(5_000) { state.target == null }
         compose.onNodeWithText("Сообщение номер 7").assertIsDisplayed()
         // Чужое новое ленту не дёргает, а своё видно, даже если сервер ответил раньше, чем лента доехала.

@@ -108,7 +108,7 @@ class CallActivity : ComponentActivity() {
                 }
                 override fun flip() = account.calls.flip()
                 override fun speaker(on: Boolean) = app.center.audio.speaker(on)
-                override fun chat() = unlocked { startActivity(app.notices.openIntent(now.chatId)); finish() }
+                override fun chat() = unlocked { startActivity(app.notices.openIntent(Place.Chat(now.chatId))); finish() }
                 override fun again() = account.calls.start(now.chatId, now.peerId)
                 override fun minimize() = leave()
             }) { mine, fit, modifier -> Picture(mine, fit, modifier) }

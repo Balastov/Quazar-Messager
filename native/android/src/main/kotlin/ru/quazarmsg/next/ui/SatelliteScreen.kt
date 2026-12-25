@@ -25,7 +25,9 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.Chat
 import ru.quazarmsg.core.api.ChatMember
 import ru.quazarmsg.core.api.Message
@@ -34,10 +36,13 @@ import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.FileRef
 import ru.quazarmsg.core.chat.History
 import ru.quazarmsg.core.chat.ImageRef
+import ru.quazarmsg.core.chat.NoticeLevel
 import ru.quazarmsg.core.chat.Payloads
+import ru.quazarmsg.core.chat.channel
 import ru.quazarmsg.core.star.Channel
 import ru.quazarmsg.core.star.Star
 import ru.quazarmsg.core.star.StarFeed
+import ru.quazarmsg.core.star.StarMessage
 
 /** Чем Спутник отличается от чата. */
 data class Satellite(
@@ -57,6 +62,8 @@ data class Satellite(
     val thread: ThreadView? = null,
     /** Можно спросить всех. */
     val pollable: Boolean = false,
+    /** Уведомления отсюда выключены; null — пока не знаем или это ветка. */
+    val silent: Boolean? = null,
 ) {
     enum class Kind { Talk, News, Room, Thread }
 }
@@ -89,7 +96,10 @@ fun satelliteState(star: Star, channel: Channel, feed: StarFeed, me: User, threa
 const val SATELLITE = "satellite"
 
 @Composable
-fun SatelliteRoute(account: Account, starId: String, channelId: String, root: String?, model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onThread: (String) -> Unit) {
+fun SatelliteRoute(
+    account: Account, starId: String, channelId: String, root: String?, model: ChatModel, finder: StarFinder, app: CoroutineScope, goal: String?, onGoal: () -> Unit,
+    onBack: () -> Unit, onThread: (String) -> Unit, onFound: (StarMessage) -> Unit,
+) {
     val stars = account.stars
     val talk = remember(model) { StarTalk(account, starId, channelId, root) }
     val all by stars.stars.collectAsStateWithLifecycle()
@@ -113,14 +123,30 @@ fun SatelliteRoute(account: Account, starId: String, channelId: String, root: St
     val media = LocalMedia.current
     val attaching = rememberAttaching(model, channelId)
     var menu by remember { mutableStateOf<BubbleData?>(null) }
+    var tuning by remember { mutableStateOf(false) }
+    val rules by account.noticeRules.all.collectAsStateWithLifecycle()
+    // Нашли поиском: листаем до сообщения, и только потом закрываем найденное.
+    LaunchedEffect(goal) {
+        val id = goal ?: return@LaunchedEffect
+        try {
+            val there = if (root == null) stars.reach(starId, channelId, id) else stars.thread(root).first { !it.loading }.messages.any { it.id == id }
+            if (there) { finder.ask(null); model.target = id }
+            else Toast.makeText(context, "Это сообщение удалили, или оно слишком далеко в истории", Toast.LENGTH_LONG).show()
+        } catch (e: ApiException) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
+        onGoal()
+    }
     var asking by rememberSaveable { mutableStateOf(false) }
     var publishing by remember { mutableStateOf(false) }
     LaunchedEffect(model) { model.problems.collect { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
     val state = remember(star, channel, feed) { satelliteState(star, channel, feed, account.user, root != null) }.copy(
         outbox = pending.filter { it.chatId == (root ?: channelId) }.map { it.copy(text = Payloads.encodeText(it.text)) }, connected = connected,
         draft = model.draft, replyTo = model.replyTo, editing = model.editing, upload = model.upload, preparing = model.preparing,
-    )
-    BackHandler(model.replyTo != null || model.editing != null) { model.cancelExtra() }
+        search = remember(finder.query, finder.found, finder.busy, finder.error, finder.everywhere, star, goal) { starSearch(finder, star, goal != null) },
+        // Лента могла ещё не показать то, до чего уже долистали.
+        target = model.target?.takeIf { id -> feed.messages.any { it.id == id } },
+    ).let { s -> if (root != null) s else s.copy(satellite = s.satellite!!.copy(silent = rules?.channel(starId, channelId, channel.isRoom)?.let { it == NoticeLevel.None })) }
+    BackHandler(finder.query != null) { finder.ask(null) }
+    BackHandler(finder.query == null && (model.replyTo != null || model.editing != null)) { model.cancelExtra() }
 
     // Android 8 отдаёт фокус исчезнувшего поля первому же полю на экране, то есть строке сообщения, и клавиатура
     // закрывает опубликованный опрос. Поэтому, уходя, забираем фокус сюда.
@@ -154,6 +180,12 @@ fun SatelliteRoute(account: Account, starId: String, channelId: String, root: St
         override fun follow(on: Boolean) = model.attempt { stars.follow(starId, channelId, root ?: return@attempt, on) }
         override fun newPoll() { asking = true }
         override fun vote(message: Message, options: List<Int>) = model.attempt { talk.original(message)?.let { stars.vote(it, options) } }
+        override fun search(query: String?) = finder.ask(query)
+        override fun everywhere(on: Boolean) = finder.widen(on)
+        override fun deeper() = finder.more()
+        override fun jump(message: Message) { keyboard?.hide(); finder.found?.firstOrNull { it.id == message.id }?.let(onFound) }
+        override fun arrived() { model.target = null }
+        override fun notices() { tuning = true }
         override fun closePoll(message: Message) = model.attempt { talk.original(message)?.let { stars.closePoll(it) } }
     })
 
@@ -177,4 +209,5 @@ fun SatelliteRoute(account: Account, starId: String, channelId: String, root: St
         )
     }
     Opened(model, channelId, attaching)
+    if (tuning) NoticeSheet(account, star, channel) { tuning = false }
 }

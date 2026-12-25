@@ -28,10 +28,14 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
 import ru.quazarmsg.core.call.IceServers
+import ru.quazarmsg.core.chat.NoticeLevel
+import ru.quazarmsg.core.chat.NoticeRule
+import ru.quazarmsg.core.chat.NoticeScope
 import ru.quazarmsg.core.room.Knock
 import ru.quazarmsg.core.room.RoomTicket
 import ru.quazarmsg.core.star.Poll
@@ -225,8 +229,15 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
         val path = "${channel(starId, channelId)}/messages/${seg(id)}/reaction"
         if (emoji == null) call(HttpMethod.Delete, path) else call(HttpMethod.Put, path, json { put("emoji", emoji) })
     }
-    /** Прочитано всё, что есть сейчас. */
-    suspend fun readStarChannel(starId: String, channelId: String) { call(HttpMethod.Post, "${channel(starId, channelId)}/read", json {}) }
+    /** at — время последнего прочитанного сообщения; null — прочитано всё, что есть сейчас. */
+    suspend fun readStarChannel(starId: String, channelId: String, at: String? = null) { call(HttpMethod.Post, "${channel(starId, channelId)}/read", json { if (at != null) put("at", at) }) }
+    /** Свежие первыми, ответы в ветках тоже. channelId — искать только в этом Спутнике; before — время последнего из уже найденных. */
+    suspend fun searchStar(starId: String, query: String, channelId: String? = null, before: String? = null, limit: Int) =
+        get<List<StarMessage>>("/stars/${seg(starId)}/search") {
+            parameter("q", query); parameter("limit", limit)
+            if (channelId != null) parameter("channel_id", channelId)
+            if (before != null) parameter("before", before)
+        }
     suspend fun starFile(starId: String, fileId: String): ByteArray = call(HttpMethod.Get, "/stars/${seg(starId)}/files/${seg(fileId)}", timeoutMs = TRANSFER_MS).readRawBytes()
     suspend fun joinRoom(starId: String, channelId: String) = post<RoomTicket>("${planet(starId, channelId)}/join") {}
     internal suspend fun knock(starId: String, channelId: String) = post<Knock>("${planet(starId, channelId)}/knock") {}
@@ -236,6 +247,12 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun blocks() = get<List<Block>>("/users/me/blocks/details")
     private fun planet(starId: String, channelId: String) = "/stars/${seg(starId)}/planets/${seg(channelId)}"
     private fun channel(starId: String, channelId: String) = "/stars/${seg(starId)}/channels/${seg(channelId)}"
+
+    // --- о чём уведомлять ---
+
+    internal suspend fun noticeRules() = get<List<NoticeRule>>("/users/me/notify")
+    internal suspend fun setNoticeRule(scope: NoticeScope, id: String, level: NoticeLevel?, mutedUntil: String?): NoticeRule =
+        decode(call(HttpMethod.Put, "/users/me/notify/${scope.path}/${seg(id)}", json { put("level", QuazarJson.encodeToJsonElement(level)); put("muted_until", mutedUntil) }))
 
     // --- звонки ---
 

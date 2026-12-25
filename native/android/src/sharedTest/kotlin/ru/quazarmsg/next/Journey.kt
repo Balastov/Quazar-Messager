@@ -57,6 +57,8 @@ import ru.quazarmsg.core.chat.BlobCache
 import ru.quazarmsg.core.chat.Content
 import ru.quazarmsg.core.chat.KeyStatus
 import ru.quazarmsg.core.chat.Messenger
+import ru.quazarmsg.core.chat.NoticeLevel
+import ru.quazarmsg.core.chat.NoticeScope
 import ru.quazarmsg.core.chat.Payloads
 import ru.quazarmsg.core.chat.PhotoFile
 import ru.quazarmsg.core.chat.SecretStore
@@ -68,6 +70,7 @@ import ru.quazarmsg.core.room.RoomLines
 import ru.quazarmsg.core.room.StayPhase
 import ru.quazarmsg.core.star.Channel
 import ru.quazarmsg.core.star.Star
+import ru.quazarmsg.core.star.StarMessage
 import ru.quazarmsg.next.ui.Outgoing
 import ru.quazarmsg.next.ui.StarTalk
 import ru.quazarmsg.core.SoftLines
@@ -462,11 +465,28 @@ class Journey(
         ui.waitUntil("доиграло до конца", LONG) { app.voices.now.value == null }
     }
 
+    /** Карточка в шторке. */
+    private inner class Card(private val place: Place) {
+        fun now() = NotificationManagerCompat.from(app).activeNotifications.firstOrNull { it.tag == place.key }?.notification
+        fun style() = now()?.let(NotificationCompat.MessagingStyle::extractMessagingStyleFromNotification)
+        fun lines() = style()?.messages.orEmpty().map { it.text.toString() }
+        // Система показывает карточку не сразу.
+        fun shows(what: String, test: (List<String>) -> Boolean) =
+            try { ui.waitUntil(what, LONG) { test(lines()) } } catch (e: Throwable) { throw AssertionError("$what, а там ${lines()}", e) }
+        fun shows(vararg texts: String) = shows("в карточке ${texts.toList()}") { it == texts.toList() }
+        fun press(title: String, text: String? = null) {
+            val action = (0 until 2).map { NotificationCompat.getAction(now()!!, it)!! }.single { it.title == title }
+            val intent = Intent()
+            if (text != null) RemoteInput.addResultsToIntent(action.remoteInputs!!, intent, Bundle().apply { putCharSequence(action.remoteInputs!!.single().resultKey, text) })
+            action.actionIntent!!.send(app, 0, intent)
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        }
+        fun gone() = ui.waitUntil("карточка убралась", LONG) { now() == null }
+    }
+
     /** Уведомления — без Firebase: то же, что пришло бы от сервера, отдаём приложению сами. */
     private fun notices(boris: Account, chatId: String) {
-        val manager = NotificationManagerCompat.from(app)
-        fun card() = manager.activeNotifications.firstOrNull { it.tag == Notices.tag(chatId) }?.notification
-        fun lines() = card()?.let(NotificationCompat.MessagingStyle::extractMessagingStyleFromNotification)?.messages.orEmpty().map { it.text.toString() }
+        val card = Card(Place.Chat(chatId))
         fun arrives(text: String): Message {
             runBlocking { boris.sendText(chatId, text) }
             val message = received(boris, chatId) { it == text }
@@ -476,46 +496,34 @@ class Journey(
             }
             return message
         }
-        // Система показывает карточку не сразу.
-        fun shows(what: String, test: (List<String>) -> Boolean) =
-            try { ui.waitUntil(what, LONG) { test(lines()) } } catch (e: Throwable) { throw AssertionError("$what, а там ${lines()}", e) }
-        fun shows(vararg texts: String) = shows("в карточке ${texts.toList()}") { it == texts.toList() }
-        fun press(title: String, text: String? = null) {
-            val action = (0 until 2).map { NotificationCompat.getAction(card()!!, it)!! }.single { it.title == title }
-            val intent = Intent()
-            if (text != null) RemoteInput.addResultsToIntent(action.remoteInputs!!, intent, Bundle().apply { putCharSequence(action.remoteInputs!!.single().resultKey, text) })
-            action.actionIntent!!.send(app, 0, intent)
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-        }
-        fun gone() = ui.waitUntil("карточка убралась", LONG) { card() == null }
         fun wasRead(message: Message) = wait("прочитано из шторки") { boris.history(chatId).first { h -> h.messages.any { it.id == message.id && it.status == Message.READ } } }
 
         see("Чаты")
         arrives("Ты где?")
         val asked = arrives("Мы уже **сели**")
-        shows("Ты где?", "Мы уже сели")
-        press("Ответить", "Паркуюсь")
+        card.shows("Ты где?", "Мы уже сели")
+        card.press("Ответить", "Паркуюсь")
         received(boris, chatId) { it == "Паркуюсь" }
         wasRead(asked)
         // Новое сообщение сразу после ответа: карточка с ответом уходит, а новое остаётся.
         val second = arrives("Ждём")
-        shows("новое сообщение в карточке") { it.lastOrNull() == "Ждём" }
+        card.shows("новое сообщение в карточке") { it.lastOrNull() == "Ждём" }
         Thread.sleep(2_500)
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-        check(lines().lastOrNull() == "Ждём") { "новое сообщение пропало вместе с ответом: ${lines()}" }
-        press("Прочитано")
+        check(card.lines().lastOrNull() == "Ждём") { "новое сообщение пропало вместе с ответом: ${card.lines()}" }
+        card.press("Прочитано")
         wasRead(second)
-        gone()
+        card.gone()
 
         arrives("Столик у окна")
-        shows("Столик у окна")
-        open(app.notices.openIntent(chatId))
+        card.shows("Столик у окна")
+        open(app.notices.openIntent(Place.Chat(chatId)))
         ui.waitUntilAtLeastOneExists(composer, LONG)
         see("Столик у окна")
         // Открыли чат — карточка о нём больше не нужна, и новая при открытом чате не появляется.
-        gone()
+        card.gone()
         arrives("Вижу тебя")
-        check(card() == null) { "карточка при открытом чате" }
+        check(card.now() == null) { "карточка при открытом чате" }
         tap(hasContentDescription("Назад"))
         see("Чаты")
     }
@@ -713,6 +721,8 @@ class Journey(
         satellite(boris, office, talk)
         tap(hasContentDescription("Назад"))
         noKeyboard()
+        starNotices(boris, office, talk)
+        starSearch(boris, office, talk)
 
         tap(hasText("объявления"))
         see("Здесь пишут только владелец и админы")
@@ -763,6 +773,87 @@ class Journey(
         shot("4-poll")
         tap(hasText("Закрыть опрос"))
         wait("опрос закрыт") { feed.first { f -> f.messages.last().poll!!.closed } }
+    }
+
+    /** Уведомления из Спутника и ветки. Начинаем и заканчиваем в «Созвездии». */
+    private fun starNotices(boris: Account, office: Star, talk: Channel) {
+        val feed = boris.stars.feed(talk.id)
+        fun arrives(text: String, root: String? = null): StarMessage {
+            runBlocking { boris.stars.send(office.id, talk.id, text, threadId = root) }
+            val message = wait("сообщение Бориса") { (if (root == null) feed else boris.stars.thread(root)).first { f -> f.messages.any { it.text == text } } }.messages.last { it.text == text }
+            unhurried("уведомление", 3_000) {
+                app.notices.receive(listOf("kind" to "star", "starId" to office.id, "channelId" to talk.id, "messageId" to message.id, "threadId" to root,
+                    "sender" to "Борис Громов", "channelName" to talk.name, "starName" to office.name, "body" to text, "sentAt" to message.createdAt)
+                    .mapNotNull { (key, value) -> value?.let { key to it } }.toMap())
+            }
+            return message
+        }
+        val me = app.account!!
+        val card = Card(Place.Star(office.id, talk.id))
+        see("Квазар Офис")
+        val asked = arrives("Кто заберёт пропуск?")
+        card.shows("Кто заберёт пропуск?")
+        check(card.style()!!.conversationTitle == "Квазар Офис · общий") { "заголовок: ${card.style()!!.conversationTitle}" }
+        card.press("Ответить", "Я заберу")
+        wait("ответ из шторки у Бориса") { feed.first { f -> f.messages.any { it.text == "Я заберу" } } }
+        card.gone()
+        // Прочитали в другом месте: карточка уходит и здесь.
+        arrives("Спасибо")
+        card.shows("Спасибо")
+        runBlocking { me.stars.markRead(office.id, talk.id, null, null) }
+        card.gone()
+
+        // Ветка — отдельная карточка, и открывается из неё сразу ветка.
+        runBlocking { boris.stars.openThread(office.id, talk.id, asked.id) }
+        arrives("Он на ресепшене", asked.id)
+        val thread = Card(Place.Star(office.id, talk.id, asked.id))
+        thread.shows("Он на ресепшене")
+        open(app.notices.openIntent(Place.Star(office.id, talk.id, asked.id)))
+        see("Ветка")
+        see("Он на ресепшене")
+        thread.gone()
+        arrives("До шести", asked.id)
+        check(thread.now() == null) { "карточка при открытой ветке" }
+        tap(hasContentDescription("Назад"))
+        see("Я заберу")
+
+        tap(hasContentDescription("О чём уведомлять"))
+        see("Как во всей Звезде")
+        shot("4-notices")
+        tap(hasText("Только упоминания"))
+        wait("настройка сохранилась") { me.noticeRules.all.first { it?.get(NoticeScope.Channel to talk.id)?.level == NoticeLevel.MentionsOnly } }
+        ui.waitUntil("настройка закрылась", LONG) { ui.onAllNodes(hasText("Как во всей Звезде")).fetchSemanticsNodes().isEmpty() }
+        tap(hasContentDescription("Назад"))
+        noKeyboard()
+        see("Квазар Офис")
+    }
+
+    /** Поиск: в самом Спутнике и во всей Звезде; найденное открывается там, где написано. */
+    private fun starSearch(boris: Account, office: Star, talk: Channel) {
+        val kitchen = office.rooms.first { it.name == "Кухня" }
+        runBlocking {
+            boris.stars.send(office.id, kitchen.id, "Рецепт шарлотки у Галины")
+            // Искомое — под целой страницей свежих сообщений.
+            repeat(52) { boris.stars.send(office.id, kitchen.id, "Яблоко ${it + 1}") }
+        }
+        tap(hasText(talk.name))
+        tap(hasContentDescription("Поиск в чате"))
+        tap(hasSetTextAction(), type = "рецепты")
+        see("Ничего не нашлось")
+        tap(hasText("Во всей Звезде"))
+        see("Кухня")
+        shot("4-search")
+        noKeyboard(hide = true)
+        tap(hasText("Рецепт шарлотки", substring = true))
+        see("Рецепт шарлотки у Галины")
+        ui.waitUntil("открылся чат Кухни", LONG) { ui.onAllNodes(hasContentDescription("Поиск в чате")).fetchSemanticsNodes().isNotEmpty() }
+        shot("4-found")
+        tap(hasContentDescription("Назад"))
+        // Найденное ждёт на месте.
+        see("Найдено: 1")
+        tap(hasContentDescription("Закрыть поиск"))
+        tap(hasContentDescription("Назад"))
+        noKeyboard()
     }
 
     /** Голос в Комнате: плашка над чатами, вход, микрофон, модератор, звонок вместо Комнаты и закрытая дверь. */

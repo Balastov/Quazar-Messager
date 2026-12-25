@@ -53,7 +53,7 @@ class ChatTalk(private val account: Account, private val id: String) : Talk {
 class StarTalk(account: Account, private val starId: String, private val channelId: String, private val root: String?) : Talk {
     private val stars = account.stars
     private val feed = if (root == null) stars.feed(channelId) else stars.thread(root)
-    override val history get() = throw UnsupportedOperationException("В Спутниках приложение пока не ищет")
+    override val history get() = throw UnsupportedOperationException("В Спутниках ищет сервер: StarFinder")
     override val album = 1
 
     fun original(message: Message?): StarMessage? = feed.value.messages.firstOrNull { it.id == message?.id }

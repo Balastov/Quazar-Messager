@@ -100,6 +100,7 @@ class Account internal constructor(
     private val realtime = Realtime(api, scope)
     val calls = Calls(user.id, api, realtime, lines, scope)
     val stars = Stars(user.id, api, scope, ::saveSoon) { name -> attempt { store.read("$SNAPSHOTS$myId/$name")?.decodeToString() } }
+    val noticeRules = NoticeRules(api)
     val rooms = Rooms(user.id, api, stars, calls.now, roomLines, scope)
 
     private val _keys = MutableStateFlow<KeyStatus>(KeyStatus.Checking)
@@ -180,6 +181,7 @@ class Account internal constructor(
         flushOutbox()
         stars.refresh()
         rooms.refresh()
+        noticeRules.refresh()
     }
 
     // --- ключи ---
@@ -674,6 +676,7 @@ class Account internal constructor(
                 peerKeys.update { it - id }
                 if (id == myId) scope.launch { syncKeys() }
             }
+            "notify_setting" -> noticeRules.onEvent(e)
             "key_archive" -> scope.launch { syncKeys() }
             "user_updated" -> {
                 val changed = QuazarJson.decodeFromJsonElement<User>(e.getValue("user"))

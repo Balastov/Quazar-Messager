@@ -905,11 +905,24 @@ class Journey(
         val me = app.account!!
         fun gone(text: String) = ui.waitUntil("пропало «$text»", LONG) { ui.onAllNodes(hasContentDescription(text)).fetchSemanticsNodes().isEmpty() }
         fun description(text: String) = ui.waitUntilAtLeastOneExists(hasContentDescription(text), LONG)
-        fun sees(who: Account, whose: Account, on: Boolean) = wait("${who.user.username}: камера ${whose.user.username} ${if (on) "видна" else "погасла"}") { who.rooms.pictures.first { (Picture(whose.myId) in it) == on } }
+        // Не wait: камеру гасит и зажигает сам экран, и ему нужно дать поработать.
+        fun sees(who: Account, whose: Account, on: Boolean) = ui.waitUntil("${who.user.username}: камера ${whose.user.username} ${if (on) "видна" else "погасла"}", LONG) { (Picture(whose.myId) in who.rooms.pictures.value) == on }
         tap(hasContentDescription("Включить камеру"))
         description("Выключить камеру")
-        // Без LiveKit смотреть не на что: проверяем только сами кнопки.
-        if (!sound) { tap(hasContentDescription("Выключить камеру")); description("Включить камеру"); return }
+        // Без LiveKit смотреть не на что: проверяем только, когда камеру просят включить и погасить.
+        (app.roomLines as? SoftRooms)?.let { soft ->
+            val line = soft.opened.last()
+            fun films(on: Boolean) = ui.waitUntil("камера ${if (on) "снимает" else "погасла"}", LONG) { line.films == on }
+            films(true)
+            tap(hasContentDescription("Свернуть"))
+            films(false)
+            tap(hasText("Вас слышно"))
+            films(true)
+            tap(hasContentDescription("Выключить камеру"))
+            description("Включить камеру")
+            films(false)
+            return
+        }
         sees(boris, me, true)
         description("Камера, Вы")
         // Кадры идут только к тем, кто смотрит: за Бориса посмотрим сами.

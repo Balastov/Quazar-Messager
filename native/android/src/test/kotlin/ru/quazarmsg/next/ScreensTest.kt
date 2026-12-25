@@ -99,6 +99,14 @@ import ru.quazarmsg.core.star.StarUnread
 import ru.quazarmsg.next.ui.*
 import ru.quazarmsg.next.ui.ChatSearch
 import ru.quazarmsg.next.ui.NoticeBody
+import ru.quazarmsg.next.ui.InviteScreen
+import ru.quazarmsg.next.ui.JoinStarScreen
+import ru.quazarmsg.next.ui.NewPlace
+import ru.quazarmsg.next.ui.NewPlaceScreen
+import ru.quazarmsg.next.ui.NewStarScreen
+import ru.quazarmsg.core.star.InvitePreview
+import ru.quazarmsg.core.star.StarInvite
+import ru.quazarmsg.core.star.StarLimits
 import ru.quazarmsg.next.ui.StarSearch
 import ru.quazarmsg.next.ui.ShareScreen
 import ru.quazarmsg.next.ui.StickerPanel
@@ -240,6 +248,10 @@ class ScreensTest {
         override fun pickStar() {}
         override fun people() {}
         override fun notices() {}
+        override fun newStar() {}
+        override fun joinStar() {}
+        override fun invite() {}
+        override fun build(room: Boolean) {}
         override fun floor(floor: Floor) {}
         override fun allFloors() {}
         override fun room(room: Channel) {}
@@ -267,6 +279,19 @@ class ScreensTest {
     @Test fun starsLight() = shot("stars-light", false) { StarsScreen(sky().copy(floor = "f3"), NoStars) }
     @Test fun starsEmpty() = shot("stars-empty") { StarsScreen(StarsState(emptyList()), NoStars) }
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun starsSmall() = shot("stars-small") { StarsScreen(sky(), NoStars) }
+    private val own = office.copy(myRole = "owner", permissions = listOf("invite", "manage_channels"))
+    @Test fun starsOwn() = shot("stars-own") { StarsScreen(sky().copy(star = own.copy(members = own.members.take(1), voice = emptyMap())), NoStars) }
+    private fun limits(work: Boolean) = StarLimits(2, 1, work, 50)
+    @Test fun newStar() = shot("new-star") { NewStarScreen("Отдел продаж", true, limits(true), false, null, {}, {}, {}, {}) }
+    @Test fun newStarLocked() = shot("new-star-locked", false) { NewStarScreen("Отдел продаж", true, limits(false), false, null, {}, {}, {}, {}) }
+    @Test fun newStarFull() = shot("new-star-full") { NewStarScreen("", null, StarLimits(2, 2, true, 50), false, null, {}, {}, {}, {}) }
+    @Test fun joinStar() = shot("join-star") { JoinStarScreen("https://quazar-msg.ru/invite/abc", InvitePreview("abc", "s1", office.name, members = 3), true, false, null, {}, {}, {}) }
+    @Test fun invites() = shot("invites", false) {
+        InviteScreen(own, listOf(StarInvite("Zx81kQpLw0aT", me.id, java.time.OffsetDateTime.now().plusDays(1).withHour(9).withMinute(0).toString(), 10, 3), StarInvite("aB3", me.id)), me.id, false, null, {}, { _, _ -> }, {}, {})
+    }
+    @Test fun newRoom() = shot("new-room") { NewPlaceScreen(own, true, NewPlace("Лаборатория", byInvite = true, floor = "f2"), false, "Нет связи с сервером", {}, {}, {}) }
+    @Test fun newSatellite() = shot("new-satellite", false) { NewPlaceScreen(own, false, NewPlace("новости", true), false, null, {}, {}, {}) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun newRoomSmall() = shot("new-room-small") { NewPlaceScreen(own, true, NewPlace("Лаборатория"), false, null, {}, {}, {}) }
     @Test fun floors() = shot("floors") { FloorsScreen(office, {}, {}) }
     @Test fun room() = shot("room") { RoomBody(office, office.rooms.first(), 3, Way.Open, {}, {}) }
     @Test fun roomClosed() = shot("room-closed", false) { RoomBody(office, office.rooms.first { it.access == "invite" }, 0, Way.Knock, {}, {}) }

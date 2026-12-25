@@ -88,6 +88,8 @@ async def seed():
             db.add(people[username])
         await db.flush()
         db.add(UserIdentity(user_id=people["alice"].id, provider="yandex", subject="ya-alice"))
+        # Рабочие Звёзды создают только с Quazar Premium.
+        people["zoya"].premium_kind = "gift"
         await star(db, people)
         await db.commit()
 

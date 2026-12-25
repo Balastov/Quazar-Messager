@@ -131,6 +131,48 @@ class Stars internal constructor(
 
     suspend fun acceptRules(starId: String) { api.acceptStarRules(starId); change(starId) { it.copy(rulesAccepted = true) } }
 
+    // --- создать, позвать, вступить ---
+
+    suspend fun limits() = api.starLimits()
+
+    /** work — «Работа» с Комнатами на этажах, иначе «Игры» с Планетами. Потом тип не сменить. */
+    suspend fun create(name: String, work: Boolean): Star = adopt(api.createStar(name.trim(), if (work) "work" else "gaming"))
+
+    suspend fun invites(starId: String) = api.starInvites(starId)
+    /** hours и uses — null, если без срока и без счёта. */
+    suspend fun invite(starId: String, hours: Int?, uses: Int?) = api.createStarInvite(starId, hours, uses)
+    suspend fun revoke(starId: String, invite: StarInvite) = api.revokeStarInvite(starId, invite.code)
+    fun link(invite: StarInvite) = "${api.server}/invite/${invite.code}"
+
+    suspend fun preview(code: String) = api.invitePreview(code)
+    suspend fun join(code: String): Star = adopt(api.joinStar(code))
+
+    suspend fun createSatellite(starId: String, name: String, announcement: Boolean): Channel =
+        api.createSatellite(starId, name.trim(), announcement).also { placed(starId, it) }
+
+    /** kind и этаж бывают только в рабочей Звезде. */
+    suspend fun createRoom(starId: String, name: String, kind: RoomKind?, byInvite: Boolean, floorId: String?): Channel =
+        api.createRoom(starId, name.trim(), kind, byInvite, floorId).also { placed(starId, it) }
+
+    /** Новая для нас Звезда: сразу в списке и на экране. */
+    private fun adopt(fresh: Star): Star {
+        val star = fresh.sorted()
+        // Список, который собирали до этого, её ещё не знает.
+        revision.update { it + 1 }
+        _stars.update { it + (star.id to star) }
+        _list.update { all -> all.orEmpty().let { if (it.any { s -> s.id == star.id }) it else it + StarInfo(star.id, star.name, star.kind, star.avatarUrl, star.members.size, star.myRole) } }
+        _place.update { it.copy(star = star.id) }
+        remember()
+        return star
+    }
+
+    /** Канал создали или изменили; событие и ответ на свой же запрос приходят в любом порядке. */
+    private fun placed(starId: String, fresh: Channel) = change(starId) { s ->
+        val old = s.channels.firstOrNull { it.id == fresh.id }
+        val merged = if (old?.sharedFrom != null) fresh.copy(sharedFrom = old.sharedFrom, position = old.position) else fresh
+        s.copy(channels = s.channels.filterNot { it.id == fresh.id } + merged).sorted()
+    }
+
     // --- лента ---
 
     fun feed(channelId: String): StateFlow<StarFeed> = feedFlow(channelId)
@@ -353,14 +395,7 @@ class Stars internal constructor(
             "star_member_removed" -> { val gone = e.string("user_id"); change(starId) { s -> s.copy(members = s.members.filterNot { it.user.id == gone }) } }
             // Закрытые этажи, их Комнаты и люди в них приходят только целиком.
             "star_permissions", "star_floor_access", "star_community" -> if (starId in _stars.value) scope.launch { refreshStar(starId) }
-            "star_channel_upsert" -> {
-                val fresh = QuazarJson.decodeFromJsonElement<Channel>(e.getValue("channel"))
-                change(starId) { s ->
-                    val old = s.channels.firstOrNull { it.id == fresh.id }
-                    val merged = if (old?.sharedFrom != null) fresh.copy(sharedFrom = old.sharedFrom, position = old.position) else fresh
-                    s.copy(channels = s.channels.filterNot { it.id == fresh.id } + merged).sorted()
-                }
-            }
+            "star_channel_upsert" -> placed(starId, QuazarJson.decodeFromJsonElement<Channel>(e.getValue("channel")))
             "star_channel_deleted" -> {
                 change(starId) { s -> s.copy(channels = s.channels.filterNot { it.id == channelId }) }
                 if (channelId != null) { feeds.update { it - channelId }; _unread.update { it - channelId } }

@@ -90,6 +90,10 @@ interface StarsActs {
     fun pickStar()
     fun people()
     fun notices()
+    fun newStar()
+    fun joinStar()
+    fun invite()
+    fun build(room: Boolean)
     fun floor(floor: Floor)
     fun allFloors()
     fun room(room: Channel)
@@ -115,7 +119,10 @@ private fun starsState(account: Account): StarsState {
 }
 
 @Composable
-fun StarsRoute(account: Account, entrance: Entrance, onFloors: () -> Unit, onOpen: (starId: String, channel: Channel) -> Unit, onTab: (Tab) -> Unit) {
+fun StarsRoute(
+    account: Account, entrance: Entrance, onFloors: () -> Unit, onNew: () -> Unit, onJoin: () -> Unit, onInvite: (starId: String) -> Unit, onBuild: (starId: String, room: Boolean) -> Unit,
+    onOpen: (starId: String, channel: Channel) -> Unit, onTab: (Tab) -> Unit,
+) {
     val state = starsState(account)
     val presence by account.presence.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
@@ -126,6 +133,10 @@ fun StarsRoute(account: Account, entrance: Entrance, onFloors: () -> Unit, onOpe
         override fun pickStar() { picking = true }
         override fun people() { listing = true }
         override fun notices() { tuning = true }
+        override fun newStar() = onNew()
+        override fun joinStar() = onJoin()
+        override fun invite() { state.star?.let { onInvite(it.id) } }
+        override fun build(room: Boolean) { state.star?.let { onBuild(it.id, room) } }
         override fun floor(floor: Floor) { state.star?.let { account.stars.chooseFloor(it.id, floor.id) } }
         override fun allFloors() = onFloors()
         override fun room(room: Channel) { shown = room.id }
@@ -133,9 +144,9 @@ fun StarsRoute(account: Account, entrance: Entrance, onFloors: () -> Unit, onOpe
         override fun tab(tab: Tab) = onTab(tab)
     })
     val star = state.star
-    if (picking) Sheet({ picking = false }) { StarPicker(state.list.orEmpty(), star?.id, state.unread) { picking = false; account.stars.choose(it) } }
+    if (picking) Sheet({ picking = false }) { StarPicker(state.list.orEmpty(), star?.id, state.unread, { picking = false; onNew() }, { picking = false; onJoin() }) { picking = false; account.stars.choose(it) } }
     if (tuning && star != null) NoticeSheet(account, star, null) { tuning = false }
-    if (listing && star != null) Sheet({ listing = false }) { Members(star, presence) }
+    if (listing && star != null) Sheet({ listing = false }) { Members(star, presence) { listing = false; onInvite(star.id) } }
     RoomSheet(account, star, shown, state.unread, entrance, { shown = null }) { star?.let { s -> onOpen(s.id, it) } }
 }
 
@@ -179,7 +190,9 @@ fun StarsScreen(state: StarsState, act: StarsActs) = Column(Modifier.fillMaxSize
             state.list?.isEmpty() == true -> Centered {
                 Planet("пусто", 96.dp, true)
                 Text("Здесь будут ваши Звёзды", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Hint("Звезда — общее место команды: Комнаты для разговоров и Спутники для переписки. Попасть в неё можно по приглашению, а создать свою — в обычном Quazar.", center = true)
+                Hint("Звезда — общее место команды: Комнаты для разговоров и Спутники для переписки.", center = true)
+                MainButton("Создать Звезду", act::newStar)
+                SecondButton("Вступить по ссылке", act::joinStar)
             }
             star == null -> Centered { if (state.error == null) CircularProgressIndicator(Modifier.size(32.dp), colors.accent, 3.dp) else Hint(state.error, center = true) }
             else -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -196,14 +209,14 @@ fun StarsScreen(state: StarsState, act: StarsActs) = Column(Modifier.fillMaxSize
 private fun Header(state: StarsState, star: Star, act: StarsActs) = Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
     val many = state.list.orEmpty().size > 1
     Row(
-        Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(many, onClickLabel = "Выбрать Звезду", role = Role.Button, onClick = act::pickStar).padding(8.dp),
+        Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = "Выбрать Звезду", role = Role.Button, onClick = act::pickStar).padding(8.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
         StarFace(star.name, star.id, star.avatarUrl, 44.dp)
         Column(Modifier.weight(1f)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(star.name, Modifier.weight(1f, fill = false), fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (many) Icon(Icons.Down, null, Modifier.size(18.dp), colors.muted)
+                Icon(Icons.Down, null, Modifier.size(18.dp), colors.muted)
             }
             Text(if (state.connected) "${star.members.size} ${plural(star.members.size, "участник", "участника", "участников")}" else "соединяемся…", color = colors.muted, fontSize = 13.sp, lineHeight = 17.sp)
         }
@@ -221,10 +234,20 @@ private fun Content(state: StarsState, star: Star, act: StarsActs) = LazyColumn(
     val split = floors.size > 1
     val shown = if (!split) null else floors.firstOrNull { it.first?.id == state.floor } ?: floors.first()
     val rooms = shown?.second ?: star.rooms
-    if (star.rooms.isNotEmpty() || split) item("rooms-title") {
+    // Позвать людей в новую Звезду — первое, что в ней нужно.
+    if (star.members.size == 1 && star.canInvite) item("alone") {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp).clip(RoundedCornerShape(24.dp)).background(colors.surface).padding(16.dp), Arrangement.spacedBy(12.dp)) {
+            Text("Пока здесь только вы", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            SecondButton("Пригласить людей", act::invite)
+        }
+    }
+    if (star.rooms.isNotEmpty() || split || star.canBuild) item("rooms-title") {
         Row(Modifier.fillMaxWidth().padding(end = 8.dp).heightIn(min = 48.dp), Arrangement.SpaceBetween, Alignment.Bottom) {
             Subtitle(if (star.isWork) "Комнаты" else "Планеты")
-            if (split) LinkButton("Все этажи", act::allFloors, Modifier.offset(y = 7.dp))
+            Row(Modifier.offset(y = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (split) LinkButton("Все этажи", act::allFloors)
+                if (star.canBuild) IconAction(Icons.Attach, if (star.isWork) "Новая Комната" else "Новая Планета", { act.build(true) }, tint = colors.accentText)
+            }
         }
     }
     if (split) item("floors") {
@@ -236,7 +259,12 @@ private fun Content(state: StarsState, star: Star, act: StarsActs) = LazyColumn(
     if (rooms.isNotEmpty()) item("rooms-${shown?.first?.id}") {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { items(rooms, { it.id }) { RoomCard(star, it) { act.room(it) } } }
     }
-    if (star.satellites.isNotEmpty()) item("satellites-title") { Subtitle("Спутники", Modifier.padding(top = 10.dp)) }
+    if (star.satellites.isNotEmpty() || star.canBuild) item("satellites-title") {
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp, end = 8.dp), Arrangement.SpaceBetween, Alignment.Bottom) {
+            Subtitle("Спутники")
+            if (star.canBuild) IconAction(Icons.Attach, "Новый Спутник", { act.build(false) }, Modifier.offset(y = 7.dp), colors.accentText)
+        }
+    }
     items(star.satellites, { it.id }, { "satellite" }) { SatelliteRow(it, state.unread[it.id], it.id in state.quiet) { act.open(it) } }
 }
 
@@ -387,7 +415,7 @@ fun RoomBody(star: Star, room: Channel, unread: Int, way: Way, onChat: () -> Uni
 }
 
 @Composable
-private fun StarPicker(list: List<StarInfo>, chosen: String?, unread: Map<String, StarUnread>, onPick: (String) -> Unit) = LazyColumn(Modifier.selectableGroup(), contentPadding = PaddingValues(bottom = 12.dp)) {
+private fun StarPicker(list: List<StarInfo>, chosen: String?, unread: Map<String, StarUnread>, onNew: () -> Unit, onJoin: () -> Unit, onPick: (String) -> Unit) = LazyColumn(Modifier.selectableGroup(), contentPadding = PaddingValues(bottom = 12.dp)) {
     item { Text("Ваши Звёзды", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
     items(list, { it.id }) { star ->
         Row(
@@ -403,11 +431,18 @@ private fun StarPicker(list: List<StarInfo>, chosen: String?, unread: Map<String
             if (star.id == chosen) Icon(Icons.Check, null, tint = colors.accentText)
         }
     }
+    item("more") {
+        Column(Modifier.padding(horizontal = 24.dp).padding(top = 12.dp), Arrangement.spacedBy(10.dp)) {
+            SecondButton("Создать Звезду", onNew)
+            SecondButton("Вступить по ссылке", onJoin)
+        }
+    }
 }
 
 @Composable
-private fun Members(star: Star, presence: Map<String, Presence>) = LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
+private fun Members(star: Star, presence: Map<String, Presence>, onInvite: () -> Unit) = LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
     item { Text("Участники", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+    if (star.canInvite) item("invite") { SecondButton("Пригласить в Звезду", onInvite, Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) }
     items(star.members, { it.user.id }) { m ->
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 24.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             Avatar(m.user.title, m.user.id, m.user.avatarUrl, 42.dp, online = presence[m.user.id]?.online == true, behind = colors.surface)
@@ -419,7 +454,7 @@ private fun Members(star: Star, presence: Map<String, Presence>) = LazyColumn(co
 }
 
 @Composable
-private fun StarFace(name: String, id: String, path: String?, size: Dp) = Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(colors.button), Alignment.Center) {
+fun StarFace(name: String, id: String, path: String?, size: Dp) = Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(colors.button), Alignment.Center) {
     val pictures = LocalPictures.current
     var image by remember(path) { mutableStateOf(path?.let(pictures::cachedAvatar)) }
     LaunchedEffect(path) { if (path != null && image == null) image = (pictures.avatar(path) as? Picture.Ready)?.image }

@@ -23,6 +23,8 @@ import ru.quazarmsg.core.call.*
 import ru.quazarmsg.core.chat.*
 import ru.quazarmsg.core.crypto.*
 import ru.quazarmsg.core.room.*
+import ru.quazarmsg.core.star.RoomKind
+import ru.quazarmsg.core.star.StarInvite
 import ru.quazarmsg.core.star.Stars
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.*
@@ -272,6 +274,55 @@ class LiveServerTest {
         fedor.noticeRules.set(NoticeScope.Star, star.id, null)
         again.noticeRules.all.until("всё как было") { it!!.isEmpty() }
         phone.kill(); laptop.kill(); host.kill()
+    }
+
+    /** Создать Звезду, позвать в неё ссылкой и построить Комнаты и Спутники. */
+    @Test fun newStar() = runBlocking {
+        if (server == null) return@runBlocking
+        val phone = Device(); val laptop = Device()
+        val zoya = phone.signIn("zoya"); val egor = laptop.signIn("egor")
+        listOf(zoya, egor).forEach { it.connected.until("соединение") { on -> on } }
+
+        assertFalse(egor.stars.limits().work)
+        assertTrue("Premium" in assertFailsWith<ApiException> { egor.stars.create("Контора", work = true) }.message!!)
+        assertTrue(zoya.stars.limits().let { it.work && it.owned == 0 && !it.reached })
+        val made = zoya.stars.create(" Обсерватория ", work = true)
+        assertEquals("Обсерватория", made.name)
+        assertEquals(made.id, zoya.stars.current)
+        assertEquals(1, zoya.stars.limits().owned)
+        assertTrue(made.canInvite && made.canBuild && made.floors.size == 1)
+        // Перечитали список — Звезда на месте.
+        zoya.stars.refresh()
+        assertTrue(zoya.stars.list.value!!.any { it.id == made.id })
+
+        val invite = zoya.stars.invite(made.id, hours = 24, uses = 1)
+        val code = StarInvite.code("Заходи: ${zoya.stars.link(invite)}\nждём")!!
+        assertEquals(invite.code, code)
+        assertNull(StarInvite.code("просто слова"))
+        assertEquals("Обсерватория" to false, egor.stars.preview(code).let { it.name to it.member })
+        val joined = egor.stars.join(code)
+        assertEquals(made.id, egor.stars.current)
+        assertFalse(joined.canBuild)
+        zoya.stars.stars.until("Егор вступил") { it.getValue(made.id).members.size == 2 }
+        assertEquals("Приглашение недействительно или истекло", assertFailsWith<ApiException> { egor.stars.preview(code) }.message)
+        val spare = zoya.stars.invite(made.id, null, null)
+        assertEquals(listOf(spare.code), zoya.stars.invites(made.id).map { it.code })
+        zoya.stars.revoke(made.id, spare)
+        assertEquals(emptyList(), zoya.stars.invites(made.id))
+
+        val news = zoya.stars.createSatellite(made.id, "новости", announcement = true)
+        val dome = zoya.stars.createRoom(made.id, "Купол", RoomKind.Kitchen, byInvite = true, made.floors.single().id)
+        assertEquals(6, dome.capacity)
+        val seen = egor.stars.stars.until("новое у Егора") { all -> all.getValue(made.id).channels.map { it.id }.containsAll(listOf(news.id, dome.id)) }.getValue(made.id)
+        assertTrue(seen.satellites.single { it.id == news.id }.announcement)
+        assertEquals("invite" to made.floors.single().id, seen.rooms.single { it.id == dome.id }.let { it.access to it.floorId })
+        assertEquals(1, zoya.stars.stars.value.getValue(made.id).channels.count { it.id == dome.id })
+
+        // «Игры» доступны всем: вместо Комнат на этажах — Планеты.
+        val game = egor.stars.create("Вечерний рейд", work = false)
+        val planet = egor.stars.createRoom(game.id, "Рейд", null, byInvite = false, null)
+        assertTrue(!game.isWork && planet.roomKind == null)
+        phone.kill(); laptop.kill()
     }
 
     /** Голос в Комнатах: вход, микрофон, звонок вместо Комнаты и закрытая дверь. Нужен ещё и LiveKit (QUAZAR_LIVEKIT). */

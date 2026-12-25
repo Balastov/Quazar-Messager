@@ -3,6 +3,7 @@ package ru.quazarmsg.next.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -44,6 +46,8 @@ typealias RoomFilms = @Composable (picture: Picture, fit: Fit, modifier: Modifie
 internal class Soul(val id: String, val name: String?, val face: String?, val level: Float, val quiet: Boolean, val status: String, val me: Boolean = false) {
     val title get() = name ?: "Имя скрыто"
     val speaks get() = !quiet && level > SPEAKS
+    /** Есть о чём рассказать: это не мы и не кто-то скрытый. */
+    val known get() = !me && name != null
 }
 
 /** Плитка: человек с камерой или без неё либо показанный им экран. */
@@ -60,25 +64,25 @@ internal fun seats(souls: List<Soul>, pictures: Set<Picture>): List<Seat> {
 
 /** Плитки заполняют всё место, а когда людей много, их можно листать. */
 @Composable
-internal fun Tiles(all: List<Seat>, film: RoomFilms, onFlip: () -> Unit, onPick: (Seat) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+internal fun Tiles(all: List<Seat>, film: RoomFilms, onFlip: () -> Unit, onPick: (Seat) -> Unit, onPerson: (Soul) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val wide = maxWidth > maxHeight
     val columns = when { all.size == 1 -> 1; wide -> minOf(all.size, 4); all.size == 2 -> 1; else -> 2 }
     val rows = (all.size + columns - 1) / columns
     val height = maxOf((maxHeight - GAP * (rows + 1)) / rows, 148.dp)
     LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = GAP), verticalArrangement = Arrangement.spacedBy(GAP), horizontalArrangement = Arrangement.spacedBy(GAP)) {
-        items(all, { it.key }) { Card(it, film, onFlip, onPick, Modifier.fillMaxWidth().height(height), minOf(96.dp, height * 0.5f)) }
+        items(all, { it.key }) { Card(it, film, onFlip, onPick, onPerson, Modifier.fillMaxWidth().height(height), minOf(96.dp, height * 0.5f)) }
     }
 }
 
 /** Остальные — полоской под большим экраном. */
 @Composable
-internal fun Strip(all: List<Seat>, film: RoomFilms, onFlip: () -> Unit, onPick: (Seat) -> Unit) =
+internal fun Strip(all: List<Seat>, film: RoomFilms, onFlip: () -> Unit, onPick: (Seat) -> Unit, onPerson: (Soul) -> Unit) =
     LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(GAP)) {
-        items(all, { it.key }) { Card(it, film, onFlip, onPick, Modifier.size(112.dp, 124.dp), 52.dp) }
+        items(all, { it.key }) { Card(it, film, onFlip, onPick, onPerson, Modifier.size(112.dp, 124.dp), 52.dp) }
     }
 
 @Composable
-private fun Card(seat: Seat, film: RoomFilms, onFlip: () -> Unit, onPick: (Seat) -> Unit, modifier: Modifier, face: Dp) {
+private fun Card(seat: Seat, film: RoomFilms, onFlip: () -> Unit, onPick: (Seat) -> Unit, onPerson: (Soul) -> Unit, modifier: Modifier, face: Dp) {
     val soul = seat.soul
     val shape = RoundedCornerShape(20.dp)
     val loud = soul.speaks && seat.picture?.screen != true
@@ -90,7 +94,11 @@ private fun Card(seat: Seat, film: RoomFilms, onFlip: () -> Unit, onPick: (Seat)
         }
         Box(
             Modifier.fillMaxSize().border(if (loud) 3.dp else 1.dp, if (loud) colors.online else colors.line, shape)
-                .then(if (seat.picture != null) Modifier.clickable(onClickLabel = "Показать крупно", role = Role.Button) { onPick(seat) } else Modifier)
+                .then(when {
+                    seat.picture != null -> Modifier.combinedClickable(onClickLabel = "Показать крупно", role = Role.Button, onLongClickLabel = ABOUT.takeIf { soul.known }, onLongClick = { onPerson(soul) }.takeIf { soul.known }) { onPick(seat) }
+                    soul.known -> Modifier.clickable(onClickLabel = ABOUT, role = Role.Button) { onPerson(soul) }
+                    else -> Modifier
+                })
                 .semantics(true) { if (seat.picture?.screen == false) contentDescription = "Камера, ${soul.title}" },
         ) { Label(seat, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
         if (soul.me && seat.picture?.screen == false) FlipCamera(onFlip, Modifier.align(Alignment.TopEnd))
@@ -106,17 +114,22 @@ private fun Label(seat: Seat, modifier: Modifier) = Row(modifier.background(colo
 
 /** Большой экран: показанный экран или чья-то камера. Увеличивается пальцами, а касание прячет всё остальное. */
 @Composable
-internal fun Stage(seat: Seat, film: RoomFilms, bare: Boolean, onTap: () -> Unit, onFlip: () -> Unit, onClose: () -> Unit, modifier: Modifier) = Box(modifier.background(Color.Black)) {
+internal fun Stage(seat: Seat, film: RoomFilms, bare: Boolean, onTap: () -> Unit, onFlip: () -> Unit, onPerson: (Soul) -> Unit, onClose: () -> Unit, modifier: Modifier) = Box(modifier.background(Color.Black)) {
     val picture = seat.picture ?: return@Box
     Zoomable(Modifier.fillMaxSize().semantics { contentDescription = "Крупно: ${seat.title}" }, onTap = onTap) { zoom -> film(picture, if (picture.screen) Fit.Whole else Fit.Near, Modifier.fillMaxSize().then(zoom)) }
     if (bare) return@Box
     Label(seat, Modifier.align(Alignment.BottomStart).padding(12.dp))
     Row(Modifier.align(Alignment.TopEnd)) {
         if (seat.soul.me && !picture.screen) FlipCamera(onFlip, Modifier)
-        Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClose), Alignment.Center) {
-            Box(Modifier.size(34.dp).background(colors.surfaceHigh.copy(alpha = 0.9f), CircleShape), Alignment.Center) { Icon(Icons.Close, "Показать всех", Modifier.size(18.dp), colors.text) }
-        }
+        if (seat.soul.known) Round(Icons.Person, "$ABOUT, ${seat.soul.title}") { onPerson(seat.soul) }
+        Round(Icons.Close, "Показать всех", onClose)
     }
 }
 
+@Composable
+private fun Round(icon: ImageVector, label: String, onClick: () -> Unit) = Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick), Alignment.Center) {
+    Box(Modifier.size(34.dp).background(colors.surfaceHigh.copy(alpha = 0.9f), CircleShape), Alignment.Center) { Icon(icon, label, Modifier.size(18.dp), colors.text) }
+}
+
+internal const val ABOUT = "Громкость и действия"
 private val GAP = 10.dp

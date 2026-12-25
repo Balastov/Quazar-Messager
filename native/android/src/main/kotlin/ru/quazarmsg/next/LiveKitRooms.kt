@@ -83,6 +83,7 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
     private val mayFilm = MutableStateFlow(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var hushed: Set<String> = emptySet()
+    @Volatile private var volumes: Map<String, Float> = emptyMap()
     @Volatile private var speaking = false
     private val heard = ConcurrentHashMap<RemoteAudioTrack, Pair<String, AudioTrackSink>>()
     private var mine: LocalAudioTrack? = null
@@ -162,7 +163,7 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
         val sink = AudioTrackSink { data, bits, _, _, _, _ -> if (bits == 16) meter.hear(data.order(ByteOrder.LITTLE_ENDIAN), quiet = who in hushed) }
         heard[track] = who to sink
         track.addSink(sink)
-        track.setVolume(if (who in hushed) 0.0 else 1.0)
+        track.setVolume(gain(who))
     }
 
     private fun forget(track: RemoteAudioTrack) { heard.remove(track)?.let { (who, sink) -> runCatching { track.removeSink(sink) }; quiet(who) } }
@@ -214,8 +215,16 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
 
     override fun hush(people: Set<String>) {
         hushed = people
-        for ((track, from) in heard) track.setVolume(if (from.first in people) 0.0 else 1.0)
+        retune()
     }
+
+    override fun volumes(levels: Map<String, Float>) {
+        volumes = levels
+        retune()
+    }
+
+    private fun retune() { for ((track, from) in heard) track.setVolume(gain(from.first)) }
+    internal fun gain(who: String): Double = if (who in hushed) 0.0 else (volumes[who] ?: 1f).toDouble()
 
     /** Сколько голосов сейчас слышим: проверки видят по нему, что звук дошёл. */
     internal val hearing get() = heard.size

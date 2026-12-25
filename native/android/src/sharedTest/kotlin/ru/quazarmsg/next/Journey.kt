@@ -1,10 +1,12 @@
 package ru.quazarmsg.next
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteractionCollection
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -900,6 +902,38 @@ class Journey(
         see("Студия")
     }
 
+    /** Соседи по Комнате: громкость Бориса и «Позвать» Галину. */
+    private fun roomPeople(boris: Account) {
+        val me = app.account!!
+        val line = (app.roomLines as? LiveKitRooms)?.last
+        fun loud(level: Float) = ui.waitUntil("громкость Бориса $level", LONG) {
+            (me.rooms.volumes.value[boris.myId] ?: 1f) == level && if (line != null) line.gain(boris.myId) == level.toDouble() else (app.roomLines as SoftRooms).opened.last().volumes[boris.myId] ?: 1f == level
+        }
+        tap(hasText("Борис Громов"))
+        see("Меняется только для вас")
+        // Мы здесь не модератор.
+        ui.onNode(hasText("Вывести из Комнаты")).assertDoesNotExist()
+        shot("4-person")
+        tap(hasText("Не слышать"))
+        loud(0f)
+        ui.onNode(hasContentDescription("Громкость")).performSemanticsAction(SemanticsActions.SetProgress) { it(1.5f) }
+        loud(1.5f)
+        see("150 %")
+        tap(hasText("Как было"))
+        loud(1f)
+        ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).performSemanticsAction(SemanticsActions.Dismiss)
+        ui.waitUntilDoesNotExist(hasText("Меняется только для вас"), LONG)
+        tap(hasContentDescription("Позвать в Комнату"))
+        see("Позвать в «Переговорная»")
+        // Борис уже здесь.
+        ui.onNode(hasContentDescription("Позвать, Борис Громов")).assertDoesNotExist()
+        shot("4-call-in")
+        tap(hasContentDescription("Позвать, Галина Ветрова"))
+        see("Позвали")
+        tap(hasContentDescription("Назад"))
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Позвать в Комнату"), LONG)
+    }
+
     /** Камеры в Комнате: своя и собеседника, крупно и плиткой; экран Комнаты свернули — своя гаснет. */
     private fun roomCameras(boris: Account, meeting: Channel) {
         val me = app.account!!
@@ -1043,6 +1077,7 @@ class Journey(
             }
         }
 
+        roomPeople(boris)
         roomCameras(boris, meeting)
 
         // Комната свёрнута: полоска над чатами. Нам звонят — из Комнаты выходим.

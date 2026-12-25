@@ -66,7 +66,12 @@ data class Occupant(
     /** Модератор выключил камеру и не даёт включить. */
     @SerialName("camera_blocked") val unfilmed: Boolean = false,
     @SerialName("is_host") val host: Boolean = false,
-)
+    /** Камера включена. */
+    val camera: Boolean = false,
+) {
+    /** Пришёл по ссылке, без аккаунта. */
+    val isGuest get() = userId.startsWith("guest-")
+}
 
 @Serializable
 data class Star(

@@ -18,12 +18,14 @@ class SoftRooms : RoomLines {
         @Volatile var speaks: Boolean? = null
         @Volatile var deaf = false
         @Volatile var hushed: Set<String>? = null
+        @Volatile var volumes: Map<String, Float> = emptyMap()
         @Volatile var closed = false
         override suspend fun connect(ticket: RoomTicket) { this.ticket = ticket }
         override suspend fun microphone(on: Boolean) { check(ticket != null); speaks = on }
         override suspend fun camera(on: Boolean, seat: suspend () -> Unit) { seat(); films = on }
         override fun flip() {}
         override fun deaf(on: Boolean) { deaf = on }
+        override fun volumes(levels: Map<String, Float>) { volumes = levels }
         override fun hush(people: Set<String>) { hushed = people }
         override fun close() { closed = true }
     }

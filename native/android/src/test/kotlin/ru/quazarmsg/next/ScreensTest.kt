@@ -105,7 +105,10 @@ import ru.quazarmsg.next.ui.NoticeBody
 import ru.quazarmsg.next.ui.Fit
 import ru.quazarmsg.next.ui.InviteScreen
 import ru.quazarmsg.next.ui.JoinStarScreen
+import ru.quazarmsg.next.ui.CallInScreen
 import ru.quazarmsg.next.ui.NewPlace
+import ru.quazarmsg.next.ui.PersonActs
+import ru.quazarmsg.next.ui.PersonBody
 import ru.quazarmsg.next.ui.NewPlaceScreen
 import ru.quazarmsg.next.ui.NewStarScreen
 import ru.quazarmsg.core.star.InvitePreview
@@ -307,6 +310,8 @@ class ScreensTest {
         override fun deaf(on: Boolean) {}
         override fun speaker(on: Boolean) {}
         override fun chat() {}
+        override fun callIn() {}
+        override fun person(userId: String) {}
         override fun leave() {}
         override fun minimize() {}
     }
@@ -335,6 +340,28 @@ class ScreensTest {
     @Test @Config(qualifiers = "+w800dp-h360dp-land") fun roomScreenWide() = shot("room-screen-wide", content = voices(5, pictures = setOf(Picture(boris.id, screen = true))))
     @Test fun roomDeaf() = shot("room-deaf", content = voices(3) { copy(deaf = true, phase = StayPhase.Lost) })
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun roomVoicesSmall() = shot("room-voices-small", content = voices(4) { copy(muted = true, trouble = "Микрофон не разрешён, вы только слушаете") })
+
+    private object NoPerson : PersonActs {
+        override fun volume(level: Float) {}
+        override fun silence(on: Boolean) {}
+        override fun unfilm(on: Boolean) {}
+        override fun stopScreen() {}
+        override fun crown() {}
+        override fun expel() {}
+    }
+    /** Борис в Дирекции, а мы там главные; member — без права модерировать. */
+    private fun person(moderator: Boolean, volume: Float, who: Occupant = Occupant(boris.id, camera = true)): @Composable () -> Unit = {
+        val star = office.copy(myRole = if (moderator) "owner" else "member", permissions = if (moderator) listOf("voice_moderate") else emptyList(), voice = mapOf("r3" to listOf(who, Occupant(me.id, host = moderator))))
+        Box(Modifier.background(ru.quazarmsg.next.ui.colors.surface)) { PersonBody(star, star.rooms.first { it.access == "invite" }, who, me.id, volume, moderator, NoPerson) {} }
+    }
+    @Test fun roomPerson() = shot("room-person", content = person(false, 1f))
+    @Test fun roomPersonModerated() = shot("room-person-moderated", content = person(true, 1.35f))
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun roomPersonSmall() = shot("room-person-small", content = person(true, 0f, Occupant(boris.id, silenced = true, unfilmed = true)))
+    private fun callIn(query: String, star: Star = office): @Composable () -> Unit = {
+        CallInScreen(star, star.rooms.first(), me.id, mapOf(vera.id to Presence(vera.id, true)), setOf(boris.id), query, {}, {}, {})
+    }
+    @Test fun roomCallIn() = shot("room-call-in", content = callIn("", office.copy(voice = emptyMap(), members = office.members + List(9) { StarMember(User("n$it", "gost$it", "Гость", "Номер $it")) })))
+    @Test fun roomCallInNobody() = shot("room-call-in-nobody", content = callIn(""))
 
     private val doors = listOf(
         DoorNews.Open(OpenDoor("s1", "r1", "Переговорная", office.name, DoorKind.Invited, "Вера Седова", Clock.System.now())),

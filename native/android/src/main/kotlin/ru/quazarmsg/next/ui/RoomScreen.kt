@@ -3,6 +3,7 @@ package ru.quazarmsg.next.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -31,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +50,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -77,6 +80,7 @@ import ru.quazarmsg.core.room.Picture
 import ru.quazarmsg.core.room.Stay
 import ru.quazarmsg.core.room.StayPhase
 import ru.quazarmsg.core.room.Visitor
+import ru.quazarmsg.core.room.callsInto
 import ru.quazarmsg.core.room.isFull
 import ru.quazarmsg.core.room.opens
 import ru.quazarmsg.core.star.Channel
@@ -133,6 +137,8 @@ interface RoomActs {
     fun deaf(on: Boolean)
     fun speaker(on: Boolean)
     fun chat()
+    fun callIn()
+    fun person(userId: String)
     fun leave()
     fun minimize()
 }
@@ -166,6 +172,9 @@ fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onChat: (sta
         onStopOrDispose { if (context.findActivity()?.isChangingConfigurations != true) rooms.hidden(true) }
     }
     KeepScreenOn(pictures.isNotEmpty())
+    /** О ком спросили подробности; зовём ли кого-то. */
+    var asked by rememberSaveable { mutableStateOf<String?>(null) }
+    var calling by rememberSaveable { mutableStateOf(false) }
     val line = (app.roomLines as? LiveKitRooms)?.shown?.collectAsStateWithLifecycle()?.value
     LightStatusIcons()
     // Как и звонок, Комната — всегда космос.
@@ -184,6 +193,8 @@ fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onChat: (sta
                 override fun flip() = rooms.flip()
                 override fun deaf(on: Boolean) = rooms.deaf(on)
                 override fun speaker(on: Boolean) = app.center.audio.speaker(on)
+                override fun callIn() { calling = true }
+                override fun person(userId: String) { asked = userId }
                 override fun chat() = onChat(now.starId, now.channelId)
                 override fun leave() = rooms.leave()
                 override fun minimize() = onBack()
@@ -191,6 +202,30 @@ fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onChat: (sta
                 val reel = line?.reel(picture) ?: return@RoomScreen
                 val front by line.mirror.collectAsStateWithLifecycle()
                 key(reel) { FilmView(reel, line.graphics, fit, front && picture == Picture(account.myId), modifier) }
+            }
+            val star = stars[now.starId]
+            val room = star?.rooms?.firstOrNull { it.id == now.channelId } ?: return@Box
+            val volumes by rooms.volumes.collectAsStateWithLifecycle()
+            // Человек вышел — и карточке не о ком говорить.
+            val who = star.people(room).firstOrNull { it.userId == asked && !it.hidden }
+            LaunchedEffect(who == null) { if (who == null) asked = null }
+            if (who != null) PersonSheet(star, room, who, account.myId, volumes[who.userId] ?: 1f, Picture(who.userId, screen = true) in pictures, object : PersonActs {
+                override fun volume(level: Float) = rooms.volume(who.userId, level)
+                override fun silence(on: Boolean) = rooms.silence(who.userId, on)
+                override fun unfilm(on: Boolean) = rooms.unfilm(who.userId, on)
+                override fun stopScreen() = rooms.stopScreen(who.userId)
+                override fun crown() = rooms.crown(who.userId)
+                override fun expel() = rooms.expel(who.userId)
+            }) { asked = null }
+            // Поверх Комнаты, а не вместо неё: иначе погасла бы камера.
+            if (calling) {
+                val presence by account.presence.collectAsStateWithLifecycle()
+                val called by rooms.called.collectAsStateWithLifecycle()
+                var query by rememberSaveable { mutableStateOf("") }
+                BackHandler { calling = false }
+                Box(Modifier.fillMaxSize().background(colors.background).pointerInput(Unit) {}) {
+                    CallInScreen(star, room, account.myId, presence, called, query, { query = it }, { calling = false }, rooms::callIn)
+                }
             }
         }
     }
@@ -256,21 +291,23 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
                 color = if (stay.phase == StayPhase.Lost) EjectYellow else colors.muted, fontSize = 13.sp, lineHeight = 17.sp,
             )
         }
+        if (room != null && star.callsInto(room, view.me.id)) IconAction(Icons.Invite, if (stay.work) "Позвать в Комнату" else "Позвать на Планету", act::callIn, enabled = here)
         if (room?.isLobby == false) Box {
             IconAction(Icons.Chats, if (stay.work) "Чат Комнаты" else "Чат Планеты", act::chat)
             if (view.unread > 0) Counter(view.unread, Modifier.align(Alignment.TopEnd), small = true)
         }
     }
     Box(Modifier.weight(1f).fillMaxWidth().alpha(if (stay.phase == StayPhase.Lost) 0.5f else 1f)) {
+        val about = { soul: Soul -> act.person(soul.id) }
         val pick = { seat: Seat -> chosen = seat.key; away = away - seat.key }
         when {
             big != null -> Column {
-                Stage(big, film, bare, { bare = !bare }, act::flip, { chosen = null; if (big.picture?.screen == true) away = away + big.key }, Modifier.weight(1f).fillMaxWidth())
+                Stage(big, film, bare, { bare = !bare }, act::flip, about, { chosen = null; if (big.picture?.screen == true) away = away + big.key }, Modifier.weight(1f).fillMaxWidth())
                 // На боку места хватает только самой картинке.
-                if (!bare && LocalWindowInfo.current.containerDpSize.height > 480.dp) Strip(all - big, film, act::flip, pick)
+                if (!bare && LocalWindowInfo.current.containerDpSize.height > 480.dp) Strip(all - big, film, act::flip, pick, about)
             }
-            films.isEmpty() -> Souls(stay.channelId, others, me)
-            else -> Tiles(all, film, act::flip, pick)
+            films.isEmpty() -> Souls(stay.channelId, others, me, about)
+            else -> Tiles(all, film, act::flip, pick, about)
         }
     }
     if (bare) return@Column
@@ -300,7 +337,7 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
 
 /** Люди на орбите вокруг Комнаты, вы — внизу. Когда на орбите тесно, встают рядами. */
 @Composable
-private fun Souls(room: String, others: List<Soul>, me: Soul) = BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun Souls(room: String, others: List<Soul>, me: Soul, onPerson: (Soul) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val count = others.size + 1
     val text = with(LocalDensity.current) { 40.sp.toDp() }
     val face = minOf(maxWidth * 0.22f, maxHeight * 0.17f, 92.dp)
@@ -310,7 +347,7 @@ private fun Souls(room: String, others: List<Soul>, me: Soul) = BoxWithConstrain
     if (count > fits) return@BoxWithConstraints LazyVerticalGrid(
         GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) { items(others + me, { it.id }) { Box(Modifier.fillMaxWidth(), Alignment.TopCenter) { One(it, 68.dp, 104.dp) } } }
+    ) { items(others + me, { it.id }) { Box(Modifier.fillMaxWidth(), Alignment.TopCenter) { One(it, 68.dp, 104.dp, onPerson) } } }
     val tall = maxHeight - face - text - 24.dp
     val orbit = Size((maxWidth - cell).value * 0.46f, tall.value / 2)
     val middle = 16.dp + face / 2 + tall / 2
@@ -326,12 +363,18 @@ private fun Souls(room: String, others: List<Soul>, me: Soul) = BoxWithConstrain
     Box(Modifier.offset((maxWidth - planet) / 2, middle - planet * 0.36f)) { Planet(room, planet, true) }
     (listOf(me) + others).forEachIndexed { i, soul ->
         val angle = PI / 2 + 2 * PI * i / count
-        One(soul, face, cell, Modifier.offset(maxWidth / 2 + (orbit.width * cos(angle)).dp - cell / 2, middle + (orbit.height * sin(angle)).dp - face / 2))
+        One(soul, face, cell, onPerson, Modifier.offset(maxWidth / 2 + (orbit.width * cos(angle)).dp - cell / 2, middle + (orbit.height * sin(angle)).dp - face / 2))
     }
 }
 
 @Composable
-private fun One(soul: Soul, size: Dp, width: Dp, modifier: Modifier = Modifier) = Column(modifier.width(width).semantics(true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+private fun One(soul: Soul, size: Dp, width: Dp, onPerson: (Soul) -> Unit, modifier: Modifier = Modifier) = Column(
+    modifier.width(width).then(
+        // Не обрезаем: вокруг говорящего сияние.
+        if (soul.known) Modifier.clickable(null, ripple(bounded = false, radius = width / 2), onClickLabel = ABOUT, role = Role.Button) { onPerson(soul) } else Modifier.semantics(true) {},
+    ),
+    horizontalAlignment = Alignment.CenterHorizontally,
+) {
     Box {
         if (soul.name == null) Box(Modifier.size(size).background(colors.surfaceHigh, CircleShape), Alignment.Center) { Icon(Icons.Person, null, Modifier.size(size * 0.45f), colors.muted) }
         else Crowned(soul.name, soul.id, soul.face, size, if (soul.quiet) 0f else soul.level)

@@ -23,6 +23,7 @@ import ru.quazarmsg.core.call.*
 import ru.quazarmsg.core.chat.*
 import ru.quazarmsg.core.crypto.*
 import ru.quazarmsg.core.room.*
+import ru.quazarmsg.core.star.Occupant
 import ru.quazarmsg.core.star.RoomKind
 import ru.quazarmsg.core.star.StarInvite
 import ru.quazarmsg.core.star.Stars
@@ -414,10 +415,57 @@ class LiveServerTest {
         fedor.rooms.now.until("вошёл") { it?.name == "Дирекция" && it.phase == StayPhase.Inside }
         assertTrue(fedor.rooms.doors.value.none { it.channelId == board.id })
 
+        // Громкость — только для нас, помнится и в следующей Комнате.
+        fedor.rooms.volume(galya.myId, 5f)
+        eventually("Галину слышно громче") { guest.rooms.opened.last().volumes == mapOf(galya.myId to 2f) }
+        fedor.rooms.volume(galya.myId, 0.4f)
+
+        // Галина — владелец и главная в Дирекции: зовёт, выключает, передаёт звание и выводит.
+        galya.rooms.enter(star.id, board.id)
+        galya.rooms.now.until("Галина вошла") { it?.phase == StayPhase.Inside }
+        TestLogin.room(server, board.id, fedor.myId, inside = true)
+        suspend fun fedorIs(what: String, ok: (Occupant) -> Boolean) = galya.stars.stars.until(what) { all -> all.getValue(star.id).people(board).any { it.userId == fedor.myId && ok(it) } }.getValue(star.id)
+        val seen = fedorIs("Фёдор виден") { true }
+        val his = seen.people(board).single { it.userId == fedor.myId }
+        assertTrue(seen.hosts(board, galya.myId) && seen.callsInto(board, galya.myId) && seen.moderates(board, his, galya.myId) && seen.stopsScreen(his))
+        val mine = fedor.stars.stars.until("Фёдор видит обоих") { it.getValue(star.id).people(board).size == 2 }.getValue(star.id)
+        assertFalse(mine.callsInto(board, fedor.myId) || mine.people(board).any { mine.moderates(board, it, fedor.myId) || mine.stopsScreen(it) })
+        assertTrue(mine.callsInto(kitchen, fedor.myId))
+        galya.rooms.silence(fedor.myId, true)
+        fedorIs("микрофон выключен") { it.silenced }
+        galya.rooms.silence(fedor.myId, false)
+        fedorIs("микрофон вернули") { !it.silenced }
+        galya.rooms.unfilm(fedor.myId, true)
+        fedorIs("камера запрещена") { it.unfilmed }
+        galya.rooms.unfilm(fedor.myId, false)
+        fedorIs("камера разрешена") { !it.unfilmed }
+        fedor.rooms.expel(galya.myId)
+        assertEquals("Недостаточно прав", fedor.rooms.notice.until("отказ") { it != null })
+        fedor.rooms.noted()
+        galya.rooms.callIn(fedor.myId)
+        assertEquals("Этот участник уже в комнате", galya.rooms.notice.until("отказ") { it != null })
+        assertTrue(galya.rooms.called.value.isEmpty())
+        galya.rooms.noted()
+        galya.rooms.crown(fedor.myId)
+        fedorIs("Фёдор главный") { it.host }
+        galya.rooms.expel(fedor.myId)
+
         // Вывели: связь закрыта, причина названа.
         guest.rooms.opened.last().events.ended(RoomEnd.Removed)
         assertEquals("Вас вывели из Комнаты", fedor.rooms.notice.until("вывели") { it != null })
         assertNull(fedor.rooms.now.value)
+        TestLogin.room(server, board.id, fedor.myId, inside = false)
+        galya.stars.stars.until("Фёдор вышел") { it.getValue(star.id).people(board).size == 1 }
+        // Позвали — входит без стука.
+        galya.rooms.callIn(fedor.myId)
+        val invited = fedor.rooms.doors.until("зовут") { d -> d.any { it.kind == DoorKind.Invited } }.single { it.kind == DoorKind.Invited }
+        assertEquals("Галина Ветрова" to "Дирекция", invited.from to invited.room)
+        assertEquals(setOf(fedor.myId), galya.rooms.called.value)
+        fedor.rooms.enter(invited.starId, invited.channelId)
+        fedor.rooms.now.until("вошёл по приглашению") { it?.name == "Дирекция" && it.phase == StayPhase.Inside }
+        eventually("громкость на месте") { guest.rooms.opened.last().volumes == mapOf(galya.myId to 0.4f) }
+        fedor.rooms.volume(galya.myId, 1f)
+        eventually("громкость как была") { guest.rooms.opened.last().volumes.isEmpty() }
         TestLogin.room(server, board.id, galya.myId, inside = false)
         guest.kill(); host.kill()
     }

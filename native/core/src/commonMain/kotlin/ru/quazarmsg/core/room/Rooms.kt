@@ -28,6 +28,7 @@ import ru.quazarmsg.core.api.string
 import ru.quazarmsg.core.call.Call
 import ru.quazarmsg.core.call.CallPhase
 import ru.quazarmsg.core.star.Channel as Planet
+import ru.quazarmsg.core.star.Occupant
 import ru.quazarmsg.core.star.Star
 import ru.quazarmsg.core.star.Stars
 import kotlin.time.Clock
@@ -80,6 +81,7 @@ enum class KnockReply(internal val word: String) { Admit("admit"), Wait("wait"),
 class Rooms internal constructor(
     private val myId: String, private val api: QuazarApi, private val stars: Stars,
     private val call: StateFlow<Call?>, private val lines: RoomLines?, parent: CoroutineScope,
+    private val save: (name: String, value: () -> String) -> Unit, private val load: suspend (name: String) -> String?,
 ) {
     private val turn = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(parent.coroutineContext + turn)
@@ -94,6 +96,12 @@ class Rooms internal constructor(
     private val _pictures = MutableStateFlow<Set<Picture>>(emptySet())
     /** Чьи камеры и экраны сейчас можно смотреть. */
     val pictures: StateFlow<Set<Picture>> = _pictures
+    private val _volumes = MutableStateFlow<Map<String, Float>>(emptyMap())
+    /** Кого мы слышим тише или громче обычного, 0…LOUDEST. Помнит этот телефон, для всех Комнат сразу. */
+    val volumes: StateFlow<Map<String, Float>> = _volumes
+    private val _called = MutableStateFlow<Set<String>>(emptySet())
+    /** Кого позвали сюда, а приглашение ещё живо. */
+    val called: StateFlow<Set<String>> = _called
     private val _notice = MutableStateFlow<String?>(null)
     /** Что случилось, словами для человека; показали — noted(). */
     val notice: StateFlow<String?> = _notice
@@ -137,6 +145,11 @@ class Rooms internal constructor(
         scope.launch { call.map { it?.ours == true }.distinctUntilChanged().collect { if (it) close() } }
     }
 
+    internal suspend fun start() {
+        val saved = load(VOLUMES)?.let { runCatching { QuazarJson.decodeFromString<Map<String, Float>>(it) }.getOrNull() } ?: return
+        _volumes.compareAndSet(emptyMap(), saved)
+    }
+
     // --- что делает человек ---
 
     /** speak — микрофон разрешён; без него входим слушать. */
@@ -174,6 +187,7 @@ class Rooms internal constructor(
         ours.scope.launch { line.voices.collect { _voices.value = it } }
         ours.scope.launch { line.open.collect { _open.value = it } }
         ours.scope.launch { line.pictures.collect { _pictures.value = it } }
+        ours.scope.launch { _volumes.collect { levels -> ours.tasks.trySend { it.volumes(levels) } } }
         ours.scope.launch { for (task in ours.filming) task(line) }
         ours.scope.launch {
             stars.stars.collect { all ->
@@ -245,6 +259,33 @@ class Rooms internal constructor(
         ours.tasks.trySend { it.hush(people) }
     } }
 
+    /** Слышно только нам. 1 — как есть. */
+    fun volume(userId: String, level: Float) {
+        _volumes.update { if (level == 1f) it - userId else it + (userId to level.coerceIn(0f, LOUDEST)) }
+        save(VOLUMES) { QuazarJson.encodeToString(_volumes.value) }
+    }
+
+    // --- остальные в нашей Комнате; можно ли, решает сервер ---
+
+    /** Позвать участника Звезды: ему придёт приглашение, и войдёт он без стука. */
+    fun callIn(userId: String) = here { star, room ->
+        _called.update { it + userId }
+        try { api.callIn(star, room, userId) } catch (e: ApiException) { _called.update { it - userId }; throw e }
+        live?.scope?.launch { delay(CALLED_MS); _called.update { it - userId } }
+    }
+    /** Выключить микрофон или вернуть право его включить. */
+    fun silence(userId: String, on: Boolean) = here { star, room -> api.silence(star, room, userId, on) }
+    fun unfilm(userId: String, on: Boolean) = here { star, room -> api.blockCamera(star, room, userId, on) }
+    fun stopScreen(userId: String) = here { star, room -> api.stopScreenOf(star, room, userId) }
+    fun expel(userId: String) = here { star, room -> api.removeFromRoom(star, room, userId) }
+    /** Уступить звание главного. */
+    fun crown(userId: String) = here { star, room -> api.makeHost(star, room, userId) }
+
+    private fun here(act: suspend (starId: String, channelId: String) -> Unit) { scope.launch {
+        val stay = _now.value ?: return@launch
+        try { act(stay.starId, stay.channelId) } catch (e: ApiException) { _notice.value = e.message }
+    } }
+
     fun noted() { _notice.value = null }
 
     private fun close() {
@@ -254,6 +295,7 @@ class Rooms internal constructor(
         _voices.value = emptyMap()
         _open.value = null
         _pictures.value = emptySet()
+        _called.value = emptySet()
         stars.watch(null)
     }
 
@@ -362,13 +404,18 @@ class Rooms internal constructor(
         RoomEnd.Broken -> if (work) "Связь с Комнатой прервалась" else "Связь с Планетой прервалась"
     }
 
-    private companion object {
+    companion object {
+        /** Громче не делаем: голос захрипит. Как на сайте. */
+        const val LOUDEST = 2f
+        private const val VOLUMES = "room-volumes"
+        /** Приглашение живёт пять минут (backend/app/core/doors.py). */
+        private const val CALLED_MS = 300_000L
         /** Стук живёт две минуты (backend/app/core/doors.py). */
-        const val KNOCK_MS = 120_000L
-        const val WAITING_S = 3_600L
-        const val ADMITTED_S = 120L
-        const val NO_MICROPHONE = "Микрофон не включился: возможно, он занят. Вас не слышно"
-        const val NOT_ALLOWED = "Микрофон не разрешён, вы только слушаете"
+        private const val KNOCK_MS = 120_000L
+        private const val WAITING_S = 3_600L
+        private const val ADMITTED_S = 120L
+        private const val NO_MICROPHONE = "Микрофон не включился: возможно, он занят. Вас не слышно"
+        private const val NOT_ALLOWED = "Микрофон не разрешён, вы только слушаете"
     }
 }
 
@@ -383,5 +430,33 @@ fun Star.opens(room: Planet, myId: String): Boolean {
         else -> true
     }
 }
+
+/** Впускаем ли мы сюда и можно ли звать (backend/app/api/doors.py, can_answer); в открытую зовёт кто угодно. */
+fun Star.callsInto(room: Planet, myId: String): Boolean = when {
+    myRole == "visitor" -> false
+    room.isLobby -> true
+    room.access == "personal" -> room.cabinetOwnerId == myId || isAdmin
+    room.access == "gathering" -> "admit" in permissions || myId in room.gatheringAdmins.orEmpty()
+    room.access == "invite" -> "admit" in permissions || hosts(room, myId)
+    else -> true
+}
+
+/** Главный: первый, кто вошёл в Комнату «По приглашениям». */
+fun Star.hosts(room: Planet, userId: String) = room.access == "invite" && people(room).any { it.host && it.userId == userId }
+
+/** Выключать микрофон и камеру, выводить (backend/app/api/voice.py, _moderation_target): тех, кто ниже нас, а гостей по ссылке — ещё и главный. */
+fun Star.moderates(room: Planet, who: Occupant, myId: String): Boolean {
+    val may = "voice_moderate" in permissions
+    val role = members.firstOrNull { it.user.id == who.userId }?.role
+    return who.userId != myId && !who.hidden && if (who.isGuest) may || hosts(room, myId) else may && role != null && rank(myRole) > rank(role)
+}
+
+/** Остановить чужой показ экрана может модератор и старше. */
+fun Star.stopsScreen(who: Occupant): Boolean {
+    val role = members.firstOrNull { it.user.id == who.userId }?.role ?: return false
+    return isStaff && rank(myRole) > rank(role)
+}
+
+private fun rank(role: String) = listOf("visitor", "member", "moderator", "admin", "owner").indexOf(role)
 
 fun Star.isFull(room: Planet, myId: String): Boolean = people(room).let { inside -> room.capacity != null && inside.size >= room.capacity && inside.none { it.userId == myId } }

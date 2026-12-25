@@ -1,5 +1,7 @@
 from datetime import timedelta
 
+from fastapi import HTTPException
+
 from app.core import device_sessions as sessions
 from app.core.security import EJECTED_DETAIL, create_access_token
 from app.models.device import DeviceSession
@@ -30,6 +32,18 @@ class EjectTest(PairingTestBase):
             user = await db.get(User, self.users["alice"].id)
             self.assertIsNotNone(user.ejected_at)
             self.assertEqual(user.sessions_revoked_at, user.ejected_at)
+
+    async def test_a_request_caught_by_the_eject_midway_still_learns_the_reason(self):
+        """Запрос успел прочитать аккаунт до «Катапультирования», а сессию — уже после."""
+        token = create_access_token(self.users["alice"].id)
+        async with self.Session() as db:
+            await sessions.ensure(db, token, self.users["alice"], "Chrome/1 Android")
+        async with self.Session() as db:
+            before = await db.get(User, self.users["alice"].id)
+            self.assertEqual((await self.client.post("/auth/eject", headers=self.headers)).status_code, 204)
+            with self.assertRaises(HTTPException) as refused:
+                await sessions.ensure(db, token, before, "Chrome/1 Android")
+        self.assertEqual(refused.exception.detail, EJECTED_DETAIL)
 
     async def test_a_new_login_after_eject_works(self):
         self.assertEqual((await self.client.post("/auth/eject", headers=self.headers)).status_code, 204)

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Полная проверка приложения на эмуляторе: bash native/tools/emulator.sh <API> [готовый.apk]
+# UPGRADE="прежнее.apk новое.apk следующее.apk" — вместо сценария проверить обновление поверх прежнего приложения (upgrade.mjs).
 # Снимки экранов складывает в native/android/build/emulator. Нужны Android SDK (ANDROID_HOME), KVM
 # и запущенный test_server.py (см. with_server.sh).
 set -euo pipefail
@@ -68,6 +69,11 @@ extra="com.google.android.apps.messaging com.google.android.googlequicksearchbox
 for app in $extra; do "$adb" shell pm disable-user --user 0 $app > /dev/null 2>&1 || true; done
 # Кто занимал процессор: пригодится, если что-то не успеет.
 ( while sleep 10; do date +%T; timeout 10 "$adb" shell top -b -n 1 -m 6 2>/dev/null | tail -7 | cut -c1-120; done ) > "$out/top.txt" & load=$!
+
+if [ -n "${UPGRADE:-}" ]; then
+  timeout 900 node tools/upgrade.mjs $UPGRADE "$out" || { echo "::error title=Android $api::Обновление поверх прежнего приложения не прошло"; exit 1; }
+  exit 0
+fi
 
 # Проверки ставим и запускаем сами: Gradle после прогона удаляет приложение вместе со снимками.
 "$adb" install -r -t android/build/outputs/apk/debug/android-debug.apk

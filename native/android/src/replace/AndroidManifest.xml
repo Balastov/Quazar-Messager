@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Только сборка, которая заменяет прежнее приложение. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Обновление без магазина (Updates.kt). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <application>
+        <!-- Приглашения в Звёзды. Гостевые ссылки и подключение устройств, которые открывало прежнее приложение,
+             теперь открывает браузер: здесь таких экранов нет. Подтверждение адреса: /.well-known/assetlinks.json. -->
+        <activity android:name="ru.quazarmsg.next.MainActivity" android:exported="true">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="quazar-msg.ru" android:pathPrefix="/invite/" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -22,6 +22,11 @@ class MarkupTest {
         assertEquals(listOf(Span("см. "), Span("https://a.ru/x_y_z", setOf(Mark.Link)), Span(".")), Markup.inline("см. https://a.ru/x_y_z."))
         assertEquals(listOf(Span("("), Span("https://a.ru/b", setOf(Mark.Link)), Span(")")), Markup.inline("(https://a.ru/b)"))
         assertEquals(listOf(Span("https://ru.wikipedia.org/wiki/A_(b)", setOf(Mark.Link))), Markup.inline("https://ru.wikipedia.org/wiki/A_(b)"))
+        // Код приглашения случайный и порой кончается на «_» или «-».
+        val invite = "https://a.ru/invite/Ab3_dE-9xYz_"
+        assertEquals(listOf(Span("зову: "), Span(invite, setOf(Mark.Link)), Span(".")), Markup.inline("зову: $invite."))
+        assertEquals(listOf(Span(invite, setOf(Mark.Link))), Markup.inline(invite))
+        assertEquals(listOf(Span(invite, setOf(Mark.Bold, Mark.Link))), Markup.inline("**$invite**"))
     }
 
     @Test fun blocks() {

@@ -6,21 +6,26 @@ plugins {
 // Номер сборки растёт в CI: новая тестовая сборка встаёт поверх прежней.
 val build = System.getenv("QUAZAR_BUILD")?.toInt() ?: 1
 val keystore = System.getenv("ANDROID_KEYSTORE_FILE")
+// QUAZAR_REPLACES=1 — сборка, которая встаёт поверх прежнего приложения. Без неё — Quazar Next рядом с ним.
+val replaces = System.getenv("QUAZAR_REPLACES") == "1"
+// Сервер по номеру решает, что умеет клиент (backend/app/core/fcm.py): у нативного — четвёрка.
+val version = System.getenv("QUAZAR_VERSION") ?: "4.0.0"
 
 android {
     namespace = "ru.quazarmsg.next"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
-        // Отдельное приложение рядом с нынешним Quazar, пока не заменит его.
-        applicationId = "ru.quazarmsg.app.next"
+        applicationId = if (replaces) "ru.quazarmsg.app" else "ru.quazarmsg.app.next"
         minSdk = 26
         targetSdk = 36
-        versionCode = build
-        // Сервер по номеру решает, что умеет клиент (backend/app/core/fcm.py): у нативного — четвёрка.
-        versionName = "4.0.0"
+        // Поверх прежнего встаёт только больший номер, и считается он так же: 3.4.0 — это 30400.
+        versionCode = if (replaces) version.split('.').map(String::toInt).let { (a, b, c) -> a * 10_000 + b * 100 + c } else build
+        versionName = version
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SERVER", "\"https://quazar-msg.ru\"")
+        buildConfigField("boolean", "REPLACES", "$replaces")
+        buildConfigField("String", "TITLE", if (replaces) "\"Quazar\"" else "\"Quazar Next\"")
         androidResources.localeFilters += "ru"
     }
 
@@ -39,17 +44,29 @@ android {
             System.getenv("QUAZAR_SERVER")?.let { buildConfigField("String", "SERVER", "\"$it\"") }
         }
         release {
-            // Пока сборка тестовая, раздаём ровно тот код, который проверен на эмуляторе. Сжатие R8 включим
-            // вместе с его проверкой, перед заменой нынешнего приложения.
-            isMinifyEnabled = false
+            // Что сжатие ничего не выбросило, проверяет tools/upgrade.mjs на сборке proof.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // WebRTC — это по 12 МБ на каждый вид процессора. Телефонов на x86 не осталось, для эмулятора есть debug.
             ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a")
             signingConfig = signingConfigs.findByName("release")
         }
     }
 
+    // Та же сборка, что у людей, но для своего сервера и эмулятора: им её не отдаём.
+    buildTypes.create("proof") {
+        initWith(buildTypes["release"])
+        ndk.abiFilters.clear()
+        signingConfig = signingConfigs["debug"]
+        buildConfigField("String", "SERVER", "\"${System.getenv("QUAZAR_SERVER") ?: "http://localhost:3000"}\"")
+        matchingFallbacks += "release"
+    }
+
     // Один и тот же сценарий идёт на эмуляторе и, для быстрой отладки, на компьютере (Robolectric).
     sourceSets {
+        getByName("main").res.directories += if (replaces) "src/replace/res" else "src/next/res"
+        getByName("proof") { manifest.srcFile("src/debug/AndroidManifest.xml"); res.directories += "src/debug/res" }
         listOf("test", "androidTest").forEach { getByName(it).resources.directories += "src/sharedTest/resources" }
         getByName("test").kotlin.directories += listOf("src/sharedTest/kotlin", "../core/src/testSupport/kotlin")
         getByName("androidTest").kotlin.directories += listOf("src/sharedTest/kotlin", "../core/src/testSupport/kotlin")
@@ -64,6 +81,8 @@ android {
         all { it.systemProperty("roborazzi.test.record", "true") }
     }
 }
+
+if (replaces) androidComponents.onVariants { it.sources.manifests.addStaticManifestFile("src/replace/AndroidManifest.xml") }
 
 dependencies {
     implementation(project(":core"))

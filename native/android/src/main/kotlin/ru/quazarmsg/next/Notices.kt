@@ -250,7 +250,7 @@ class Notices(private val app: QuazarApp) {
         const val MESSAGES = "messages"
         private const val GENERAL = "general"
         private const val UNREAD = "Новое сообщение"
-        private const val OURSELVES = "Quazar Next"
+        private const val OURSELVES = BuildConfig.TITLE
         private const val ID = 1
         const val ACCENT = 0xFFA855F7.toInt()
         /** На всё про всё Android даёт разбуженному приложению секунд двадцать, старый — десять. */

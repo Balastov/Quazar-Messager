@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ru.quazarmsg.next.BuildConfig
 import ru.quazarmsg.core.api.User
 import ru.quazarmsg.next.ThemeChoice
 
@@ -87,7 +88,7 @@ fun SettingsScreen(
         }
         Section("Помощь")
         Group { Item(Icons.Bug, "Отправить отчёт об ошибке", "Модель телефона, версия и место сбоя. Сообщений, номеров и ключей в отчёте нет.", onReport) }
-        Hint("Quazar Next $version", Modifier.padding(horizontal = 16.dp, vertical = 20.dp))
+        Hint("${BuildConfig.TITLE} $version", Modifier.padding(horizontal = 16.dp, vertical = 20.dp))
     }
     BottomMenu(Tab.Settings, unread, onTab)
     when (asking) {

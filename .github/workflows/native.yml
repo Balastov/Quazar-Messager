@@ -116,7 +116,27 @@ jobs:
           test "$actual" = "$(tr -d '[:space:]' < android/signing-certificate.sha256)" || { echo "::error::Signed with an unexpected key (${actual:-none})"; exit 1; }
           mkdir -p out
           cp "$apk" "out/Quazar-Next-${{ github.run_number }}.apk"
+      # Встаёт поверх прежнего приложения. Никуда не публикуется: только чтобы поставить на свой телефон и посмотреть.
+      - name: Build the app that replaces the old one
+        if: env.ANDROID_KEYSTORE_FILE != ''
+        working-directory: native
+        env:
+          QUAZAR_REPLACES: 1
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew :android:assembleRelease
+          mkdir -p replacing
+          cp android/build/outputs/apk/release/android-release.apk replacing/Quazar-replaces-old.apk
           rm -f "$ANDROID_KEYSTORE_FILE"
+      - uses: actions/upload-artifact@v4
+        if: env.ANDROID_KEYSTORE_FILE != ''
+        with:
+          name: quazar-replaces-old-apk
+          retention-days: 14
+          if-no-files-found: error
+          path: native/replacing/*.apk
       - uses: actions/upload-artifact@v4
         if: env.ANDROID_KEYSTORE_FILE != ''
         with:
@@ -181,10 +201,70 @@ jobs:
           retention-days: 7
           path: native/android/build/emulator
 
+  # Прежнее приложение с входом и перепиской обновляется само на новое: та же сжатая сборка, что у людей, но для своего сервера.
+  upgrade:
+    name: Поверх прежнего приложения
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services: *services
+    steps:
+      - uses: actions/checkout@v4
+      - *java
+      - *python
+      - run: pip install -r backend/requirements.txt
+      - *livekit
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            android/package-lock.json
+      - name: Allow KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build the old app for the local site
+        working-directory: android
+        run: |
+          npm ci
+          npx cap sync android
+          node -e "const fs=require('fs'),f='native/app/src/main/assets/capacitor.config.json',c=JSON.parse(fs.readFileSync(f)); c.server.url='http://localhost:3000'; c.server.cleartext=true; c.server.allowNavigation=['localhost']; c.android.webContentsDebuggingEnabled=true; fs.writeFileSync(f,JSON.stringify(c))"
+          (cd native && ./gradlew assembleDebug)
+          mkdir -p "$RUNNER_TEMP/apk" && cp native/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/apk/old.apk"
+      - name: Build the app that replaces it, and the version after
+        working-directory: native
+        env:
+          QUAZAR_REPLACES: 1
+        run: |
+          for version in 4.0.0 4.0.1; do
+            QUAZAR_VERSION=$version ./gradlew :android:assembleProof
+            cp android/build/outputs/apk/proof/android-proof.apk "$RUNNER_TEMP/apk/$version.apk"
+          done
+      - name: Serve the site
+        run: |
+          (cd web && npm ci && npx vite build)
+          mkdir -p "$RUNNER_TEMP/pw" && npm install --prefix "$RUNNER_TEMP/pw" --no-save playwright-core@1.66.1
+          (cd web && nohup npx vite preview --port 3000 --strictPort > "$RUNNER_TEMP/site.log" 2>&1 &)
+      - name: Update the old app
+        env:
+          QUAZAR_LIVEKIT_HOST: 10.0.2.2
+          PLAYWRIGHT_CHANNEL: chrome
+          PLAYWRIGHT_FROM: ${{ runner.temp }}/pw/package.json
+          UPGRADE: ${{ runner.temp }}/apk/old.apk ${{ runner.temp }}/apk/4.0.0.apk ${{ runner.temp }}/apk/4.0.1.apk
+        run: bash native/tools/with_server.sh bash native/tools/emulator.sh 35
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-upgrade
+          retention-days: 7
+          path: native/android/build/emulator
+
   publish:
     name: Ссылка на Quazar Next
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [tests, apk, emulator]
+    needs: [tests, apk, emulator, upgrade]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

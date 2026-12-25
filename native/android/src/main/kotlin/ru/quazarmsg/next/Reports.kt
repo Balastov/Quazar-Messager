@@ -38,7 +38,7 @@ class Reports(private val file: File) {
     fun markSeen() { seen = maxOf(System.currentTimeMillis(), file.lastModified()) }
 
     fun text(session: SessionState): String = buildString {
-        appendLine("Quazar Next ${BuildConfig.VERSION_NAME} (сборка ${BuildConfig.VERSION_CODE})")
+        appendLine("${BuildConfig.TITLE} ${BuildConfig.VERSION_NAME} (сборка ${BuildConfig.VERSION_CODE})")
         appendLine("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         when (session) {
             SessionState.Loading -> appendLine("Вход: загружается")
@@ -60,7 +60,7 @@ class Reports(private val file: File) {
     fun share(context: Context, session: SessionState) {
         markSeen()
         val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-            .putExtra(Intent.EXTRA_SUBJECT, "Quazar Next: отчёт об ошибке")
+            .putExtra(Intent.EXTRA_SUBJECT, "${BuildConfig.TITLE}: отчёт об ошибке")
             .putExtra(Intent.EXTRA_TEXT, text(session))
         context.startActivity(Intent.createChooser(send, "Отправить отчёт"))
     }

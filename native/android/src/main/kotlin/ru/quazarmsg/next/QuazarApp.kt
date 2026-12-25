@@ -13,6 +13,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -113,7 +114,12 @@ open class QuazarApp : Application() {
         pushes = Pushes(this)
         center = CallCenter(this)
         scope.launch { files.clear() }
-        scope.launch { messenger.restore() }
+        scope.launch {
+            // До входа: он мог достаться от прежнего приложения. Не вышло — повторим при следующем запуске.
+            try { OldQuazar(this@QuazarApp).handOver { old -> messenger.takeOver(old); appearance.inherit(old.theme); pushes.inherit(old.pushAddress) } }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { reports.add("Переезд с прежнего приложения", e) }
+            messenger.restore()
+        }
         scope.launch { messenger.session.collect { if (it is SessionState.SignedOut) { pictures.clear(); files.clear(); withContext(Dispatchers.Main) { voices.stop() } } } }
         scope.launch { pushes.follow() }
         scope.launch { center.follow() }

@@ -108,6 +108,58 @@ class LiveServerTest {
         phone.kill()
     }
 
+    /** Новое приложение поверх прежнего: вход и ключи на месте, а чужие ключи не уходят на сервер. */
+    @Test fun takeOver() = runBlocking {
+        if (server == null) return@runBlocking
+        val laptop = Device()
+        val account = laptop.signIn("egor")
+        account.keys.until("ключ Егора") { it == KeyStatus.Ready }
+        fun saved(device: Device, id: String) = QuazarJson.parseToJsonElement(device.store.files.getValue("keys/$id").decodeToString()).jsonObject
+        val seed = saved(laptop, account.myId).getValue("current").jsonPrimitive.content
+        fun key(seed: String, owner: String?, current: Boolean) = OldKey(seed, AccountKey(seed.fromBase64()!!).publicKey, owner, current)
+        fun fresh() = JvmCrypto.random(32).toBase64()
+        val older = fresh(); val stray = fresh(); val stranger = fresh()
+
+        val profile = buildJsonObject { put("id", account.myId); put("username", "egor"); put("theme", "quazar"); put("is_premium", false) }
+        val old = OldApp(laptop.token, profile, listOf(key(seed, account.myId, true), key(older, account.myId, false), key(stray, null, false),
+            key(stranger, "somebody", false), key(fresh(), account.myId, false).copy(publicKey = "другой")), trusted = buildJsonObject { put("x", 1) })
+        val phone = Device()
+        repeat(2) { phone.messenger.takeOver(old) }
+        assertEquals(setOf("session", "keys/${account.myId}", "keys/somebody", "stray-keys", "trust/${account.myId}"), phone.store.files.keys.toSet())
+        assertEquals(listOf(older), saved(phone, account.myId).getValue("old").jsonArray.map { it.jsonPrimitive.content })
+        phone.messenger.restore()
+        val moved = phone.account()
+        assertEquals(account.myId, moved.myId)
+        moved.keys.until("переписка открыта сразу") { it != KeyStatus.Checking }.let { assertEquals(KeyStatus.Ready, it) }
+
+        // Прежний ключ попал в архив аккаунта, ничей — нет.
+        val api = QuazarApi(OkHttp.create(), server, ClientInfo("android-native/test", "QuazarAndroid/test Android")).also { it.token = laptop.token }
+        val now = AccountKey(seed.fromBase64()!!)
+        withTimeout(15_000) {
+            while (true) {
+                val there = api.keyArchives().filter { it.forKey == now.publicKey }.flatMap { KeyArchive(JvmCrypto).open(it.blob, account.myId, now).orEmpty() }.map { it.seed.toBase64() }
+                assertFalse(stray in there)
+                if (older in there) break
+                kotlinx.coroutines.delay(100)
+            }
+        }
+
+        // Ключ аккаунта лежал без имени владельца: сверяем с сервером и ставим сами.
+        val unsure = Device()
+        unsure.messenger.takeOver(OldApp(laptop.token, profile, listOf(key(seed, null, true))))
+        unsure.messenger.restore()
+        unsure.account().keys.until("ключ узнан") { it != KeyStatus.Checking }.let { assertEquals(KeyStatus.Ready, it) }
+
+        // Свой вход и свой ключ прежнее приложение не заменяет.
+        unsure.messenger.takeOver(old.copy(token = "чужой", keys = listOf(key(fresh(), account.myId, true))))
+        assertTrue(laptop.token in unsure.store.files.getValue("session").decodeToString())
+        assertEquals(seed, saved(unsure, account.myId).getValue("current").jsonPrimitive.content)
+
+        phone.messenger.signOut(forgetKeys = true)
+        assertEquals(setOf("keys/somebody"), phone.store.files.keys.toSet())
+        listOf(laptop, phone, unsure).forEach { it.kill() }
+    }
+
     /** «Созвездие»: этажи, люди в Комнатах, переписка в Спутнике. */
     @Test fun stars() = runBlocking {
         if (server == null) return@runBlocking

@@ -34,6 +34,8 @@ internal class Keyring(private val userId: String, private val api: QuazarApi, p
     private var loaded = false
     private var current: AccountKey? = null
     private var old: List<AccountKey> = emptyList()
+    /** Ключи неизвестно чьи: только читаем ими, на сервер и другим устройствам не отдаём. */
+    private var strays: List<AccountKey> = emptyList()
     private val archive = KeyArchive(platform)
 
     suspend fun load() = lock.withLock { loadLocked() }
@@ -47,12 +49,13 @@ internal class Keyring(private val userId: String, private val api: QuazarApi, p
             current = saved.current?.fromBase64()?.let(::AccountKey)
             old = saved.old.mapNotNull { it.fromBase64()?.let(::AccountKey) }
         }
+        strays = strays(store)
         loaded = true
     }
 
     /** Ключ для отправки; только когда он совпал с ключом аккаунта. */
     fun account(): AccountKey? = current
-    fun secrets(): List<ByteArray> = listOfNotNull(current?.seed) + old.map { it.seed }
+    fun secrets(): List<ByteArray> = listOfNotNull(current?.seed) + (old + strays).map { it.seed }
 
     suspend fun sync(): KeyStatus = lock.withLock {
         loadLocked()
@@ -64,6 +67,8 @@ internal class Keyring(private val userId: String, private val api: QuazarApi, p
             catch (e: ApiException) { if (e.status == 409) return@withLock KeyStatus.NeedsKeys(api.keyBackup() != null) else throw e }
             return@withLock KeyStatus.Ready
         }
+        // Ключ аккаунта мог лежать среди прежних: он перешёл с другого приложения или к нему вернулись на сайте.
+        if (current?.publicKey != account) (old + strays).find { it.publicKey == account }?.let { install(it, emptyList()) }
         if (current?.publicKey == account) KeyStatus.Ready else KeyStatus.NeedsKeys(api.keyBackup() != null)
     }
 
@@ -82,6 +87,14 @@ internal class Keyring(private val userId: String, private val api: QuazarApi, p
         if (api.publicKey(userId) != key.publicKey) return false
         accept(key, emptyList())
         return true
+    }
+
+    /** Ключи из прежнего приложения. Свой ключ, если он уже есть, остаётся текущим. */
+    suspend fun adopt(key: AccountKey?, archived: List<AccountKey>) = lock.withLock {
+        loadLocked()
+        val now = current ?: key
+        val rest = (listOfNotNull(key) + old + archived).filter { it.publicKey != now?.publicKey }.distinctBy { it.publicKey }
+        save(now, rest)
     }
 
     private suspend fun install(key: AccountKey, archived: List<AccountKey>) {
@@ -117,5 +130,17 @@ internal class Keyring(private val userId: String, private val api: QuazarApi, p
         mine.size > before
     }
 
-    companion object { fun name(userId: String) = "keys/$userId" }
+    companion object {
+        fun name(userId: String) = "keys/$userId"
+        /** Общая запись для всех аккаунтов телефона. */
+        const val STRAYS = "stray-keys"
+
+        private suspend fun strays(store: SecretStore): List<AccountKey> =
+            store.read(STRAYS)?.let { QuazarJson.decodeFromString<List<String>>(it.decodeToString()) }.orEmpty().mapNotNull { it.fromBase64()?.let(::AccountKey) }
+
+        suspend fun addStrays(store: SecretStore, keys: List<AccountKey>) {
+            val all = (strays(store) + keys).distinctBy { it.publicKey }
+            store.write(STRAYS, QuazarJson.encodeToString(all.map { it.seed.toBase64() }).encodeToByteArray())
+        }
+    }
 }

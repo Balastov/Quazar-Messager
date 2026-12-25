@@ -34,6 +34,7 @@ class Pushes(private val app: QuazarApp) {
 
     suspend fun follow(): Unit = app.messenger.session.collectLatest { session ->
         if (session is SessionState.SignedOut) app.notices.cancelAll()
+        if (session is SessionState.SignedIn && prefs.contains(OLD)) { session.account.connected.first { it }; forgetOld() }
         if (!available) return@collectLatest
         when (session) {
             SessionState.Loading -> {}
@@ -45,6 +46,15 @@ class Pushes(private val app: QuazarApp) {
             // Даже если тут же входят снова: сначала прежний адрес перестаёт действовать.
             is SessionState.SignedOut -> if (prefs.getBoolean(KNOWN, false)) withContext(NonCancellable) { withTimeoutOrNull(FORGET_MS) { forget() } }
         }
+    }
+
+    /** Адрес прежнего приложения: сервер должен его забыть, иначе каждое уведомление придёт дважды. */
+    fun inherit(address: String?) { if (address != null) prefs.edit(commit = true) { putString(OLD, address) } }
+
+    private suspend fun forgetOld() {
+        val address = prefs.getString(OLD, null) ?: return
+        try { app.messenger.login.unregisterPush(address); prefs.edit { remove(OLD) } }
+        catch (e: CancellationException) { throw e } catch (_: Exception) { /* Повторим при следующем входе или запуске. */ }
     }
 
     /** null — сервер знает адрес, иначе почему нет. */
@@ -84,11 +94,11 @@ class Pushes(private val app: QuazarApp) {
         try {
             app.messenger.login.unregisterPush(FirebaseInstallations.getInstance().id.await())
             FirebaseMessaging.getInstance().unregister().await()
-            prefs.edit { clear() }
+            prefs.edit { remove(KNOWN) }
         } catch (e: CancellationException) { throw e } catch (_: Exception) {}
     }
 
-    private companion object { const val KNOWN = "known"; const val RETRY_MS = 60_000L; const val FORGET_MS = 20_000L }
+    private companion object { const val KNOWN = "known"; const val OLD = "old_address"; const val RETRY_MS = 60_000L; const val FORGET_MS = 20_000L }
 }
 
 private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { waiting ->

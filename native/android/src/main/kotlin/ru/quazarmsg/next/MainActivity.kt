@@ -43,8 +43,10 @@ class MainActivity : ComponentActivity() {
 
     private fun accept(intent: Intent) {
         // Нажали на уведомление. Из списка недавних приходит то же намерение, но чат уже не просят.
-        if (intent.action == Notices.OPEN && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
-            intent.getStringExtra(Notices.CHAT)?.let((application as QuazarApp)::openChat)
+        // Уведомление, которое показала сама система, приносит данные сервера как есть.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            val place = if (intent.action == Notices.OPEN) Place.of(intent.getStringExtra(Notices.PLACE)) else Place.of { intent.getStringExtra(it) }
+            place?.let((application as QuazarApp)::open)
         }
         if (intent.action == ROOM) (application as QuazarApp).openRoom()
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Shared.of(intent)?.let { (application as QuazarApp).shared.value = it }

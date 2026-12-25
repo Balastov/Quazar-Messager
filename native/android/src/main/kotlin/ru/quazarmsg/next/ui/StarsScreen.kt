@@ -63,6 +63,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.quazarmsg.core.api.Presence
 import ru.quazarmsg.core.chat.Account
+import ru.quazarmsg.core.chat.NoticeLevel
+import ru.quazarmsg.core.chat.channel
+import ru.quazarmsg.core.chat.star
 import ru.quazarmsg.core.room.isFull
 import ru.quazarmsg.core.room.opens
 import ru.quazarmsg.core.star.Channel
@@ -77,11 +80,16 @@ import ru.quazarmsg.next.Picture
 data class StarsState(
     val list: List<StarInfo>?, val star: Star? = null, val floor: String? = null, val unread: Map<String, StarUnread> = emptyMap(),
     val chatsUnread: Int = 0, val connected: Boolean = true, val error: String? = null,
+    /** Молчит вся Звезда; null — пока не знаем. */
+    val silent: Boolean? = null,
+    /** Спутники, о которых не уведомляем. */
+    val quiet: Set<String> = emptySet(),
 )
 
 interface StarsActs {
     fun pickStar()
     fun people()
+    fun notices()
     fun floor(floor: Floor)
     fun allFloors()
     fun room(room: Channel)
@@ -100,7 +108,10 @@ private fun starsState(account: Account): StarsState {
     val connected by account.connected.collectAsStateWithLifecycle()
     val error by stars.error.collectAsStateWithLifecycle()
     val now = list?.let { known -> known.firstOrNull { it.id == place.star } ?: known.firstOrNull() }?.id
-    return StarsState(list, all[now], place.floors[now], unread, chats.sumOf { it.unreadCount }, connected, error)
+    val rules by account.noticeRules.all.collectAsStateWithLifecycle()
+    val star = all[now]
+    val quiet = remember(rules, star) { star?.satellites.orEmpty().filter { rules?.channel(star!!.id, it.id, false) == NoticeLevel.None }.mapTo(HashSet()) { it.id } }
+    return StarsState(list, star, place.floors[now], unread, chats.sumOf { it.unreadCount }, connected, error, star?.let { rules?.star(it.id) }?.let { it == NoticeLevel.None }, quiet)
 }
 
 @Composable
@@ -109,10 +120,12 @@ fun StarsRoute(account: Account, entrance: Entrance, onFloors: () -> Unit, onOpe
     val presence by account.presence.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
     var listing by remember { mutableStateOf(false) }
+    var tuning by remember { mutableStateOf(false) }
     var shown by rememberSaveable { mutableStateOf<String?>(null) }
     StarsScreen(state, object : StarsActs {
         override fun pickStar() { picking = true }
         override fun people() { listing = true }
+        override fun notices() { tuning = true }
         override fun floor(floor: Floor) { state.star?.let { account.stars.chooseFloor(it.id, floor.id) } }
         override fun allFloors() = onFloors()
         override fun room(room: Channel) { shown = room.id }
@@ -121,6 +134,7 @@ fun StarsRoute(account: Account, entrance: Entrance, onFloors: () -> Unit, onOpe
     })
     val star = state.star
     if (picking) Sheet({ picking = false }) { StarPicker(state.list.orEmpty(), star?.id, state.unread) { picking = false; account.stars.choose(it) } }
+    if (tuning && star != null) NoticeSheet(account, star, null) { tuning = false }
     if (listing && star != null) Sheet({ listing = false }) { Members(star, presence) }
     RoomSheet(account, star, shown, state.unread, entrance, { shown = null }) { star?.let { s -> onOpen(s.id, it) } }
 }
@@ -196,6 +210,7 @@ private fun Header(state: StarsState, star: Star, act: StarsActs) = Row(Modifier
         // В другой Звезде что-то новое: иначе об этом не узнать, не открыв список.
         if (many && state.unread.values.any { it.starId != star.id && it.count > 0 }) Box(Modifier.size(9.dp).background(colors.online, CircleShape).semantics { contentDescription = "Новое в другой Звезде" })
     }
+    state.silent?.let { IconAction(if (it) Icons.BellOff else Icons.Bell, "О чём уведомлять", act::notices, tint = if (it) colors.accentText else colors.text) }
     IconAction(Icons.People, "Участники", act::people)
 }
 
@@ -222,7 +237,7 @@ private fun Content(state: StarsState, star: Star, act: StarsActs) = LazyColumn(
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { items(rooms, { it.id }) { RoomCard(star, it) { act.room(it) } } }
     }
     if (star.satellites.isNotEmpty()) item("satellites-title") { Subtitle("Спутники", Modifier.padding(top = 10.dp)) }
-    items(star.satellites, { it.id }, { "satellite" }) { SatelliteRow(it, state.unread[it.id]) { act.open(it) } }
+    items(star.satellites, { it.id }, { "satellite" }) { SatelliteRow(it, state.unread[it.id], it.id in state.quiet) { act.open(it) } }
 }
 
 @Composable
@@ -278,7 +293,7 @@ private fun Faces(star: Star, people: List<Occupant>, behind: Color) = Row(horiz
 }
 
 @Composable
-private fun SatelliteRow(channel: Channel, unread: StarUnread?, onClick: () -> Unit) = Row(
+private fun SatelliteRow(channel: Channel, unread: StarUnread?, quiet: Boolean, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
 ) {
     val fresh = (unread?.count ?: 0) > 0
@@ -287,6 +302,7 @@ private fun SatelliteRow(channel: Channel, unread: StarUnread?, onClick: () -> U
         Text(channel.name, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = if (fresh) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         channel.sharedFrom?.let { Text("Из Звезды «${it.name}»", color = colors.muted, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
+    if (quiet) Icon(Icons.BellOff, "Уведомления выключены", Modifier.size(17.dp), colors.muted)
     if ((unread?.mentions ?: 0) > 0) Text("@", Modifier.semantics { contentDescription = "Вас упомянули" }, colors.online, fontSize = 17.sp, fontWeight = FontWeight.Bold)
     if (fresh) Counter(unread!!.count)
 }

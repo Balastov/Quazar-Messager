@@ -210,6 +210,9 @@ data class StarFeed(
     val followed: Boolean? = null,
 )
 
+/** ids — прочитанные Спутники, чаты Комнат и ветки (по корню). С others наоборот: прочитаны все Спутники, кроме этих. */
+data class StarRead(val ids: Set<String>, val others: Boolean = false)
+
 /** Что человек смотрел последним: Звезда и этаж в каждой из них. */
 @Serializable
 data class StarPlace(val star: String? = null, val floors: Map<String, String> = emptyMap())

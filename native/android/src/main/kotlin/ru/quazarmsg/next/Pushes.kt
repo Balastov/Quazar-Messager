@@ -105,6 +105,8 @@ class PushService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) = runBlocking {
         val ready = message.notification
         when {
+            // Приложение на экране и так показывает стук и приглашения в Комнату.
+            ready != null && message.data["kind"] == "door" && app.account?.connected?.value == true -> {}
             ready != null -> app.notices.plain(ready.title, ready.body)
             message.data["kind"].orEmpty().startsWith("call") -> app.center.receive(message.data)
             else -> app.notices.receive(message.data)

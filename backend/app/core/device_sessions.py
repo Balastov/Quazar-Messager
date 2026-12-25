@@ -108,6 +108,12 @@ async def ensure(db: AsyncSession, token: str, user: User, agent: str = "") -> D
         problem = ("session_revoked", f"Завершён {auth_log.when(row.revoked_at)}, устройство: {row.name}")
     elif row.expires_at <= now():
         problem = ("session_expired", f"Последний заход {auth_log.when(row.last_seen_at)}, устройство: {row.name}")
+    if problem and problem[0] == "session_revoked":
+        # «Катапультирование» могло случиться посреди запроса: аккаунт прочитали ещё до него, а сессия уже завершена.
+        # Причину нужно назвать именно эту, иначе устройство не сотрёт у себя ключи.
+        fresh = (await db.execute(select(User).where(User.id == user.id).execution_options(populate_existing=True))).scalar_one()
+        if token_predates_eject(token, fresh):
+            await reject_stale(db, token, fresh, token_hash, row.id)
     if problem:
         await auth_log.rejected(db, problem[0], token_hash=token_hash, user_id=user.id,
                                 session_id=row.id if row else sid, detail=problem[1])

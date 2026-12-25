@@ -229,7 +229,7 @@ class CallCenter(private val app: QuazarApp) {
         if (app.notices.needsPermission) return
         val chat = account.chats.value.firstOrNull { it.id == record.chatId }
         val name = chat?.peer(account.myId)?.title ?: pushed["callerName"].takeIf { pushed["callId"] == id } ?: "Собеседник"
-        val open = PendingIntent.getActivity(app, id.hashCode(), app.notices.openIntent(record.chatId), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(app, id.hashCode(), app.notices.openIntent(Place.Chat(record.chatId)), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         @SuppressLint("MissingPermission")
         manager.notify(tag(id), MISSED_ID, NotificationCompat.Builder(app, MISSED).setSmallIcon(R.drawable.ic_stat_quazar).setColor(Notices.ACCENT)
             .setContentTitle(name).setContentText("Пропущенный звонок").setCategory(NotificationCompat.CATEGORY_MISSED_CALL)

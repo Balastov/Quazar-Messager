@@ -1,8 +1,13 @@
 package ru.quazarmsg.core.star
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -49,6 +54,10 @@ class Stars internal constructor(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
+    private val _read = MutableSharedFlow<StarRead>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Прочитали здесь или на другом устройстве. */
+    val read: SharedFlow<StarRead> = _read
+
     private val feeds = MutableStateFlow<Map<String, MutableStateFlow<StarFeed>>>(emptyMap())
     /** Открытые ветки: корень → он сам и ответы. */
     private val threads = MutableStateFlow<Map<String, MutableStateFlow<StarFeed>>>(emptyMap())
@@ -94,6 +103,7 @@ class Stars internal constructor(
         try {
             _list.value = settled { api.stars() }
             _unread.value = settled { api.starUnread() }.associateBy { it.channelId }
+            _read.tryEmit(StarRead(_unread.value.keys, others = true))
             val mine = _list.value.orEmpty().mapTo(HashSet()) { it.id }
             _stars.update { all -> all.filterKeys { it in mine } }
             _error.value = null
@@ -135,6 +145,7 @@ class Stars internal constructor(
     /** Спутник открыт на экране: догрузить свежее и отметить прочитанным. */
     suspend fun setActive(starId: String, channelId: String) {
         active.value = starId to channelId
+        _read.tryEmit(StarRead(setOf(channelId)))
         if (starId !in _stars.value) refreshStar(starId)
         refreshFeed(starId, channelId)
     }
@@ -168,6 +179,31 @@ class Stars internal constructor(
         } catch (e: ApiException) { feed.update { it.copy(loading = false, error = e.message) } }
     }
 
+    /** Долистать ленту до сообщения. false — оно слишком далеко в прошлом или его больше нет. */
+    suspend fun reach(starId: String, channelId: String, id: String): Boolean {
+        val feed = feedFlow(channelId)
+        repeat(REACH) {
+            val now = feed.first { !it.loading }
+            if (now.messages.any { it.id == id }) return true
+            if (now.complete) return false
+            loadOlder(starId, channelId)
+            feed.value.error?.let { throw ApiException(0, it) }
+        }
+        return feed.value.messages.any { it.id == id }
+    }
+
+    /** Ищет сервер: эту переписку он видит. Свежие первыми, по SEARCH за раз; after — последнее из уже найденных. */
+    suspend fun search(starId: String, query: String, channelId: String? = null, after: StarMessage? = null): List<StarMessage> =
+        api.searchStar(starId, query.trim().take(100), channelId, after?.createdAt, SEARCH)
+
+    /** Спутник (или ветка в нём) сейчас перед глазами. */
+    fun isOpen(channelId: String, rootId: String?) = if (rootId != null) activeThread.value == rootId else active.value?.second == channelId
+
+    /** Прочитано из уведомления: по сообщение, пришедшее в это время. */
+    suspend fun markRead(starId: String, channelId: String, rootId: String?, at: String?) {
+        if (rootId != null) api.readStarThread(starId, channelId, rootId) else api.readStarChannel(starId, channelId, at)
+    }
+
     /** Прочитано здесь — прочитано на всех устройствах. Не дошло — повторит refresh. */
     private suspend fun acknowledge(starId: String, channelId: String) {
         if (active.value?.second != channelId) return
@@ -190,6 +226,7 @@ class Stars internal constructor(
     /** Ветка открыта на экране: загрузить её; сервер при этом отмечает ответы прочитанными. */
     suspend fun openThread(starId: String, channelId: String, rootId: String) {
         activeThread.value = rootId
+        _read.tryEmit(StarRead(setOf(rootId)))
         if (starId !in _stars.value) refreshStar(starId)
         refreshThread(starId, channelId, rootId)
     }
@@ -240,6 +277,13 @@ class Stars internal constructor(
         deliver(starId, channelId, item)
     }
 
+    /** Ответ из уведомления; null — ушёл, иначе — почему нет. Неушедшее ждёт в Спутнике, как и при обычной отправке. */
+    suspend fun answer(starId: String, channelId: String, text: String, rootId: String?): String? {
+        val before = _pending.value.mapTo(HashSet()) { it.clientId }
+        send(starId, channelId, text, threadId = rootId)
+        return _pending.value.firstOrNull { it.clientId !in before && it.chatId == (rootId ?: channelId) && it.text == text.trim() }?.error
+    }
+
     suspend fun retry(starId: String, channelId: String, clientId: String) {
         val item = _pending.value.firstOrNull { it.clientId == clientId && it.error != null } ?: return
         _pending.update { list -> list.map { if (it.clientId == clientId) it.copy(error = null) else it } }
@@ -265,10 +309,12 @@ class Stars internal constructor(
         try {
             insert(api.sendStarMessage(starId, channelId, item.text, item.replyTo?.id, item.chatId.takeIf { it != channelId }))
             discard(item.clientId)
-        } catch (e: ApiException) {
-            _pending.update { list -> list.map { if (it.clientId == item.clientId) it.copy(error = e.message) else it } }
-        }
+        } catch (e: ApiException) { failed(item, e.message ?: "сервер не ответил") }
+        // Время вышло посреди отправки (ответ из уведомления): дошло ли, не знаем.
+        catch (e: CancellationException) { failed(item, "не дождались ответа сервера"); throw e }
     }
+
+    private fun failed(item: OutboxItem, why: String) = _pending.update { list -> list.map { if (it.clientId == item.clientId) it.copy(error = why) else it } }
 
     suspend fun edit(message: StarMessage, text: String) {
         val out = api.editStarMessage(message.starId, message.channelId, message.id, text.trim())
@@ -328,7 +374,7 @@ class Stars internal constructor(
                 val people = QuazarJson.decodeFromJsonElement<List<Occupant>>(e.getValue("participants"))
                 change(starId) { it.copy(voice = if (people.isEmpty()) it.voice - channelId else it.voice + (channelId to people)) }
             }
-            "star_channel_read" -> if (channelId != null) _unread.update { it - channelId }
+            "star_channel_read" -> if (channelId != null) { _unread.update { it - channelId }; _read.tryEmit(StarRead(setOf(channelId))) }
             "star_message" -> arrived(QuazarJson.decodeFromJsonElement<StarMessage>(e.getValue("message")).copy(starId = starId))
             "star_message_edited" -> edited(channelId ?: return, e.string("message_id") ?: return, e.string("text") ?: return, e.string("edited_at"))
             "star_message_deleted" -> removed(channelId ?: return, e.string("message_id") ?: return)
@@ -416,9 +462,13 @@ class Stars internal constructor(
 
     private fun remember() = save(NAME) { QuazarJson.encodeToString(Saved(_list.value.orEmpty(), _stars.value, _place.value)) }
 
-    private companion object {
-        const val PAGE = 50
-        const val NAME = "stars"
-        val RANKS = listOf("owner", "admin", "moderator", "member")
+    companion object {
+        /** Сколько находим за раз. */
+        const val SEARCH = 30
+        /** Сколько страниц листаем до найденного. */
+        private const val REACH = 40
+        private const val PAGE = 50
+        private const val NAME = "stars"
+        private val RANKS = listOf("owner", "admin", "moderator", "member")
     }
 }

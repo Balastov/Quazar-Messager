@@ -21,38 +21,53 @@ import ru.quazarmsg.core.chat.SessionState
 class NoticeActions : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as QuazarApp
-        val chatId = intent.getStringExtra(Notices.CHAT) ?: return
+        val place = Place.of(intent.getStringExtra(Notices.PLACE)) ?: return
         val data = intent.getBundleExtra(DATA)?.let { b -> b.keySet().mapNotNull { key -> b.getString(key)?.let { key to it } }.toMap() }.orEmpty()
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(TEXT)?.toString()?.trim()
         val pending = goAsync()
         app.scope.launch {
             try {
                 when (intent.action) {
-                    REPLY -> reply(app, chatId, data, text.orEmpty())
-                    READ -> { app.notices.cancel(chatId); app.signedIn()?.let { read(it, chatId, data) } }
+                    REPLY -> reply(app, place, data, text.orEmpty())
+                    READ -> { app.notices.cancel(place); app.signedIn()?.let { read(it, place, data) } }
                 }
             } finally { pending.finish() }
         }
     }
 
-    private suspend fun reply(app: QuazarApp, chatId: String, data: Map<String, String>, text: String) {
-        val account = app.signedIn() ?: return app.notices.explain(chatId, data, null, "Не отправлено: войдите в Quazar")
-        if (text.isEmpty()) return app.notices.explain(chatId, data, null, "Не отправлено: пустое сообщение")
+    private suspend fun reply(app: QuazarApp, place: Place, data: Map<String, String>, text: String) {
+        val account = app.signedIn() ?: return app.notices.explain(place, data, null, "Не отправлено: войдите в Quazar")
+        if (text.isEmpty()) return app.notices.explain(place, data, null, "Не отправлено: пустое сообщение")
+        if (place is Place.Star) return replyInStar(app, account, place, data, text)
+        val chatId = (place as Place.Chat).id
         var sent = false
         var refusal: String? = null
         try { withTimeoutOrNull(REPLY_MS) { val left = account.answer(chatId, text); sent = left == null; refusal = left?.error } }
         catch (e: CancellationException) { throw e } catch (e: Exception) { refusal = e.message ?: "откройте чат" }
         when {
-            sent -> app.notices.answered(chatId, data, text) { read(account, chatId, data) }
-            refusal != null -> app.notices.explain(chatId, data, null, "Не отправлено: $refusal")
+            sent -> app.notices.answered(place, data, text) { read(account, place, data) }
+            refusal != null -> app.notices.explain(place, data, null, "Не отправлено: $refusal")
             // Нет связи или не успели: ответ уже в очереди на диске.
-            else -> { OutboxJob.schedule(app); app.notices.explain(chatId, data, text, "Нет связи. Отправится само, когда появится") }
+            else -> { OutboxJob.schedule(app); app.notices.explain(place, data, text, "Нет связи. Отправится само, когда появится") }
         }
     }
 
+    /** В Звёздах сами не повторяем: метки против повторов там нет, и сообщение могло дойти. */
+    private suspend fun replyInStar(app: QuazarApp, account: Account, place: Place.Star, data: Map<String, String>, text: String) {
+        var refusal: String? = "сервер не ответил"
+        withTimeoutOrNull(REPLY_MS) { refusal = account.stars.answer(place.starId, place.channelId, text, place.root) }
+        if (refusal == null) app.notices.answered(place, data, text) { read(account, place, data) }
+        else app.notices.explain(place, data, text, "Не отправлено: $refusal")
+    }
+
     /** Не получилось — прочитается, когда человек откроет чат. */
-    private suspend fun read(account: Account, chatId: String, data: Map<String, String>) {
-        try { data["messageId"]?.let { account.markRead(chatId, it) } } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+    private suspend fun read(account: Account, place: Place, data: Map<String, String>) {
+        try {
+            when (place) {
+                is Place.Chat -> data["messageId"]?.let { account.markRead(place.id, it) }
+                is Place.Star -> account.stars.markRead(place.starId, place.channelId, place.root, data["sentAt"])
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {}
     }
 
     companion object {
@@ -75,7 +90,7 @@ class OutboxJob : JobService() {
             val before = account?.outbox?.value.orEmpty()
             try { account?.flush() } catch (e: CancellationException) { throw e } catch (_: Exception) {}
             val after = account?.outbox?.value.orEmpty()
-            before.map { it.chatId }.filter { chat -> after.none { it.chatId == chat } }.toSet().forEach { app.notices.cancel(it) }
+            before.map { it.chatId }.filter { chat -> after.none { it.chatId == chat } }.toSet().forEach { app.notices.cancel(Place.Chat(it)) }
             jobFinished(params, after.any { it.error == null })
         }
         return true

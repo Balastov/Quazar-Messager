@@ -148,6 +148,10 @@ interface ChatActions {
     /** null — закончить поиск. */
     fun search(query: String?) {}
     fun deeper() {}
+    /** Искать во всей Звезде, а не только здесь. */
+    fun everywhere(on: Boolean) {}
+    /** О чём уведомлять в этом Спутнике. */
+    fun notices() {}
     fun jump(message: Message) {}
     /** Перешли к target. */
     fun arrived() {}
@@ -316,9 +320,10 @@ fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize
     val peer = state.chat.peer(state.myId)
     if (state.search != null) {
         val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { focus.requestFocus() }
+        // Вернулись к найденному: клавиатура его только закроет.
+        LaunchedEffect(Unit) { if (state.search.query.isEmpty()) focus.requestFocus() }
         Box(Modifier.background(colors.background).statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
-            SearchField(state.search.query, act::search, "Поиск в этом чате", Modifier.focusRequester(focus), { act.search(null) })
+            SearchField(state.search.query, act::search, if (state.satellite == null || state.satellite.kind == Satellite.Kind.Room) "Поиск в этом чате" else "Поиск в Спутнике", Modifier.focusRequester(focus), { act.search(null) })
         }
     } else TopBar(act::back, {
         if (state.satellite?.kind == Satellite.Kind.Room) Planet(state.chat.id, 44.dp, true)
@@ -341,13 +346,14 @@ fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize
     }, colors.surface) {
         if (peer != null) IconAction(Icons.Phone, "Позвонить", act::call, tint = colors.muted)
         state.satellite?.thread?.followed?.let { on -> IconAction(if (on) Icons.BellOff else Icons.Bell, if (on) "Отписаться от ветки" else "Следить за веткой", { act.follow(!on) }, tint = if (on) colors.accentText else colors.muted) }
-        if (state.satellite == null) IconAction(Icons.Search, "Поиск в чате", { act.search("") }, tint = colors.muted)
+        state.satellite?.silent?.let { on -> IconAction(if (on) Icons.BellOff else Icons.Bell, "О чём уведомлять", act::notices, tint = if (on) colors.accentText else colors.muted) }
+        if (state.satellite?.thread == null) IconAction(Icons.Search, "Поиск в чате", { act.search("") }, tint = colors.muted)
     }
     Column(Modifier.weight(1f).sky()) {
         Box(Modifier.weight(1f)) {
             // Лента остаётся под найденным: закончил искать — она на том же месте.
             Feed(state, act, if (state.search == null) Modifier else Modifier.clearAndSetSemantics {})
-            if (state.search != null) SearchResults(state.search, state.history.complete, { state.nameOf(it) ?: "Удалённый аккаунт" }, act::jump, act::deeper)
+            if (state.search != null) SearchResults(state.search, state.history.complete, { state.nameOf(it) ?: "Удалённый аккаунт" }, act::jump, act::deeper, act::everywhere)
         }
         if (state.search == null) Bottom(state, act)
     }

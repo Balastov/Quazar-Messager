@@ -68,10 +68,10 @@ open class QuazarApp : Application() {
         if (messenger.session.value !is SessionState.SignedIn) _returns.trySend(link)
     }
 
-    private val _opens = Channel<String>(Channel.CONFLATED)
-    /** Чаты, которые просят открыть нажатием на уведомление. */
+    private val _opens = Channel<Place>(Channel.CONFLATED)
+    /** Чаты и Спутники, которые просят открыть нажатием на уведомление. */
     val opens = _opens.receiveAsFlow()
-    fun openChat(id: String) { _opens.trySend(id) }
+    fun open(place: Place) { _opens.trySend(place) }
 
     private val _roomAsked = Channel<Unit>(Channel.CONFLATED)
     /** Нажали на уведомление о Комнате, в которой мы сейчас. */
@@ -112,7 +112,10 @@ open class QuazarApp : Application() {
         scope.launch { pushes.follow() }
         scope.launch { center.follow() }
         scope.launch {
-            messenger.session.collectLatest { s -> (s as? SessionState.SignedIn)?.account?.read?.collect(notices::read) }
+            messenger.session.collectLatest { s -> (s as? SessionState.SignedIn)?.account?.read?.collect { notices.read(it) } }
+        }
+        scope.launch {
+            messenger.session.collectLatest { s -> (s as? SessionState.SignedIn)?.account?.stars?.read?.collect { notices.read(it) } }
         }
         followConnection()
     }

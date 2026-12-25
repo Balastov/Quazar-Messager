@@ -2,6 +2,7 @@ package ru.quazarmsg.core
 
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -22,8 +23,11 @@ import ru.quazarmsg.core.call.*
 import ru.quazarmsg.core.chat.*
 import ru.quazarmsg.core.crypto.*
 import ru.quazarmsg.core.room.*
+import ru.quazarmsg.core.star.Stars
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.*
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 
 /**
  * Ядро против настоящего сервера (native/tools/test_server.py). Идёт, только если задан
@@ -211,6 +215,63 @@ class LiveServerTest {
         galya.stars.delete(root)
         fedor.stars.thread(root.id).until("ветка пропала с корнем") { it.messages.isEmpty() }
         phone.kill(); laptop.kill()
+    }
+
+    /** Поиск, прочитанное, ответ из уведомления и о чём уведомлять. */
+    @Test fun starNotices() = runBlocking {
+        if (server == null) return@runBlocking
+        val phone = Device(); val laptop = Device(); val host = Device()
+        val fedor = phone.signIn("fedor"); val again = laptop.signIn("fedor"); val galya = host.signIn("galya")
+        listOf(fedor, again, galya).forEach { it.connected.until("соединение") { on -> on } }
+        val star = fedor.stars.stars.until("Звезда") { it.isNotEmpty() }.values.single()
+        val kitchen = star.rooms.first { it.name == "Кухня" }
+        val talk = star.satellites.first()
+
+        // Нужное — под страницей свежих, его в ленте ещё нет.
+        galya.stars.send(star.id, kitchen.id, "Смета на кофемашину готова")
+        repeat(54) { galya.stars.send(star.id, kitchen.id, "Чашка ${it + 1}") }
+        assertEquals(emptyList(), galya.stars.pending.value)
+        fedor.stars.setActive(star.id, kitchen.id)
+        val feed = fedor.stars.feed(kitchen.id)
+        val found = fedor.stars.search(star.id, " смету кофемашин ", kitchen.id).single()
+        assertTrue(feed.value.messages.none { it.id == found.id })
+        assertTrue(fedor.stars.reach(star.id, kitchen.id, found.id))
+        assertTrue(feed.value.messages.any { it.id == found.id })
+        assertFalse(fedor.stars.reach(star.id, kitchen.id, "нет такого"))
+        assertEquals(emptyList(), fedor.stars.search(star.id, "кофемашина", talk.id))
+        val page = fedor.stars.search(star.id, "чашка")
+        assertEquals(Stars.SEARCH, page.size)
+        assertEquals(24, fedor.stars.search(star.id, "чашка", after = page.last()).size)
+
+        // Ответ в ветке находится вместе с корнем, а прочитанное на одном устройстве прочитано и на другом.
+        fedor.stars.leave(kitchen.id)
+        assertNull(fedor.stars.answer(star.id, kitchen.id, "Несу бариста", found.id))
+        assertEquals(found.id, galya.stars.search(star.id, "бариста").single().threadId)
+        assertFalse(fedor.stars.isOpen(kitchen.id, null))
+        galya.stars.send(star.id, kitchen.id, "Кофе стынет")
+        val unread = again.stars.unread.until("новое на втором устройстве") { (it[kitchen.id]?.count ?: 0) > 0 }.getValue(kitchen.id)
+        assertEquals(star.id, unread.starId)
+        val read = async(start = CoroutineStart.UNDISPATCHED) { again.stars.read.first { kitchen.id in it.ids && !it.others } }
+        fedor.stars.markRead(star.id, kitchen.id, null, null)
+        withTimeout(10_000) { read.await() }
+        assertTrue(kitchen.id !in again.stars.unread.value)
+        val news = star.satellites.first { it.announcement }
+        assertTrue("только владелец" in fedor.stars.answer(star.id, news.id, "Можно?", null)!!)
+        fedor.stars.discard(fedor.stars.pending.value.single().clientId)
+
+        // Уведомления: настройка общая для устройств, тишина Звезды сильнее всего.
+        val rules = again.noticeRules.all.until("настройки") { it != null }!!
+        assertEquals(NoticeLevel.All, rules.channel(star.id, talk.id, room = false))
+        assertEquals(NoticeLevel.Mentions, rules.channel(star.id, kitchen.id, room = true))
+        fedor.noticeRules.set(NoticeScope.Channel, talk.id, NoticeLevel.None)
+        again.noticeRules.all.until("Спутник молчит") { it!!.channel(star.id, talk.id, false) == NoticeLevel.None }
+        fedor.noticeRules.set(NoticeScope.Channel, talk.id, null)
+        fedor.noticeRules.set(NoticeScope.Star, star.id, NoticeLevel.Replies, Clock.System.now() + 1.hours)
+        val quiet = again.noticeRules.all.until("Звезда молчит") { it!!.channel(star.id, talk.id, false) == NoticeLevel.None }!!
+        assertTrue(quiet.getValue(NoticeScope.Star to star.id).muted())
+        fedor.noticeRules.set(NoticeScope.Star, star.id, null)
+        again.noticeRules.all.until("всё как было") { it!!.isEmpty() }
+        phone.kill(); laptop.kill(); host.kill()
     }
 
     /** Голос в Комнатах: вход, микрофон, звонок вместо Комнаты и закрытая дверь. Нужен ещё и LiveKit (QUAZAR_LIVEKIT). */

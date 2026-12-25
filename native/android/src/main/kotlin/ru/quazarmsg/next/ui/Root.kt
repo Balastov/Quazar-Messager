@@ -48,8 +48,10 @@ import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.core.chat.KeyStatus
 import ru.quazarmsg.core.chat.SessionState
 import ru.quazarmsg.core.chat.VoiceRef
+import ru.quazarmsg.core.star.StarMessage
 import ru.quazarmsg.next.BuildConfig
 import ru.quazarmsg.next.Movie
+import ru.quazarmsg.next.Place
 import ru.quazarmsg.next.QuazarApp
 
 @Composable
@@ -124,13 +126,26 @@ private fun Home(app: QuazarApp, account: Account) {
     val keys by account.keys.collectAsStateWithLifecycle()
     var offered by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(keys) { if (keys is KeyStatus.NeedsKeys && !offered) { offered = true; if (stack.isEmpty()) push(KEYS) } }
-    LaunchedEffect(Unit) { app.opens.collect { chatId -> stack = listOf(CHAT + chatId) } }
+    LaunchedEffect(Unit) { app.opens.collect { place ->
+        stack = when (place) {
+            is Place.Chat -> listOf(CHAT + place.id)
+            is Place.Star -> {
+                account.stars.choose(place.starId)
+                val satellite = "$SATELLITES${place.starId}/${place.channelId}"
+                listOfNotNull(STARS, satellite, place.root?.let { "$satellite/$it" })
+            }
+        }
+    } }
     LaunchedEffect(Unit) { app.roomAsked.collect { if (account.rooms.now.value != null) push(ROOM) } }
     RoomNews(account, entrance)
     AskForNotices(app, stack.isEmpty() && keys == KeyStatus.Ready)
     val context = LocalContext.current
     var crashed by remember { mutableStateOf(app.reports.fresh) }
     fun sendReport() { crashed = false; app.reports.share(context, app.messenger.session.value) }
+
+    /** Найденное сообщение Звезды, к которому идём. */
+    var goal by remember { mutableStateOf<StarMessage?>(null) }
+    fun screenOf(m: StarMessage) = SATELLITES + listOfNotNull(m.starId, m.channelId, m.threadId).joinToString("/")
 
     BackHandler(stack.isNotEmpty()) { pop() }
     WithPictures(pictures, media, stickers) {
@@ -172,7 +187,8 @@ private fun Home(app: QuazarApp, account: Account) {
                             val (star, channel) = path
                             val root = path.getOrNull(2)
                             val model = viewModel(key = "${account.hashCode()}/$screen") { ChatModel(StarTalk(account, star, channel, root), app.scope) { file -> Movie(app, app.scope, file) { app.files.bytes(account, channel, file) } } }
-                            SatelliteRoute(account, star, channel, root, model, app.scope, ::pop) { push("$SATELLITES$star/$channel/$it") }
+                            val finder = viewModel(key = "find/${account.hashCode()}/$screen") { StarFinder(account.stars, star, channel) }
+                            SatelliteRoute(account, star, channel, root, model, finder, app.scope, goal?.takeIf { screenOf(it) == screen }?.id, { goal = null }, ::pop, { push("$SATELLITES$star/$channel/$it") }) { goal = it; push(screenOf(it)) }
                         }
                         screen == ROOM -> RoomRoute(app, account, ::pop) { star, channel -> push("$SATELLITES$star/$channel") }
                         screen == DIAL -> NewChatRoute(account, ::pop, calling = true) { chat -> pop(); dial(chat) }

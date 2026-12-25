@@ -168,6 +168,6 @@ class CallActivity : ComponentActivity() {
 
     companion object {
         const val ANSWER = "ru.quazarmsg.next.ANSWER"
-        private const val NO_CAMERA = "Камера не разрешена, вас не увидят. Разрешить её можно в настройках Android"
+        internal const val NO_CAMERA = "Камера не разрешена, вас не увидят. Разрешить её можно в настройках Android"
     }
 }

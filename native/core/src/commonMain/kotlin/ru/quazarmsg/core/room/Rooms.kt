@@ -51,6 +51,8 @@ data class Stay(
     val deaf: Boolean = false,
     /** Почему нет микрофона, словами для человека. */
     val trouble: String? = null,
+    /** Своя камера включена. Остальные её не видят, пока экран Комнаты скрыт. */
+    val camera: Boolean = false,
 ) {
     val speaks: Boolean get() = !muted && !listenOnly && !silenced && !deaf && trouble == null
 }
@@ -89,6 +91,9 @@ class Rooms internal constructor(
     private val _open = MutableStateFlow<Set<String>?>(null)
     /** У кого из остальных включён микрофон; null — ещё не знаем. */
     val open: StateFlow<Set<String>?> = _open
+    private val _pictures = MutableStateFlow<Set<Picture>>(emptySet())
+    /** Чьи камеры и экраны сейчас можно смотреть. */
+    val pictures: StateFlow<Set<Picture>> = _pictures
     private val _notice = MutableStateFlow<String?>(null)
     /** Что случилось, словами для человека; показали — noted(). */
     val notice: StateFlow<String?> = _notice
@@ -106,12 +111,24 @@ class Rooms internal constructor(
         val scope = CoroutineScope(this@Rooms.scope.coroutineContext + Job(this@Rooms.scope.coroutineContext.job))
         /** Дела для связи: строго по очереди. */
         val tasks = Channel<suspend (RoomLine) -> Unit>(Channel.UNLIMITED)
+        /** Включение камеры ждёт сервера: микрофон из-за него задерживать нельзя, поэтому очередь своя. */
+        val filming = Channel<suspend (RoomLine) -> Unit>(Channel.UNLIMITED)
+        /** Экран Комнаты не виден: камеру на это время выключаем. */
+        var hidden = false
+        /** Камера и правда снимает. */
+        var films = false
         private fun mine(block: () -> Unit) { this@Rooms.scope.launch { if (live === this@Live) block() } }
         override fun lost() = mine { _now.update { it?.copy(phase = StayPhase.Lost) } }
         override fun back() = mine { _now.update { it?.copy(phase = StayPhase.Inside) } }
         override fun ended(why: RoomEnd) = mine { val stay = _now.value; close(); if (stay != null) _notice.value = words(why, stay.work) }
         // Микрофон вернули — включает его сам человек.
         override fun allowed(speak: Boolean) = mine { _now.update { it?.copy(silenced = !speak && !it.listenOnly, muted = it.muted || !speak && !it.listenOnly) }; voice(this) }
+        override fun dark(why: String?) = mine {
+            val stay = _now.value ?: return@mine
+            if (stay.camera && (why != null || !stay.listenOnly)) _notice.value = why ?: "Модератор выключил вашу камеру"
+            _now.value = stay.copy(camera = false)
+            film(this)
+        }
         override fun voiceless() = mine { _now.update { it?.copy(trouble = NO_MICROPHONE, muted = true) } }
     }
 
@@ -156,12 +173,14 @@ class Rooms internal constructor(
         _now.update { it?.copy(phase = StayPhase.Inside) }
         ours.scope.launch { line.voices.collect { _voices.value = it } }
         ours.scope.launch { line.open.collect { _open.value = it } }
+        ours.scope.launch { line.pictures.collect { _pictures.value = it } }
+        ours.scope.launch { for (task in ours.filming) task(line) }
         ours.scope.launch {
             stars.stars.collect { all ->
                 val room = all[starId]?.rooms?.firstOrNull { it.id == channelId } ?: return@collect
                 val before = _now.value?.listenOnly
-                _now.update { it?.copy(name = room.name, work = stars.isWork(starId), listenOnly = room.listenOnly, silenced = it.silenced && !room.listenOnly, muted = it.muted || room.listenOnly) }
-                if (before != room.listenOnly) voice(ours)
+                _now.update { it?.copy(name = room.name, work = stars.isWork(starId), listenOnly = room.listenOnly, silenced = it.silenced && !room.listenOnly, muted = it.muted || room.listenOnly, camera = it.camera && !room.listenOnly) }
+                if (before != room.listenOnly) { voice(ours); film(ours) }
             }
         }
         voice(ours)
@@ -183,6 +202,42 @@ class Rooms internal constructor(
 
     fun deaf(on: Boolean) { scope.launch { _now.update { it?.copy(deaf = on) }; live?.let(::voice) } }
 
+    /** Камера уже разрешена. */
+    fun camera(on: Boolean) { scope.launch {
+        val ours = live ?: return@launch
+        if (on && _now.value?.listenOnly == true) return@launch
+        _now.update { it?.copy(camera = on) }
+        film(ours)
+    } }
+
+    fun flip() { scope.launch { live?.filming?.trySend { it.flip() } } }
+
+    /** Экран Комнаты скрыли или показали снова. */
+    fun hidden(on: Boolean) { scope.launch {
+        val ours = live ?: return@launch
+        if (ours.hidden == on) return@launch
+        ours.hidden = on
+        film(ours)
+    } }
+
+    /** Привести камеру к тому, чего хотят сейчас: пока очередь шла, могли передумать. */
+    private fun film(ours: Live) { ours.filming.trySend { line ->
+        val stay = _now.value ?: return@trySend
+        val on = stay.camera && !ours.hidden
+        if (on == ours.films) return@trySend
+        try {
+            line.camera(on) { if (on) api.startCamera(stay.starId, stay.channelId) else api.stopCamera(stay.starId, stay.channelId) }
+            ours.films = on
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            // Не выключилась у сервера — у нас она всё равно погасла.
+            ours.films = false
+            if (!on) return@trySend
+            _now.update { it?.copy(camera = false) }
+            _notice.value = (e as? ApiException)?.message ?: "Не удалось включить камеру. Попробуйте ещё раз"
+            try { line.camera(false) { api.stopCamera(stay.starId, stay.channelId) } } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+        }
+    } }
+
     private fun voice(ours: Live) { ours.tasks.trySend { line -> val stay = _now.value; line.deaf(stay?.deaf == true); if (stay != null) line.microphone(stay.speaks) } }
 
     private fun hush(ours: Live) { ours.scope.launch {
@@ -198,6 +253,7 @@ class Rooms internal constructor(
         _now.value = null
         _voices.value = emptyMap()
         _open.value = null
+        _pictures.value = emptySet()
         stars.watch(null)
     }
 

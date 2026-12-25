@@ -9,16 +9,28 @@ data class RoomTicket(val url: String, val token: String)
 /** Почему разговор закончился без нас. */
 enum class RoomEnd { Removed, Closed, OtherDevice, Broken }
 
-/** Голос одной Комнаты. На Android и Apple это LiveKit, в проверках — подмена. Зовём по очереди, не одновременно. */
+/** Чья-то камера или показанный экран. */
+data class Picture(val userId: String, val screen: Boolean = false)
+
+/** Голос и видео одной Комнаты. На Android и Apple это LiveKit, в проверках — подмена. Зовём по очереди, не одновременно. */
 interface RoomLine {
     /** Громкость голосов по людям, 0…1; молчащих может не быть. */
     val voices: StateFlow<Map<String, Float>>
     /** У кого из остальных включён микрофон. */
     val open: StateFlow<Set<String>>
+    /** Что можно посмотреть, вместе со своей камерой. */
+    val pictures: StateFlow<Set<Picture>>
     /** Возвращается, когда мы внутри; не вышло — исключение. */
     suspend fun connect(ticket: RoomTicket)
     /** Своего голоса не было — начать, дальше — включать и выключать. */
     suspend fun microphone(on: Boolean)
+    /**
+     * Включить или выключить свою камеру; не вышло — исключение. Мест для камер мало, и раздаёт их сервер:
+     * seat занимает место перед включением и отдаёт после выключения.
+     */
+    suspend fun camera(on: Boolean, seat: suspend () -> Unit)
+    /** Другая камера телефона. */
+    fun flip()
     /** Никого не слышать. */
     fun deaf(on: Boolean)
     /** Не слышать этих людей: мы их заблокировали. */
@@ -35,6 +47,8 @@ interface RoomEvents {
     fun allowed(speak: Boolean)
     /** Микрофон занят или сломан. */
     fun voiceless()
+    /** Камера погасла сама; why — почему, словами для человека, null — забрали право. */
+    fun dark(why: String?)
 }
 
 fun interface RoomLines { fun open(events: RoomEvents): RoomLine }

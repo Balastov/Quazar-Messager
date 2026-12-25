@@ -3,6 +3,7 @@ package ru.quazarmsg.next
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -78,6 +80,7 @@ import ru.quazarmsg.core.chat.VoiceRef
 import ru.quazarmsg.core.room.DoorKind
 import ru.quazarmsg.core.room.MyKnock
 import ru.quazarmsg.core.room.OpenDoor
+import ru.quazarmsg.core.room.Picture
 import ru.quazarmsg.core.room.Stay
 import ru.quazarmsg.core.room.StayPhase
 import ru.quazarmsg.core.room.Visitor
@@ -99,6 +102,7 @@ import ru.quazarmsg.core.star.StarUnread
 import ru.quazarmsg.next.ui.*
 import ru.quazarmsg.next.ui.ChatSearch
 import ru.quazarmsg.next.ui.NoticeBody
+import ru.quazarmsg.next.ui.Fit
 import ru.quazarmsg.next.ui.InviteScreen
 import ru.quazarmsg.next.ui.JoinStarScreen
 import ru.quazarmsg.next.ui.NewPlace
@@ -298,23 +302,37 @@ class ScreensTest {
 
     private object NoRoom : RoomActs {
         override fun mute(on: Boolean) {}
+        override fun camera(on: Boolean) {}
+        override fun flip() {}
         override fun deaf(on: Boolean) {}
         override fun speaker(on: Boolean) {}
         override fun chat() {}
         override fun leave() {}
         override fun minimize() {}
     }
+    /** Вместо видео — закат. */
+    @Composable private fun Picturesque(picture: Picture, fit: Fit, modifier: Modifier) = Box(modifier, Alignment.Center) {
+        val sunset = Brush.linearGradient(if (picture.screen) listOf(Color(0xFFEFEFF7), Color(0xFFB9C4E8)) else listOf(Color(0xFFE08A5B), Color(0xFF3B2A6B)))
+        Box((if (fit == Fit.Whole) Modifier.aspectRatio(16f / 9) else Modifier.fillMaxSize()).background(sunset))
+    }
+
     /** В Переговорной столько людей; говорит Борис, у Веры микрофон выключен. */
-    private fun voices(people: Int, loud: Map<String, Float> = mapOf(boris.id to 0.6f), change: Stay.() -> Stay = { this }): @Composable () -> Unit = {
+    private fun voices(people: Int, loud: Map<String, Float> = mapOf(boris.id to 0.6f), pictures: Set<Picture> = emptySet(), change: Stay.() -> Stay = { this }): @Composable () -> Unit = {
         val names = listOf("Игорь Петров", "Ольга Ким", "Константин Александровский", "Мария Соколова", "Павел Ежов", "Нина Белова", "Глеб Котов", "Анна Лис")
         val all = listOf(Occupant(boris.id), Occupant(vera.id, silenced = true)) + List(16) { Occupant("p$it", names[it % names.size]) }
         val star = office.copy(voice = mapOf("r1" to all.take(people - 1) + Occupant(me.id)))
-        RoomScreen(RoomView(Stay("s1", "r1", "Переговорная", phase = StayPhase.Inside).change(), star, me, setOf(boris.id) + List(16) { "p$it" }, unread = 2), MutableStateFlow(loud), NoRoom)
+        RoomScreen(RoomView(Stay("s1", "r1", "Переговорная", phase = StayPhase.Inside).change(), star, me, setOf(boris.id) + List(16) { "p$it" }, unread = 2, pictures = pictures), MutableStateFlow(loud), NoRoom, ::Picturesque)
     }
     @Test fun roomVoices() = shot("room-voices", content = voices(4))
     @Test fun roomAlone() = shot("room-alone", content = voices(1) { copy(phase = StayPhase.Entering) })
     @Test fun roomSix() = shot("room-six", content = voices(6, mapOf(me.id to 0.5f)))
     @Test fun roomCrowd() = shot("room-crowd", content = voices(14) { copy(muted = true, silenced = true) })
+    private val mine = Picture(me.id)
+    @Test fun roomCameras() = shot("room-cameras", content = voices(4, pictures = setOf(mine, Picture(boris.id))) { copy(camera = true) })
+    @Test fun roomPair() = shot("room-pair", content = voices(2, pictures = setOf(mine, Picture(boris.id))) { copy(camera = true) })
+    @Test fun roomCamerasMany() = shot("room-cameras-many", content = voices(9, pictures = List(5) { Picture("p$it") }.toSet()))
+    @Test fun roomScreen() = shot("room-screen", content = voices(5, pictures = setOf(Picture(boris.id, screen = true), Picture(vera.id))))
+    @Test @Config(qualifiers = "+w800dp-h360dp-land") fun roomScreenWide() = shot("room-screen-wide", content = voices(5, pictures = setOf(Picture(boris.id, screen = true))))
     @Test fun roomDeaf() = shot("room-deaf", content = voices(3) { copy(deaf = true, phase = StayPhase.Lost) })
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun roomVoicesSmall() = shot("room-voices-small", content = voices(4) { copy(muted = true, trouble = "Микрофон не разрешён, вы только слушаете") })
 

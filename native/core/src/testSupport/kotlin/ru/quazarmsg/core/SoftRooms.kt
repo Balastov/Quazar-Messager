@@ -12,6 +12,8 @@ class SoftRooms : RoomLines {
     class Line(val events: RoomEvents) : RoomLine {
         override val voices = MutableStateFlow(emptyMap<String, Float>())
         override val open = MutableStateFlow(emptySet<String>())
+        override val pictures = MutableStateFlow(emptySet<Picture>())
+        @Volatile var films = false
         @Volatile var ticket: RoomTicket? = null
         @Volatile var speaks: Boolean? = null
         @Volatile var deaf = false
@@ -19,6 +21,8 @@ class SoftRooms : RoomLines {
         @Volatile var closed = false
         override suspend fun connect(ticket: RoomTicket) { this.ticket = ticket }
         override suspend fun microphone(on: Boolean) { check(ticket != null); speaks = on }
+        override suspend fun camera(on: Boolean, seat: suspend () -> Unit) { seat(); films = on }
+        override fun flip() {}
         override fun deaf(on: Boolean) { deaf = on }
         override fun hush(people: Set<String>) { hushed = people }
         override fun close() { closed = true }

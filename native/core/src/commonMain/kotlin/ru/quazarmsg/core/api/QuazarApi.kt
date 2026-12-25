@@ -259,6 +259,9 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
         }
     suspend fun starFile(starId: String, fileId: String): ByteArray = call(HttpMethod.Get, "/stars/${seg(starId)}/files/${seg(fileId)}", timeoutMs = TRANSFER_MS).readRawBytes()
     suspend fun joinRoom(starId: String, channelId: String) = post<RoomTicket>("${planet(starId, channelId)}/join") {}
+    /** Место для камеры: их в Комнате не больше девяти. */
+    suspend fun startCamera(starId: String, channelId: String) { call(HttpMethod.Post, "${planet(starId, channelId)}/camera") }
+    suspend fun stopCamera(starId: String, channelId: String) { call(HttpMethod.Delete, "${planet(starId, channelId)}/camera") }
     internal suspend fun knock(starId: String, channelId: String) = post<Knock>("${planet(starId, channelId)}/knock") {}
     suspend fun knocks(starId: String) = get<List<JsonObject>>("/stars/${seg(starId)}/knocks")
     suspend fun cancelKnock(starId: String, id: String) { call(HttpMethod.Delete, "/stars/${seg(starId)}/knocks/${seg(id)}") }

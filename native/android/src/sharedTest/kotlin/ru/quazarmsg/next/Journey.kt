@@ -68,6 +68,7 @@ import ru.quazarmsg.core.crypto.JvmCrypto
 import ru.quazarmsg.core.okHttpEngine
 import ru.quazarmsg.core.room.KnockReply
 import ru.quazarmsg.core.room.RoomLines
+import ru.quazarmsg.core.room.Picture
 import ru.quazarmsg.core.room.StayPhase
 import ru.quazarmsg.core.star.Channel
 import ru.quazarmsg.core.star.Star
@@ -77,12 +78,14 @@ import ru.quazarmsg.next.ui.Outgoing
 import ru.quazarmsg.next.ui.StarTalk
 import ru.quazarmsg.core.SoftLines
 import ru.quazarmsg.core.SoftPasskeys
+import livekit.org.webrtc.VideoSink
 import ru.quazarmsg.core.SoftRooms
 import ru.quazarmsg.core.TestLogin
 import ru.quazarmsg.core.api.QuazarApi
 import java.net.HttpURLConnection
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
@@ -897,6 +900,68 @@ class Journey(
         see("Студия")
     }
 
+    /** Камеры в Комнате: своя и собеседника, крупно и плиткой; экран Комнаты свернули — своя гаснет. */
+    private fun roomCameras(boris: Account, meeting: Channel) {
+        val me = app.account!!
+        fun gone(text: String) = ui.waitUntil("пропало «$text»", LONG) { ui.onAllNodes(hasContentDescription(text)).fetchSemanticsNodes().isEmpty() }
+        fun description(text: String) = ui.waitUntilAtLeastOneExists(hasContentDescription(text), LONG)
+        // Не wait: камеру гасит и зажигает сам экран, и ему нужно дать поработать.
+        fun sees(who: Account, whose: Account, on: Boolean) = ui.waitUntil("${who.user.username}: камера ${whose.user.username} ${if (on) "видна" else "погасла"}", LONG) { (Picture(whose.myId) in who.rooms.pictures.value) == on }
+        tap(hasContentDescription("Включить камеру"))
+        description("Выключить камеру")
+        // Без LiveKit смотреть не на что: проверяем только, когда камеру просят включить и погасить.
+        (app.roomLines as? SoftRooms)?.let { soft ->
+            val line = soft.opened.last()
+            fun films(on: Boolean) = ui.waitUntil("камера ${if (on) "снимает" else "погасла"}", LONG) { line.films == on }
+            films(true)
+            tap(hasContentDescription("Свернуть"))
+            films(false)
+            tap(hasText("Вас слышно"))
+            films(true)
+            tap(hasContentDescription("Выключить камеру"))
+            description("Включить камеру")
+            films(false)
+            return
+        }
+        sees(boris, me, true)
+        description("Камера, Вы")
+        // Кадры идут только к тем, кто смотрит: за Бориса посмотрим сами.
+        val his = (borisRooms as LiveKitRooms).last!!
+        fun frames(what: String, line: LiveKitLine, whose: Account) {
+            val seen = AtomicInteger()
+            val sink = VideoSink { seen.incrementAndGet() }
+            val sight = Sight(detailed = false).apply { change(640, 360); change(shown = true) }
+            val reel = line.reel(Picture(whose.myId))!!
+            reel.add(sink, sight)
+            try { wait(what) { while (seen.get() < 15) delay(200) } } finally { reel.remove(sink) }
+        }
+        frames("Борис видит нас", his, me)
+        tap(hasContentDescription("Сменить камеру"))
+        wait("камера сменилась") { (app.roomLines as LiveKitRooms).last!!.mirror.first { !it } }
+        frames("Борис видит нас и со второй камеры", his, me)
+        tap(hasContentDescription("Свернуть"))
+        sees(boris, me, false)
+        tap(hasText("Вас слышно"))
+        sees(boris, me, true)
+        tap(hasContentDescription("Выключить камеру"))
+        sees(boris, me, false)
+        gone("Камера, Вы")
+        // Камера в эмуляторе одна на всех, поэтому снимаем по очереди.
+        boris.rooms.camera(true)
+        sees(me, boris, true)
+        description("Камера, Борис Громов")
+        frames("мы видим Бориса", (app.roomLines as LiveKitRooms).last!!, boris)
+        shot("4-room-camera")
+        tap(hasContentDescription("Камера, Борис Громов"))
+        description("Крупно: Борис Громов")
+        shot("4-room-big")
+        tap(hasContentDescription("Показать всех"))
+        gone("Крупно: Борис Громов")
+        boris.rooms.camera(false)
+        gone("Камера, Борис Громов")
+        check(meeting.id == me.rooms.now.value?.channelId) { "вышли из Комнаты" }
+    }
+
     /** Поиск: в самом Спутнике и во всей Звезде; найденное открывается там, где написано. */
     private fun starSearch(boris: Account, office: Star, talk: Channel) {
         val kitchen = office.rooms.first { it.name == "Кухня" }
@@ -977,6 +1042,8 @@ class Journey(
                 heard()
             }
         }
+
+        roomCameras(boris, meeting)
 
         // Комната свёрнута: полоска над чатами. Нам звонят — из Комнаты выходим.
         tap(hasContentDescription("Свернуть"))

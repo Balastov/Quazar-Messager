@@ -19,19 +19,20 @@ import livekit.org.webrtc.EglRenderer
 import livekit.org.webrtc.GlRectDrawer
 import livekit.org.webrtc.VideoFrame
 import livekit.org.webrtc.VideoSink
-import ru.quazarmsg.next.Film
+import ru.quazarmsg.next.Reel
+import ru.quazarmsg.next.Sight
 
 /** Как вписать кадр: Whole — целиком, Fill — заполнить всё место, Near — заполнить, если срезать придётся немного. */
 enum class Fit { Whole, Fill, Near }
 
-/** Видео звонка. */
+/** Видео звонка или Комнаты. */
 @Composable
-fun FilmView(film: Film, graphics: EglBase.Context, fit: Fit, mirror: Boolean, modifier: Modifier = Modifier) = BoxWithConstraints(modifier, Alignment.Center) {
+fun FilmView(film: Reel, graphics: EglBase.Context, fit: Fit, mirror: Boolean, modifier: Modifier = Modifier) = BoxWithConstraints(modifier, Alignment.Center) {
     var shape by remember(film) { mutableFloatStateOf(16f / 9) }
     val area = maxWidth / maxHeight
     val crop = fit == Fit.Fill || fit == Fit.Near && minOf(area / shape, shape / area) > 0.65f
     AndroidView(
-        { FilmTexture(it, film, graphics) { now -> shape = now } },
+        { FilmTexture(it, film, graphics, Sight(detailed = fit == Fit.Whole)) { now -> shape = now } },
         if (crop) Modifier.fillMaxSize() else Modifier.aspectRatio(shape, matchHeightConstraintsFirst = area > shape),
         onRelease = FilmTexture::close,
         update = { it.mirror(mirror) },
@@ -39,7 +40,7 @@ fun FilmView(film: Film, graphics: EglBase.Context, fit: Fit, mirror: Boolean, m
 }
 
 /** TextureView, а не SurfaceView: его можно скруглить, увеличить щипком и положить под кнопки. */
-private class FilmTexture(context: Context, private val film: Film, graphics: EglBase.Context, private val onShape: (Float) -> Unit) : TextureView(context), TextureView.SurfaceTextureListener, VideoSink {
+private class FilmTexture(context: Context, private val film: Reel, graphics: EglBase.Context, private val sight: Sight, private val onShape: (Float) -> Unit) : TextureView(context), TextureView.SurfaceTextureListener, VideoSink {
     private val drawer = EglRenderer("QuazarFilm")
     private var shape = 0f
     private var closed = false
@@ -47,7 +48,7 @@ private class FilmTexture(context: Context, private val film: Film, graphics: Eg
     init {
         drawer.init(graphics, EglBase.CONFIG_PLAIN, GlRectDrawer())
         surfaceTextureListener = this
-        film.add(this)
+        film.add(this, sight)
     }
 
     fun mirror(on: Boolean) = drawer.setMirror(on)
@@ -58,8 +59,9 @@ private class FilmTexture(context: Context, private val film: Film, graphics: Eg
         drawer.onFrame(frame)
     }
 
-    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) { if (closed) return; drawer.setLayoutAspectRatio(width.toFloat() / height); drawer.createEglSurface(surface) }
-    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = drawer.setLayoutAspectRatio(width.toFloat() / height)
+    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) { if (closed) return; drawer.setLayoutAspectRatio(width.toFloat() / height); drawer.createEglSurface(surface); sight.change(width, height) }
+    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) { drawer.setLayoutAspectRatio(width.toFloat() / height); sight.change(width, height) }
+    override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); sight.change(shown = visibility == VISIBLE) }
     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
     /** Отпускаем поверхность сами, когда рисующий поток с ней закончит. */
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {

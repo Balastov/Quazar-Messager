@@ -253,6 +253,7 @@ class ScreensTest {
 
     @Test fun chatDark() = shot("chat") { ChatScreen(chat(), NoChat) }
     @Test fun chatLight() = shot("chat-light", false) { ChatScreen(chat().let { it.copy(history = it.history.copy(messages = it.history.messages.take(5)), outbox = emptyList()) }.copy(draft = TextFieldValue("Да, в семь"), replyTo = chat().history.messages[3]), NoChat) }
+    @Test fun updates() = shot("updates") { Column { UpdateNotice(Update("4.1.0"), true, {}, {}); UpdateNotice(Update("4.1.0"), false, {}, {}); UpdateNotice(Update("4.1.0", 40), true, {}, {}); UpdateNotice(Update("4.1.0", error = "Не удалось скачать обновление. Проверьте интернет"), true, {}, {}) } }
     @Test fun chatRekeyed() = shot("chat-rekeyed") { ChatScreen(chat().copy(trust = PeerKey.State.Rekeyed, outbox = emptyList()), NoChat) }
     @Test fun chatKeyChanged() = shot("chat-key-changed", false) { ChatScreen(chat().copy(trust = PeerKey.State.Changed, outbox = emptyList(), draft = TextFieldValue("секрет")), NoChat) }
 

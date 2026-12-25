@@ -264,7 +264,7 @@ private fun Home(app: QuazarApp, account: Account) {
                             override fun keys() = push(KEYS)
                             override fun report() = sendReport()
                             override fun dismissReport() { crashed = false; app.reports.markSeen() }
-                        }) { LiveRoom(account, entrance) }
+                        }) { app.updates?.let { UpdateRoute(it) }; LiveRoom(account, entrance) }
                     }
                 }
             }

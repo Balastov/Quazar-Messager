@@ -52,6 +52,8 @@ open class QuazarApp : Application() {
     lateinit var notices: Notices private set
     lateinit var pushes: Pushes private set
     lateinit var center: CallCenter private set
+    /** null — это Quazar Next: он сам не обновляется. */
+    val updates by lazy { if (BuildConfig.REPLACES) Updates(this, scope) else null }
 
     /** Звук звонков. Проверки на компьютере подменяют: там нет WebRTC. */
     open val lines: CallLines by lazy { WebRtc(this) }

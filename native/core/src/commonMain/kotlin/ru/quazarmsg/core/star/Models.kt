@@ -85,6 +85,8 @@ data class Star(
     val rooms get() = channels.filter { it.isRoom }
     val satellites get() = channels.filterNot { it.isRoom }
     val isAdmin get() = myRole == "owner" || myRole == "admin"
+    val canInvite get() = "invite" in permissions
+    val canBuild get() = "manage_channels" in permissions
     val isStaff get() = isAdmin || myRole == "moderator"
 
     /** Этажи с Комнатами по порядку. Комнаты, у которых этажа нет, — под null в конце. */
@@ -98,6 +100,52 @@ data class Star(
     fun nameOf(person: Occupant): String? = if (person.hidden) null else person.guestName ?: person.name ?: members.firstOrNull { it.user.id == person.userId }?.user?.title
     fun faceOf(person: Occupant): String? = person.avatarUrl ?: members.firstOrNull { it.user.id == person.userId }?.user?.avatarUrl
 }
+
+/** Сколько Звёзд можно создать. */
+@Serializable
+data class StarLimits(
+    /** null — без ограничения. */
+    @SerialName("max_owned_stars") val most: Int? = null,
+    @SerialName("owned_stars") val owned: Int = 0,
+    /** Звёзды «Работа» — с Quazar Premium и в пробном месяце. */
+    @SerialName("can_create_work") val work: Boolean = true,
+    @SerialName("max_star_members") val members: Int = 0,
+) {
+    val reached get() = most != null && owned >= most
+}
+
+/** Ссылка-приглашение в Звезду. */
+@Serializable
+data class StarInvite(
+    val code: String,
+    @SerialName("created_by") val createdBy: String? = null,
+    @SerialName("expires_at") val expiresAt: String? = null,
+    @SerialName("max_uses") val maxUses: Int? = null,
+    val uses: Int = 0,
+) {
+    companion object {
+        private val LINK = Regex("/invite/([A-Za-z0-9_-]+)")
+        private val CODE = Regex("[A-Za-z0-9_-]{6,32}")
+
+        /** Код из ссылки или сам код, если вставили только его. Как parseInviteCode на сайте. */
+        fun code(text: String): String? = LINK.find(text)?.groupValues?.get(1) ?: text.trim().takeIf(CODE::matches)
+    }
+}
+
+/** Куда зовёт приглашение. */
+@Serializable
+data class InvitePreview(
+    val code: String,
+    @SerialName("star_id") val starId: String,
+    @SerialName("star_name") val name: String,
+    @SerialName("star_kind") val kind: String = "work",
+    @SerialName("star_avatar_url") val avatarUrl: String? = null,
+    @SerialName("member_count") val members: Int = 0,
+    @SerialName("already_member") val member: Boolean = false,
+)
+
+/** Какой бывает Комната в рабочей Звезде. Вместимость по умолчанию знает сервер. */
+enum class RoomKind(internal val wire: String) { Coworking("coworking"), Meeting("meeting"), Smoking("smoking"), Kitchen("kitchen"), Custom("custom") }
 
 @Serializable
 data class StarUnread(

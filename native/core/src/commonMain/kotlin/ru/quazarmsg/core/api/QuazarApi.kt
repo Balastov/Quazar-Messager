@@ -38,10 +38,15 @@ import ru.quazarmsg.core.chat.NoticeRule
 import ru.quazarmsg.core.chat.NoticeScope
 import ru.quazarmsg.core.room.Knock
 import ru.quazarmsg.core.room.RoomTicket
+import ru.quazarmsg.core.star.Channel
+import ru.quazarmsg.core.star.InvitePreview
 import ru.quazarmsg.core.star.Poll
+import ru.quazarmsg.core.star.RoomKind
 import ru.quazarmsg.core.star.Star
 import ru.quazarmsg.core.star.StarFile
 import ru.quazarmsg.core.star.StarInfo
+import ru.quazarmsg.core.star.StarInvite
+import ru.quazarmsg.core.star.StarLimits
 import ru.quazarmsg.core.star.StarMessage
 import ru.quazarmsg.core.star.StarUnread
 
@@ -193,6 +198,20 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun star(id: String) = get<Star>("/stars/${seg(id)}")
     suspend fun starUnread() = get<List<StarUnread>>("/stars/unread")
     suspend fun acceptStarRules(id: String) { call(HttpMethod.Post, "/stars/${seg(id)}/rules/accept") }
+    suspend fun starLimits() = get<StarLimits>("/stars/limits")
+    suspend fun createStar(name: String, kind: String) = post<Star>("/stars") { put("name", name); put("kind", kind) }
+    suspend fun starInvites(starId: String) = get<List<StarInvite>>("/stars/${seg(starId)}/invites")
+    suspend fun createStarInvite(starId: String, hours: Int?, uses: Int?) = post<StarInvite>("/stars/${seg(starId)}/invites") { put("expires_in_hours", hours); put("max_uses", uses) }
+    suspend fun revokeStarInvite(starId: String, code: String) { call(HttpMethod.Delete, "/stars/${seg(starId)}/invites/${seg(code)}") }
+    suspend fun invitePreview(code: String) = get<InvitePreview>("/star-invites/${seg(code)}")
+    suspend fun joinStar(code: String) = post<Star>("/star-invites/${seg(code)}/join") {}
+    suspend fun createSatellite(starId: String, name: String, announcement: Boolean) =
+        post<Channel>("/stars/${seg(starId)}/channels") { put("kind", "satellite"); put("name", name); put("announcement", announcement) }
+    suspend fun createRoom(starId: String, name: String, kind: RoomKind?, byInvite: Boolean, floorId: String?) = post<Channel>("/stars/${seg(starId)}/channels") {
+        put("kind", "planet"); put("name", name); put("access", if (byInvite) "invite" else "open")
+        if (kind != null) put("room_kind", kind.wire)
+        if (floorId != null) put("floor_id", floorId)
+    }
     suspend fun starMessages(starId: String, channelId: String, beforeId: String? = null) =
         get<List<StarMessage>>("${channel(starId, channelId)}/messages") { if (beforeId != null) parameter("before_id", beforeId) }
     suspend fun sendStarMessage(starId: String, channelId: String, text: String, replyToId: String? = null, threadId: String? = null, fileId: String? = null) =

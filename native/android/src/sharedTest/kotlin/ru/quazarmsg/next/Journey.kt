@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -70,6 +71,7 @@ import ru.quazarmsg.core.room.RoomLines
 import ru.quazarmsg.core.room.StayPhase
 import ru.quazarmsg.core.star.Channel
 import ru.quazarmsg.core.star.Star
+import ru.quazarmsg.core.star.StarInvite
 import ru.quazarmsg.core.star.StarMessage
 import ru.quazarmsg.next.ui.Outgoing
 import ru.quazarmsg.next.ui.StarTalk
@@ -723,6 +725,7 @@ class Journey(
         noKeyboard()
         starNotices(boris, office, talk)
         starSearch(boris, office, talk)
+        ownStar(boris)
 
         tap(hasText("объявления"))
         see("Здесь пишут только владелец и админы")
@@ -826,6 +829,72 @@ class Journey(
         tap(hasContentDescription("Назад"))
         noKeyboard()
         see("Квазар Офис")
+    }
+
+    /** Своя Звезда: создать, позвать ссылкой, построить Планету и Спутник, вступить в чужую. */
+    private fun ownStar(boris: Account) {
+        val me = app.account!!
+        fun shared(what: () -> Unit): String {
+            val sent = AtomicReference<String?>()
+            app.sendAway = { _, text -> sent.set(text) }
+            what()
+            ui.waitUntil("ссылку отдали", LONG) { sent.get() != null }
+            return sent.get()!!
+        }
+        tap(hasText("Квазар Офис"))
+        tap(hasText("Создать Звезду"))
+        tap(hasSetTextAction(), type = "Вечерний рейд")
+        noKeyboard(hide = true)
+        tap(hasText("Работа"))
+        see("Звёзды «Работа» создаются с Quazar Premium")
+        tap(hasText("Игры"))
+        shot("4-new-star")
+        tap(hasText("Создать Звезду"))
+        see("Пока здесь только вы")
+        shot("4-own-star")
+        val mine = me.stars.stars.value.getValue(me.stars.current!!)
+        check(mine.name == "Вечерний рейд") { "открылась ${mine.name}" }
+
+        tap(hasText("Пригласить людей"))
+        tap(hasText("1 человек"))
+        val link = shared { tap(hasText("Создать ссылку")) }
+        see("вступили 0 из 1")
+        runBlocking { boris.stars.join(StarInvite.code(link)!!) }
+        tap(hasContentDescription("Назад"))
+        see("2 участника")
+
+        tap(hasContentDescription("Новая Планета"))
+        tap(hasSetTextAction(), type = "Рейд на луну")
+        noKeyboard(hide = true)
+        tap(hasText("Создать"))
+        see("Рейд на луну")
+        tap(hasContentDescription("Новый Спутник"))
+        tap(hasSetTextAction(), type = "добыча")
+        noKeyboard(hide = true)
+        tap(hasText("Создать"))
+        // Новый Спутник сразу открыт. Пока сервер отвечает, на экране ещё поле «Название»: дожидаемся своего.
+        see("Сообщение")
+        send("Делим поровну")
+        see("Делим поровну")
+        val loot = wait("Спутник у Бориса") { boris.stars.stars.first { all -> all[mine.id]?.satellites?.any { it.name == "добыча" } == true } }.getValue(mine.id).satellites.first { it.name == "добыча" }
+        runBlocking { boris.stars.setActive(mine.id, loot.id) }
+        wait("сообщение у Бориса") { boris.stars.feed(loot.id).first { f -> f.messages.any { it.text == "Делим поровну" } } }
+
+        // В чужую зовут ссылкой: нажали на неё в переписке, и вступление открылось здесь же, а не в браузере.
+        val theirs = runBlocking { boris.stars.create("Гараж", work = false) }
+        val invite = runBlocking { boris.stars.link(boris.stars.invite(theirs.id, null, null)) }
+        runBlocking { boris.stars.send(mine.id, loot.id, invite) }
+        see(invite)
+        ui.onNode(hasText(invite, substring = true)).performFirstLinkClick()
+        see("Гараж")
+        shot("4-join")
+        noKeyboard()
+        tap(hasText("Вступить"))
+        see("2 участника")
+        tap(hasText("Гараж"))
+        tap(hasText("Квазар Офис"))
+        // Этаж в ней тот, на котором её оставили.
+        see("Студия")
     }
 
     /** Поиск: в самом Спутнике и во всей Звезде; найденное открывается там, где написано. */

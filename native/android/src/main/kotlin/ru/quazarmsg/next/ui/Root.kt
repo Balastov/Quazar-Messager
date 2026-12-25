@@ -28,6 +28,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,6 +50,7 @@ import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.core.chat.KeyStatus
 import ru.quazarmsg.core.chat.SessionState
 import ru.quazarmsg.core.chat.VoiceRef
+import ru.quazarmsg.core.star.StarInvite
 import ru.quazarmsg.core.star.StarMessage
 import ru.quazarmsg.next.BuildConfig
 import ru.quazarmsg.next.Movie
@@ -78,6 +81,13 @@ private const val ROOM = "room"
 private const val CHAT = "chat/"
 /** Звезда и Спутник: satellite/<звезда>/<спутник>. */
 private const val SATELLITES = "satellite/"
+private const val NEW_STAR = "new-star"
+/** join/ и код приглашения; без кода ссылку вставляют сами. */
+private const val JOIN = "join/"
+/** Дальше — Звезда. */
+private const val INVITE = "invite/"
+private const val NEW_ROOM = "new-room/"
+private const val NEW_SATELLITE = "new-satellite/"
 
 tailrec fun Context.findActivity(): Activity? = this as? Activity ?: (this as? ContextWrapper)?.baseContext?.findActivity()
 
@@ -159,10 +169,20 @@ private fun Home(app: QuazarApp, account: Account) {
         // Android 15 порой оставляет клавиатуру от закрытого чата: она сжимает следующий экран и прячет низ.
         // Стоит до самого экрана: тот, которому клавиатура нужна сразу (новый чат), откроет её уже после.
         LaunchedEffect(screen) { context.findActivity()?.window?.let { WindowCompat.getInsetsController(it, it.decorView).hide(WindowInsetsCompat.Type.ime()) } }
+        // Приглашение в Звезду открываем сами, остальное — браузер.
+        val browser = LocalUriHandler.current
+        val links = remember(browser) {
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    val code = if (uri.startsWith("${BuildConfig.SERVER}/invite/")) StarInvite.code(uri) else null
+                    if (code != null) push(JOIN + code) else browser.openUri(uri)
+                }
+            }
+        }
         val call by account.calls.now.collectAsStateWithLifecycle()
         val room by account.rooms.now.collectAsStateWithLifecycle()
         val fresh by account.stars.unread.collectAsStateWithLifecycle()
-        CompositionLocalProvider(LocalMentions provides fresh.values.sumOf { it.mentions }) { Column(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalMentions provides fresh.values.sumOf { it.mentions }, LocalUriHandler provides links) { Column(Modifier.fillMaxSize()) {
             val running = call?.takeIf { it.phase != CallPhase.Ended }
             if (running != null) {
                 val person = app.center.person(running)
@@ -179,7 +199,15 @@ private fun Home(app: QuazarApp, account: Account) {
                     when {
                         screen == NEW -> NewChatRoute(account, ::pop) { chat -> stack = listOf(CHAT + chat.id) }
                         screen == CALLS -> CallsRoute(account, dial, { push(CHAT + it.id) }, { push(DIAL) }, ::go)
-                        screen == STARS -> StarsRoute(account, entrance, { push(FLOORS) }, { star, channel -> push("$SATELLITES$star/${channel.id}") }, ::go)
+                        screen == STARS -> StarsRoute(account, entrance, { push(FLOORS) }, { push(NEW_STAR) }, { push(JOIN) }, { push(INVITE + it) }, { star, room -> push((if (room) NEW_ROOM else NEW_SATELLITE) + star) }, { star, channel -> push("$SATELLITES$star/${channel.id}") }, ::go)
+                        screen == NEW_STAR -> NewStarRoute(account, app.scope, ::pop) { go(Tab.Stars) }
+                        screen.startsWith(JOIN) -> JoinStarRoute(account, screen.removePrefix(JOIN).ifEmpty { null }, app.scope, ::pop) { go(Tab.Stars) }
+                        screen.startsWith(INVITE) -> InviteRoute(account, screen.removePrefix(INVITE), app.scope, ::pop) { app.sendAway(context, it) }
+                        screen.startsWith(NEW_ROOM) -> NewPlaceRoute(account, screen.removePrefix(NEW_ROOM), true, app.scope, ::pop) { pop() }
+                        screen.startsWith(NEW_SATELLITE) -> {
+                            val star = screen.removePrefix(NEW_SATELLITE)
+                            NewPlaceRoute(account, star, false, app.scope, ::pop) { made -> pop(); push("$SATELLITES$star/${made.id}") }
+                        }
                         screen == FLOORS -> FloorsRoute(account, entrance, ::pop) { star, channel -> push("$SATELLITES$star/${channel.id}") }
                         screen.startsWith(SATELLITES) -> {
                             // Звезда / Спутник, а у ветки ещё и корень.

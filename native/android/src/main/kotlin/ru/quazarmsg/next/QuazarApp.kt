@@ -3,6 +3,7 @@ package ru.quazarmsg.next
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
@@ -84,6 +85,11 @@ open class QuazarApp : Application() {
     /** Страница входа — вкладкой браузера поверх приложения. Проверки подменяют. */
     var openPage: (Context, String, Int) -> Unit = { context, url, scheme ->
         CustomTabsIntent.Builder().setColorScheme(scheme).setShowTitle(true).build().launchUrl(context, url.toUri())
+    }
+
+    /** Отдать текст другому приложению. Проверки подменяют. */
+    var sendAway: (Context, String) -> Unit = { context, text ->
+        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
     }
 
     /** Окно «подтвердите отпечатком»; null — телефон ключей доступа не умеет (они с Android 9). Проверки подменяют. */

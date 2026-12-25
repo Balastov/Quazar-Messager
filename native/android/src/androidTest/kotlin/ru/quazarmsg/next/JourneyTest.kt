@@ -50,7 +50,7 @@ class JourneyTest {
         allow(Manifest.permission.CAMERA)
         if (Build.VERSION.SDK_INT >= 33) allow(Manifest.permission.POST_NOTIFICATIONS)
         // О чём жалуется LiveKit, видно в журнале сборки: иначе пропавший голос не разобрать.
-        LiveKit.loggingLevel = LoggingLevel.WARN
+        LiveKit.loggingLevel = LoggingLevel.INFO
         LiveKit.logger = object : LKLog.Logger { override fun log(priority: LoggingLevel, t: Throwable?, message: String) { Log.w("LiveKit", message, t) } }
         val pushes = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as QuazarApp).pushes
         val before = pushes.asked.get()

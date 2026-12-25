@@ -118,7 +118,9 @@ object Markup {
                 continue
             }
             if (urlAt(s, i)) {
-                val end = urlEnd(s, i)
+                // Закрывающие знаки выделения сюда не попадают, поэтому «_» в конце — часть адреса: так кончаются и коды приглашений.
+                var end = i
+                while (end < s.length && !space(s[end])) end++
                 // Точка или скобка в конце — от предложения, а не от адреса.
                 var stop = end
                 while (stop > i && (s[stop - 1] in ".,;:!?»\"'" || (s[stop - 1] == ')' && '(' !in s.substring(i, stop)))) stop--

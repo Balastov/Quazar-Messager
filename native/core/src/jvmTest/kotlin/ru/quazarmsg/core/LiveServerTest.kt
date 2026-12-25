@@ -354,6 +354,34 @@ class LiveServerTest {
         fedor.rooms.now.until("право вернули") { !it!!.silenced && it.muted }
         eventually("но микрофон молчит") { line.speaks == false }
 
+        // Камера: место даёт сервер, а он должен видеть нас внутри.
+        fedor.rooms.camera(true)
+        assertEquals("Сначала войдите в Комнату", fedor.rooms.notice.until("отказ") { it != null })
+        fedor.rooms.noted()
+        assertFalse(fedor.rooms.now.value!!.camera || line.films)
+        TestLogin.room(server, talk.id, fedor.myId, inside = true)
+        fedor.rooms.camera(true)
+        eventually("снимаем") { line.films }
+        // Экран Комнаты скрыли — камера гаснет, показали — включается снова.
+        fedor.rooms.hidden(true)
+        eventually("не снимаем") { !line.films }
+        assertTrue(fedor.rooms.now.value!!.camera)
+        fedor.rooms.hidden(false)
+        eventually("снова снимаем") { line.films }
+        line.pictures.value = setOf(Picture(fedor.myId), Picture(galya.myId, screen = true))
+        fedor.rooms.pictures.until("две картинки") { it.size == 2 }
+        // Право отобрали.
+        line.events.dark(null)
+        assertEquals("Модератор выключил вашу камеру", fedor.rooms.notice.until("камеру выключили") { it != null })
+        fedor.rooms.noted()
+        eventually("погасла") { !line.films && !fedor.rooms.now.value!!.camera }
+        TestLogin.moderate(server, TestLogin.token(server, "+79990000002"), star.id, talk.id, fedor.myId, "camera", """{"blocked":true}""")
+        fedor.stars.stars.until("камеру нельзя") { all -> all.getValue(star.id).people(talk).any { it.userId == fedor.myId && it.unfilmed } }
+        fedor.rooms.camera(true)
+        assertEquals("Камеру здесь сейчас включить нельзя", fedor.rooms.notice.until("отказ") { it != null })
+        fedor.rooms.noted()
+        TestLogin.room(server, talk.id, fedor.myId, inside = false)
+
         fedor.rooms.enter(star.id, kitchen.id)
         fedor.rooms.now.until("перешёл на Кухню") { it?.channelId == kitchen.id && it.phase == StayPhase.Inside }
         assertTrue(line.closed)

@@ -63,6 +63,8 @@ data class Occupant(
     val hidden: Boolean = false,
     /** Модератор выключил микрофон. */
     @SerialName("server_muted") val silenced: Boolean = false,
+    /** Модератор выключил камеру и не даёт включить. */
+    @SerialName("camera_blocked") val unfilmed: Boolean = false,
     @SerialName("is_host") val host: Boolean = false,
 )
 

@@ -141,7 +141,7 @@ private fun Talk(view: CallView, voices: StateFlow<Voices>, act: CallActs, film:
             if (!call.seen) Pair(view, levels, act, film)
             else if (call.camera) Box(Modifier.align(Alignment.BottomEnd).padding(12.dp).size(108.dp, 152.dp).clip(RoundedCornerShape(20.dp)).background(colors.surface).border(1.dp, colors.line, RoundedCornerShape(20.dp))) {
                 film(true, Fit.Fill, Modifier.fillMaxSize())
-                FlipCamera(act, Modifier.align(Alignment.BottomEnd))
+                FlipCamera(act::flip, Modifier.align(Alignment.BottomEnd))
             }
         }
         if (call.lost != null) LostCard(call, Modifier.align(Alignment.CenterHorizontally))
@@ -193,7 +193,7 @@ private fun Pair(view: CallView, levels: Voices, act: CallActs, film: Films) = B
             Crowned(view.me.title, view.me.id, view.me.avatarUrl, mine, if (call.muted || call.lost != null) 0f else levels.mine)
             if (films) {
                 film(true, Fit.Fill, Modifier.size(mine).clip(CircleShape))
-                FlipCamera(act, Modifier.align(Alignment.TopEnd).offset(14.dp, (-14).dp))
+                FlipCamera(act::flip, Modifier.align(Alignment.TopEnd).offset(14.dp, (-14).dp))
             }
             if (call.muted) Box(Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).size(28.dp).background(colors.surface, CircleShape).border(1.dp, colors.line, CircleShape), Alignment.Center) {
                 Icon(Icons.MicOff, "Микрофон выключен", Modifier.size(15.dp), colors.danger)
@@ -204,8 +204,8 @@ private fun Pair(view: CallView, levels: Voices, act: CallActs, film: Films) = B
 }
 
 @Composable
-private fun FlipCamera(act: CallActs, modifier: Modifier) =
-    Box(modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Сменить камеру", role = Role.Button, onClick = act::flip), Alignment.Center) {
+internal fun FlipCamera(onFlip: () -> Unit, modifier: Modifier) =
+    Box(modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Сменить камеру", role = Role.Button, onClick = onFlip), Alignment.Center) {
         Box(Modifier.size(34.dp).background(colors.surfaceHigh.copy(alpha = 0.9f), CircleShape), Alignment.Center) { Icon(Icons.Flip, "Сменить камеру", Modifier.size(18.dp), colors.text) }
     }
 

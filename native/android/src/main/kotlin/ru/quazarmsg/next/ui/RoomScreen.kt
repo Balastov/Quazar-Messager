@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,6 +50,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -60,6 +63,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -69,6 +73,7 @@ import ru.quazarmsg.core.room.DoorKind
 import ru.quazarmsg.core.room.KnockReply
 import ru.quazarmsg.core.room.MyKnock
 import ru.quazarmsg.core.room.OpenDoor
+import ru.quazarmsg.core.room.Picture
 import ru.quazarmsg.core.room.Stay
 import ru.quazarmsg.core.room.StayPhase
 import ru.quazarmsg.core.room.Visitor
@@ -76,6 +81,8 @@ import ru.quazarmsg.core.room.isFull
 import ru.quazarmsg.core.room.opens
 import ru.quazarmsg.core.star.Channel
 import ru.quazarmsg.core.star.Star
+import ru.quazarmsg.next.CallActivity
+import ru.quazarmsg.next.LiveKitRooms
 import ru.quazarmsg.next.QuazarApp
 import kotlin.math.PI
 import kotlin.math.cos
@@ -116,11 +123,13 @@ fun RoomNews(account: Account, entrance: Entrance) {
     LaunchedEffect(asked) { if (asked != null) { account.rooms.dismiss(asked); entrance.enter(asked.starId, asked.channelId) } }
 }
 
-/** star — null, пока её подробности не пришли; unread — в чате Комнаты. */
-data class RoomView(val stay: Stay, val star: Star?, val me: User, val open: Set<String>? = null, val speaker: Boolean = true, val unread: Int = 0)
+/** star — null, пока её подробности не пришли; unread — в чате Комнаты; pictures — чьи камеры и экраны можно смотреть. */
+data class RoomView(val stay: Stay, val star: Star?, val me: User, val open: Set<String>? = null, val speaker: Boolean = true, val unread: Int = 0, val pictures: Set<Picture> = emptySet())
 
 interface RoomActs {
     fun mute(on: Boolean)
+    fun camera(on: Boolean)
+    fun flip()
     fun deaf(on: Boolean)
     fun speaker(on: Boolean)
     fun chat()
@@ -147,24 +156,51 @@ fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onChat: (sta
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) rooms.mute(false) else Toast.makeText(context, "Без микрофона вас не услышат. Разрешить его можно в настройках Android", Toast.LENGTH_LONG).show()
     }
+    val filming = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) rooms.camera(true) else Toast.makeText(context, CallActivity.NO_CAMERA, Toast.LENGTH_LONG).show()
+    }
+    val pictures by rooms.pictures.collectAsStateWithLifecycle()
+    // Камера снимает, только пока виден экран Комнаты: иначе легко забыть, что она включена.
+    LifecycleStartEffect(rooms) {
+        rooms.hidden(false)
+        onStopOrDispose { if (context.findActivity()?.isChangingConfigurations != true) rooms.hidden(true) }
+    }
+    KeepScreenOn(pictures.isNotEmpty())
+    val line = (app.roomLines as? LiveKitRooms)?.shown?.collectAsStateWithLifecycle()?.value
     LightStatusIcons()
     // Как и звонок, Комната — всегда космос.
     QuazarTheme(true) {
         Box(Modifier.fillMaxSize().background(colors.background)) {
             val now = stay ?: return@Box
-            RoomScreen(RoomView(now, stars[now.starId], account.user, open, speaker, unread[now.channelId]?.count ?: 0), rooms.voices, object : RoomActs {
+            RoomScreen(RoomView(now, stars[now.starId], account.user, open, speaker, unread[now.channelId]?.count ?: 0, pictures), rooms.voices, object : RoomActs {
                 override fun mute(on: Boolean) {
                     if (on || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) rooms.mute(on)
                     else microphone.launch(Manifest.permission.RECORD_AUDIO)
                 }
+                override fun camera(on: Boolean) {
+                    if (!on || context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) rooms.camera(on)
+                    else filming.launch(Manifest.permission.CAMERA)
+                }
+                override fun flip() = rooms.flip()
                 override fun deaf(on: Boolean) = rooms.deaf(on)
                 override fun speaker(on: Boolean) = app.center.audio.speaker(on)
                 override fun chat() = onChat(now.starId, now.channelId)
                 override fun leave() = rooms.leave()
                 override fun minimize() = onBack()
-            })
+            }) { picture, fit, modifier ->
+                val reel = line?.reel(picture) ?: return@RoomScreen
+                val front by line.mirror.collectAsStateWithLifecycle()
+                key(reel) { FilmView(reel, line.graphics, fit, front && picture == Picture(account.myId), modifier) }
+            }
         }
     }
+}
+
+/** Пока смотрят видео, экран не гаснет. */
+@Composable
+private fun KeepScreenOn(on: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view, on) { view.keepScreenOn = on; onDispose { view.keepScreenOn = false } }
 }
 
 /** Экран тёмный и в светлой теме: значки в строке состояния на это время светлые. */
@@ -180,11 +216,8 @@ private fun LightStatusIcons() {
     }
 }
 
-/** Человек в Комнате, каким его показываем. name — null, если скрыто. */
-private class Soul(val id: String, val name: String?, val face: String?, val level: Float, val quiet: Boolean, val status: String, val me: Boolean = false)
-
 @Composable
-fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomActs) = Column(Modifier.fillMaxSize().sky(70)) {
+fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomActs, film: RoomFilms) = Column(Modifier.fillMaxSize().sky(70)) {
     val stay = view.stay
     val levels by voices.collectAsStateWithLifecycle()
     val star = view.star
@@ -204,7 +237,15 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
         (levels[view.me.id] ?: 0f) > SPEAKS -> "говорите"
         else -> "вас слышно"
     }, me = true)
-    Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    val all = seats(others + me, view.pictures)
+    /** Кого попросили крупно; чьи экраны, наоборот, с большого экрана убрали. */
+    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    var away by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val films = all.filter { it.picture != null }.map { it.key }
+    LaunchedEffect(films) { if (chosen !in films) chosen = null; away = away.filter { it in films } }
+    val big = all.firstOrNull { it.picture != null && it.key == chosen } ?: all.firstOrNull { it.picture?.screen == true && it.key !in away }
+    var bare by remember(big?.key) { mutableStateOf(false) }
+    if (!bare) Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconAction(Icons.Back, "Свернуть", act::minimize)
         Column(Modifier.weight(1f).padding(start = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
             Text(room?.name ?: stay.name, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -220,7 +261,19 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
             if (view.unread > 0) Counter(view.unread, Modifier.align(Alignment.TopEnd), small = true)
         }
     }
-    Box(Modifier.weight(1f).fillMaxWidth().alpha(if (stay.phase == StayPhase.Lost) 0.5f else 1f)) { Souls(stay.channelId, others, me) }
+    Box(Modifier.weight(1f).fillMaxWidth().alpha(if (stay.phase == StayPhase.Lost) 0.5f else 1f)) {
+        val pick = { seat: Seat -> chosen = seat.key; away = away - seat.key }
+        when {
+            big != null -> Column {
+                Stage(big, film, bare, { bare = !bare }, act::flip, { chosen = null; if (big.picture?.screen == true) away = away + big.key }, Modifier.weight(1f).fillMaxWidth())
+                // На боку места хватает только самой картинке.
+                if (!bare && LocalWindowInfo.current.containerDpSize.height > 480.dp) Strip(all - big, film, act::flip, pick)
+            }
+            films.isEmpty() -> Souls(stay.channelId, others, me)
+            else -> Tiles(all, film, act::flip, pick)
+        }
+    }
+    if (bare) return@Column
     val trouble = when {
         stay.listenOnly -> "Здесь только слушают: микрофоны выключены у всех"
         stay.silenced -> "Модератор выключил ваш микрофон"
@@ -237,6 +290,8 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
         val off = Color(0xFFF4F1FF)
         val locked = stay.silenced || stay.listenOnly
         Dock(if (stay.speaks) Icons.Mic else Icons.MicOff, "Микрофон", if (stay.speaks) "Выключить микрофон" else "Включить микрофон", if (stay.speaks || locked) colors.surfaceHigh else off, if (stay.speaks) colors.text else if (locked) colors.muted else colors.background, Modifier.weight(1f), enabled = !locked) { act.mute(stay.speaks) }
+        val unfilmed = stay.listenOnly || star != null && room != null && star.people(room).any { it.userId == view.me.id && it.unfilmed }
+        Dock(if (stay.camera) Icons.Camera else Icons.CameraOff, "Камера", if (stay.camera) "Выключить камеру" else "Включить камеру", if (stay.camera) colors.selected else colors.surfaceHigh, if (stay.camera) colors.onSelected else if (unfilmed) colors.muted else colors.text, Modifier.weight(1f), enabled = !unfilmed) { act.camera(!stay.camera) }
         Dock(if (stay.deaf) Icons.SoundOff else Icons.Sound, "Звук", if (stay.deaf) "Включить звук" else "Выключить звук", if (stay.deaf) off else colors.surfaceHigh, if (stay.deaf) colors.background else colors.text, Modifier.weight(1f)) { act.deaf(!stay.deaf) }
         Dock(Icons.Speaker, "Динамик", if (view.speaker) "Выключить динамик" else "Включить динамик", if (view.speaker) colors.selected else colors.surfaceHigh, if (view.speaker) colors.onSelected else colors.text, Modifier.weight(1f)) { act.speaker(!view.speaker) }
         Dock(Icons.Exit, "Выйти", if (stay.work) "Выйти из Комнаты" else "Покинуть Планету", EndRed, Color.White, Modifier.weight(1f), onClick = act::leave)
@@ -284,9 +339,8 @@ private fun One(soul: Soul, size: Dp, width: Dp, modifier: Modifier = Modifier) 
             Icon(Icons.MicOff, if (soul.me) null else "Микрофон выключен", Modifier.size(13.dp), colors.danger)
         }
     }
-    val speaks = !soul.quiet && soul.level > SPEAKS
-    Text(soul.name ?: "Имя скрыто", Modifier.padding(top = 10.dp), if (soul.name == null) colors.muted else colors.text, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    Text(soul.status, color = if (speaks) colors.online else colors.muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(soul.title, Modifier.padding(top = 10.dp), if (soul.name == null) colors.muted else colors.text, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(soul.status, color = if (soul.speaks) colors.online else colors.muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 // --- полоски над остальными экранами ---

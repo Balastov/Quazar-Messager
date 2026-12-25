@@ -3,6 +3,8 @@ package ru.quazarmsg.next
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import io.livekit.android.room.track.Track
+import io.livekit.android.room.track.video.VideoSinkVisibility
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,11 +63,28 @@ class WebRtc(private val context: Context, private val microphone: Boolean = tru
     private companion object { val ready = AtomicBoolean() }
 }
 
+/** Что показать в FilmView. */
+interface Reel {
+    fun add(sink: VideoSink, sight: Sight)
+    fun remove(sink: VideoSink)
+}
+
+/** Насколько видно видео на экране: чего не видно, то и по сети не везём. */
+class Sight(private val detailed: Boolean) : VideoSinkVisibility() {
+    @Volatile private var size = Track.Dimensions(0, 0)
+    @Volatile private var shown = false
+    override fun isVisible() = shown && size.width > 0
+    // Показанный экран увеличивают пальцами: берём его крупнее, чем он виден.
+    override fun size() = if (detailed) Track.Dimensions(maxOf(size.width, 1920), maxOf(size.height, 1080)) else size
+    fun change(width: Int, height: Int) { size = Track.Dimensions(width, height); notifyChanged() }
+    fun change(shown: Boolean) { if (this.shown != shown) { this.shown = shown; notifyChanged() } }
+}
+
 /** Видеопоток, который смотрят сразу несколько экранов или ни одного; переживает замену дорожки. */
-class Film : VideoSink {
+class Film : VideoSink, Reel {
     private val sinks = CopyOnWriteArrayList<VideoSink>()
-    fun add(sink: VideoSink) { sinks += sink }
-    fun remove(sink: VideoSink) { sinks -= sink }
+    override fun add(sink: VideoSink, sight: Sight) { sinks += sink }
+    override fun remove(sink: VideoSink) { sinks -= sink }
     override fun onFrame(frame: VideoFrame) = sinks.forEach { it.onFrame(frame) }
 }
 

@@ -10,21 +10,35 @@ import io.livekit.android.audio.NoAudioHandler
 import io.livekit.android.events.DisconnectReason
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.room.participant.Participant
+import io.livekit.android.room.participant.VideoTrackPublishOptions
 import io.livekit.android.room.track.LocalAudioTrack
+import io.livekit.android.room.track.LocalVideoTrack
+import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.RemoteAudioTrack
 import io.livekit.android.room.track.RemoteTrackPublication
 import io.livekit.android.room.track.Track
+import io.livekit.android.room.track.RemoteVideoTrack
 import io.livekit.android.room.track.TrackPublication
+import io.livekit.android.room.track.VideoCaptureParameter
+import io.livekit.android.room.track.VideoPreset169
+import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import livekit.org.webrtc.AudioTrackSink
+import livekit.org.webrtc.CameraVideoCapturer
+import livekit.org.webrtc.EglBase
+import livekit.org.webrtc.VideoSink
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
+import ru.quazarmsg.core.room.Picture
 import ru.quazarmsg.core.room.RoomEnd
 import ru.quazarmsg.core.room.RoomEvents
 import ru.quazarmsg.core.room.RoomLine
@@ -39,13 +53,34 @@ import kotlin.concurrent.thread
 class LiveKitRooms(private val context: Context) : RoomLines {
     /** Последняя открытая Комната: на неё смотрят проверки. */
     @Volatile internal var last: LiveKitLine? = null
-    override fun open(events: RoomEvents): LiveKitLine = LiveKitLine(context.applicationContext, events).also { last = it }
+    private val _shown = MutableStateFlow<LiveKitLine?>(null)
+    /** Чьё видео рисовать. */
+    val shown: StateFlow<LiveKitLine?> = _shown
+    override fun open(events: RoomEvents): LiveKitLine = LiveKitLine(context.applicationContext, events).also { last = it; _shown.value = it }
 }
 
-/** Берём только голоса и звук показанных экранов: видео здесь пока не показываем, незачем тратить на него сеть. */
+/** Видео одного человека. Качество выбирает сервер по размеру на экране, а чего на экране нет, того не присылает. */
+data class RoomReel(private val track: VideoTrack) : Reel {
+    override fun add(sink: VideoSink, sight: Sight) { (track as? RemoteVideoTrack)?.addRenderer(sink, sight) ?: track.addRenderer(sink) }
+    override fun remove(sink: VideoSink) = track.removeRenderer(sink)
+}
+
+/** Подписываемся на всё, но видео идёт только то, которое сейчас на экране (RoomReel). */
 class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
     override val voices = MutableStateFlow(emptyMap<String, Float>())
     override val open = MutableStateFlow(emptySet<String>())
+    override val pictures = MutableStateFlow(emptySet<Picture>())
+    @Volatile private var reels: Map<Picture, RoomReel> = emptyMap()
+    fun reel(picture: Picture): RoomReel? = reels[picture]
+    /** Общая графика: кадры идут из камеры в кодек и на экран, не покидая видеопамяти. */
+    private val egl = EglBase.create()
+    val graphics: EglBase.Context get() = egl.eglBaseContext
+    private val lens = Lens(context) { events.dark(it) }
+    /** Передняя камера: себя показываем как в зеркале. */
+    val mirror: StateFlow<Boolean> get() = lens.front
+    private var camera: CameraVideoCapturer? = null
+    @Volatile private var filmed: LocalVideoTrack? = null
+    private val mayFilm = MutableStateFlow(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var hushed: Set<String> = emptySet()
     @Volatile private var speaking = false
@@ -53,8 +88,8 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
     private var mine: LocalAudioTrack? = null
 
     private val room = LiveKit.create(
-        context, RoomOptions(),
-        LiveKitOverrides(audioOptions = AudioOptions(
+        context, RoomOptions(adaptiveStream = true, dynacast = true),
+        LiveKitOverrides(eglBase = egl, audioOptions = AudioOptions(
             // Динамиком, наушниками и правом на звук распоряжается CallAudio — одинаково для звонков и Комнат.
             audioHandler = NoAudioHandler(),
             javaAudioDeviceModuleCustomizer = { it.setAudioRecordErrorCallback(object : JavaAudioDeviceModule.AudioRecordErrorCallback {
@@ -92,16 +127,34 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
             })
             else -> {}
         }
+        look()
         open.value = room.remoteParticipants.values.filter { it.isMicrophoneEnabled }.mapNotNullTo(HashSet()) { it.identity?.value }
     }
 
     private fun tellAllowed() {
         val rights = room.localParticipant.permissions ?: return
-        events.allowed(rights.canPublish && (rights.canPublishSources.isEmpty() || Track.Source.MICROPHONE in rights.canPublishSources))
+        fun may(what: Track.Source) = rights.canPublish && (rights.canPublishSources.isEmpty() || what in rights.canPublishSources)
+        events.allowed(may(Track.Source.MICROPHONE))
+        val before = mayFilm.value
+        mayFilm.value = may(Track.Source.CAMERA)
+        if (before && !mayFilm.value && filmed != null) events.dark(null)
     }
 
     private fun listen() = room.remoteParticipants.values.forEach { who -> who.trackPublications.values.forEach(::want) }
-    private fun want(publication: TrackPublication) { if (publication is RemoteTrackPublication && publication.kind == Track.Kind.AUDIO) publication.setSubscribed(true) }
+    private fun want(publication: TrackPublication) { if (publication is RemoteTrackPublication) publication.setSubscribed(true) }
+
+    @Synchronized private fun look() {
+        val now = LinkedHashMap<Picture, RoomReel>()
+        fun add(who: Participant) = who.trackPublications.values.forEach { one ->
+            val track = one.track as? VideoTrack
+            val id = who.identity?.value
+            if (track != null && id != null && !one.muted) now[Picture(id, screen = one.source == Track.Source.SCREEN_SHARE)] = RoomReel(track)
+        }
+        room.remoteParticipants.values.forEach(::add)
+        if (filmed != null) add(room.localParticipant)
+        reels = now
+        pictures.value = now.keys
+    }
 
     private fun hear(track: RemoteAudioTrack, from: Participant) {
         val who = from.identity?.value ?: return
@@ -127,6 +180,36 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
         if (!on) room.localParticipant.identity?.value?.let(::quiet)
     }
 
+    override suspend fun camera(on: Boolean, seat: suspend () -> Unit) {
+        if (!on) {
+            val old = filmed
+            filmed = null; camera = null
+            if (old != null) { look(); drop(old) }
+            seat()
+            // Иначе прежнее право примем за новое, а его как раз забирают.
+            withTimeoutOrNull(PATIENCE_MS) { mayFilm.first { !it } }
+            return
+        }
+        seat()
+        // Право приходит от LiveKit чуть позже ответа сервера.
+        withTimeoutOrNull(PATIENCE_MS) { mayFilm.first { it } } ?: throw IOException("Нет права на камеру")
+        val fresh = lens.open() ?: return events.dark(Lens.NONE)
+        val track = room.localParticipant.createVideoTrack("camera", fresh, LocalVideoTrackOptions(captureParams = VideoCaptureParameter(Lens.WIDTH, Lens.HEIGHT, Lens.RATE)))
+        camera = fresh; filmed = track
+        try {
+            track.startCapture()
+            // Три размера, как у сайта: плитке — маленький, большому экрану — 720p.
+            val how = VideoTrackPublishOptions(videoEncoding = VideoPreset169.H720.encoding, simulcastLayers = listOf(VideoPreset169.H180, VideoPreset169.H360), source = Track.Source.CAMERA)
+            if (!room.localParticipant.publishVideoTrack(track, how)) throw IOException("Камера не показалась")
+        } catch (e: Exception) { filmed = null; camera = null; drop(track); throw e }
+        look()
+    }
+
+    /** Отпустить камеру: огонёк гаснет, другим приложениям она свободна. LiveKit мог успеть и сам: модератор или конец связи. */
+    private fun drop(track: LocalVideoTrack) { runCatching { room.localParticipant.unpublishTrack(track) }; runCatching { track.stop() }; runCatching { track.dispose() } }
+
+    override fun flip() { camera?.let(lens::flip) }
+
     override fun deaf(on: Boolean) = room.setSpeakerMute(on)
 
     override fun hush(people: Set<String>) {
@@ -138,5 +221,7 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
     internal val hearing get() = heard.size
 
     /** Прощание с сервером ждёт сети, а позвать могут с любого потока. */
-    override fun close() { scope.cancel(); thread(name = "room-close") { room.release() } }
+    override fun close() { scope.cancel(); thread(name = "room-close") { filmed?.let(::drop); room.release(); egl.release() } }
+
+    private companion object { const val PATIENCE_MS = 5_000L }
 }

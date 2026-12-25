@@ -95,7 +95,7 @@ object Payloads {
 
     private val ID = Regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
     private val STICKER = Regex("^STK1:([a-z0-9_]{2,32})/([A-Za-z0-9_-]{1,64})$")
-    private val IMAGE_TYPES = setOf("image/jpeg", "image/png", "image/gif", "image/webp")
+    internal val IMAGE_TYPES = setOf("image/jpeg", "image/png", "image/gif", "image/webp")
 
     @Serializable private data class Forward(val from: String, val body: String)
     @Serializable private data class Linked(val body: String, val preview: LinkPreview? = null)

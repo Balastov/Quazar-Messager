@@ -34,7 +34,9 @@ import kotlinx.serialization.json.add
 import ru.quazarmsg.core.call.IceServers
 import ru.quazarmsg.core.room.Knock
 import ru.quazarmsg.core.room.RoomTicket
+import ru.quazarmsg.core.star.Poll
 import ru.quazarmsg.core.star.Star
+import ru.quazarmsg.core.star.StarFile
 import ru.quazarmsg.core.star.StarInfo
 import ru.quazarmsg.core.star.StarMessage
 import ru.quazarmsg.core.star.StarUnread
@@ -189,8 +191,33 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun acceptStarRules(id: String) { call(HttpMethod.Post, "/stars/${seg(id)}/rules/accept") }
     suspend fun starMessages(starId: String, channelId: String, beforeId: String? = null) =
         get<List<StarMessage>>("${channel(starId, channelId)}/messages") { if (beforeId != null) parameter("before_id", beforeId) }
-    suspend fun sendStarMessage(starId: String, channelId: String, text: String, replyToId: String?) =
-        post<StarMessage>("${channel(starId, channelId)}/messages") { put("text", text); if (replyToId != null) put("reply_to_id", replyToId) }
+    suspend fun sendStarMessage(starId: String, channelId: String, text: String, replyToId: String? = null, threadId: String? = null, fileId: String? = null) =
+        post<StarMessage>("${channel(starId, channelId)}/messages") {
+            put("text", text)
+            if (replyToId != null) put("reply_to_id", replyToId)
+            if (threadId != null) put("thread_id", threadId)
+            if (fileId != null) put("file_id", fileId)
+        }
+    suspend fun starThread(starId: String, channelId: String, rootId: String) = get<List<StarMessage>>("${channel(starId, channelId)}/threads/${seg(rootId)}") { parameter("limit", 200) }
+    suspend fun readStarThread(starId: String, channelId: String, rootId: String) { call(HttpMethod.Post, "${channel(starId, channelId)}/threads/${seg(rootId)}/read") }
+    suspend fun followStarThread(starId: String, channelId: String, rootId: String, on: Boolean) {
+        call(HttpMethod.Put, "${channel(starId, channelId)}/threads/${seg(rootId)}/subscription", json { put("followed", on) })
+    }
+    suspend fun createPoll(starId: String, channelId: String, question: String, options: List<String>, multiple: Boolean, anonymous: Boolean, minutes: Int?) {
+        call(HttpMethod.Post, "${channel(starId, channelId)}/polls", json {
+            put("question", question); put("options", JsonArray(options.map(::JsonPrimitive))); put("multiple", multiple); put("anonymous", anonymous); put("closes_in_minutes", minutes)
+        })
+    }
+    suspend fun vote(starId: String, pollId: String, options: List<Int>): Poll =
+        decode(call(HttpMethod.Put, "/stars/${seg(starId)}/polls/${seg(pollId)}/vote", json { put("options", JsonArray(options.map(::JsonPrimitive))) }))
+    suspend fun closePoll(starId: String, pollId: String) { call(HttpMethod.Post, "/stars/${seg(starId)}/polls/${seg(pollId)}/close") }
+    suspend fun uploadStarFile(starId: String, channelId: String, name: String, mime: String, bytes: ByteArray): StarFile =
+        decode(call(HttpMethod.Post, "${channel(starId, channelId)}/files", bytes, timeoutMs = TRANSFER_MS) { parameter("name", name); if (mime.isNotEmpty()) headers[HttpHeaders.ContentType] = mime })
+    /** Размеры и обложка своего видео, пока оно не отправлено. */
+    suspend fun describeStarVideo(starId: String, fileId: String, w: Int, h: Int, dur: Double, cover: ByteArray) {
+        call(HttpMethod.Put, "/stars/${seg(starId)}/files/${seg(fileId)}/video", cover) { parameter("w", w); parameter("h", h); parameter("dur", dur) }
+    }
+    suspend fun starThumb(starId: String, fileId: String): ByteArray = call(HttpMethod.Get, "/stars/${seg(starId)}/files/${seg(fileId)}/thumb").readRawBytes()
     suspend fun editStarMessage(starId: String, channelId: String, id: String, text: String): StarMessage =
         decode(call(HttpMethod.Patch, "${channel(starId, channelId)}/messages/${seg(id)}", json { put("text", text) }))
     suspend fun deleteStarMessage(starId: String, channelId: String, id: String) { call(HttpMethod.Delete, "${channel(starId, channelId)}/messages/${seg(id)}") }

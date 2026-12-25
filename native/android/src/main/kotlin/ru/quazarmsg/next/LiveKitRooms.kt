@@ -67,7 +67,9 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
 
     override suspend fun connect(ticket: RoomTicket) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) { room.events.events.collect(::on) }
-        room.connect(ticket.url, ticket.token, ConnectOptions(autoSubscribe = false))
+        // Два соединения, а не одно: в одном телефон сам предлагает каждую смену состава, и библиотека (2.32) при двух сменах подряд
+        // отменяет своё же неотправленное предложение. Ответа на него ждут вечно, и новых голосов уже не слышно.
+        room.connect(ticket.url, ticket.token, ConnectOptions(autoSubscribe = false, singlePeerConnection = false))
         listen()
         tellAllowed()
     }

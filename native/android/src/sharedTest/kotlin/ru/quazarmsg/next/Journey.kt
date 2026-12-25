@@ -1233,7 +1233,10 @@ class Journey(
         !open
     }
 
-    private fun see(text: String) = ui.waitUntilAtLeastOneExists(hasText(text, substring = true), LONG)
+    private fun see(text: String) = ui.waitUntil("на экране «$text»", LONG) {
+        // Между двумя окнами (звонок закрылся, а чаты ещё не открылись) экрана нет вовсе: это не ошибка, а повод подождать.
+        try { ui.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() } catch (_: IllegalStateException) { false }
+    }
 
     private fun <T> wait(what: String, limit: Long = LONG, block: suspend () -> T): T =
         try { unhurried(what, 10_000) { withTimeout(limit) { block() } } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError("Не дождались: $what", e) }

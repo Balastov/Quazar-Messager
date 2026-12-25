@@ -54,6 +54,7 @@ import ru.quazarmsg.core.crypto.KeyException
 import ru.quazarmsg.core.crypto.Nacl
 import ru.quazarmsg.core.crypto.PairView
 import ru.quazarmsg.core.crypto.PlatformCrypto
+import ru.quazarmsg.core.crypto.SafetyCode
 import ru.quazarmsg.core.crypto.fromBase64
 import ru.quazarmsg.core.crypto.toBase64
 import ru.quazarmsg.core.crypto.toHex
@@ -96,6 +97,9 @@ class Account internal constructor(
 ) {
     val myId: String get() = user.id
     private val keyring = Keyring(user.id, api, store, platform)
+    private val trust = PeerTrust(user.id, store)
+    /** Ключи тех, с кем переписывались; кого здесь нет, того ещё не спрашивали у сервера. */
+    val peers: StateFlow<Map<String, PeerKey>> = trust.peers
     private val envelope = Envelope(platform)
     private val realtime = Realtime(api, scope)
     val calls = Calls(user.id, api, realtime, lines, scope)
@@ -152,6 +156,7 @@ class Account internal constructor(
 
     internal suspend fun start() {
         try { keyring.load() } catch (e: KeyException) { _keys.value = KeyStatus.Failed(e.message!!) }
+        trust.start()
         load<List<Chat>>("chats")?.let { saved -> _chats.update { it.ifEmpty { saved } } }
         load<List<OutboxItem>>("outbox")?.let { saved -> _outbox.value = saved }
         stars.start(); rooms.start()
@@ -167,8 +172,9 @@ class Account internal constructor(
         writes.withLock {
             closed = true
             store.deleteAll("$SNAPSHOTS$myId/")
-            if (forgetKeys) { store.delete(Keyring.name(myId)); store.delete(Keyring.STRAYS); store.delete(trustName(myId)) }
+            if (forgetKeys) { store.delete(Keyring.name(myId)); store.delete(Keyring.STRAYS) }
         }
+        trust.close(forgetKeys)
         blobs.clear()
     }
 
@@ -177,6 +183,7 @@ class Account internal constructor(
         peerKeys.value = emptyMap()
         syncKeys()
         refreshChats()
+        activeChat.value?.let { checkPeerOf(it) }
         for ((chatId, history) in histories.value) if (history.value.messages.isNotEmpty() || activeChat.value == chatId) refreshLatest(chatId)
         flushOutbox()
         stars.refresh()
@@ -337,11 +344,31 @@ class Account internal constructor(
             ?: throw KeyException("Сначала откройте переписку на этом устройстве")
         if (chat.type == "saved") return envelope.encrypt(text, mine.publicKeyBytes, mine.publicKeyBytes)
         val peer = chat.peer(myId)?.id ?: throw KeyException("Собеседник удалил аккаунт")
-        val key = peerKeys.value[peer] ?: api.publicKey(peer)?.also { found -> peerKeys.update { it + (peer to found) } }
+        val key = peerKey(peer)
         val bytes = key?.fromBase64()?.takeIf { it.size == Nacl.KEY_BYTES }
             ?: throw KeyException("Собеседник ещё не настроил шифрование. Написать пока нельзя")
+        if (trust.meet(peer, key) == PeerKey.State.Changed) throw KeyException("Ключ собеседника изменился. Откройте чат и подтвердите новый ключ")
         return envelope.encrypt(text, bytes, mine.publicKeyBytes)
     }
+
+    private suspend fun peerKey(peer: String) = peerKeys.value[peer] ?: api.publicKey(peer)?.also { found -> peerKeys.update { it + (peer to found) } }
+
+    // --- сверка ключей ---
+
+    /** Узнать, прежний ли у собеседника ключ. Нет связи — останется то, что знали. */
+    suspend fun checkPeer(peer: String) { attempt { peerKey(peer)?.takeIf { it.fromBase64()?.size == Nacl.KEY_BYTES }?.let { trust.meet(peer, it) } } }
+
+    /** Код для сверки с собеседником; null — наш ключ ещё не готов. */
+    fun safetyCode(peer: PeerKey): SafetyCode? =
+        keyring.account()?.takeIf { _keys.value == KeyStatus.Ready }?.let { SafetyCode.of(it.publicKey, peer.publicKey, platform) }
+
+    /** Коды совпали или человек доверяет новому ключу. publicKey — тот, чей код он видел: за это время ключ мог смениться ещё раз. */
+    suspend fun verifyPeer(peer: String, publicKey: String) {
+        trust.verify(peer, publicKey)
+        checkPeer(peer)
+    }
+
+    suspend fun dismissRekey(peer: String) = trust.dismiss(peer)
 
     // --- чаты ---
 
@@ -397,8 +424,11 @@ class Account internal constructor(
         if (history.value.messages.isEmpty()) {
             load<List<Message>>("messages/$chatId")?.let { saved -> history.update { h -> if (h.messages.isEmpty()) h.copy(messages = saved.map(::open)) else h } }
         }
+        scope.launch { checkPeerOf(chatId) }
         refreshLatest(chatId)
     }
+
+    private suspend fun checkPeerOf(chatId: String) { _chats.value.firstOrNull { it.id == chatId && it.type == "direct" }?.peer(myId)?.let { checkPeer(it.id) } }
 
     /** Чат закрыли. Если уже открыли другой, его не трогаем. */
     fun leave(chatId: String) { activeChat.compareAndSet(chatId, null) }
@@ -675,6 +705,8 @@ class Account internal constructor(
                 val id = e.string("user_id") ?: return
                 peerKeys.update { it - id }
                 if (id == myId) scope.launch { syncKeys() }
+                // С кем не переписывались, о том и помнить нечего.
+                else if (trust.knows(id)) scope.launch { checkPeer(id) }
             }
             "notify_setting" -> noticeRules.onEvent(e)
             "key_archive" -> scope.launch { syncKeys() }

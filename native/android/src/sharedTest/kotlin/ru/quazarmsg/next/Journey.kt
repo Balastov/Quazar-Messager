@@ -18,6 +18,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -66,6 +67,8 @@ import ru.quazarmsg.core.chat.Payloads
 import ru.quazarmsg.core.chat.PhotoFile
 import ru.quazarmsg.core.chat.SecretStore
 import ru.quazarmsg.core.chat.SessionState
+import ru.quazarmsg.core.crypto.AccountKey
+import ru.quazarmsg.core.crypto.Envelope
 import ru.quazarmsg.core.crypto.JvmCrypto
 import ru.quazarmsg.core.okHttpEngine
 import ru.quazarmsg.core.room.KnockReply
@@ -198,6 +201,7 @@ class Journey(
             share(boris, chat.id)
             calls(boris, chat.id)
             constellation(boris)
+            safety()
             // Поиск прямо в списке: свои чаты и новые люди.
             tap(hasText("Поиск в Quazar"))
             tap(hasSetTextAction(), type = "carol")
@@ -1243,6 +1247,59 @@ class Journey(
     }
 
     /** Второй человек — то же ядро без экрана. */
+    /** Код безопасности: сверили, собеседник сменил ключ, отправка стоит, пока не подтвердим новый. */
+    private fun safety() {
+        val hers = TestLogin.token(BuildConfig.SERVER, "+79990000009")
+        // На небольшом экране кнопки ниже края.
+        fun press(button: String) { see(button); ui.onNode(hasText(button)).performScrollTo(); tap(hasText(button)) }
+        fun change() = AccountKey(JvmCrypto.random(32)).also { TestLogin.changeKey(BuildConfig.SERVER, hers, it.publicKey) }
+        change()
+        tap(hasText("Поиск в Quazar"))
+        tap(hasSetTextAction(), type = "ira")
+        tap(hasText("Ирина Лапина"))
+        see("Чат зашифрован")
+        send("Привет, Ирина!")
+
+        change()
+        see("Собеседник сменил ключ шифрования")
+        shot("5-rekeyed")
+        tap(hasContentDescription("Скрыть"))
+        ui.vanishes(hasText("Собеседник сменил ключ шифрования", substring = true), LONG)
+
+        tap(hasText("Ирина Лапина"))
+        see("код вы ещё не сверяли")
+        shot("5-code")
+        if (sound) {
+            press("Отсканировать код собеседника")
+            see("Наведите камеру")
+            shot("5-scan")
+            tap(hasContentDescription("Закрыть"))
+        }
+        press("Я проверил код")
+        see("Ключ проверен")
+        tap(hasContentDescription("Назад"))
+
+        ui.onNode(composer).performTextInput("секрет")
+        val now = change()
+        see("Отправка остановлена")
+        ui.onNode(composer).assertDoesNotExist()
+        shot("5-blocked")
+        tap(hasText("Что делать?"))
+        see("Изменился ключ, который вы проверяли")
+        shot("5-changed")
+        press("Доверяю новому ключу")
+        see("Ключ проверен")
+        tap(hasContentDescription("Назад"))
+        // Черновик дождался.
+        see("секрет")
+        submit("Отправить", "секрет")
+        val api = QuazarApi(okHttpEngine(), BuildConfig.SERVER, ClientInfo("t", "t")).apply { token = hers }
+        wait("дошло под новым ключом") {
+            while (api.chats().none { c -> api.messages(c.id).any { Envelope.decrypt(it.payload, listOf(now.seed)) == "секрет" } }) delay(200)
+        }
+        tap(hasContentDescription("Назад"))
+    }
+
     private fun signInBoris(): Account = runBlocking {
         val messenger = Messenger(okHttpEngine(), BuildConfig.SERVER, ClientInfo("android-native/test", "QuazarAndroid/test"), MemoryStore(), MemoryBlobs(), JvmCrypto, scope, lines = borisLines, roomLines = borisRooms)
         messenger.restore()

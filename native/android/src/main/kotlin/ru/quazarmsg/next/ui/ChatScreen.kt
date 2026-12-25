@@ -102,6 +102,7 @@ import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.core.chat.KeyStatus
 import ru.quazarmsg.core.chat.OutboxItem
 import ru.quazarmsg.core.chat.Payloads
+import ru.quazarmsg.core.chat.PeerKey
 import ru.quazarmsg.core.chat.Search
 
 /** Порядок и набор — web/src/chat/reactions.ts. */
@@ -119,6 +120,8 @@ data class ChatState(
     val target: String? = null,
     /** Это Спутник Звезды или чат Комнаты. */
     val satellite: Satellite? = null,
+    /** Что знаем о ключе собеседника. */
+    val trust: PeerKey.State? = null,
 ) {
     fun nameOf(id: String?): String? = if (id == myId) "Вы" else chat.members.firstOrNull { it.user.id == id }?.user?.title ?: chat.peer(myId)?.title
 }
@@ -128,6 +131,9 @@ interface ChatActions {
     fun back()
     fun call() {}
     fun keys() {}
+    /** Сверка кода безопасности с собеседником. */
+    fun safety() {}
+    fun dismissRekey() {}
     fun type(value: TextFieldValue)
     fun send()
     fun pickPhoto() {}
@@ -165,7 +171,7 @@ interface ChatActions {
 }
 
 @Composable
-fun ChatRoute(account: Account, chatId: String, model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onCall: (Chat) -> Unit, onKeys: () -> Unit) {
+fun ChatRoute(account: Account, chatId: String, model: ChatModel, app: CoroutineScope, onBack: () -> Unit, onCall: (Chat) -> Unit, onSafety: (String) -> Unit, onKeys: () -> Unit) {
     val chats by account.chats.collectAsStateWithLifecycle()
     val chat = chats.firstOrNull { it.id == chatId }
     // Чат видно — его сообщения прочитаны; свернули приложение — уже нет.
@@ -185,6 +191,8 @@ fun ChatRoute(account: Account, chatId: String, model: ChatModel, app: Coroutine
     val keys by account.keys.collectAsStateWithLifecycle()
     val presence by account.presence.collectAsStateWithLifecycle()
     val typing by account.typing.collectAsStateWithLifecycle()
+    val peers by account.peers.collectAsStateWithLifecycle()
+    val peerId = if (chat.type == "direct") chat.peer(account.myId)?.id else null
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -214,12 +222,14 @@ fun ChatRoute(account: Account, chatId: String, model: ChatModel, app: Coroutine
         ChatState(
             chat, account.myId, history, outbox.filter { it.chatId == chat.id }, connected, keys, presence[chat.peer(account.myId)?.id], typing[chat.id].orEmpty(),
             model.draft, model.replyTo, model.editing, model.upload, model.recording, model.preparing, model.watching?.takeIf { it.file.video?.round == true },
-            model.query?.let { ChatSearch(it, hits, model.deepening) }, model.target,
+            model.query?.let { ChatSearch(it, hits, model.deepening) }, model.target, trust = peers[peerId]?.state,
         ),
         object : ChatActions {
             override fun back() = onBack()
             override fun call() { model.pauseRecording(); media.stop(); model.closeMovie(); onCall(chat) }
             override fun keys() = onKeys()
+            override fun safety() { peerId?.let(onSafety) }
+            override fun dismissRekey() { peerId?.let { app.launch { account.dismissRekey(it) } } }
             override fun type(value: TextFieldValue) = model.type(value)
             override fun send() = model.send()
             override fun pickPhoto() = attaching.photo()
@@ -329,7 +339,8 @@ fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize
         if (state.satellite?.kind == Satellite.Kind.Room) Planet(state.chat.id, 44.dp, true)
         else if (state.satellite != null) Box(Modifier.size(40.dp).background(colors.surfaceHigh, CircleShape), Alignment.Center) { Icon(when (state.satellite.kind) { Satellite.Kind.News -> Icons.Megaphone; Satellite.Kind.Thread -> Icons.Chats; else -> Icons.Hash }, null, Modifier.size(21.dp), colors.accentText) }
         else ChatAvatar(state.chat, state.myId, 40, state.connected && state.presence?.online == true, colors.surface)
-        Column(Modifier.weight(1f)) {
+        val title = Modifier.weight(1f)
+        Column(if (peer != null) title.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Проверка шифрования", role = Role.Button, onClick = act::safety).padding(vertical = 4.dp) else title) {
             Text(if (state.satellite?.thread != null) "Ветка" else state.chat.title(state.myId), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val live = state.typing.isNotEmpty() && state.connected
             val subtitle = when {
@@ -338,10 +349,11 @@ fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize
                 live -> if (state.chat.type == "group") "${state.chat.members.firstOrNull { it.user.id in state.typing }?.user?.title ?: "Кто-то"} печатает…" else "печатает…"
                 state.chat.type == "saved" -> "видите только вы"
                 state.chat.type == "group" -> "участников: ${state.chat.members.size}"
+                state.trust == PeerKey.State.Changed -> "ключ изменился"
                 peer != null -> Dates.presence(state.presence)
                 else -> ""
             }
-            if (subtitle.isNotEmpty()) Text(subtitle, color = if (live || (state.connected && state.presence?.online == true)) colors.online else colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotEmpty()) Text(subtitle, color = if (state.trust == PeerKey.State.Changed && state.connected && !live) colors.danger else if (live || (state.connected && state.presence?.online == true)) colors.online else colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }, colors.surface) {
         if (peer != null) IconAction(Icons.Phone, "Позвонить", act::call, tint = colors.muted)
@@ -350,6 +362,7 @@ fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize
         if (state.satellite?.thread == null) IconAction(Icons.Search, "Поиск в чате", { act.search("") }, tint = colors.muted)
     }
     Column(Modifier.weight(1f).sky()) {
+        if (state.trust == PeerKey.State.Rekeyed && state.search == null) Notice("Собеседник сменил ключ шифрования. Так бывает, когда человек переустановил приложение или потерял телефон.", "Подробнее", act::safety, act::dismissRekey)
         Box(Modifier.weight(1f)) {
             // Лента остаётся под найденным: закончил искать — она на том же месте.
             Feed(state, act, if (state.search == null) Modifier else Modifier.clearAndSetSemantics {})
@@ -459,6 +472,8 @@ private fun Bottom(state: ChatState, act: ChatActions) = Column(Modifier.fillMax
         state.satellite?.closed != null -> { Hint(state.satellite.closed, Modifier.fillMaxWidth().padding(16.dp), center = true); return@Column }
         state.chat.type == "direct" && state.chat.peer(state.myId) == null -> { Hint("Собеседник удалил аккаунт. Написать ему нельзя.", Modifier.fillMaxWidth().padding(16.dp), center = true); return@Column }
         state.chat.isEncrypted && state.keys is KeyStatus.NeedsKeys -> { Box(Modifier.padding(12.dp)) { MainButton("Открыть переписку на этом телефоне", act::keys) }; return@Column }
+        // Черновик остаётся: подтвердит ключ — допишет.
+        state.trust == PeerKey.State.Changed -> { Notice("Изменился ключ, который вы проверяли. Отправка остановлена, пока вы не сверите код.", "Что делать?", act::safety); return@Column }
     }
     val extra = state.editing ?: state.replyTo
     val focus = remember { FocusRequester() }

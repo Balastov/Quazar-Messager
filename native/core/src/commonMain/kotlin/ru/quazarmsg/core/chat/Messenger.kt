@@ -71,7 +71,7 @@ class Messenger(
         val user = old.user?.let { try { QuazarJson.decodeFromJsonElement<User>(it) } catch (_: IllegalArgumentException) { null } }
         // Без профиля не войти, пока нет связи: тогда человек войдёт сам, а ключи его уже ждут.
         if (old.token != null && user != null) {
-            old.trusted?.let { store.write(trustName(user.id), it.toString().encodeToByteArray()) }
+            old.trusted?.let { PeerTrust.adopt(store, user.id, it) }
             if (store.read(SESSION) == null) store.write(SESSION, QuazarJson.encodeToString(Saved(old.token, user)).encodeToByteArray())
         }
     }
@@ -171,6 +171,3 @@ class Messenger(
         const val EJECTED = "Катапультирование: ключи на устройстве удалены. Войдите снова"
     }
 }
-
-/** Чьи коды человек сверил в прежнем приложении. Сверки кодов здесь ещё нет; храним, чтобы не сверять заново. */
-internal fun trustName(userId: String) = "trust/$userId"

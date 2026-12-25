@@ -100,4 +100,15 @@ class InteropTest {
         val file = v.getValue("file"); val blob = file.b("blob")
         assertContentEquals(file.b("plain"), Nacl.secretboxOpen(blob.copyOfRange(24, blob.size), blob.copyOf(24), file.b("key")))
     }
+
+    @Test fun safetyCodeIsTheSameOnBothSides() {
+        val alice = v.getValue("alice").s("publicKey"); val bob = v.getValue("bob").s("publicKey")
+        val code = SafetyCode.of(alice, bob, JvmCrypto)!!
+        assertEquals(v.s("fingerprint"), code.toString())
+        assertEquals(code, SafetyCode.of(bob, alice, JvmCrypto))
+        assertEquals(code, SafetyCode.parse(" QZV1:${code.digits}\n"))
+        assertEquals(12, code.groups.size)
+        for (other in listOf("", code.digits, "QZV1:123", "QZV1:${code.digits}0", "QZV1:" + "١".repeat(60), "https://quazar-msg.ru")) assertNull(SafetyCode.parse(other), other)
+        assertNull(SafetyCode.of(alice, "не ключ", JvmCrypto))
+    }
 }

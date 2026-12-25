@@ -39,6 +39,12 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import ru.quazarmsg.core.chat.PeerKey
+import ru.quazarmsg.core.crypto.SafetyCode
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -247,6 +253,30 @@ class ScreensTest {
 
     @Test fun chatDark() = shot("chat") { ChatScreen(chat(), NoChat) }
     @Test fun chatLight() = shot("chat-light", false) { ChatScreen(chat().let { it.copy(history = it.history.copy(messages = it.history.messages.take(5)), outbox = emptyList()) }.copy(draft = TextFieldValue("Да, в семь"), replyTo = chat().history.messages[3]), NoChat) }
+    @Test fun chatRekeyed() = shot("chat-rekeyed") { ChatScreen(chat().copy(trust = PeerKey.State.Rekeyed, outbox = emptyList()), NoChat) }
+    @Test fun chatKeyChanged() = shot("chat-key-changed", false) { ChatScreen(chat().copy(trust = PeerKey.State.Changed, outbox = emptyList(), draft = TextFieldValue("секрет")), NoChat) }
+
+    private val code = SafetyCode.parse("QZV1:719930865577934679949257457357431257442054241161799431557971")!!
+    @Composable private fun safety(state: PeerKey.State, match: Boolean? = null) = SafetyScreen("Борис Громов", state, code, match, "", {}, {}, {})
+    @Test fun safetyChanged() = shot("safety-changed") { safety(PeerKey.State.Changed, false) }
+    @Test fun safetyVerified() = shot("safety-verified", false) { safety(PeerKey.State.Verified, true) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun safetySmallScreenLargeText() = shot("safety-small") { safety(PeerKey.State.Rekeyed) }
+    @Test fun safetyMissing() = shot("safety-missing") { SafetyScreen("Борис Громов", null, null, null, "Код появится, когда будет связь.", {}, {}, {}) }
+    @Test fun safetyScan() = shot("safety-scan") { ScanPanel("Борис Громов", false, null, {}) {} }
+
+    /** Код с нашего экрана читается камерой: и прямо, и боком, и с хвостами строк, как их отдаёт камера. */
+    @Test fun safetyCodeIsReadFromTheScreen() {
+        shot("safety") { safety(PeerKey.State.Unverified) }
+        val screen = compose.onRoot().captureToImage().asAndroidBitmap()
+        val (w, h) = screen.width to screen.height
+        fun gray(x: Int, y: Int) = (screen.getPixel(x, y) shr 8).toByte()
+        val stride = w + 40
+        val straight = ByteArray(stride * h).also { for (y in 0 until h) for (x in 0 until w) it[y * stride + x] = gray(x, y) }
+        assertEquals(code, QrCode.read(straight, stride, w, h)?.let(SafetyCode::parse))
+        val side = ByteArray(w * h).also { for (y in 0 until h) for (x in 0 until w) it[x * h + (h - 1 - y)] = gray(x, y) }
+        assertEquals(code, QrCode.read(side, h, h, w)?.let(SafetyCode::parse))
+        assertNull(QrCode.read(ByteArray(stride * h), stride, w, h))
+    }
     @Test fun chatOffline() = shot("chat-offline") {
         ChatScreen(chat().copy(history = History(), outbox = emptyList(), connected = false, keys = KeyStatus.NeedsKeys(false)), NoChat)
     }

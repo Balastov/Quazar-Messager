@@ -1,10 +1,12 @@
 package ru.quazarmsg.next
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteractionCollection
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -128,7 +130,7 @@ class Journey(
             runBlocking { boris.setActive(chat.id) }
             val first = received(boris, chat.id) { it == "Привет, **Борис**!" }
             see("Привет, Борис!")
-            wait("прочитано") { ui.waitUntilAtLeastOneExists(hasContentDescription("Прочитано"), LONG) }
+            wait("прочитано") { ui.appears(hasContentDescription("Прочитано"), LONG) }
 
             runBlocking { boris.sendText(chat.id, "Привет! Идём?", first) }
             see("Привет! Идём?")
@@ -155,7 +157,7 @@ class Journey(
             wait("реакция у собеседника") { boris.history(chat.id).first { h -> h.messages.any { m -> m.reactions.any { it.payload == "👍" } } } }
 
             runBlocking { boris.sendPhoto(chat.id, photo(), "image/jpeg", 480, 360) }
-            ui.waitUntilAtLeastOneExists(hasContentDescription("Фото"), LONG)
+            ui.appears(hasContentDescription("Фото"), LONG)
             ui.waitUntil("фото расшифровалось", LONG) { ui.onAllNodes(hasText("Не загрузилось", substring = true)).fetchSemanticsNodes().isEmpty() }
 
             files(boris, chat.id)
@@ -304,9 +306,9 @@ class Journey(
         val chosen = listOf(arrives("снимок.jpg", photo()), arrives("дача.jpg", photo()), arrives("закат.mp4", clip))
 
         tap(hasText("закат.mp4"))
-        ui.waitUntilAtLeastOneExists(hasContentDescription("Остановить видео"), LONG)
+        ui.appears(hasContentDescription("Остановить видео"), LONG)
         shot("3-video")
-        ui.waitUntilAtLeastOneExists(hasContentDescription("Продолжить видео"), LONG)
+        ui.appears(hasContentDescription("Продолжить видео"), LONG)
         tap(hasContentDescription("Закрыть"))
 
         // Системный выбор фото подменяем: отвечаем за него сразу, как Espresso Intents.
@@ -339,7 +341,7 @@ class Journey(
         check(meta.w == 320.0 && meta.h == 180.0 && meta.dur in 3.5..4.5 && meta.thumb != null) { "видео: ${meta.copy(thumb = null)}" }
         check(wait("видео скачано") { boris.attachment(chatId, video.id, video.key) }.contentEquals(clip)) { "видео испортилось по дороге" }
         check(wait("обложка скачана") { boris.image(chatId, meta.thumb!!) }!!.let { BitmapFactory.decodeByteArray(it, 0, it.size) }.width == 320) { "обложка не читается" }
-        ui.waitUntilAtLeastOneExists(hasContentDescription("Видео закат.mp4"), LONG)
+        ui.appears(hasContentDescription("Видео закат.mp4"), LONG)
         shot("3-sent")
     }
 
@@ -347,10 +349,10 @@ class Journey(
     private fun rounds(boris: Account, chatId: String) {
         tap(hasContentDescription("Прикрепить"))
         tap(hasText("Кружок"))
-        ui.waitUntilAtLeastOneExists(hasContentDescription("Записать кружок"), 60_000)
+        ui.appears(hasContentDescription("Записать кружок"), 60_000)
         tap(hasContentDescription("Записать кружок"))
         see("Идёт запись")
-        ui.waitUntilAtLeastOneExists(twoSeconds, 60_000)
+        ui.appears(twoSeconds, 60_000)
         shot("3-round-recording")
         tap(hasContentDescription("Отправить кружок"))
         val sent = wait("кружок у собеседника", 60_000) { boris.history(chatId).first { h -> h.messages.any { "\"round\":true" in it.payload } }.messages.last { "\"round\":true" in it.payload } }
@@ -361,9 +363,9 @@ class Journey(
         check(String(bytes, 4, 4, Charsets.US_ASCII) == "ftyp") { "кружок не MP4" }
         println("Кружок: ${meta.w}x${meta.h}, ${meta.dur} с, ${bytes.size / 1024} КБ")
         tap(hasContentDescription("Смотреть кружок"))
-        ui.waitUntilAtLeastOneExists(hasContentDescription("Остановить кружок"), LONG)
+        ui.appears(hasContentDescription("Остановить кружок"), LONG)
         shot("3-round")
-        ui.waitUntilAtLeastOneExists(hasContentDescription("Смотреть кружок"), 70_000)
+        ui.appears(hasContentDescription("Смотреть кружок"), 70_000)
         check(app.cacheDir.listFiles()!!.none { it.name.startsWith("round") }) { "запись кружка осталась на диске" }
     }
 
@@ -377,10 +379,10 @@ class Journey(
         ui.onAllNodes(any)[2].performClick()
         val sent = wait("стикер у собеседника") { boris.history(chatId).first { h -> h.messages.any { it.payload.startsWith("STK1:") } }.messages.last { it.payload.startsWith("STK1:") } }
         val sticker = Payloads.open(sent.payload).content as Content.Sticker
-        ui.waitUntilAtLeastOneExists(hasContentDescription(sticker.preview()), LONG)
+        ui.appears(hasContentDescription(sticker.preview()), LONG)
         ui.waitUntil("анимация стикера", LONG) { app.stickers.cached(sticker) != null }
         runBlocking { boris.sendText(chatId, Payloads.encodeSticker("noto", "1f525")) }
-        ui.waitUntilAtLeastOneExists(hasContentDescription("Стикер 🔥"), LONG)
+        ui.appears(hasContentDescription("Стикер 🔥"), LONG)
         ui.waitUntil("анимация чужого стикера", LONG) { app.stickers.cached(Content.Sticker("noto", "1f525")) != null }
         shot("2-sticker-sent")
     }
@@ -393,7 +395,7 @@ class Journey(
         tap(hasText("Идём в восемь"))
         ui.waitUntil("поиск закрылся", LONG) { ui.onAllNodes(hasText("Найдено", substring = true)).fetchSemanticsNodes().isEmpty() }
         see("Идём в восемь")
-        ui.waitUntilAtLeastOneExists(hasContentDescription("Стикеры"), LONG)
+        ui.appears(hasContentDescription("Стикеры"), LONG)
     }
 
     /** «Поделиться» из другого приложения: сначала фото с подписью, затем просто ссылка. */
@@ -422,14 +424,14 @@ class Journey(
         give(Intent().setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://example.com/route"))
         see("Кому отправить?")
         tap(hasText("Борис Громов"))
-        ui.waitUntilAtLeastOneExists(composer and hasText("https://example.com/route"), LONG)
+        ui.appears(composer and hasText("https://example.com/route"), LONG)
         tap(hasContentDescription("Отправить"))
         received(boris, chatId) { it == "https://example.com/route" }
 
         give(Intent().setType("text/plain").putExtra(Intent.EXTRA_TEXT, "передумал"))
         see("Кому отправить?")
         tap(hasContentDescription("Не отправлять"))
-        ui.waitUntilAtLeastOneExists(composer, LONG)
+        ui.appears(composer, LONG)
         tap(hasContentDescription("Назад"))
         see("Чаты")
     }
@@ -457,7 +459,7 @@ class Journey(
     private fun voices(boris: Account, chatId: String) {
         tap(hasContentDescription("Записать голосовое"))
         see("Идёт запись")
-        ui.waitUntilAtLeastOneExists(twoSeconds, LONG)
+        ui.appears(twoSeconds, LONG)
         shot("3-recording")
         tap(hasContentDescription("Отправить голосовое"))
         val sent = wait("голосовое у собеседника") { boris.history(chatId).first { h -> h.messages.any { it.payload.startsWith("VOC1:") } }.messages.last { it.payload.startsWith("VOC1:") } }
@@ -466,7 +468,7 @@ class Journey(
         // Сайт узнаёт MP4 по этой подписи (web/src/attachments/voice.ts, detectVoiceMime).
         check(String(bytes, 4, 4, Charsets.US_ASCII) == "ftyp" && ref.dur in 1.5..60.0 && ref.wave.size == 48) { "голосовое: ${ref.copy(key = "")}" }
         tap(hasContentDescription("Слушать голосовое", substring = true))
-        ui.waitUntilAtLeastOneExists(hasContentDescription("Пауза", substring = true), LONG)
+        ui.appears(hasContentDescription("Пауза", substring = true), LONG)
         ui.waitUntil("доиграло до конца", LONG) { app.voices.now.value == null }
     }
 
@@ -523,7 +525,7 @@ class Journey(
         arrives("Столик у окна")
         card.shows("Столик у окна")
         open(app.notices.openIntent(Place.Chat(chatId)))
-        ui.waitUntilAtLeastOneExists(composer, LONG)
+        ui.appears(composer, LONG)
         see("Столик у окна")
         // Открыли чат — карточка о нём больше не нужна, и новая при открытом чате не появляется.
         card.gone()
@@ -538,8 +540,8 @@ class Journey(
         val manager = NotificationManagerCompat.from(app)
         fun card(tag: String, id: Int) = manager.activeNotifications.firstOrNull { it.tag == tag && it.id == id }?.notification
         fun phase(what: CallPhase) = wait("у собеседника $what") { boris.calls.now.first { it?.phase == what } }!!
-        fun description(text: String) = ui.waitUntilAtLeastOneExists(hasContentDescription(text), LONG)
-        fun gone(text: String) = ui.waitUntil("«$text» больше нет", LONG) { ui.onAllNodes(hasContentDescription(text)).fetchSemanticsNodes().isEmpty() }
+        fun description(text: String) = ui.appears(hasContentDescription(text), LONG)
+        fun gone(text: String) = ui.vanishes(hasContentDescription(text), LONG)
         /** Robolectric чужой экран не открывает: делаем это за него. */
         fun screen(): AutoCloseable = if (sound) AutoCloseable {} else ActivityScenario.launch(CallActivity::class.java)
         fun talking() {
@@ -582,7 +584,7 @@ class Journey(
         wait("свернули, и камера выключилась") { boris.calls.now.first { it?.seen == false } }
         gone("Свернуть звонок")
         description("Завершить звонок")
-        ui.waitUntilAtLeastOneExists(composer, LONG)
+        ui.appears(composer, LONG)
         shot("9-capsule")
         tap(hasContentDescription("Завершить звонок"))
         check(phase(CallPhase.Ended).end == "Звонок завершён") { "собеседнику сказали: ${boris.calls.now.value?.end}" }
@@ -608,7 +610,7 @@ class Journey(
             shot("9-ended")
             tap(hasContentDescription("Закрыть"))
         }
-        ui.waitUntil("экран звонка закрылся", LONG) { ui.onAllNodes(hasText("Перезвонить")).fetchSemanticsNodes().isEmpty() }
+        ui.vanishes(hasText("Перезвонить"), LONG)
         boris.calls.dismiss()
 
         // Quazar свёрнут: звонит уведомление. Отклоняем прямо в нём.
@@ -900,11 +902,43 @@ class Journey(
         see("Студия")
     }
 
+    /** Соседи по Комнате: громкость Бориса и «Позвать» Галину. */
+    private fun roomPeople(boris: Account) {
+        val me = app.account!!
+        val line = (app.roomLines as? LiveKitRooms)?.last
+        fun loud(level: Float) = ui.waitUntil("громкость Бориса $level", LONG) {
+            (me.rooms.volumes.value[boris.myId] ?: 1f) == level && if (line != null) line.gain(boris.myId) == level.toDouble() else (app.roomLines as SoftRooms).opened.last().volumes[boris.myId] ?: 1f == level
+        }
+        tap(hasText("Борис Громов"))
+        see("Меняется только для вас")
+        // Мы здесь не модератор.
+        ui.onNode(hasText("Вывести из Комнаты")).assertDoesNotExist()
+        shot("4-person")
+        tap(hasText("Не слышать"))
+        loud(0f)
+        ui.onNode(hasContentDescription("Громкость")).performSemanticsAction(SemanticsActions.SetProgress) { it(1.5f) }
+        loud(1.5f)
+        see("150 %")
+        tap(hasText("Как было"))
+        loud(1f)
+        ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).performSemanticsAction(SemanticsActions.Dismiss)
+        ui.vanishes(hasText("Меняется только для вас"), LONG)
+        tap(hasContentDescription("Позвать в Комнату"))
+        see("Позвать в «Переговорная»")
+        // Борис уже здесь.
+        ui.onNode(hasContentDescription("Позвать, Борис Громов")).assertDoesNotExist()
+        shot("4-call-in")
+        tap(hasContentDescription("Позвать, Галина Ветрова"))
+        see("Позвали")
+        tap(hasContentDescription("Назад"))
+        ui.appears(hasContentDescription("Позвать в Комнату"), LONG)
+    }
+
     /** Камеры в Комнате: своя и собеседника, крупно и плиткой; экран Комнаты свернули — своя гаснет. */
     private fun roomCameras(boris: Account, meeting: Channel) {
         val me = app.account!!
-        fun gone(text: String) = ui.waitUntil("пропало «$text»", LONG) { ui.onAllNodes(hasContentDescription(text)).fetchSemanticsNodes().isEmpty() }
-        fun description(text: String) = ui.waitUntilAtLeastOneExists(hasContentDescription(text), LONG)
+        fun gone(text: String) = ui.vanishes(hasContentDescription(text), LONG)
+        fun description(text: String) = ui.appears(hasContentDescription(text), LONG)
         // Не wait: камеру гасит и зажигает сам экран, и ему нужно дать поработать.
         fun sees(who: Account, whose: Account, on: Boolean) = ui.waitUntil("${who.user.username}: камера ${whose.user.username} ${if (on) "видна" else "погасла"}", LONG) { (Picture(whose.myId) in who.rooms.pictures.value) == on }
         tap(hasContentDescription("Включить камеру"))
@@ -1001,7 +1035,7 @@ class Journey(
         fun rise(room: Channel) { boris.rooms.leave(); inside(boris, room, false) }
         // Не wait: впустили — входит сам экран, и ему нужно дать поработать.
         fun settled(name: String) = ui.waitUntil("мы в «$name»", LONG) { me.rooms.now.value.let { it?.name == name && it.phase == StayPhase.Inside } }
-        fun description(text: String) = ui.waitUntilAtLeastOneExists(hasContentDescription(text), LONG)
+        fun description(text: String) = ui.appears(hasContentDescription(text), LONG)
         /** Голос дошёл до Бориса: звук приходит, даже если это тишина эмулятора. */
         fun heard() { if (sound) wait("голос доходит") { boris.rooms.voices.first { me.myId in it } } }
         val moderator = TestLogin.token(BuildConfig.SERVER, "+79990000002")
@@ -1043,6 +1077,7 @@ class Journey(
             }
         }
 
+        roomPeople(boris)
         roomCameras(boris, meeting)
 
         // Комната свёрнута: полоска над чатами. Нам звонят — из Комнаты выходим.
@@ -1138,7 +1173,7 @@ class Journey(
     private fun comeBack(link: String) = open(Intent(Intent.ACTION_VIEW, link.toUri()).setPackage(app.packageName).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     private fun send(text: String) {
-        ui.waitUntilAtLeastOneExists(composer, LONG)
+        ui.appears(composer, LONG)
         ui.onNode(composer).performTextInput(text)
         submit("Отправить", text)
     }
@@ -1157,7 +1192,7 @@ class Journey(
     }
 
     private fun tap(what: SemanticsMatcher, type: String? = null) {
-        ui.waitUntilAtLeastOneExists(what, LONG)
+        ui.appears(what, LONG)
         ui.waitForIdle()
         ui.onNode(what).run { performClick(); if (type != null) performTextInput(type) }
     }
@@ -1174,7 +1209,7 @@ class Journey(
         // Тот же текст бывает и в цитате; само сообщение ниже всех.
         val lowest = all.fetchSemanticsNodes().withIndex().maxBy { it.value.boundsInRoot.top }.index
         all[lowest].performTouchInput { longClick() }
-        ui.waitUntilAtLeastOneExists(hasText("Ответить"), LONG)
+        ui.appears(hasText("Ответить"), LONG)
         ui.waitForIdle()
     }
 
@@ -1198,7 +1233,7 @@ class Journey(
         !open
     }
 
-    private fun see(text: String) = ui.waitUntilAtLeastOneExists(hasText(text, substring = true), LONG)
+    private fun see(text: String) = ui.appears(hasText(text, substring = true), LONG)
 
     private fun <T> wait(what: String, limit: Long = LONG, block: suspend () -> T): T =
         try { unhurried(what, 10_000) { withTimeout(limit) { block() } } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError("Не дождались: $what", e) }

@@ -33,6 +33,8 @@ interface RoomLine {
     fun flip()
     /** Никого не слышать. */
     fun deaf(on: Boolean)
+    /** Кого слышно тише или громче обычного: 0 — совсем не слышно, 2 — вдвое громче. Остальных — как есть. */
+    fun volumes(levels: Map<String, Float>)
     /** Не слышать этих людей: мы их заблокировали. */
     fun hush(people: Set<String>)
     fun close()

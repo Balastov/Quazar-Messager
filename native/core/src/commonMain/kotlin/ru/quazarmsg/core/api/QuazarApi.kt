@@ -262,6 +262,12 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     /** Место для камеры: их в Комнате не больше девяти. */
     suspend fun startCamera(starId: String, channelId: String) { call(HttpMethod.Post, "${planet(starId, channelId)}/camera") }
     suspend fun stopCamera(starId: String, channelId: String) { call(HttpMethod.Delete, "${planet(starId, channelId)}/camera") }
+    suspend fun callIn(starId: String, channelId: String, userId: String) { call(HttpMethod.Post, "${planet(starId, channelId)}/invite", json { put("user_id", userId) }) }
+    suspend fun makeHost(starId: String, channelId: String, userId: String) { call(HttpMethod.Post, "${planet(starId, channelId)}/host", json { put("user_id", userId) }) }
+    suspend fun silence(starId: String, channelId: String, userId: String, on: Boolean) { call(HttpMethod.Post, "${planet(starId, channelId)}/voice/${seg(userId)}/mute", json { put("muted", on) }) }
+    suspend fun blockCamera(starId: String, channelId: String, userId: String, on: Boolean) { call(HttpMethod.Post, "${planet(starId, channelId)}/voice/${seg(userId)}/camera", json { put("blocked", on) }) }
+    suspend fun stopScreenOf(starId: String, channelId: String, userId: String) { call(HttpMethod.Post, "${planet(starId, channelId)}/voice/${seg(userId)}/screen/stop") }
+    suspend fun removeFromRoom(starId: String, channelId: String, userId: String) { call(HttpMethod.Post, "${planet(starId, channelId)}/voice/${seg(userId)}/remove") }
     internal suspend fun knock(starId: String, channelId: String) = post<Knock>("${planet(starId, channelId)}/knock") {}
     suspend fun knocks(starId: String) = get<List<JsonObject>>("/stars/${seg(starId)}/knocks")
     suspend fun cancelKnock(starId: String, id: String) { call(HttpMethod.Delete, "/stars/${seg(starId)}/knocks/${seg(id)}") }

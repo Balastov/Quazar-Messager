@@ -101,7 +101,7 @@ class Account internal constructor(
     val calls = Calls(user.id, api, realtime, lines, scope)
     val stars = Stars(user.id, api, scope, ::saveSoon) { name -> attempt { store.read("$SNAPSHOTS$myId/$name")?.decodeToString() } }
     val noticeRules = NoticeRules(api)
-    val rooms = Rooms(user.id, api, stars, calls.now, roomLines, scope)
+    val rooms = Rooms(user.id, api, stars, calls.now, roomLines, scope, ::saveSoon) { name -> attempt { store.read("$SNAPSHOTS$myId/$name")?.decodeToString() } }
 
     private val _keys = MutableStateFlow<KeyStatus>(KeyStatus.Checking)
     val keys: StateFlow<KeyStatus> = _keys
@@ -154,7 +154,7 @@ class Account internal constructor(
         try { keyring.load() } catch (e: KeyException) { _keys.value = KeyStatus.Failed(e.message!!) }
         load<List<Chat>>("chats")?.let { saved -> _chats.update { it.ifEmpty { saved } } }
         load<List<OutboxItem>>("outbox")?.let { saved -> _outbox.value = saved }
-        stars.start()
+        stars.start(); rooms.start()
     }
 
     internal fun wake() { realtime.start() }

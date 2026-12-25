@@ -94,12 +94,12 @@ class JourneyTest {
         runBlocking { app.messenger.signIn(TestLogin.token(BuildConfig.SERVER, "+79990000001")) }
         val account = app.account!!
         val chat = runBlocking { account.openDirect(account.search("carol").single().id) }
-        fun see(text: String) = try { compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 60_000) } catch (e: ComposeTimeoutException) {
+        fun see(text: String) = try { compose.appears(hasText(text, substring = true), 60_000) } catch (e: ComposeTimeoutException) {
             throw AssertionError("Не видно «$text». На экране:\n${compose.onAllNodes(isRoot()).printToString()}", e)
         }
-        fun tap(label: String) { compose.waitUntilAtLeastOneExists(hasContentDescription(label), 60_000); compose.onNode(hasContentDescription(label)).performClick() }
+        fun tap(label: String) { compose.appears(hasContentDescription(label), 60_000); compose.onNode(hasContentDescription(label)).performClick() }
         fun talking() {
-            compose.waitUntilAtLeastOneExists(hasContentDescription("Выключить микрофон"), 60_000)
+            compose.appears(hasContentDescription("Выключить микрофон"), 60_000)
             // Пока не соединились, last — ещё прошлый звонок.
             runBlocking { withTimeout(30_000) { account.calls.now.first { it?.phase == CallPhase.Active } } }
             val line = (app.lines as WebRtc).last!!
@@ -116,7 +116,7 @@ class JourneyTest {
         talking()
         // Сайт включает камеру первым, мы — следом.
         fun watching(what: String, more: Long = 15) {
-            compose.waitUntilAtLeastOneExists(hasContentDescription(what), 60_000)
+            compose.appears(hasContentDescription(what), 60_000)
             val line = (app.lines as WebRtc).last!!
             runBlocking { withTimeout(30_000) { val before = line.frames().second; while (line.frames().second < before + more) delay(200) } }
         }

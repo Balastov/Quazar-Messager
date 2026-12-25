@@ -143,7 +143,7 @@ class Journey(
             menu("Идём в семь")
             tap(hasText("Изменить"))
             ui.onNode(composer).performTextReplacement("Идём в восемь")
-            tap(hasContentDescription("Сохранить"))
+            submit("Сохранить", "Идём в восемь")
             received(boris, chat.id) { it == "Идём в восемь" }
             see("изменено")
 
@@ -714,7 +714,7 @@ class Journey(
         menu("Всем привет из Quazar Next")
         tap(hasText("Изменить"))
         ui.onNode(composer).performTextReplacement("Всем доброе утро")
-        tap(hasContentDescription("Сохранить"))
+        submit("Сохранить", "Всем доброе утро")
         wait("правка в Спутнике") { boris.stars.feed(talk.id).first { f -> f.messages.any { it.text == "Всем доброе утро" } } }
         menu("Всем доброе утро")
         tap(hasText("Удалить у всех"))
@@ -1073,12 +1073,18 @@ class Journey(
     private fun send(text: String) {
         ui.waitUntilAtLeastOneExists(composer, LONG)
         ui.onNode(composer).performTextInput(text)
-        // Клавиатура на медленном эмуляторе выезжает прямо во время касания, и кнопка уходит из-под пальца.
-        // Нажимаем ещё раз, только если текст остался в поле: значит, касание до кнопки не дошло.
+        submit("Отправить", text)
+    }
+
+    /**
+     * Нажать кнопку у поля ввода и дождаться, что [text] из него ушёл. Клавиатура на медленном эмуляторе выезжает прямо
+     * во время касания, и кнопка уходит из-под пальца: если текст остался в поле, касание до неё не дошло, нажимаем ещё раз.
+     */
+    private fun submit(button: String, text: String) {
         var tapped = 0L
-        ui.waitUntil("сообщение ушло из поля ввода", LONG) {
+        ui.waitUntil("поле ввода освободилось", LONG) {
             val sent = ui.onAllNodes(composer and hasText(text)).fetchSemanticsNodes().isEmpty()
-            if (!sent && System.nanoTime() - tapped > 3_000_000_000) { tap(hasContentDescription("Отправить")); tapped = System.nanoTime() }
+            if (!sent && System.nanoTime() - tapped > 3_000_000_000) { tap(hasContentDescription(button)); tapped = System.nanoTime() }
             sent
         }
     }

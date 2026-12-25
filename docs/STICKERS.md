@@ -17,6 +17,7 @@
 | Анимации | `GET /stickers/files/<pack>/<file>?v=<version>` — кэш навсегда (`immutable`) |
 | Веб | `web/src/components/Sticker.tsx` (lottie-web, сборка `lottie_light` без `eval` — её пропускает CSP), `StickerPicker.tsx` |
 | Мобильное | `mobile/src/components/Sticker.tsx` (lottie-react-native), `StickerPanel.tsx` |
+| Нативное | `native/core` (`Content.Sticker`, `Account.loadStickers`), `native/android` (`Stickers.kt`, `ui/Stickers.kt`, lottie-compose) |
 
 ## Паки
 

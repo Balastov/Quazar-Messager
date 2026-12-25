@@ -10,13 +10,13 @@ const prefix = `desktop-v${candidate.version}-pilot.`;
 if (!tag.startsWith(prefix) || !/^[1-9]\d*$/.test(tag.slice(prefix.length))) throw new Error('Tag must be desktop-v<version>-pilot.<number>');
 // Приложение для Android входит в выпуск, когда в кандидате стоит "android": true.
 const withAndroid = candidate.android === true;
-for (const folder of withAndroid ? ['web', 'desktop', 'android'] : ['web', 'desktop']) {
+for (const folder of ['web', 'desktop']) {
   if (JSON.parse(fs.readFileSync(`${folder}/package.json`, 'utf8')).version !== candidate.version) throw new Error('Release version does not match shared client version');
 }
 // Инструкции публикации могут измениться; код приложений должен совпадать с проверенным CI.
-execFileSync('git', ['diff', '--quiet', candidate.source_sha, 'HEAD', '--', 'web', 'desktop', 'android', 'backend', 'deploy', 'docker-compose.prod.yml']);
+execFileSync('git', ['diff', '--quiet', candidate.source_sha, 'HEAD', '--', 'web', 'desktop', 'native', 'backend', 'deploy', 'docker-compose.prod.yml']);
 
-/** Код версии Android: 1.3.0 → 10300 (так же считает android/native/app/build.gradle). */
+/** Код версии Android: 1.3.0 → 10300 (так же считает native/android/build.gradle.kts). */
 function androidVersionCode(version) {
   const [major, minor, patch] = version.split('.').map(Number);
   return major * 10000 + minor * 100 + patch;
@@ -39,30 +39,23 @@ function previousAndroidRelease() {
   return best?.tag ?? null;
 }
 
-/** Изменилось ли само приложение для Android с выпуска `since` (номер версии не в счёт). */
+/** Изменилось ли приложение для Android (native/) с выпуска `since`. */
 function androidAppChanged(since) {
   try {
-    execFileSync('git', ['diff', '--quiet', since, 'HEAD', '--', 'android', ':(exclude)android/package.json', ':(exclude)android/package-lock.json']);
+    execFileSync('git', ['diff', '--quiet', since, 'HEAD', '--', 'native', ':(exclude)native/README.md', ':(exclude)native/tools']);
+    return false;
   } catch (error) {
     if (error.status === 1) return true;
     throw error;
   }
-  const withoutVersion = (text, lock) => {
-    const json = JSON.parse(text);
-    delete json.version;
-    if (lock && json.packages?.['']) delete json.packages[''].version;
-    return JSON.stringify(json);
-  };
-  return [['android/package.json', false], ['android/package-lock.json', true]].some(([file, lock]) =>
-    withoutVersion(execFileSync('git', ['show', `${since}:${file}`], { encoding: 'utf8' }), lock) !== withoutVersion(execFileSync('git', ['show', `HEAD:${file}`], { encoding: 'utf8' }), lock));
 }
 
-// Интерфейс приложение для Android берёт с сайта, поэтому APK выпускаем только при изменениях в нём самом.
+// APK выпускаем только при изменениях в самом приложении.
 // Каждый новый APK Google Play Защита проверяет заново как незнакомый файл и может заблокировать (так было с 2.3.0).
 if (withAndroid) {
   const since = previousAndroidRelease();
   if (since && !androidAppChanged(since)) {
-    throw new Error(`The Android app has not changed since ${since}: set "android": false in .github/desktop-release.json (the site already delivers the new interface to the app)`);
+    throw new Error(`The Android app has not changed since ${since}: set "android": false in .github/desktop-release.json (people would download the same app again)`);
   }
 }
 

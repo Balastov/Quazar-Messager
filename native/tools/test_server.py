@@ -1,0 +1,186 @@
+"""Настоящий сервер Quazar для проверки нативных клиентов: пустая база, восемь аккаунтов с паролем и одна Звезда.
+
+Запуск из корня репозитория (нужны PostgreSQL и Redis, адреса — в DATABASE_URL и REDIS_URL):
+    python native/tools/test_server.py [порт]
+Только для разработки: пароли известны, данные прежних запусков стираются. База обязана
+называться *_native, чтобы случайно не стереть чужую.
+
+QUAZAR_LIVEKIT — путь к livekit-server (native/tools/livekit.sh его скачает): с ним в Комнатах есть голос.
+QUAZAR_LIVEKIT_HOST — где его найдёт приложение; для эмулятора 10.0.2.2.
+"""
+import asyncio
+import json
+import os
+import secrets
+import signal
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "backend"))
+os.chdir(ROOT / "backend")
+
+PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
+LIVEKIT = os.environ.get("QUAZAR_LIVEKIT")
+LIVEKIT_HOST = os.environ.get("QUAZAR_LIVEKIT_HOST", "127.0.0.1")
+if LIVEKIT:
+    os.environ.update(LIVEKIT_URL="http://127.0.0.1:7880", LIVEKIT_PUBLIC_URL=f"ws://{LIVEKIT_HOST}:7880",
+                      LIVEKIT_API_KEY="native-test", LIVEKIT_API_SECRET=secrets.token_hex(32))
+
+import uvicorn  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+
+from app.core.config import settings  # noqa: E402
+
+PEOPLE = [("alice", "+79990000001", "Алиса", "Волкова"), ("bob", "+79990000002", "Борис", "Громов"),
+          ("carol", "+79990000003", "Вера", "Седова"), ("dasha", "+79990000004", "Дарья", "Лунина"),
+          ("egor", "+79990000005", "Егор", "Зимин"), ("zoya", "+79990000006", "Зоя", "Орлова"),
+          ("galya", "+79990000007", "Галина", "Ветрова"), ("fedor", "+79990000008", "Фёдор", "Мельник"),
+          ("ira", "+79990000009", "Ирина", "Лапина"), ("kirill", "+79990000010", "Кирилл", "Дубов")]
+PASSWORD = "quazar-test-1"
+
+
+class SitePrefix:
+    """Как nginx на сайте: /api/… → приложение без /api, /ws — как есть."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"].startswith("/test/rooms/"):
+            # Кто-то вошёл в Комнату или вышел: LiveKit сообщил бы об этом сам. /test/rooms/<joined|left>/<комната>/<кто>
+            await rooms(*scope["path"].split("/")[3:])
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+            return
+        if scope["type"] == "http" and scope["path"].startswith("/api/"):
+            path = scope["path"][4:]
+            scope = {**scope, "path": path, "raw_path": path.encode()}
+        await self.app(scope, receive, send)
+
+
+async def rooms(what, channel_id, user_id):
+    from app.core import voice
+
+    await voice.handle_webhook({"event": f"participant_{what}", "room": {"name": voice.room_name(channel_id)}, "participant": {"identity": user_id}})
+
+
+async def wipe():
+    from app.core.database import engine
+
+    async with engine.begin() as conn:
+        await conn.execute(text("DROP SCHEMA public CASCADE"))
+        await conn.execute(text("CREATE SCHEMA public"))
+    await engine.dispose()
+
+
+async def seed():
+    from app.core.database import AsyncSessionLocal
+    from app.core.security import hash_password
+    from app.models.user import User, UserIdentity
+
+    async with AsyncSessionLocal() as db:
+        people = {}
+        for username, phone, first, last in PEOPLE:
+            people[username] = User(username=username, phone=phone, first_name=first, last_name=last, phone_discoverable=True,
+                        password_hash=hash_password(PASSWORD))
+            db.add(people[username])
+        await db.flush()
+        db.add(UserIdentity(user_id=people["alice"].id, provider="yandex", subject="ya-alice"))
+        # Рабочие Звёзды создают только с Quazar Premium.
+        people["zoya"].premium_kind = "gift"
+        await star(db, people)
+        await db.commit()
+
+
+async def star(db, people):
+    """Рабочая Звезда с двумя этажами; Владеет ею Галина, остальные — не все."""
+    from app.core import floors
+    from app.core import stars as rules
+    from app.models.star import Star, StarChannel, StarMember, StarMessage
+
+    office = Star(name="Квазар Офис", kind="work", owner_id=people["galya"].id, role_permissions=rules.stored_role_permissions(None))
+    db.add(office)
+    await db.flush()
+    for name, role in (("galya", "owner"), ("alice", "member"), ("bob", "moderator"), ("fedor", "member")):
+        db.add(StarMember(star_id=office.id, user_id=people[name].id, role=role))
+    talk = StarChannel(star_id=office.id, kind="satellite", name="общий", position=0)
+    db.add_all([talk, StarChannel(star_id=office.id, kind="satellite", name="объявления", position=1, announcement=True)])
+    for i, (name, kind, access) in enumerate((("Переговорная", "meeting", "open"), ("Кухня", "kitchen", "open"), ("Дирекция", "meeting", "invite"))):
+        db.add(StarChannel(star_id=office.id, kind="planet", name=name, position=i, room_kind=kind, access=access, capacity=rules.default_capacity(kind)))
+    await db.flush()
+    await floors.ensure_floors(db, office)
+    second = await floors.create_floor(db, office.id, "2 этаж")
+    studio = StarChannel(star_id=office.id, kind="planet", name="Студия", position=3, room_kind="coworking", capacity=rules.default_capacity("coworking"))
+    db.add(studio)
+    await db.flush()
+    await floors.place_room(db, studio, second)
+    db.add(StarMessage(star_id=office.id, channel_id=talk.id, sender_id=people["galya"].id, text="Созвон сегодня в **15:00**", kind="text"))
+
+
+def fake_yandex():
+    """Яндекс без Яндекса: страница входа сразу возвращает Алису. Остальной путь — настоящий."""
+    from app.core import yandex
+    from app.core.oauth_common import Profile
+
+    async def profile(code, verifier):
+        return Profile(id=code, login="alice", email=None, first_name="Алиса", last_name="Волкова", phone=None, avatar_id=None)
+
+    yandex.enabled = lambda: True
+    yandex.authorize_url = lambda state, verifier: f"/api/auth/yandex/callback?state={state}&code=ya-alice"
+    yandex.profile_from_code = profile
+
+
+def voice_server():
+    """Голос Комнат: настоящий LiveKit с настройками сайта (deploy/livekit), но на этом компьютере."""
+    config = {
+        "port": 7880, "logging": {"level": "info"}, "rtc": {
+            # Эмулятор найдёт нас по node_ip, а Chrome на этом же компьютере — по настоящему адресу.
+            "udp_port": 7882, "tcp_port": 7881, "node_ip": LIVEKIT_HOST, "advertise_internal_ip": True,
+            "use_external_ip": False, "enable_loopback_candidate": True,
+        },
+        "keys": {settings.LIVEKIT_API_KEY: settings.LIVEKIT_API_SECRET},
+        "room": {"auto_create": False, "empty_timeout": 120, "departure_timeout": 20, "max_participants": 25},
+        "webhook": {"api_key": settings.LIVEKIT_API_KEY, "urls": [f"http://127.0.0.1:{PORT}/livekit/webhook"]},
+    }
+    log = open(Path(tempfile.gettempdir()) / "quazar-livekit.log", "w")
+    # JSON — это и YAML тоже.
+    return subprocess.Popen([LIVEKIT, "--config-body", json.dumps(config)], stdout=log, stderr=log)
+
+
+async def main():
+    if not settings.DATABASE_URL.rsplit("/", 1)[-1].endswith("_native"):
+        sys.exit("DATABASE_URL должен указывать на базу с именем *_native")
+    await wipe()
+    from app.main import app
+
+    fake_yandex()
+    # uvicorn, остановившись, повторяет сигнал: без этого он убил бы нас раньше, чем мы остановим LiveKit.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    livekit = voice_server() if LIVEKIT else None
+    try:
+        await serve(app, livekit)
+    finally:
+        if livekit:
+            livekit.terminate()
+
+
+async def serve(app, livekit):
+    server = uvicorn.Server(uvicorn.Config(SitePrefix(app), host="127.0.0.1", port=PORT,
+                                           log_level="warning"))
+    task = asyncio.create_task(server.serve())
+    while not server.started:
+        if task.done():
+            await task
+            return
+        await asyncio.sleep(0.1)
+    await seed()
+    if livekit and livekit.poll() is not None:
+        sys.exit("LiveKit не запустился: заняты порты 7880–7882? Журнал — quazar-livekit.log во временной папке")
+    print("ready", flush=True)
+    await task
+
+
+asyncio.run(main())

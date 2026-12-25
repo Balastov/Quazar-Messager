@@ -4,9 +4,10 @@ on:
   workflow_dispatch:
   push:
     branches: [main, dev, 'desktop/**']
-    paths: ['web/**', 'desktop/**', 'android/**', 'backend/**', '.github/workflows/desktop.yml']
+    # native/** — чтобы у каждого изменения приложения для Android была сборка, из которой его можно выпустить.
+    paths: ['web/**', 'desktop/**', 'native/**', 'backend/**', '.github/workflows/desktop.yml']
   pull_request:
-    paths: ['web/**', 'desktop/**', 'android/**', 'backend/**', '.github/workflows/desktop.yml']
+    paths: ['web/**', 'desktop/**', 'backend/**', '.github/workflows/desktop.yml']
 
 permissions:
   contents: read
@@ -153,6 +154,8 @@ jobs:
             exit 1
           fi
 
+  # Приложение для Android (native/): встаёт поверх прежнего, которое собиралось из android/.
+  # Проверяет его native.yml, здесь только сборка для выпуска, с той же версией, что у сайта.
   android:
     needs: [test]
     runs-on: ubuntu-latest
@@ -164,27 +167,16 @@ jobs:
           distribution: temurin
           java-version: '21'
           # Кэш Gradle: Maven Central нужен только при смене зависимостей (иначе ловим 429).
-          # Плагины Capacitor приходят из node_modules, поэтому в ключе и package-lock.
           cache: gradle
           cache-dependency-path: |
-            android/native/**/*.gradle*
-            android/native/gradle/wrapper/gradle-wrapper.properties
-            android/package-lock.json
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: android/package-lock.json
-      - run: npm ci
-        working-directory: android
-      - name: The Android app has the same version as the other clients
-        run: node -e "const v=f=>require('./'+f+'/package.json').version; if (v('android')!==v('web')) throw new Error('android/package.json version must match web')"
-      - run: npx cap sync android
-        working-directory: android
+            native/**/*.gradle.kts
+            native/gradle/libs.versions.toml
+            native/gradle/wrapper/gradle-wrapper.properties
       - name: Prepare the release signing key
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
+          echo "QUAZAR_VERSION=$(jq -er .version web/package.json)" >> "$GITHUB_ENV"
           if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "::notice title=Android::No signing key in secrets — building an unsigned check build only"
             exit 0
@@ -193,19 +185,20 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/quazar.keystore"
           echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/quazar.keystore" >> "$GITHUB_ENV"
       - name: Build the Android app
-        working-directory: android/native
+        working-directory: native
         env:
+          QUAZAR_REPLACES: 1
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon assembleRelease
-      - name: Verify the signing certificate and version
+        run: ./gradlew :android:assembleRelease
+      - name: Verify the signing certificate, package and version
         if: env.ANDROID_KEYSTORE_FILE != ''
         run: |
           set -euo pipefail
           tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
-          apk=android/native/app/build/outputs/apk/release/app-release.apk
-          # Обновление встанет поверх установленного приложения, только если ключ тот же.
+          apk=native/android/build/outputs/apk/release/android-release.apk
+          # Обновление встанет поверх установленного приложения, только если ключ, пакет и номер подходят.
           # Формат строк apksigner меняется между версиями — ищем отпечаток в любой из них.
           report="$("$tools/apksigner" verify --print-certs "$apk" 2>&1 || true)"
           actual="$(printf '%s\n' "$report" | grep -oiE 'certificate SHA-256 digest: [0-9a-f]{64}' | head -1 | grep -oiE '[0-9a-f]{64}$' | tr 'A-F' 'a-f' || true)"
@@ -215,10 +208,12 @@ jobs:
             echo "::error title=Android::Signed with an unexpected key (${actual:-none}); tools=$tools; apksigner: $summary"
             exit 1
           fi
-          version="$(node -p "require('./android/package.json').version")"
-          "$tools/aapt2" dump badging "$apk" | grep -q "versionName='$version'"
+          IFS=. read -r major minor patch <<< "$QUAZAR_VERSION"
+          code=$((major * 10000 + minor * 100 + patch))
+          badging="$("$tools/aapt2" dump badging "$apk")"
+          grep -q "^package: name='ru.quazarmsg.app' versionCode='$code' versionName='$QUAZAR_VERSION'" <<< "$badging" || { echo "::error title=Android::Unexpected package: $(head -1 <<< "$badging")"; exit 1; }
           mkdir -p android/release
-          cp "$apk" "android/release/Quazar-$version-android.apk"
+          cp "$apk" "android/release/Quazar-$QUAZAR_VERSION-android.apk"
           rm -f "$ANDROID_KEYSTORE_FILE"
       - uses: actions/upload-artifact@v4
         if: env.ANDROID_KEYSTORE_FILE != ''

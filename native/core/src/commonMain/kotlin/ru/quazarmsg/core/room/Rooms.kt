@@ -1,0 +1,462 @@
+package ru.quazarmsg.core.room
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.longOrNull
+import ru.quazarmsg.core.api.ApiException
+import ru.quazarmsg.core.api.QuazarApi
+import ru.quazarmsg.core.api.QuazarJson
+import ru.quazarmsg.core.api.string
+import ru.quazarmsg.core.call.Call
+import ru.quazarmsg.core.call.CallPhase
+import ru.quazarmsg.core.star.Channel as Planet
+import ru.quazarmsg.core.star.Occupant
+import ru.quazarmsg.core.star.Star
+import ru.quazarmsg.core.star.Stars
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+
+enum class StayPhase { Entering, Inside, Lost }
+
+/** Комната, в которой мы сейчас. */
+data class Stay(
+    val starId: String, val channelId: String, val name: String,
+    /** Комната рабочей Звезды; иначе — Планета. */
+    val work: Boolean = true,
+    val phase: StayPhase = StayPhase.Entering,
+    val muted: Boolean = false,
+    /** Здесь говорят не все, и мы только слушаем. */
+    val listenOnly: Boolean = false,
+    /** Модератор выключил нам микрофон. */
+    val silenced: Boolean = false,
+    /** Звук выключен: мы никого не слышим, и нас тоже не слышно. */
+    val deaf: Boolean = false,
+    /** Почему нет микрофона, словами для человека. */
+    val trouble: String? = null,
+    /** Своя камера включена. Остальные её не видят, пока экран Комнаты скрыт. */
+    val camera: Boolean = false,
+) {
+    val speaks: Boolean get() = !muted && !listenOnly && !silenced && !deaf && trouble == null
+}
+
+/** Чем закрытая дверь открылась для нас. */
+enum class DoorKind { Invited, Admitted, Lobby, Free }
+
+/** Нас зовут или впускают. */
+data class OpenDoor(val starId: String, val channelId: String, val room: String, val star: String, val kind: DoorKind, val from: String? = null, val until: Instant)
+
+/** Мы стучимся. waiting — попросили подождать. */
+data class MyKnock(val id: String, val starId: String, val channelId: String, val room: String, val waiting: Boolean = false)
+
+/** К нам стучатся. */
+data class Visitor(val knockId: String, val starId: String, val channelId: String, val userId: String, val name: String, val room: String, val waiting: Boolean, val until: Instant)
+
+enum class KnockReply(internal val word: String) { Admit("admit"), Wait("wait"), Deny("deny") }
+
+@Serializable internal data class Knock(val id: String, @SerialName("channel_id") val channelId: String, @SerialName("user_id") val userId: String, val status: String = "pending")
+
+/**
+ * Голос в Комнатах и их двери. Правила общие с сайтом (web/src/store/voice.ts, doors.ts): Комната одна,
+ * а с личным звонком её не совместить. Всё состояние меняет один поток.
+ */
+class Rooms internal constructor(
+    private val myId: String, private val api: QuazarApi, private val stars: Stars,
+    private val call: StateFlow<Call?>, private val lines: RoomLines?, parent: CoroutineScope,
+    private val save: (name: String, value: () -> String) -> Unit, private val load: suspend (name: String) -> String?,
+) {
+    private val turn = Dispatchers.Default.limitedParallelism(1)
+    private val scope = CoroutineScope(parent.coroutineContext + turn)
+    private val _now = MutableStateFlow<Stay?>(null)
+    val now: StateFlow<Stay?> = _now
+    private val _voices = MutableStateFlow<Map<String, Float>>(emptyMap())
+    /** Кто как громко говорит, 0…1. */
+    val voices: StateFlow<Map<String, Float>> = _voices
+    private val _open = MutableStateFlow<Set<String>?>(null)
+    /** У кого из остальных включён микрофон; null — ещё не знаем. */
+    val open: StateFlow<Set<String>?> = _open
+    private val _pictures = MutableStateFlow<Set<Picture>>(emptySet())
+    /** Чьи камеры и экраны сейчас можно смотреть. */
+    val pictures: StateFlow<Set<Picture>> = _pictures
+    private val _volumes = MutableStateFlow<Map<String, Float>>(emptyMap())
+    /** Кого мы слышим тише или громче обычного, 0…LOUDEST. Помнит этот телефон, для всех Комнат сразу. */
+    val volumes: StateFlow<Map<String, Float>> = _volumes
+    private val _called = MutableStateFlow<Set<String>>(emptySet())
+    /** Кого позвали сюда, а приглашение ещё живо. */
+    val called: StateFlow<Set<String>> = _called
+    private val _notice = MutableStateFlow<String?>(null)
+    /** Что случилось, словами для человека; показали — noted(). */
+    val notice: StateFlow<String?> = _notice
+    private val _doors = MutableStateFlow<List<OpenDoor>>(emptyList())
+    val doors: StateFlow<List<OpenDoor>> = _doors
+    private val _knock = MutableStateFlow<MyKnock?>(null)
+    val knock: StateFlow<MyKnock?> = _knock
+    private val _visitors = MutableStateFlow<List<Visitor>>(emptyList())
+    val visitors: StateFlow<List<Visitor>> = _visitors
+
+    private var live: Live? = null
+    private var patience: Job? = null
+
+    private inner class Live : RoomEvents {
+        val scope = CoroutineScope(this@Rooms.scope.coroutineContext + Job(this@Rooms.scope.coroutineContext.job))
+        /** Дела для связи: строго по очереди. */
+        val tasks = Channel<suspend (RoomLine) -> Unit>(Channel.UNLIMITED)
+        /** Включение камеры ждёт сервера: микрофон из-за него задерживать нельзя, поэтому очередь своя. */
+        val filming = Channel<suspend (RoomLine) -> Unit>(Channel.UNLIMITED)
+        /** Экран Комнаты не виден: камеру на это время выключаем. */
+        var hidden = false
+        /** Камера и правда снимает. */
+        var films = false
+        private fun mine(block: () -> Unit) { this@Rooms.scope.launch { if (live === this@Live) block() } }
+        override fun lost() = mine { _now.update { it?.copy(phase = StayPhase.Lost) } }
+        override fun back() = mine { _now.update { it?.copy(phase = StayPhase.Inside) } }
+        override fun ended(why: RoomEnd) = mine { val stay = _now.value; close(); if (stay != null) _notice.value = words(why, stay.work) }
+        // Микрофон вернули — включает его сам человек.
+        override fun allowed(speak: Boolean) = mine { _now.update { it?.copy(silenced = !speak && !it.listenOnly, muted = it.muted || !speak && !it.listenOnly) }; voice(this) }
+        override fun dark(why: String?) = mine {
+            val stay = _now.value ?: return@mine
+            if (stay.camera && (why != null || !stay.listenOnly)) _notice.value = why ?: "Модератор выключил вашу камеру"
+            _now.value = stay.copy(camera = false)
+            film(this)
+        }
+        override fun voiceless() = mine { _now.update { it?.copy(trouble = NO_MICROPHONE, muted = true) } }
+    }
+
+    init {
+        // Начали или приняли личный звонок — из Комнаты выходим.
+        scope.launch { call.map { it?.ours == true }.distinctUntilChanged().collect { if (it) close() } }
+    }
+
+    internal suspend fun start() {
+        val saved = load(VOLUMES)?.let { runCatching { QuazarJson.decodeFromString<Map<String, Float>>(it) }.getOrNull() } ?: return
+        _volumes.compareAndSet(emptyMap(), saved)
+    }
+
+    // --- что делает человек ---
+
+    /** speak — микрофон разрешён; без него входим слушать. */
+    fun enter(starId: String, channelId: String, speak: Boolean = true) { scope.launch {
+        if (lines == null) return@launch
+        if (_now.value?.channelId == channelId) return@launch
+        if (call.value?.let { it.ours || it.phase == CallPhase.Incoming } == true) { _notice.value = "Сначала завершите звонок"; return@launch }
+        close()
+        _doors.update { all -> all.filterNot { it.channelId == channelId } }
+        if (_knock.value?.channelId == channelId) settle()
+        val ours = Live()
+        live = ours
+        val room = stars.stars.value[starId]?.rooms?.firstOrNull { it.id == channelId }
+        _now.value = Stay(starId, channelId, room?.name.orEmpty(), stars.isWork(starId), listenOnly = room?.listenOnly == true, muted = !speak || room?.listenOnly == true, trouble = if (speak) null else NOT_ALLOWED)
+        stars.watch(starId)
+        ours.scope.launch { settle(ours, starId, channelId) }
+    } }
+
+    private suspend fun settle(ours: Live, starId: String, channelId: String) {
+        val line: RoomLine
+        try {
+            val ticket = api.joinRoom(starId, channelId)
+            line = lines!!.open(ours)
+            // Вышли, пока соединялись: оставлять связь открытой нельзя.
+            ours.scope.coroutineContext.job.invokeOnCompletion { line.close() }
+            line.connect(ticket)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            if (live !== ours) return
+            val work = _now.value?.work != false
+            close()
+            _notice.value = (e as? ApiException)?.message ?: if (work) "Не удалось войти в Комнату. Попробуйте ещё раз" else "Не удалось отправиться на Планету. Попробуйте ещё раз"
+            return
+        }
+        _now.update { it?.copy(phase = StayPhase.Inside) }
+        ours.scope.launch { line.voices.collect { _voices.value = it } }
+        ours.scope.launch { line.open.collect { _open.value = it } }
+        ours.scope.launch { line.pictures.collect { _pictures.value = it } }
+        ours.scope.launch { _volumes.collect { levels -> ours.tasks.trySend { it.volumes(levels) } } }
+        ours.scope.launch { for (task in ours.filming) task(line) }
+        ours.scope.launch {
+            stars.stars.collect { all ->
+                val room = all[starId]?.rooms?.firstOrNull { it.id == channelId } ?: return@collect
+                val before = _now.value?.listenOnly
+                _now.update { it?.copy(name = room.name, work = stars.isWork(starId), listenOnly = room.listenOnly, silenced = it.silenced && !room.listenOnly, muted = it.muted || room.listenOnly, camera = it.camera && !room.listenOnly) }
+                if (before != room.listenOnly) { voice(ours); film(ours) }
+            }
+        }
+        voice(ours)
+        hush(ours)
+        for (task in ours.tasks) try { task(line) } catch (e: CancellationException) { throw e } catch (_: Exception) { ours.voiceless() }
+    }
+
+    fun leave() { scope.launch { close() } }
+
+    /** Микрофон уже разрешён. */
+    fun mute(on: Boolean) { scope.launch {
+        val ours = live ?: return@launch
+        val stay = _now.value ?: return@launch
+        if (!on && (stay.silenced || stay.listenOnly)) return@launch
+        // Включить микрофон — значит снова и слышать.
+        _now.value = if (on) stay.copy(muted = true) else stay.copy(muted = false, deaf = false, trouble = null)
+        voice(ours)
+    } }
+
+    fun deaf(on: Boolean) { scope.launch { _now.update { it?.copy(deaf = on) }; live?.let(::voice) } }
+
+    /** Камера уже разрешена. */
+    fun camera(on: Boolean) { scope.launch {
+        val ours = live ?: return@launch
+        if (on && _now.value?.listenOnly == true) return@launch
+        _now.update { it?.copy(camera = on) }
+        film(ours)
+    } }
+
+    fun flip() { scope.launch { live?.filming?.trySend { it.flip() } } }
+
+    /** Экран Комнаты скрыли или показали снова. */
+    fun hidden(on: Boolean) { scope.launch {
+        val ours = live ?: return@launch
+        if (ours.hidden == on) return@launch
+        ours.hidden = on
+        film(ours)
+    } }
+
+    /** Привести камеру к тому, чего хотят сейчас: пока очередь шла, могли передумать. */
+    private fun film(ours: Live) { ours.filming.trySend { line ->
+        val stay = _now.value ?: return@trySend
+        val on = stay.camera && !ours.hidden
+        if (on == ours.films) return@trySend
+        try {
+            line.camera(on) { if (on) api.startCamera(stay.starId, stay.channelId) else api.stopCamera(stay.starId, stay.channelId) }
+            ours.films = on
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            // Не выключилась у сервера — у нас она всё равно погасла.
+            ours.films = false
+            if (!on) return@trySend
+            _now.update { it?.copy(camera = false) }
+            _notice.value = (e as? ApiException)?.message ?: "Не удалось включить камеру. Попробуйте ещё раз"
+            try { line.camera(false) { api.stopCamera(stay.starId, stay.channelId) } } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+        }
+    } }
+
+    private fun voice(ours: Live) { ours.tasks.trySend { line -> val stay = _now.value; line.deaf(stay?.deaf == true); if (stay != null) line.microphone(stay.speaks) } }
+
+    private fun hush(ours: Live) { ours.scope.launch {
+        val people = try { api.blocks().filter { it.full || it.rooms }.mapTo(HashSet()) { it.user.id } } catch (_: ApiException) { return@launch }
+        ours.tasks.trySend { it.hush(people) }
+    } }
+
+    /** Слышно только нам. 1 — как есть. */
+    fun volume(userId: String, level: Float) {
+        _volumes.update { if (level == 1f) it - userId else it + (userId to level.coerceIn(0f, LOUDEST)) }
+        save(VOLUMES) { QuazarJson.encodeToString(_volumes.value) }
+    }
+
+    // --- остальные в нашей Комнате; можно ли, решает сервер ---
+
+    /** Позвать участника Звезды: ему придёт приглашение, и войдёт он без стука. */
+    fun callIn(userId: String) = here { star, room ->
+        _called.update { it + userId }
+        try { api.callIn(star, room, userId) } catch (e: ApiException) { _called.update { it - userId }; throw e }
+        live?.scope?.launch { delay(CALLED_MS); _called.update { it - userId } }
+    }
+    /** Выключить микрофон или вернуть право его включить. */
+    fun silence(userId: String, on: Boolean) = here { star, room -> api.silence(star, room, userId, on) }
+    fun unfilm(userId: String, on: Boolean) = here { star, room -> api.blockCamera(star, room, userId, on) }
+    fun stopScreen(userId: String) = here { star, room -> api.stopScreenOf(star, room, userId) }
+    fun expel(userId: String) = here { star, room -> api.removeFromRoom(star, room, userId) }
+    /** Уступить звание главного. */
+    fun crown(userId: String) = here { star, room -> api.makeHost(star, room, userId) }
+
+    private fun here(act: suspend (starId: String, channelId: String) -> Unit) { scope.launch {
+        val stay = _now.value ?: return@launch
+        try { act(stay.starId, stay.channelId) } catch (e: ApiException) { _notice.value = e.message }
+    } }
+
+    fun noted() { _notice.value = null }
+
+    private fun close() {
+        live?.scope?.cancel()
+        live = null
+        _now.value = null
+        _voices.value = emptyMap()
+        _open.value = null
+        _pictures.value = emptySet()
+        _called.value = emptySet()
+        stars.watch(null)
+    }
+
+    internal suspend fun quit(): Unit = withContext(turn) { close() }
+
+    // --- двери ---
+
+    /** Постучаться в закрытую Комнату. Ответ придёт событием. */
+    fun knock(starId: String, channelId: String) { scope.launch {
+        if (_knock.value?.channelId == channelId) return@launch
+        _knock.value?.let { old -> settle(); launch { runCatching { api.cancelKnock(old.starId, old.id) } } }
+        val room = stars.stars.value[starId]?.rooms?.firstOrNull { it.id == channelId }?.name.orEmpty()
+        try {
+            val sent = api.knock(starId, channelId)
+            val mine = MyKnock(sent.id, starId, channelId, room, sent.status == "waiting")
+            _knock.value = mine
+            patience?.cancel()
+            if (!mine.waiting) patience = launch {
+                delay(KNOCK_MS)
+                if (_knock.value == mine) { _knock.value = null; _notice.value = "Никто не ответил на стук в «$room». Попробуйте позже" }
+            }
+        } catch (e: ApiException) { _notice.value = e.message }
+    } }
+
+    fun cancelKnock() { scope.launch { val mine = _knock.value ?: return@launch; settle(); try { api.cancelKnock(mine.starId, mine.id) } catch (_: ApiException) {} } }
+
+    fun answer(visitor: Visitor, reply: KnockReply) { scope.launch {
+        try {
+            api.answerKnock(visitor.starId, visitor.knockId, reply.word)
+            if (reply == KnockReply.Wait) _visitors.update { all -> all.map { if (it.knockId == visitor.knockId) it.copy(waiting = true, until = later(WAITING_S)) else it } }
+            else gone(visitor.knockId)
+        } catch (e: ApiException) { _notice.value = e.message; if (e.status == 404) gone(visitor.knockId) }
+    } }
+
+    fun dismiss(door: OpenDoor) { _doors.update { it - door } }
+
+    private fun settle() { patience?.cancel(); patience = null; _knock.value = null }
+    private fun gone(knockId: String) = _visitors.update { all -> all.filterNot { it.knockId == knockId } }
+    private fun later(seconds: Long) = Clock.System.now() + seconds.seconds
+
+    private fun open(door: OpenDoor) {
+        _doors.update { all -> all.filterNot { it.channelId == door.channelId } + door }
+        scope.launch { delay(door.until - Clock.System.now()); _doors.update { it - door } }
+    }
+
+    /** Соединение вернулось: стуки и ответы могли пройти мимо. */
+    internal suspend fun refresh(): Unit = withContext(turn) {
+        val wanted = setOfNotNull(stars.current, _now.value?.starId)
+        try {
+            val all = wanted.flatMap { api.knocks(it) }
+            _visitors.value = all.mapNotNull(::visitor)
+            val mine = _knock.value
+            if (mine != null && mine.starId in wanted && all.none { knockOf(it)?.id == mine.id }) settle()
+        } catch (_: ApiException) {}
+        live?.let(::hush)
+    }
+
+    private fun knockOf(e: JsonObject): Knock? = (e["knock"] as? JsonObject)?.let { runCatching { QuazarJson.decodeFromJsonElement<Knock>(it) }.getOrNull() }
+
+    private fun visitor(e: JsonObject): Visitor? {
+        val knock = knockOf(e)?.takeIf { it.userId != myId } ?: return null
+        return Visitor(knock.id, e.string("star_id") ?: return null, knock.channelId, knock.userId, e.string("user_name") ?: "Участник", e.string("room_name").orEmpty(), knock.status == "waiting", later(e.seconds()))
+    }
+
+    // --- события сервера ---
+
+    internal fun onEvent(type: String, e: JsonObject) { scope.launch { handle(type, e) } }
+
+    private fun handle(type: String, e: JsonObject) {
+        val starId = e.string("star_id")
+        val channelId = e.string("channel_id")
+        val room = e.string("room_name").orEmpty()
+        val star = e.string("star_name").orEmpty()
+        when (type) {
+            "blocks_changed" -> live?.let(::hush)
+            "planet_invite" -> open(OpenDoor(starId ?: return, channelId ?: return, room, star, DoorKind.Invited, e.string("from_name"), later(e.seconds())))
+            "planet_knock" -> visitor(e)?.let { new ->
+                _visitors.update { all -> all.filterNot { it.knockId == new.knockId } + new }
+                scope.launch { delay(new.until - Clock.System.now()); _visitors.update { it - new } }
+            }
+            "planet_knock_closed" -> gone(e.string("knock_id") ?: return)
+            "planet_knock_answer" -> {
+                val mine = _knock.value
+                if (mine != null && mine.id != e.string("knock_id")) return
+                val door = OpenDoor(starId ?: return, channelId ?: return, room, star, DoorKind.Admitted, until = later(ADMITTED_S))
+                when (e.string("action")) {
+                    "admit" -> { settle(); open(door) }
+                    "free" -> { settle(); open(door.copy(kind = DoorKind.Free)) }
+                    "wait" -> {
+                        patience?.cancel()
+                        _knock.update { it?.copy(waiting = true) }
+                        e.string("lobby_channel_id")?.let { open(door.copy(channelId = it, kind = DoorKind.Lobby)) }
+                    }
+                    "deny" -> { settle(); _notice.value = if (stars.isWork(starId)) "Вам не разрешили войти в Комнату" else "Вам не разрешили отправиться на Планету" }
+                }
+            }
+        }
+    }
+
+    private fun JsonObject.seconds() = (get("expires_in") as? JsonPrimitive)?.longOrNull ?: 120L
+
+    private fun words(why: RoomEnd, work: Boolean) = when (why) {
+        RoomEnd.Removed -> if (work) "Вас вывели из Комнаты" else "Вас вывели с Планеты"
+        RoomEnd.Closed -> if (work) "Комнату закрыли" else "Планету закрыли"
+        RoomEnd.OtherDevice -> if (work) "Вы вошли в Комнату с другого устройства" else "Вы отправились на Планету с другого устройства"
+        RoomEnd.Broken -> if (work) "Связь с Комнатой прервалась" else "Связь с Планетой прервалась"
+    }
+
+    companion object {
+        /** Громче не делаем: голос захрипит. Как на сайте. */
+        const val LOUDEST = 2f
+        private const val VOLUMES = "room-volumes"
+        /** Приглашение живёт пять минут (backend/app/core/doors.py). */
+        private const val CALLED_MS = 300_000L
+        /** Стук живёт две минуты (backend/app/core/doors.py). */
+        private const val KNOCK_MS = 120_000L
+        private const val WAITING_S = 3_600L
+        private const val ADMITTED_S = 120L
+        private const val NO_MICROPHONE = "Микрофон не включился: возможно, он занят. Вас не слышно"
+        private const val NOT_ALLOWED = "Микрофон не разрешён, вы только слушаете"
+    }
+}
+
+/** Войдём ли мы без стука (backend/app/api/doors.py, enters_freely). Решает всё равно сервер. */
+fun Star.opens(room: Planet, myId: String): Boolean {
+    if (room.isLobby || room.id in passes || people(room).any { it.userId == myId }) return true
+    val admits = "admit" in permissions
+    return when (room.access) {
+        "personal" -> room.cabinetOwnerId == myId
+        "gathering" -> admits || myId in room.gatheringMembers.orEmpty() || myId in room.gatheringAdmins.orEmpty()
+        "invite" -> admits || people(room).isEmpty()
+        else -> true
+    }
+}
+
+/** Впускаем ли мы сюда и можно ли звать (backend/app/api/doors.py, can_answer); в открытую зовёт кто угодно. */
+fun Star.callsInto(room: Planet, myId: String): Boolean = when {
+    myRole == "visitor" -> false
+    room.isLobby -> true
+    room.access == "personal" -> room.cabinetOwnerId == myId || isAdmin
+    room.access == "gathering" -> "admit" in permissions || myId in room.gatheringAdmins.orEmpty()
+    room.access == "invite" -> "admit" in permissions || hosts(room, myId)
+    else -> true
+}
+
+/** Главный: первый, кто вошёл в Комнату «По приглашениям». */
+fun Star.hosts(room: Planet, userId: String) = room.access == "invite" && people(room).any { it.host && it.userId == userId }
+
+/** Выключать микрофон и камеру, выводить (backend/app/api/voice.py, _moderation_target): тех, кто ниже нас, а гостей по ссылке — ещё и главный. */
+fun Star.moderates(room: Planet, who: Occupant, myId: String): Boolean {
+    val may = "voice_moderate" in permissions
+    val role = members.firstOrNull { it.user.id == who.userId }?.role
+    return who.userId != myId && !who.hidden && if (who.isGuest) may || hosts(room, myId) else may && role != null && rank(myRole) > rank(role)
+}
+
+/** Остановить чужой показ экрана может модератор и старше. */
+fun Star.stopsScreen(who: Occupant): Boolean {
+    val role = members.firstOrNull { it.user.id == who.userId }?.role ?: return false
+    return isStaff && rank(myRole) > rank(role)
+}
+
+private fun rank(role: String) = listOf("visitor", "member", "moderator", "admin", "owner").indexOf(role)
+
+fun Star.isFull(room: Planet, myId: String): Boolean = people(room).let { inside -> room.capacity != null && inside.size >= room.capacity && inside.none { it.userId == myId } }

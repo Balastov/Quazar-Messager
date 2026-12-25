@@ -1,0 +1,624 @@
+package ru.quazarmsg.next
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.captureRoboImage
+import java.io.File
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import ru.quazarmsg.core.chat.PeerKey
+import ru.quazarmsg.core.crypto.SafetyCode
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import ru.quazarmsg.core.api.CallRecord
+import ru.quazarmsg.core.api.Chat
+import ru.quazarmsg.core.api.ChatMember
+import ru.quazarmsg.core.api.Contact
+import ru.quazarmsg.core.api.LoginProviders
+import ru.quazarmsg.core.api.Message
+import ru.quazarmsg.core.api.Passkey
+import ru.quazarmsg.core.api.Presence
+import ru.quazarmsg.core.api.Reaction
+import ru.quazarmsg.core.api.Reply
+import ru.quazarmsg.core.api.StickerInfo
+import ru.quazarmsg.core.api.StickerPack
+import ru.quazarmsg.core.api.User
+import ru.quazarmsg.core.call.Call
+import ru.quazarmsg.core.call.CallPhase
+import ru.quazarmsg.core.call.Lost
+import ru.quazarmsg.core.call.Voices
+import ru.quazarmsg.core.chat.Content
+import ru.quazarmsg.core.chat.FileRef
+import ru.quazarmsg.core.chat.History
+import ru.quazarmsg.core.chat.ImageRef
+import ru.quazarmsg.core.chat.KeyRequestState
+import ru.quazarmsg.core.chat.KeyStatus
+import ru.quazarmsg.core.chat.NoticeLevel
+import ru.quazarmsg.core.chat.NoticeRule
+import ru.quazarmsg.core.chat.NoticeScope
+import ru.quazarmsg.core.chat.OutboxItem
+import ru.quazarmsg.core.chat.Payloads
+import ru.quazarmsg.core.chat.PhotoFile
+import ru.quazarmsg.core.chat.Search
+import ru.quazarmsg.core.chat.VideoMeta
+import ru.quazarmsg.core.chat.VoiceRef
+import ru.quazarmsg.core.room.DoorKind
+import ru.quazarmsg.core.room.MyKnock
+import ru.quazarmsg.core.room.OpenDoor
+import ru.quazarmsg.core.room.Picture
+import ru.quazarmsg.core.room.Stay
+import ru.quazarmsg.core.room.StayPhase
+import ru.quazarmsg.core.room.Visitor
+import ru.quazarmsg.core.star.Channel
+import ru.quazarmsg.core.star.Floor
+import ru.quazarmsg.core.star.Occupant
+import ru.quazarmsg.core.star.SharedStar
+import ru.quazarmsg.core.star.Star
+import ru.quazarmsg.core.star.StarFeed
+import ru.quazarmsg.core.star.Poll
+import ru.quazarmsg.core.star.PollOption
+import ru.quazarmsg.core.star.StarFile
+import ru.quazarmsg.core.star.StarInfo
+import ru.quazarmsg.core.star.StarMember
+import ru.quazarmsg.core.star.StarMessage
+import ru.quazarmsg.core.star.StarReaction
+import ru.quazarmsg.core.star.StarReply
+import ru.quazarmsg.core.star.StarUnread
+import ru.quazarmsg.next.ui.*
+import ru.quazarmsg.next.ui.ChatSearch
+import ru.quazarmsg.next.ui.NoticeBody
+import ru.quazarmsg.next.ui.Fit
+import ru.quazarmsg.next.ui.InviteScreen
+import ru.quazarmsg.next.ui.JoinStarScreen
+import ru.quazarmsg.next.ui.CallInScreen
+import ru.quazarmsg.next.ui.NewPlace
+import ru.quazarmsg.next.ui.PersonActs
+import ru.quazarmsg.next.ui.PersonBody
+import ru.quazarmsg.next.ui.NewPlaceScreen
+import ru.quazarmsg.next.ui.NewStarScreen
+import ru.quazarmsg.core.star.InvitePreview
+import ru.quazarmsg.core.star.StarInvite
+import ru.quazarmsg.core.star.StarLimits
+import ru.quazarmsg.next.ui.StarSearch
+import ru.quazarmsg.next.ui.ShareScreen
+import ru.quazarmsg.next.ui.StickerPanel
+import ru.quazarmsg.next.ui.StickerSource
+
+/** Рисует экраны на вымышленных данных; снимки — в build/screens (в CI — в файлах сборки). */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(application = android.app.Application::class, qualifiers = "ru-w411dp-h891dp-420dpi")
+class ScreensTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val me = User("u-me", "alice", "Алиса Волкова", "+79990000001")
+    private val boris = User("u-b", "bob", "Борис Громов")
+    private val vera = User("u-v", "vera", "Вера Седова")
+    private fun ago(minutes: Long) = Instant.now().minus(minutes, ChronoUnit.MINUTES).toString()
+    private fun message(id: String, from: User?, text: String, minutes: Long, status: String = Message.READ, reply: Reply? = null, reactions: List<Reaction> = emptyList(), edited: Boolean = false) =
+        Message(id, "c1", from?.id, text, status, createdAt = ago(minutes), editedAt = if (edited) ago(minutes) else null, replyTo = reply, reactions = reactions)
+    private fun direct(id: String, who: User, last: Message?, unread: Int = 0) =
+        Chat(id, "direct", createdAt = ago(9000), members = listOf(ChatMember(me), ChatMember(who)), lastMessage = last, unreadCount = unread)
+
+    private val photo = ImageRef("11111111-2222-3333-4444-555555555555", "k", "image/jpeg", 1200.0, 900.0)
+    private val source = object : PictureSource by PictureSource.None {
+        private val image = Class.forName("ru.quazarmsg.next.ScreensTest").getResourceAsStream("/photo.jpg")!!.use(BitmapFactory::decodeStream).asImageBitmap()
+        override fun cachedPhoto(ref: ImageRef, side: Int): ImageBitmap = image
+    }
+
+    private fun shot(name: String, dark: Boolean = true, content: @Composable () -> Unit) {
+        compose.setContent { QuazarTheme(dark) { WithPictures(source) { Box(Modifier.fillMaxSize().background(colors.background)) { content() } } } }
+        compose.onRoot().captureRoboImage("build/screens/$name.png")
+    }
+
+    private object NoLogin : LoginActions {
+        override fun phone(value: String) {}
+        override fun verify() {}
+        override fun codeLogin() {}
+        override fun oauth(provider: ru.quazarmsg.core.api.OAuthProvider) {}
+        override fun passkey() {}
+        override fun submitCode(code: String) {}
+        override fun back() {}
+    }
+
+    @Test fun login() = shot("login") { LoginScreen(LoginState(phone = "9990000001", providers = LoginProviders(true, true)), null, NoLogin) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.3f) fun loginSmall() = shot("login-small") { LoginScreen(LoginState(providers = LoginProviders(true, true)), null, NoLogin) }
+    @Test fun loginError() = shot("login-error") { LoginScreen(LoginState(phone = "999", providers = LoginProviders(true, true), error = "Слишком много попыток. Подождите немного"), null, NoLogin) }
+    @Test fun loginCall() = shot("login-call") {
+        LoginScreen(LoginState(LoginStep.Call("+78001234567", Instant.now().plusSeconds(290)), "9990000001"), null, NoLogin)
+    }
+    @Test fun loginCode() = shot("login-code") { LoginScreen(LoginState(LoginStep.Code(Instant.now().plusSeconds(40)), "9990000001"), null, NoLogin) }
+
+    private fun keys(state: KeysState): @Composable () -> Unit = { KeysScreen(KeyStatus.NeedsKeys(true), state, {}, {}, {}, {}, {}) }
+    @Test fun keysChoice() = shot("keys", content = keys(KeysState()))
+    @Test fun keysPasskey() = shot("keys-passkey") { KeysScreen(KeyStatus.NeedsKeys(true), KeysState(), {}, {}, {}, {}, {}, {}) }
+
+    private val passkeys = listOf(Passkey("1", "a", "Quazar на Pixel 9", "PKB1:x", "2026-12-24T10:00:00Z", "2026-12-24T12:00:00Z"), Passkey("2", "b", "Chrome на Windows", null, "2025-11-02T10:00:00Z"))
+    @Test fun passkeysList() = shot("passkeys") { PasskeysScreen(PasskeysState(passkeys, done = "Переписка сохранена в ключ доступа"), true, {}, {}, {}, {}, {}) }
+    @Test fun passkeysCall() = shot("passkeys-call", false) { PasskeysScreen(PasskeysState(passkeys.take(1), proof = PasskeyProof.Call("+79990000001", "+78001234567")), true, {}, {}, {}, {}, {}) }
+    @Test fun keysNumber() = shot("keys-number", content = keys(KeysState(KeyRequestState.Number(47))))
+
+    private object NoList : ChatListActions {
+        override fun open(chat: Chat) {}
+        override fun openPerson(user: User) {}
+        override fun newChat() {}
+        override fun tab(tab: Tab) {}
+        override fun keys() {}
+        override fun report() {}
+        override fun dismissReport() {}
+    }
+
+    private fun list(connected: Boolean = true, keys: KeyStatus = KeyStatus.Ready) = ChatListState(
+        me, listOf(
+            direct("c1", boris, message("1", boris, "Встречаемся в **семь** у входа, билеты у меня", 4), 2),
+            direct("c2", vera, message("2", me, "Посмотрю вечером и отвечу", 60 * 26)),
+            Chat("c3", "saved", createdAt = ago(9000), lastMessage = message("3", me, "Купить лампочки", 60 * 50)),
+            Chat("c4", "group", "Поход в горы", ago(9000), members = listOf(ChatMember(me), ChatMember(vera), ChatMember(boris)), lastMessage = message("4", vera, Payloads.encodeImage(photo), 60 * 24 * 9), unreadCount = 128),
+            Chat("c5", "news", createdAt = ago(9000), lastMessage = message("5", null, "Вышла версия 3.4.0", 60 * 24 * 20)),
+        ), true, connected, keys, mapOf(boris.id to Presence(boris.id, true)), mapOf("c2" to setOf(vera.id)),
+    )
+
+    @Test fun chats() = shot("chats") { ChatListScreen(list(), NoList, {}, {}) }
+    @Test fun chatsLight() = shot("chats-light", false) { ChatListScreen(list(false, KeyStatus.NeedsKeys(true)), NoList, {}, {}) }
+    @Test fun chatsEmpty() = shot("chats-empty") { ChatListScreen(list().copy(chats = emptyList(), crashed = true), NoList, {}, {}) }
+    @Test fun search() = shot("search") { ChatListScreen(list().copy(query = "ве", found = Found(listOf(vera, User("u-o", "olga", "Ольга Ветрова")))), NoList, {}, {}) }
+    @Test fun nothingUnread() = shot("chats-filter") { ChatListScreen(list().run { copy(chats = chats.map { it.copy(unreadCount = 0) }, filter = ChatFilter.Unread) }, NoList, {}, {}) }
+    @Test fun newChat() = shot("new-chat") {
+        NewChatScreen("", {}, listOf(Contact(boris, "Боря с работы"), Contact(vera), Contact(User("u-i", "igor", "Игорь Петров"))), list().presence + (vera.id to Presence(vera.id, false, lastSeen = ago(35))), Found(), {}, {}, {})
+    }
+
+    private object NoChat : ChatActions {
+        override fun back() {}
+        override fun call() {}
+        override fun keys() {}
+        override fun type(value: TextFieldValue) {}
+        override fun send() {}
+        override fun pickPhoto() {}
+        override fun pickFile() {}
+        override fun recordRound() {}
+        override fun record() {}
+        override fun sendRecording() {}
+        override fun dropRecording() {}
+        override fun cancelExtra() {}
+        override fun menu(data: BubbleData) {}
+        override fun react(message: Message, emoji: String) {}
+        override fun photos(images: List<ImageRef>, index: Int) {}
+        override fun video(file: FileRef) {}
+        override fun loadOlder() {}
+        override fun retryUpload() {}
+        override fun dropUpload() {}
+        override fun stickers() {}
+        override fun search(query: String?) {}
+        override fun deeper() {}
+        override fun jump(message: Message) {}
+        override fun arrived() {}
+    }
+
+    private fun chat() = ChatState(
+        direct("c1", boris, null), me.id,
+        History(listOf(
+            message("0", boris, "Привет! Нашёл место на субботу: https://example.com/place", 60 * 24 + 5),
+            message("1", me, Payloads.encodeImage(photo), 50, reactions = listOf(Reaction(boris.id, "🔥"), Reaction(me.id, "🔥"))),
+            message("2", me, "Вот так там сейчас", 49),
+            message("3", boris, "Красота. Что взять:\n- **куртку**, вечером холодно\n- термос\n- `карту` офлайн", 30, edited = true),
+            message("4", me, "Куртка есть, термос возьму у Веры", 20, reply = Reply("3", boris.id, "Красота. Что взять: куртку")),
+            message("5", boris, "ENC2:zzz", 12),
+            message("6", boris, """VOC1:{"id":"11111111-2222-3333-4444-555555555555","key":"k","dur":14}""", 11),
+            message("7", me, "Договорились", 2, Message.DELIVERED),
+        ), complete = true),
+        listOf(OutboxItem("o1", "c1", "Выезжаем в семь?", ago(0)), OutboxItem("o2", "c1", "И ещё одно", ago(0), error = "Собеседник ещё не настроил шифрование")),
+        presence = Presence(boris.id, true),
+    )
+
+    @Test fun chatDark() = shot("chat") { ChatScreen(chat(), NoChat) }
+    @Test fun chatLight() = shot("chat-light", false) { ChatScreen(chat().let { it.copy(history = it.history.copy(messages = it.history.messages.take(5)), outbox = emptyList()) }.copy(draft = TextFieldValue("Да, в семь"), replyTo = chat().history.messages[3]), NoChat) }
+    @Test fun updates() = shot("updates") { Column { UpdateNotice(Update("4.1.0"), true, {}, {}); UpdateNotice(Update("4.1.0"), false, {}, {}); UpdateNotice(Update("4.1.0", 40), true, {}, {}); UpdateNotice(Update("4.1.0", error = "Не удалось скачать обновление. Проверьте интернет"), true, {}, {}) } }
+    @Test fun chatRekeyed() = shot("chat-rekeyed") { ChatScreen(chat().copy(trust = PeerKey.State.Rekeyed, outbox = emptyList()), NoChat) }
+    @Test fun chatKeyChanged() = shot("chat-key-changed", false) { ChatScreen(chat().copy(trust = PeerKey.State.Changed, outbox = emptyList(), draft = TextFieldValue("секрет")), NoChat) }
+
+    private val code = SafetyCode.parse("QZV1:719930865577934679949257457357431257442054241161799431557971")!!
+    @Composable private fun safety(state: PeerKey.State, match: Boolean? = null) = SafetyScreen("Борис Громов", state, code, match, "", {}, {}, {})
+    @Test fun safetyChanged() = shot("safety-changed") { safety(PeerKey.State.Changed, false) }
+    @Test fun safetyVerified() = shot("safety-verified", false) { safety(PeerKey.State.Verified, true) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun safetySmallScreenLargeText() = shot("safety-small") { safety(PeerKey.State.Rekeyed) }
+    @Test fun safetyMissing() = shot("safety-missing") { SafetyScreen("Борис Громов", null, null, null, "Код появится, когда будет связь.", {}, {}, {}) }
+    @Test fun safetyScan() = shot("safety-scan") { ScanPanel("Борис Громов", false, null, {}) {} }
+
+    /** Код с нашего экрана читается камерой: и прямо, и боком, и с хвостами строк, как их отдаёт камера. */
+    @Test fun safetyCodeIsReadFromTheScreen() {
+        shot("safety") { safety(PeerKey.State.Unverified) }
+        val screen = compose.onRoot().captureToImage().asAndroidBitmap()
+        val (w, h) = screen.width to screen.height
+        fun gray(x: Int, y: Int) = (screen.getPixel(x, y) shr 8).toByte()
+        val stride = w + 40
+        val straight = ByteArray(stride * h).also { for (y in 0 until h) for (x in 0 until w) it[y * stride + x] = gray(x, y) }
+        assertEquals(code, QrCode.read(straight, stride, w, h)?.let(SafetyCode::parse))
+        val side = ByteArray(w * h).also { for (y in 0 until h) for (x in 0 until w) it[x * h + (h - 1 - y)] = gray(x, y) }
+        assertEquals(code, QrCode.read(side, h, h, w)?.let(SafetyCode::parse))
+        assertNull(QrCode.read(ByteArray(stride * h), stride, w, h))
+    }
+    @Test fun chatOffline() = shot("chat-offline") {
+        ChatScreen(chat().copy(history = History(), outbox = emptyList(), connected = false, keys = KeyStatus.NeedsKeys(false)), NoChat)
+    }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun chatSmallScreenLargeText() = shot("chat-small") { ChatScreen(chat(), NoChat) }
+    private object NoStars : StarsActs {
+        override fun pickStar() {}
+        override fun people() {}
+        override fun notices() {}
+        override fun newStar() {}
+        override fun joinStar() {}
+        override fun invite() {}
+        override fun build(room: Boolean) {}
+        override fun floor(floor: Floor) {}
+        override fun allFloors() {}
+        override fun room(room: Channel) {}
+        override fun open(satellite: Channel) {}
+        override fun tab(tab: Tab) {}
+    }
+
+    private fun room(id: String, name: String, floor: String, capacity: Int?, access: String = "open") = Channel(id, "planet", name, capacity = capacity, roomKind = "meeting", access = access, floorId = floor)
+    private val office = Star(
+        "s1", "Квазар Офис", myRole = "member",
+        channels = listOf(
+            room("r1", "Переговорная", "f1", 10), room("r2", "Кухня", "f1", 20), room("r3", "Дирекция", "f1", 4, "invite"), room("r4", "Студия записи и монтажа", "f2", null),
+            Channel("t1", "satellite", "общий"), Channel("t2", "satellite", "дизайн и всё, что с ним связано"), Channel("t3", "satellite", "объявления", announcement = true),
+            Channel("t4", "satellite", "партнёры", sharedFrom = SharedStar("s9", "Орбита")),
+        ),
+        members = listOf(StarMember(vera, "owner"), StarMember(boris, "moderator"), StarMember(me)),
+        voice = mapOf("r1" to listOf(Occupant(boris.id), Occupant(vera.id), Occupant("g", guestName = "Олег"), Occupant("h", hidden = true), Occupant("u-i", "Игорь Петров")), "r4" to listOf(Occupant(boris.id))),
+        floors = listOf(Floor("f1", "1 этаж"), Floor("f2", "2 этаж"), Floor("f3", "Мансарда")),
+    )
+    private fun sky() = StarsState(
+        listOf(StarInfo("s1", office.name), StarInfo("s2", "Ночная смена", "gaming")), office, "f1",
+        listOf(StarUnread("s1", "t1", 12, 1), StarUnread("s1", "t3", 1), StarUnread("s2", "x", 3)).associateBy { it.channelId }, 2, silent = false, quiet = setOf("t2", "t3"),
+    )
+    @Test fun stars() = shot("stars") { androidx.compose.runtime.CompositionLocalProvider(LocalMentions provides 1) { StarsScreen(sky(), NoStars) } }
+    @Test fun starsLight() = shot("stars-light", false) { StarsScreen(sky().copy(floor = "f3"), NoStars) }
+    @Test fun starsEmpty() = shot("stars-empty") { StarsScreen(StarsState(emptyList()), NoStars) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun starsSmall() = shot("stars-small") { StarsScreen(sky(), NoStars) }
+    private val own = office.copy(myRole = "owner", permissions = listOf("invite", "manage_channels"))
+    @Test fun starsOwn() = shot("stars-own") { StarsScreen(sky().copy(star = own.copy(members = own.members.take(1), voice = emptyMap())), NoStars) }
+    private fun limits(work: Boolean) = StarLimits(2, 1, work, 50)
+    @Test fun newStar() = shot("new-star") { NewStarScreen("Отдел продаж", true, limits(true), false, null, {}, {}, {}, {}) }
+    @Test fun newStarLocked() = shot("new-star-locked", false) { NewStarScreen("Отдел продаж", true, limits(false), false, null, {}, {}, {}, {}) }
+    @Test fun newStarFull() = shot("new-star-full") { NewStarScreen("", null, StarLimits(2, 2, true, 50), false, null, {}, {}, {}, {}) }
+    @Test fun joinStar() = shot("join-star") { JoinStarScreen("https://quazar-msg.ru/invite/abc", InvitePreview("abc", "s1", office.name, members = 3), true, false, null, {}, {}, {}) }
+    @Test fun invites() = shot("invites", false) {
+        InviteScreen(own, listOf(StarInvite("Zx81kQpLw0aT", me.id, java.time.OffsetDateTime.now().plusDays(1).withHour(9).withMinute(0).toString(), 10, 3), StarInvite("aB3", me.id)), me.id, false, null, {}, { _, _ -> }, {}, {})
+    }
+    @Test fun newRoom() = shot("new-room") { NewPlaceScreen(own, true, NewPlace("Лаборатория", byInvite = true, floor = "f2"), false, "Нет связи с сервером", {}, {}, {}) }
+    @Test fun newSatellite() = shot("new-satellite", false) { NewPlaceScreen(own, false, NewPlace("новости", true), false, null, {}, {}, {}) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun newRoomSmall() = shot("new-room-small") { NewPlaceScreen(own, true, NewPlace("Лаборатория"), false, null, {}, {}, {}) }
+    @Test fun floors() = shot("floors") { FloorsScreen(office, {}, {}) }
+    @Test fun room() = shot("room") { RoomBody(office, office.rooms.first(), 3, Way.Open, {}, {}) }
+    @Test fun roomClosed() = shot("room-closed", false) { RoomBody(office, office.rooms.first { it.access == "invite" }, 0, Way.Knock, {}, {}) }
+
+    private object NoRoom : RoomActs {
+        override fun mute(on: Boolean) {}
+        override fun camera(on: Boolean) {}
+        override fun flip() {}
+        override fun deaf(on: Boolean) {}
+        override fun speaker(on: Boolean) {}
+        override fun chat() {}
+        override fun callIn() {}
+        override fun person(userId: String) {}
+        override fun leave() {}
+        override fun minimize() {}
+    }
+    /** Вместо видео — закат. */
+    @Composable private fun Picturesque(picture: Picture, fit: Fit, modifier: Modifier) = Box(modifier, Alignment.Center) {
+        val sunset = Brush.linearGradient(if (picture.screen) listOf(Color(0xFFEFEFF7), Color(0xFFB9C4E8)) else listOf(Color(0xFFE08A5B), Color(0xFF3B2A6B)))
+        Box((if (fit == Fit.Whole) Modifier.aspectRatio(16f / 9) else Modifier.fillMaxSize()).background(sunset))
+    }
+
+    /** В Переговорной столько людей; говорит Борис, у Веры микрофон выключен. */
+    private fun voices(people: Int, loud: Map<String, Float> = mapOf(boris.id to 0.6f), pictures: Set<Picture> = emptySet(), change: Stay.() -> Stay = { this }): @Composable () -> Unit = {
+        val names = listOf("Игорь Петров", "Ольга Ким", "Константин Александровский", "Мария Соколова", "Павел Ежов", "Нина Белова", "Глеб Котов", "Анна Лис")
+        val all = listOf(Occupant(boris.id), Occupant(vera.id, silenced = true)) + List(16) { Occupant("p$it", names[it % names.size]) }
+        val star = office.copy(voice = mapOf("r1" to all.take(people - 1) + Occupant(me.id)))
+        RoomScreen(RoomView(Stay("s1", "r1", "Переговорная", phase = StayPhase.Inside).change(), star, me, setOf(boris.id) + List(16) { "p$it" }, unread = 2, pictures = pictures), MutableStateFlow(loud), NoRoom, ::Picturesque)
+    }
+    @Test fun roomVoices() = shot("room-voices", content = voices(4))
+    @Test fun roomAlone() = shot("room-alone", content = voices(1) { copy(phase = StayPhase.Entering) })
+    @Test fun roomSix() = shot("room-six", content = voices(6, mapOf(me.id to 0.5f)))
+    @Test fun roomCrowd() = shot("room-crowd", content = voices(14) { copy(muted = true, silenced = true) })
+    private val mine = Picture(me.id)
+    @Test fun roomCameras() = shot("room-cameras", content = voices(4, pictures = setOf(mine, Picture(boris.id))) { copy(camera = true) })
+    @Test fun roomPair() = shot("room-pair", content = voices(2, pictures = setOf(mine, Picture(boris.id))) { copy(camera = true) })
+    @Test fun roomCamerasMany() = shot("room-cameras-many", content = voices(9, pictures = List(5) { Picture("p$it") }.toSet()))
+    @Test fun roomScreen() = shot("room-screen", content = voices(5, pictures = setOf(Picture(boris.id, screen = true), Picture(vera.id))))
+    @Test @Config(qualifiers = "+w800dp-h360dp-land") fun roomScreenWide() = shot("room-screen-wide", content = voices(5, pictures = setOf(Picture(boris.id, screen = true))))
+    @Test fun roomDeaf() = shot("room-deaf", content = voices(3) { copy(deaf = true, phase = StayPhase.Lost) })
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun roomVoicesSmall() = shot("room-voices-small", content = voices(4) { copy(muted = true, trouble = "Микрофон не разрешён, вы только слушаете") })
+
+    private object NoPerson : PersonActs {
+        override fun volume(level: Float) {}
+        override fun silence(on: Boolean) {}
+        override fun unfilm(on: Boolean) {}
+        override fun stopScreen() {}
+        override fun crown() {}
+        override fun expel() {}
+    }
+    /** Борис в Дирекции, а мы там главные; member — без права модерировать. */
+    private fun person(moderator: Boolean, volume: Float, who: Occupant = Occupant(boris.id, camera = true)): @Composable () -> Unit = {
+        val star = office.copy(myRole = if (moderator) "owner" else "member", permissions = if (moderator) listOf("voice_moderate") else emptyList(), voice = mapOf("r3" to listOf(who, Occupant(me.id, host = moderator))))
+        Box(Modifier.background(ru.quazarmsg.next.ui.colors.surface)) { PersonBody(star, star.rooms.first { it.access == "invite" }, who, me.id, volume, moderator, NoPerson) {} }
+    }
+    @Test fun roomPerson() = shot("room-person", content = person(false, 1f))
+    @Test fun roomPersonModerated() = shot("room-person-moderated", content = person(true, 1.35f))
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun roomPersonSmall() = shot("room-person-small", content = person(true, 0f, Occupant(boris.id, silenced = true, unfilmed = true)))
+    private fun callIn(query: String, star: Star = office): @Composable () -> Unit = {
+        CallInScreen(star, star.rooms.first(), me.id, mapOf(vera.id to Presence(vera.id, true)), setOf(boris.id), query, {}, {}, {})
+    }
+    @Test fun roomCallIn() = shot("room-call-in", content = callIn("", office.copy(voice = emptyMap(), members = office.members + List(9) { StarMember(User("n$it", "gost$it", "Гость", "Номер $it")) })))
+    @Test fun roomCallInNobody() = shot("room-call-in-nobody", content = callIn(""))
+
+    private val doors = listOf(
+        DoorNews.Open(OpenDoor("s1", "r1", "Переговорная", office.name, DoorKind.Invited, "Вера Седова", Clock.System.now())),
+        DoorNews.Knocking(Visitor("k", "s1", "r1", boris.id, "Борис Громов", "Дирекция", false, Clock.System.now())),
+    )
+    @Composable private fun Doors(news: List<DoorNews>) = news.forEach { DoorCard(it, {}, {}, { _, _ -> }, {}) }
+    private fun strips(dark: Boolean) = shot(if (dark) "room-strips" else "room-strips-light", dark) {
+        Column {
+            RoomCapsule(Stay("s1", "r1", "Переговорная", phase = StayPhase.Inside), {}, {})
+            Doors(doors + DoorNews.Mine(MyKnock("k", "s1", "r1", "Дирекция")) + DoorNews.Open(OpenDoor("s1", "r1", "Дирекция", office.name, DoorKind.Free, until = Clock.System.now())))
+        }
+    }
+    @Test fun roomStrips() = strips(true)
+    @Test fun roomStripsLight() = strips(false)
+    @Test fun chatsLiveRoom() = shot("chats-live") { ChatListScreen(list(), NoList, {}, {}) { LiveRoomCard(office, office.rooms.first(), {}) } }
+
+    private fun said(id: String, from: User?, text: String, minutes: Long, kind: String = "text", bot: String? = null, reply: StarReply? = null, reactions: List<StarReaction> = emptyList()) =
+        StarMessage(id, "s1", "t1", from, text, kind, botName = bot, createdAt = ago(minutes), replyTo = reply, reactions = reactions)
+    private fun satellite(channel: String, star: Star = office) = satelliteState(star, star.satellites.first { it.id == channel }, StarFeed(listOf(
+        said("1", vera, "Вера Седова теперь в Звезде", 60, "system"),
+        said("2", vera, "Созвон сегодня в **15:00**, @alice и @bob", 50, reactions = listOf(StarReaction(boris.id, "👍"), StarReaction(me.id, "👍"))),
+        said("3", boris, "Буду", 40, reply = StarReply("2", vera, "Созвон сегодня в 15:00")),
+        said("4", null, "Сборка 512 прошла", 30, "bot", "Сборщик"),
+        said("5", me, "Отлично, подключусь из дома", 5),
+    ), complete = true), me)
+    private fun ChatState.silent(on: Boolean) = copy(satellite = satellite!!.copy(silent = on))
+    @Test fun satellite() = shot("satellite") { ChatScreen(satellite("t1").silent(true), NoChat) }
+    private fun starSearching(query: String, search: StarSearch, deeper: Boolean = false) = satellite("t1").run {
+        val words = Search.words(query)
+        copy(search = ChatSearch(query, if (Search.ready(words)) Search.find(history.messages, words) else null, deeper, search))
+    }
+    @Test fun starSearch() = shot("star-search") {
+        ChatScreen(starSearching("созвон", StarSearch(true, false, authors = mapOf("2" to "Вера Седова"), places = mapOf("2" to "общий, в ветке"))), NoChat)
+    }
+    @Test fun starSearchLight() = shot("star-search-light", false) { ChatScreen(starSearching("буду", StarSearch(), true), NoChat) }
+    @Test fun starSearchFailed() = shot("star-search-failed") { ChatScreen(starSearching("палатка", StarSearch(complete = false, error = "Нет связи с сервером")), NoChat) }
+    @Test fun notices() = shot("notices") { NoticeBody("общий", null, NoticeLevel.All, false, null, {}, {}) }
+    @Test fun noticesLight() = shot("notices-light", false) {
+        NoticeBody(office.name, NoticeRule(NoticeScope.Star, "s1", NoticeLevel.Mentions, java.time.OffsetDateTime.now().plusDays(1).withHour(9).withMinute(0).toString()), null, false, "Нет связи с сервером", {}, {})
+    }
+    @Test fun satelliteClosed() = shot("satellite-closed", false) { ChatScreen(satellite("t3"), NoChat) }
+    @Test fun satelliteRules() = shot("satellite-rules") { ChatScreen(satellite("t1", office.copy(rules = "1. Уважаем друг друга\n2. Важное пишем в **объявления**", rulesAccepted = false)), NoChat) }
+    private fun poll(multiple: Boolean, mine: List<Int>, closed: Boolean = false) = Poll(
+        "p", "Когда созвонимся по запуску?", listOf(PollOption("Сегодня в 18:00", 1, listOf(vera.id)), PollOption("Завтра с утра", 3, listOf(boris.id, me.id, vera.id)), PollOption("Лучше письмом", 0)),
+        multiple, closed = closed, totalVoters = 3, myVotes = mine, createdBy = me.id,
+    )
+    private fun busy(thread: Boolean = false) = satelliteState(office, office.satellites.first { it.id == "t1" }, StarFeed(if (thread) listOf(
+        said("2", vera, "Кто дежурит на праздниках?", 50, reactions = listOf(StarReaction(boris.id, "👍"))),
+        said("3", boris, "Могу второго и третьего", 40), said("4", me, "Тогда я первого", 30),
+    ) else listOf(
+        said("1", vera, "", 60, "file").copy(file = StarFile(photo.id, "Вид.jpg", "image/jpeg", 90_000.0), text = "Новый вид из окна"),
+        said("2", vera, "Кто дежурит на праздниках?", 50, reactions = listOf(StarReaction(boris.id, "👍"))).copy(threadCount = 2, threadUnread = 1),
+        said("3", boris, "", 40, "file").copy(file = StarFile(photo.id, "Смета.xlsx", "", 48_300.0)),
+        said("4", me, "", 20, "poll").copy(poll = poll(false, listOf(1))),
+        said("5", vera, "", 10, "poll").copy(poll = poll(true, emptyList())),
+    ), complete = true, followed = true), me, thread)
+    @Test fun satelliteBusy() = shot("satellite-busy") { WithPictures(source) { ChatScreen(busy(), NoChat) } }
+    @Test fun satelliteBusyLight() = shot("satellite-busy-light", false) { WithPictures(source) { ChatScreen(busy().let { it.copy(history = it.history.copy(messages = it.history.messages.take(4))) }, NoChat) } }
+    @Test fun satelliteThread() = shot("satellite-thread") { ChatScreen(busy(true), NoChat) }
+    @Test fun pollForm() = shot("poll-form") { PollForm(NewPoll("Когда созвонимся?", listOf("Сегодня в 18:00", "Завтра с утра", ""), true, false, 60), false, {}, {}, {}) }
+
+    private fun media() = chat().run {
+        val wave = List(VoiceRef.BARS) { (it * 7 % 29 + 2).toDouble() }
+        copy(outbox = emptyList(), history = History(listOf(
+            message("1", boris, Payloads.encodeVoice(VoiceRef(photo.id, "k", "audio/webm", 14.0, wave = wave)), 11),
+            message("2", me, Payloads.encodeVoice(VoiceRef(photo.id.replace('1', '2'), "k", "audio/mp4", 73.0, wave = wave)), 9),
+            message("3", boris, Payloads.encodeFile(FileRef(photo.id, "k", "Смета на поездку, окончательный вариант.xlsx", "", 48_300.0)), 8),
+            message("4", me, Payloads.encodeFile(FileRef(photo.id, "k", "Билеты.pdf", "", 2_400_000.0)), 7, Message.DELIVERED),
+        ), complete = true))
+    }
+    private val playing = object : MediaSource by MediaSource.None { override val playback = MutableStateFlow<Playback?>(Playback(photo.id, 6.0, playing = true)) }
+    @Test fun mediaDark() = shot("media") { WithPictures(source, playing) { ChatScreen(media().copy(recording = Recording(7.0, 0.5f)), NoChat) } }
+    @Test fun mediaLight() = shot("media-light", false) { WithPictures(source, playing) { ChatScreen(media(), NoChat) } }
+    private fun films() = chat().run {
+        val film = FileRef(photo.id, "k", "Закат.mp4", "video/mp4", 8_400_000.0, VideoMeta(1280.0, 720.0, 42.0, photo))
+        copy(outbox = emptyList(), history = History(listOf(
+            message("1", boris, Payloads.encodeFile(film), 11),
+            message("2", me, Payloads.encodeFile(film.copy(video = VideoMeta(720.0, 1280.0, 7.0, photo))), 9),
+            message("3", boris, Payloads.encodeFile(film.copy(name = "Старое видео.mov", video = null)), 8),
+            message("4", me, Payloads.encodeAlbum(List(3) { photo }, "Вот так там сейчас"), 7, Message.DELIVERED),
+        ), complete = true))
+    }
+    @Test fun videos() = shot("videos") { ChatScreen(films(), NoChat) }
+    @Test fun videosLight() = shot("videos-light", false) { ChatScreen(films().copy(preparing = true), NoChat) }
+    private fun movie(state: MovieState): @Composable () -> Unit = { MoviePanel("Закат.mp4", state, {}, {}, {}, {}, {}) { Box(it.background(Color(0xFF5A3CA0))) } }
+    @Test fun movie() = shot("movie", content = movie(MovieState(true, false, 12.0, 42.0, 1280, 720)))
+    @Test fun movieFailed() = shot("movie-failed", content = movie(MovieState(error = Movie.UNSUPPORTED)))
+    private fun rounds() = chat().run {
+        val round = FileRef(photo.id, "k", "Кружок.mp4", "video/mp4", 2_000_000.0, VideoMeta(480.0, 480.0, 12.0, photo, true))
+        copy(outbox = emptyList(), history = History(listOf(
+            message("1", boris, Payloads.encodeFile(round), 11), message("2", boris, "Смотри, какой закат", 10),
+            message("3", me, Payloads.encodeFile(round), 7, Message.DELIVERED, reactions = listOf(Reaction(boris.id, "🔥"))),
+        ), complete = true))
+    }
+    @Test fun roundsDark() = shot("rounds") { ChatScreen(rounds(), NoChat) }
+    @Test fun roundsLight() = shot("rounds-light", false) { ChatScreen(rounds(), NoChat) }
+    private fun recorder(state: RoundState): @Composable () -> Unit = { RoundPanel(state, {}, {}, {}, {}) { Box(Modifier.fillMaxSize().background(Color(0xFF5A3CA0))) } }
+    @Test fun roundReady() = shot("round-ready", content = recorder(RoundState(ready = true, canFlip = true)))
+    @Test fun roundRecording() = shot("round-recording", content = recorder(RoundState(ready = true, recording = true, seconds = 21.0)))
+    @Test @Config(qualifiers = "+w320dp-h480dp", fontScale = 1.5f) fun roundSmall() = shot("round-small", content = recorder(RoundState(error = "Камера не включилась. Возможно, она занята другим приложением")))
+    /** Настоящие анимации набора, того же, что раздаёт сервер. */
+    private val stickers = object : StickerSource {
+        private val dir = File("../../backend/stickers/noto")
+        private val all = Json.parseToJsonElement(File(dir, "manifest.json").readText()).jsonObject.getValue("stickers").jsonArray.map { it.jsonObject }
+        private fun JsonObject.text(name: String) = getValue(name).jsonPrimitive.content
+        override val packs = MutableStateFlow(listOf(StickerPack("noto", "Noto Emoji", "Google", "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/", all.map { StickerInfo(it.text("id"), it.text("emoji"), "/x") })))
+        override suspend fun refresh(): String? = null
+        override fun cached(sticker: Content.Sticker) = all.firstOrNull { it.text("id") == sticker.id }?.let { Stickers.parse(File(dir, it.text("file")).readBytes()) }
+        override suspend fun load(sticker: Content.Sticker) = cached(sticker)
+    }
+    private fun stuck() = chat().run {
+        copy(outbox = emptyList(), history = History(listOf(
+            message("1", boris, "Ну что, едем?", 12),
+            message("2", me, Payloads.encodeSticker("noto", "1f602"), 11, reactions = listOf(Reaction(boris.id, "🔥"))),
+            message("3", boris, Payloads.encodeSticker("noto", "2764_fe0f_200d_1f525"), 10, reply = Reply("2", me.id, Payloads.encodeSticker("noto", "1f602"))),
+            message("4", me, Payloads.encodeSticker("noto", "1f600x"), 9),
+        ), complete = true))
+    }
+    @Test fun stickersDark() = shot("stickers") { WithPictures(source, stickers = stickers) { ChatScreen(stuck(), NoChat) } }
+    @Test fun stickersLight() = shot("stickers-light", false) { WithPictures(source, stickers = stickers) { ChatScreen(stuck(), NoChat) } }
+    @Test fun stickerPanel() = shot("sticker-panel") { WithPictures(source, stickers = stickers) { StickerPanel {} } }
+
+    private fun searching(query: String, complete: Boolean = false) = chat().run {
+        val words = Search.words(query)
+        copy(outbox = emptyList(), history = history.copy(complete = complete), search = ChatSearch(query, if (Search.ready(words)) Search.find(history.messages, words) else null))
+    }
+    @Test fun chatSearch() = shot("chat-search") { ChatScreen(searching("термос"), NoChat) }
+    @Test fun chatSearchLight() = shot("chat-search-light", false) { ChatScreen(searching("термос", true), NoChat) }
+    @Test fun chatSearchNothing() = shot("chat-search-none") { ChatScreen(searching("палатка", true), NoChat) }
+    @Test fun share() = shot("share") { ShareScreen(Shared("Маршрут на субботу https://example.com/route", emptyList()), list().chats, me.id, "", {}, {}, {}, {}) }
+
+    /** Перешли к найденному: сообщение на экране, а лента под результатами для чтеца экрана не видна. */
+    @Test fun jumpShowsTheMessage() {
+        val many = chat().copy(outbox = emptyList(), history = History(List(80) { message("m$it", boris, "Сообщение номер $it", 200L - it) }, complete = true))
+        var state by mutableStateOf(many.copy(search = ChatSearch("7", null)))
+        compose.setContent { QuazarTheme(true) { ChatScreen(state, object : ChatActions by NoChat { override fun arrived() { state = state.copy(target = null) } }) } }
+        compose.onNodeWithText("Сообщение номер 79").assertDoesNotExist()
+        state = state.copy(search = null, target = "m7")
+        // Robolectric меряет и рисует, только когда его просят: сам waitUntil этого не делает.
+        compose.waitForIdle()
+        compose.waitUntil(5_000) { state.target == null }
+        compose.onNodeWithText("Сообщение номер 7").assertIsDisplayed()
+        // Чужое новое ленту не дёргает, а своё видно, даже если сервер ответил раньше, чем лента доехала.
+        fun arrives(m: Message) { state = state.copy(history = state.history.copy(messages = state.history.messages + m)); compose.waitForIdle() }
+        arrives(message("other", boris, "Чужое новое", 1))
+        compose.onNodeWithText("Сообщение номер 7").assertIsDisplayed()
+        arrives(message("own", me, "Своё новое", 0))
+        compose.onNodeWithText("Своё новое").assertIsDisplayed()
+    }
+
+    @Test fun picked() = shot("picked") {
+        val file = PhotoFile(ScreensTest::class.java.getResourceAsStream("/photo.jpg")!!.readBytes(), "image/jpeg", 1200, 900)
+        Box(Modifier.padding(24.dp)) { PickedBody(listOf(Outgoing.Photos(List(4) { file })), "Отпуск", {}) }
+    }
+    @Test fun menu() = shot("menu") {
+        val data = chat().history.messages[4].let { BubbleData(it.id, it.payload, true, it.createdAt, it.copy(reactions = listOf(Reaction(me.id, "👍")))) }
+        Box(Modifier.fillMaxWidth()) { MenuBody(data, chat().chat, me.id, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
+    }
+    private object NoCall : CallActs {
+        override fun accept(camera: Boolean) {}
+        override fun hangUp() {}
+        override fun reply(text: String) {}
+        override fun mute(on: Boolean) {}
+        override fun camera(on: Boolean) {}
+        override fun flip() {}
+        override fun speaker(on: Boolean) {}
+        override fun chat() {}
+        override fun again() {}
+        override fun minimize() {}
+    }
+    private fun call(phase: CallPhase, voices: Voices = Voices(), speaker: Boolean = false, change: Call.() -> Call = { this }): @Composable () -> Unit = {
+        CallScreen(CallView(Call("1", "c1", boris.id, phase, since = if (phase == CallPhase.Active) Clock.System.now() - 247.seconds else null).change(), boris.title, null, me, speaker), MutableStateFlow(voices), NoCall) { mine, _, modifier ->
+            Box(modifier.background(Brush.verticalGradient(if (mine) listOf(Color(0xFF3B6E8F), Color(0xFF12303F)) else listOf(Color(0xFF8A5A44), Color(0xFF2A1B2E)))))
+        }
+    }
+    @Test fun callIncoming() = shot("call-incoming", content = call(CallPhase.Incoming))
+    @Test fun callOutgoing() = shot("call-outgoing", content = call(CallPhase.Outgoing) { copy(ringing = true) })
+    @Test fun callTalk() = shot("call-talk", content = call(CallPhase.Active, Voices(peer = 0.6f), speaker = true))
+    @Test fun callLost() = shot("call-lost", content = call(CallPhase.Active) { copy(muted = true, lost = Lost.Peer, lostUntil = Clock.System.now() + 7.seconds) })
+    @Test fun callMyCamera() = shot("call-my-camera", content = call(CallPhase.Active, Voices(peer = 0.6f), speaker = true) { copy(camera = true) })
+    @Test fun callVideo() = shot("call-video", content = call(CallPhase.Active, Voices(peer = 0.6f), speaker = true) { copy(camera = true, peerCamera = true) })
+    @Test fun callScreenShare() = shot("call-screen", content = call(CallPhase.Active, speaker = true) { copy(peerScreen = true, cameraTrouble = "Камеру заняло другое приложение") })
+    @Test fun callIncomingVideo() = shot("call-incoming-video", content = call(CallPhase.Incoming) { copy(video = true) })
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun callVideoSmall() = shot("call-video-small", content = call(CallPhase.Active) { copy(camera = true, peerCamera = true, lost = Lost.Me, lostUntil = Clock.System.now() + 7.seconds) })
+    /** Касание убирает кнопки, ещё одно — возвращает. */
+    @Test fun callVideoHidesButtons() {
+        compose.setContent { QuazarTheme(true) { call(CallPhase.Active) { copy(peerCamera = true) }() } }
+        val picture = compose.onNodeWithContentDescription("Видео собеседника")
+        fun tap() { picture.performTouchInput { click(center) }; compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle() }
+        compose.onNodeWithContentDescription("Завершить звонок").assertExists()
+        tap()
+        compose.onNodeWithContentDescription("Завершить звонок").assertDoesNotExist()
+        tap()
+        compose.onNodeWithContentDescription("Завершить звонок").assertExists()
+    }
+    @Test fun callEnded() = shot("call-ended", content = call(CallPhase.Ended) { copy(end = "Звонок завершён", talked = 860.seconds) })
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun callIncomingSmall() = shot("call-incoming-small", content = call(CallPhase.Incoming) { copy(video = true) })
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun callTalkSmall() = shot("call-talk-small", content = call(CallPhase.Active, Voices(0.3f, 0.4f)) { copy(lost = Lost.Me, lostUntil = Clock.System.now() + 7.seconds) })
+    @Test fun callCapsule() = shot("call-capsule") {
+        Column { CallCapsule(boris.title, null, Call("1", "c1", boris.id, CallPhase.Active, since = Clock.System.now() - 247.seconds), {}, {}); Box(Modifier.weight(1f)) { ChatListScreen(list(), NoList, {}, {}) } }
+    }
+
+    private object NoCalls : CallsActs {
+        override fun call(chat: Chat) {}
+        override fun open(chat: Chat) {}
+        override fun pick() {}
+        override fun filter(missed: Boolean) {}
+        override fun tab(tab: Tab) {}
+    }
+    private fun calls() = CallsState(me.id, listOf(
+        CallRecord("1", "c1", me.id, boris.id, "audio", "ended", ago(12), 247), CallRecord("2", "c2", vera.id, me.id, "audio", "missed", ago(80)),
+        CallRecord("3", "c1", me.id, boris.id, "audio", "missed", ago(60 * 25)), CallRecord("4", "c2", vera.id, me.id, "audio_video", "ended", ago(60 * 26), 3_720),
+        CallRecord("5", "c2", me.id, vera.id, "audio", "busy", ago(60 * 27)), CallRecord("6", "gone", null, me.id, "audio", "rejected", ago(60 * 24 * 5)),
+    ), list().chats, 3)
+    @Test fun callsList() = shot("calls") { CallsScreen(calls(), NoCalls) }
+    @Test fun callsLight() = shot("calls-light", false) { CallsScreen(calls().copy(missedOnly = true), NoCalls) }
+    @Test fun callsEmpty() = shot("calls-empty") { CallsScreen(calls().copy(records = emptyList()), NoCalls) }
+
+    @Test fun settings() = shot("settings", false) { Settings(ThemeChoice.Light) }
+    @Test fun settingsDark() = shot("settings-dark") { Settings(ThemeChoice.Dark) }
+    @Composable private fun Settings(theme: ThemeChoice) =
+        SettingsScreen(me, theme, "4.0.0, сборка 1", 3, false, NoticeSetting("Проверить уведомления", "Включены. Текст сообщений расшифровывает сам телефон.") {}, false, {}, {}, {}, {}, {})
+
+    @Test fun lockedMessageIsExplained() {
+        compose.setContent { QuazarTheme(true) { ChatScreen(chat(), NoChat) } }
+        compose.onNodeWithText("Сообщение пока не читается на этом телефоне").assertExists()
+        compose.onNodeWithText("ENC2", substring = true).assertDoesNotExist()
+    }
+}

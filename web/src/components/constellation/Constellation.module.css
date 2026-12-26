@@ -885,10 +885,38 @@
   font-weight: 700;
 }
 
-.kindText {
+.kindsIntro {
+  margin: 8px 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kindsIntro h3 {
+  margin: 0;
+  font-size: calc(15px * var(--qz-text-scale));
+  font-weight: 600;
+}
+
+.kindPoints {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
   font-size: calc(13px * var(--qz-text-scale));
-  line-height: 1.4;
+  line-height: 1.35;
   color: var(--qz-text-muted);
+}
+
+.kindPoints > span {
+  position: relative;
+  padding-left: 18px;
+}
+
+.kindPoints > span::before {
+  content: "✓";
+  position: absolute;
+  left: 0;
+  color: var(--qz-online);
 }
 
 .tabs {

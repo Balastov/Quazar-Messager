@@ -406,6 +406,10 @@ class LiveServerTest {
 
         assertFalse(egor.stars.limits().work)
         assertTrue("Premium" in assertFailsWith<ApiException> { egor.stars.create("Контора", work = true) }.message!!)
+        // Premium подключили на сайте: телефон узнаёт сразу, входить заново не нужно.
+        TestLogin.trial(server, TestLogin.token(server, phones.getValue("egor")))
+        egor.premium.until("Premium") { it?.active == true && it.kind == "trial" }
+        assertTrue(egor.stars.limits().work)
         assertTrue(zoya.stars.limits().let { it.work && it.owned == 0 && !it.reached })
         val made = zoya.stars.create(" Обсерватория ", work = true)
         assertEquals("Обсерватория", made.name)
@@ -551,6 +555,14 @@ class LiveServerTest {
         val mine = fedor.stars.stars.until("Фёдор видит обоих") { it.getValue(star.id).people(board).size == 2 }.getValue(star.id)
         assertFalse(mine.callsInto(board, fedor.myId) || mine.people(board).any { mine.moderates(board, it, fedor.myId) || mine.stopsScreen(it) })
         assertTrue(mine.callsInto(kitchen, fedor.myId))
+        // Выключил микрофон или звук сам — видно всем.
+        fedorIs("всё включено") { it.micOff == false && !it.soundOff }
+        fedor.rooms.mute(true)
+        fedorIs("сам выключил микрофон") { it.mute && !it.silenced && !it.soundOff }
+        fedor.rooms.deaf(true)
+        fedorIs("выключил и звук") { it.mute && it.soundOff }
+        fedor.rooms.mute(false)
+        fedorIs("снова в разговоре") { !it.mute && !it.soundOff }
         galya.rooms.silence(fedor.myId, true)
         fedorIs("микрофон выключен") { it.silenced }
         galya.rooms.silence(fedor.myId, false)

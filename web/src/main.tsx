@@ -13,6 +13,7 @@ import { useUiStore } from "./store/ui";
 import { applyGlassTransparency } from "./styles/glass";
 import { applyTextSize } from "./styles/textSize";
 import { startThemeSync } from "./styles/themeSync";
+import { startPremiumSync } from "./store/premiumSync";
 import { startSessionBackup, takeSnapshot } from "./auth/sessionBackup";
 import "./index.css";
 import { migrateGateOn, migrateNoisePrefs } from "./calls/noiseSuppression";
@@ -38,6 +39,8 @@ migrateGateOn();
 
 // Тема — до первой отрисовки: с прошлого запуска, потом — из профиля и оформления системы.
 startThemeSync();
+// Premium выдали, продлили или сняли — лимиты и функции меняются сразу.
+startPremiumSync();
 
 applyGlassTransparency(useUiStore.getState().glassTransparency);
 applyTextSize(useUiStore.getState().textSize);

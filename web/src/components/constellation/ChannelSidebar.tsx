@@ -1,7 +1,7 @@
 import UnreadBadge from "../chat/UnreadBadge";
 import { openHelp } from "../../help/store";
-import { useState } from "react";
-import { ListTodo, Telescope } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Building2, ChevronDown, Folder, ListTodo, Map as MapIcon, MessageCircle, Telescope, User } from "lucide-react";
 import type { ChannelKind, StarChannel, StarDetail } from "../../api/stars";
 import { useDoorsStore } from "../../store/doors";
 import { sortChannels, useStarsStore } from "../../store/stars";
@@ -16,6 +16,7 @@ import { placeNouns, roomWords } from "./words";
 import { currentBooking, doorSign, hhmm, useBookings } from "./work";
 import NotifyDialog from "../NotifyDialog";
 import { channelLevel, starLevel, STAR_DEFAULT, useNotifyStore } from "../../notifications/levels";
+import QuietMarks from "./QuietMarks";
 import s from "./Constellation.module.css";
 import { compareNames } from "../../utils/profile";
 import { useUiStore } from "../../store/ui";
@@ -45,6 +46,16 @@ interface Props {
   /** Показать или скрыть участников со статусами. */
   onToggleMembers: () => void;
   membersOpen: boolean;
+}
+
+/** Сколько людей сейчас внутри: зелёный человечек с числом. */
+function PeopleCount({ count }: { count: number }) {
+  return (
+    <span className={s.peopleCount} aria-label={`Людей внутри: ${count}`}>
+      <User size={13} aria-hidden />
+      {count}
+    </span>
+  );
 }
 
 export default function ChannelSidebar({
@@ -93,6 +104,10 @@ export default function ChannelSidebar({
   const visitor = detail.my_role === "visitor";
   const visitorUntil = visitor ? latestPass(detail) : null;
   const toggleFloor = useUiStore((st) => st.toggleFloor);
+  const collapsedSections = useUiStore((st) => st.collapsedStarSections);
+  const toggleSection = useUiStore((st) => st.toggleStarSection);
+  // Открыт сам канал, а не карта, «Файлы» или «Задачи»: тогда его строку и подсвечиваем.
+  const isOpenChannel = (c: StarChannel) => c.id === activeChannelId && !mapActive && !filesActive && !tasksActive;
 
   const row = (c: StarChannel, kind: ChannelKind) => {
     const count = unread[c.id]?.count ?? 0;
@@ -108,7 +123,7 @@ export default function ChannelSidebar({
       <div key={c.id}>
         <button
           type="button"
-          className={c.id === activeChannelId && !mapActive && !filesActive && !tasksActive ? s.channelActive : s.channel}
+          className={isOpenChannel(c) ? s.channelActive : s.channel}
           onClick={() => onOpenChannel(c)}
           onDoubleClick={
             kind === "planet"
@@ -186,7 +201,7 @@ export default function ChannelSidebar({
                   {p.is_host && c.access === "invite" && c.room_kind !== "lobby" && (
                     <span title="Главный в комнате: впускает и зовёт">👑</span>
                   )}
-                  {p.server_muted && <span title="Микрофон выключил модератор">🔇</span>}
+                  <QuietMarks of={p} size={14} />
                   {p.screen_sharing && <span title="Показывает экран">🖥</span>}
                 </div>
               );
@@ -214,7 +229,7 @@ export default function ChannelSidebar({
       const people = onFloor.reduce((n, c) => n + (detail.voice?.[c.id]?.length ?? 0), 0);
       const unreadCount = onFloor.reduce((n, c) => n + (unread[c.id]?.count ?? 0), 0);
       // В свёрнутом этаже оставляем открытую сейчас комнату — чтобы не терять, где ты.
-      const shown = open ? onFloor : onFloor.filter((c) => c.id === activeChannelId && !mapActive && !filesActive && !tasksActive);
+      const shown = open ? onFloor : onFloor.filter(isOpenChannel);
       return (
         <div key={floor.id} className={s.floor}>
           <div className={s.floorHeader}>
@@ -230,15 +245,13 @@ export default function ChannelSidebar({
                 aria-expanded={open}
                 title={open ? "Свернуть этаж" : "Развернуть этаж"}
               >
-                <span className={open ? `${s.floorChevron} ${s.floorChevronOpen}` : s.floorChevron} aria-hidden>
-                  ›
-                </span>
+                <ChevronDown size={14} className={open ? s.chevron : `${s.chevron} ${s.chevronClosed}`} aria-hidden />
                 <span className={s.floorName}>{floor.access === "none" ? "🔒 " : ""}{floor.name}</span>
                 {!open && unreadCount > 0 && <span className={s.floorUnread} aria-label="Есть непрочитанные" />}
               </button>
             )}
             <span className={s.floorMeta} title={people ? `В комнатах этажа: ${people}` : undefined}>
-              {people > 0 ? `👤 ${people}` : onFloor.length}
+              {people > 0 ? <PeopleCount count={people} /> : onFloor.length}
             </span>
             {manage && onAddRoom && (
               <button
@@ -252,75 +265,149 @@ export default function ChannelSidebar({
               </button>
             )}
           </div>
-          {shown.map((c) => row(c, "planet"))}
-          {open && onFloor.length === 0 && <div className={s.floorEmpty}>Комнат нет</div>}
+          {(shown.length > 0 || open) && (
+            <div className={s.floorRooms}>
+              {shown.map((c) => row(c, "planet"))}
+              {onFloor.length === 0 && <div className={s.floorEmpty}>Комнат нет</div>}
+            </div>
+          )}
         </div>
       );
     });
   };
 
-  const section = (kind: ChannelKind, title: string) => {
+  /** Раздел без содержимого внутри списка: вся карточка — кнопка. */
+  const link = (icon: ReactNode, title: string, active: boolean, onClick: () => void, tour?: string) => (
+    <button
+      type="button"
+      className={active ? `${s.levelCard} ${s.levelLink} ${s.levelLinkActive}` : `${s.levelCard} ${s.levelLink}`}
+      aria-current={active ? "page" : undefined}
+      data-tour={tour}
+      onClick={onClick}
+    >
+      <span className={s.levelIcon} aria-hidden>{icon}</span>
+      <span className={s.levelName}>{title}</span>
+    </button>
+  );
+
+  /** Раздел-карточка: «Чаты», «Офис» или «Планеты». extra — то, что стоит в разделе кроме каналов. */
+  const section = (kind: ChannelKind, title: string, icon: ReactNode, extra?: { before?: ReactNode; after?: ReactNode }) => {
     const list = channels.filter((c) => c.kind === kind);
     const limit = channelLimit(detail, kind);
     const used = list.filter(countsTowardLimit).length;
     const full = limit !== null && used >= limit;
+    const byFloor = kind === "planet" && detail.kind === "work";
+    const key = `${detail.id}:${kind}`;
+    const open = !collapsedSections.includes(key);
+    const hasUnread = list.some((c) => (unread[c.id]?.count ?? 0) > 0);
+    const people = kind === "planet" ? list.reduce((n, c) => n + (detail.voice?.[c.id]?.length ?? 0), 0) : 0;
+    const addLabel = kind === "satellite" ? "Добавить Спутник" : `Добавить ${placeNouns(detail.kind).acc}`;
     return (
-      <>
-        <div className={s.section} data-tour={`star-section-${kind}`}>
-          <span>
-            {title}
-            {limit !== null ? ` · ${used}/${limit}` : ""}
-          </span>
+      <section className={s.levelCard} aria-label={title}>
+        <div className={s.levelHeader} data-tour={`star-section-${kind}`}>
+          <button
+            type="button"
+            className={s.levelToggle}
+            onClick={() => toggleSection(key)}
+            aria-expanded={open}
+            title={open ? `Свернуть «${title}»` : `Развернуть «${title}»`}
+          >
+            <span className={s.levelIcon} aria-hidden>{icon}</span>
+            <span className={s.levelName}>
+              {title}
+              {limit !== null && <span className={s.levelLimit}> · {used}/{limit}</span>}
+            </span>
+            {!open && hasUnread && <span className={s.floorUnread} aria-label="Есть непрочитанные" />}
+            {!open && people > 0 && <PeopleCount count={people} />}
+            <ChevronDown size={16} className={open ? s.chevron : `${s.chevron} ${s.chevronClosed}`} aria-hidden />
+          </button>
           {manage && (
             <button
               type="button"
               className={s.sectionAdd}
               onClick={() => onAddChannel(kind)}
               disabled={full}
-              title={
-                full
-                  ? `В игровой Звезде не больше ${limit}`
-                  : kind === "satellite"
-                    ? "Добавить Спутник"
-                    : `Добавить ${placeNouns(detail.kind).acc}`
-              }
-              aria-label={kind === "satellite" ? "Добавить Спутник" : `Добавить ${placeNouns(detail.kind).acc}`}
+              title={full ? `В игровой Звезде не больше ${limit}` : addLabel}
+              aria-label={addLabel}
             >
               +
             </button>
           )}
         </div>
-        {kind === "planet" && detail.kind === "work" ? floorList(list) : list.map((c) => row(c, kind))}
-        {list.length === 0 && !(kind === "planet" && detail.kind === "work" && detail.floors.length > 0) && (
-          <div className={s.channelHint} style={{ padding: "6px 10px" }}>
-            {kind === "satellite" ? "Спутников нет" : `${placeNouns(detail.kind).manyGen} нет`}
-          </div>
+        {/* В свёрнутом разделе остаётся открытый сейчас канал — чтобы не терять, где ты. */}
+        {!open && list.filter(isOpenChannel).map((c) => row(c, kind))}
+        {open && (
+          <>
+            {extra?.before}
+            {byFloor ? floorList(list) : list.map((c) => row(c, kind))}
+            {list.length === 0 && !(byFloor && detail.floors.length > 0) && (
+              <div className={s.channelHint} style={{ padding: "6px 10px" }}>
+                {kind === "satellite" ? "Спутников нет" : `${placeNouns(detail.kind).manyGen} нет`}
+              </div>
+            )}
+            {extra?.after}
+          </>
         )}
-        {kind === "planet" && detail.kind === "gaming" && (
-          <button
-            type="button"
-            className={s.channel}
-            data-tour="star-temp"
-            title="Своя Планета на время: исчезнет, когда все уйдут. В лимит Планет не входит."
-            onClick={() =>
-              void starsApi
-                .temporaryPlanet(detail.id)
-                .then((planet) => useDoorsStore.getState().enterRoom(detail, planet))
-                .catch((err) => setTempError(apiError(err)))
-            }
-          >
-            <span aria-hidden>＋</span>
-            <span className={s.channelName}>Временная Планета</span>
-          </button>
-        )}
-        {kind === "planet" && tempError && (
-          <div className={s.error} style={{ padding: "4px 10px" }}>
-            {tempError}
-          </div>
-        )}
-      </>
+      </section>
     );
   };
+
+  const temporaryPlanet = (
+    <>
+      <button
+        type="button"
+        className={s.channel}
+        data-tour="star-temp"
+        title="Своя Планета на время: исчезнет, когда все уйдут. В лимит Планет не входит."
+        onClick={() =>
+          void starsApi
+            .temporaryPlanet(detail.id)
+            .then((planet) => useDoorsStore.getState().enterRoom(detail, planet))
+            .catch((err) => setTempError(apiError(err)))
+        }
+      >
+        <span aria-hidden>＋</span>
+        <span className={s.channelName}>Временная Планета</span>
+      </button>
+      {tempError && (
+        <div className={s.error} style={{ padding: "4px 10px" }}>
+          {tempError}
+        </div>
+      )}
+    </>
+  );
+
+  const aiRows = (
+    <>
+      {onOpenStargazer && (
+        <button type="button" className={stargazerActive ? s.channelActive : s.channel}
+          aria-current={stargazerActive ? "page" : undefined} onClick={onOpenStargazer}>
+          <span className={s.aiIcon} aria-hidden><IconSovietStar size={17} /><sup>AI</sup></span>
+          <span className={s.channelName}>Звездочёт</span>
+        </button>
+      )}
+      {onOpenTelescope && (
+        <button type="button" className={telescopeActive ? s.channelActive : s.channel}
+          aria-current={telescopeActive ? "page" : undefined} onClick={onOpenTelescope}>
+          <span className={s.aiIcon} aria-hidden><Telescope size={17} /><sup>AI</sup></span>
+          <span className={s.channelName}>Телескоп</span>
+        </button>
+      )}
+    </>
+  );
+
+  const mapRow = onOpenMap && (
+    <button
+      type="button"
+      className={mapActive ? s.channelActive : s.channel}
+      aria-current={mapActive ? "page" : undefined}
+      data-tour="star-map"
+      onClick={onOpenMap}
+    >
+      <MapIcon size={17} aria-hidden />
+      <span className={s.channelName}>Карта</span>
+    </button>
+  );
 
   return (
     <div className={s.sidebar}>
@@ -376,55 +463,14 @@ export default function ChannelSidebar({
           </p>
         ) : (
           <>
-            {section("satellite", "Спутники")}
-            {onOpenStargazer && (
-              <button type="button" className={stargazerActive ? s.channelActive : s.channel}
-                aria-current={stargazerActive ? "page" : undefined} onClick={onOpenStargazer}>
-                <span className={s.aiIcon} aria-hidden><IconSovietStar size={17} /><sup>AI</sup></span>
-                <span className={s.channelName}>Звездочёт</span>
-              </button>
-            )}
-            {onOpenTelescope && (
-              <button type="button" className={telescopeActive ? s.channelActive : s.channel}
-                aria-current={telescopeActive ? "page" : undefined} onClick={onOpenTelescope}>
-                <span className={s.aiIcon} aria-hidden><Telescope size={17} /><sup>AI</sup></span>
-                <span className={s.channelName}>Телескоп</span>
-              </button>
-            )}
-            <button
-              type="button"
-              className={filesActive ? s.channelActive : s.channel}
-              style={{ marginTop: 10 }}
-              data-tour="star-files"
-              onClick={onOpenFiles}
-            >
-              <span aria-hidden>📁</span>
-              <span className={s.channelName}>Файлы</span>
-            </button>
-            {onOpenTasks && (
-              <button type="button" className={tasksActive ? s.channelActive : s.channel}
-                aria-current={tasksActive ? "page" : undefined} onClick={onOpenTasks}>
-                <ListTodo size={17} aria-hidden />
-                <span className={s.channelName}>Задачи</span>
-              </button>
-            )}
+            {section("satellite", "Чаты", <MessageCircle size={19} />, { after: aiRows })}
+            {link(<Folder size={19} />, "Файлы", filesActive, onOpenFiles, "star-files")}
+            {onOpenTasks && link(<ListTodo size={19} />, "Задачи", tasksActive, onOpenTasks)}
           </>
         )}
-        {detail.kind === "work" && onOpenMap && (
-          <button
-            type="button"
-            className={mapActive ? s.channelActive : s.channel}
-            data-tour="star-map"
-            onClick={onOpenMap}
-          >
-            <span aria-hidden>🗺</span>
-            <span className={s.channelName}>Карта офиса</span>
-            <span className={s.channelHint}>
-              {detail.floors.length > 1 ? `${detail.floors.length} эт.` : ""}
-            </span>
-          </button>
-        )}
-        {section("planet", detail.kind === "work" ? "Комнаты" : "Планеты")}
+        {detail.kind === "work"
+          ? section("planet", "Офис", <Building2 size={19} />, { before: mapRow })
+          : section("planet", "Планеты", <IconPlanet size={19} />, { after: detail.kind === "gaming" && temporaryPlanet })}
       </div>
       <div className={s.sidebarFooter} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <VoiceBar />

@@ -36,6 +36,11 @@ class VoiceMute(BaseModel):
     muted: bool
 
 
+class VoiceQuiet(BaseModel):
+    mic_off: bool
+    sound_off: bool
+
+
 def _unavailable(detail: str = "Голосовая связь на Планетах пока не настроена на сервере") -> HTTPException:
     return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=detail)
 
@@ -127,6 +132,14 @@ async def _moderation_target(db: AsyncSession, star_id: str, channel_id: str, us
         raise HTTPException(status_code=404, detail="Участника нет на Планете")
     if not livekit.configured():
         raise _unavailable()
+
+
+@router.put("/{star_id}/planets/{channel_id}/voice/quiet", status_code=status.HTTP_204_NO_CONTENT)
+async def share_quiet(star_id: str, channel_id: str, body: VoiceQuiet, current_user: CurrentUser, db: Db):
+    """Мой микрофон и звук собеседников выключены или включены — чтобы это видели в списках участников."""
+    await _load_viewer(db, star_id, current_user.id)
+    await _planet(db, star_id, channel_id)
+    await voice.set_quiet(star_id, channel_id, current_user.id, body.mic_off, body.sound_off)
 
 
 @router.post(

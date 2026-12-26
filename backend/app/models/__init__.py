@@ -31,7 +31,7 @@ from app.models.meeting_recap import MeetingRecap, RecapDraft
 from app.models.contact import ContactSync, UserContact
 from app.models.notify import NotifySetting
 from app.models.inbox import InboxNotification
-from app.models.star_task import StarTask
+from app.models.star_task import StarTask, StarTaskTime
 from app.models.pin import ChatPin, StarPin
 from app.models.star import (
     ScheduledStarMessage,
@@ -128,6 +128,7 @@ __all__ = [
     "StarAsset",
     "StarMessageAck",
     "StarTask",
+    "StarTaskTime",
     "MeetingRecap",
     "RecapDraft",
     "StarThreadSubscription",

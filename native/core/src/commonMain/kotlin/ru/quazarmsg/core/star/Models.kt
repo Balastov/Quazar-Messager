@@ -68,7 +68,13 @@ data class Occupant(
     @SerialName("is_host") val host: Boolean = false,
     /** Камера включена. */
     val camera: Boolean = false,
+    /** Микрофон выключен самим человеком. null — сервер прежней версии и об этом не знает. */
+    @SerialName("mic_off") val micOff: Boolean? = null,
+    /** Человек выключил звук и никого не слышит. */
+    @SerialName("sound_off") val soundOff: Boolean = false,
 ) {
+    /** Микрофон выключен — самим человеком или модератором. */
+    val mute get() = silenced || micOff == true
     /** Пришёл по ссылке, без аккаунта. */
     val isGuest get() = userId.startsWith("guest-")
 }
@@ -271,6 +277,6 @@ data class StarFeed(
 /** ids — прочитанные Спутники, чаты Комнат и ветки (по корню). С others наоборот: прочитаны все Спутники, кроме этих. */
 data class StarRead(val ids: Set<String>, val others: Boolean = false)
 
-/** Что человек смотрел последним: Звезда и этаж в каждой из них. */
+/** Что человек смотрел последним: Звезда и этаж, на котором строили, в каждой из них. folded — свёрнутые этажи и разделы. */
 @Serializable
-data class StarPlace(val star: String? = null, val floors: Map<String, String> = emptyMap())
+data class StarPlace(val star: String? = null, val floors: Map<String, String> = emptyMap(), val folded: Set<String> = emptySet())

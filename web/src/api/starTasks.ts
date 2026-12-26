@@ -7,6 +7,8 @@ export interface TaskFields {
   title: string;
   assignee_id: string | null;
   due_on: string | null;
+  /** В часах; день — 8 часов (taskTime.ts). */
+  estimate_hours: number | null;
   status: TaskStatus;
 }
 
@@ -18,9 +20,19 @@ export interface StarTask extends TaskFields {
   source_thread_id: string | null;
   created_by: string | null;
   created_at: string;
+  spent_minutes: number;
   bitrix_status?: BitrixStatus | null;
   bitrix_url?: string | null;
   bitrix_error?: string | null;
+}
+
+/** Списанное время: одна запись одного человека. */
+export interface TaskTime {
+  id: string;
+  user_id: string | null;
+  minutes: number;
+  comment: string;
+  created_at: string;
 }
 
 interface TaskPage {
@@ -62,4 +74,10 @@ export const starTasksApi = {
     http.post<StarTask>(base(starId), body).then((response) => response.data),
   update: (starId: string, id: string, changes: Partial<TaskFields>) =>
     http.patch<StarTask>(`${base(starId)}/${id}`, changes).then((response) => response.data),
+  time: (starId: string, id: string) =>
+    http.get<TaskTime[]>(`${base(starId)}/${id}/time`).then((response) => response.data),
+  logTime: (starId: string, id: string, body: Pick<TaskTime, "minutes" | "comment"> & { request_id: string }) =>
+    http.post<TaskTime>(`${base(starId)}/${id}/time`, body).then((response) => response.data),
+  deleteTime: (starId: string, id: string, entryId: string) =>
+    http.delete(`${base(starId)}/${id}/time/${entryId}`).then(() => undefined),
 };

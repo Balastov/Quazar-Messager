@@ -608,6 +608,10 @@ export interface VoicePresence {
   joined_at: string;
   /** Модератор выключил микрофон. */
   server_muted: boolean;
+  /** Сам выключил микрофон. */
+  mic_off?: boolean;
+  /** Сам выключил звук собеседников: никого не слышит. */
+  sound_off?: boolean;
   /** Показывает экран (на Планете — не больше одного). */
   screen_sharing?: boolean;
   /** Включил камеру (в комнате — не больше 9). */
@@ -918,6 +922,8 @@ export type StarEvent =
       star_name: string;
     }
   | { type: "star_assets"; star_id: string }
+  /** Изменился Quazar Premium владельца — у Звезды другие лимиты. */
+  | { type: "star_limits"; star_id: string; limits: StarDetail["limits"]; owner_premium: boolean }
   | {
       type: "star_thread";
       star_id: string;
@@ -1503,6 +1509,9 @@ export const starsApi = {
     http.post<PlanetJoin>(`${base(starId)}/planets/${channelId}/join`).then((r) => r.data),
   voiceMute: (starId: string, channelId: string, userId: string, muted: boolean) =>
     http.post(`${base(starId)}/planets/${channelId}/voice/${userId}/mute`, { muted }),
+  /** Мой микрофон и звук собеседников выключены или включены — видят все в списках участников. */
+  shareQuiet: (starId: string, channelId: string, quiet: { mic_off: boolean; sound_off: boolean }) =>
+    http.put(`${base(starId)}/planets/${channelId}/voice/quiet`, quiet),
   voiceRemove: (starId: string, channelId: string, userId: string) =>
     http.post(`${base(starId)}/planets/${channelId}/voice/${userId}/remove`),
   startScreen: (starId: string, channelId: string) =>

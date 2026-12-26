@@ -18,6 +18,7 @@ import s from "./GuestPage.module.css";
 import QuazarMark from "../components/brand/QuazarMark";
 import { playMicSound } from "../sounds/micSounds";
 import { playStarSound } from "../sounds/starSounds";
+import { Hand } from "lucide-react";
 import HandMark from "../components/constellation/HandMark";
 import { LongTalk } from "../voice/longTalk";
 
@@ -554,11 +555,14 @@ export default function GuestPage() {
   // То же — для мини-формы поверх показа на весь экран: коротко, значками; полная панель — в «Ещё».
   const micLabel = micOn ? "Выключить микрофон" : "Включить микрофон";
   const soundLabel = deafened ? "Включить звук собеседников" : "Не слышать собеседников";
+  const handLabel = handUp ? "Опустить руку" : "Поднять руку";
   const miniControls = <>
     {!info?.listen_only && <button type="button" className={`${c.ctrl} ${micOn ? "" : c.ctrlOff}`} aria-label={micLabel} title={micLabel}
       onClick={() => void toggleMic()}>{micOn ? <IconStarMic /> : <IconStarMicOff />}</button>}
     <button type="button" className={`${c.ctrl} ${deafened ? c.ctrlOff : ""}`} aria-label={soundLabel} title={soundLabel}
       onClick={() => void toggleDeafen()}>{deafened ? <IconStarHeadphonesOff /> : <IconStarHeadphones />}</button>
+    <button type="button" className={`${c.ctrl} ${handUp ? c.ctrlHand : ""}`} aria-pressed={handUp} aria-label={handLabel} title={handLabel}
+      onClick={() => raiseHand(!handUp)}><Hand /></button>
     <button type="button" className={s.danger} aria-label="Выйти из Комнаты" title="Выйти из Комнаты" onClick={() => void leave()}>Выйти</button>
   </>;
 

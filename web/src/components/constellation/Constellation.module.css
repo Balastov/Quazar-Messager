@@ -1375,9 +1375,36 @@
   gap: 8px;
 }
 
+.miniHands {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: calc(13px * var(--qz-text-scale));
+  white-space: nowrap;
+}
+
+.miniHands > span:last-of-type {
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .miniControls .ctrl {
   width: 44px;
   height: 44px;
+}
+
+@media (max-width: 680px) {
+  .miniControls {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .miniHands {
+    flex-basis: 100%;
+    justify-content: center;
+  }
 }
 
 .miniControls .leaveBtn {

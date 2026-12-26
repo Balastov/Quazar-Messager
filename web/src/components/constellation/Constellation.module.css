@@ -1361,7 +1361,10 @@
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  /* Нажимается вся плашка вокруг кнопок, а не только строка с названием. */
+  align-self: stretch;
   border: none;
   background: none;
   color: var(--qz-text);
@@ -1478,6 +1481,14 @@
   padding: 0 2px;
   font-size: calc(12px * var(--qz-text-scale));
   opacity: 0.8;
+}
+
+/* Человечки доступа к этажу — фирменные зелёные. */
+.floorPeople {
+  display: inline-flex;
+  vertical-align: -2px;
+  color: var(--qz-success-text);
+  opacity: 1;
 }
 
 .mapViewport {

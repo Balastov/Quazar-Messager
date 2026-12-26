@@ -34,6 +34,7 @@ import { RecordingClock } from "./RecordingAlert";
 import { canRecordMeetings } from "../../voice/meetingRecorder";
 import w from "./Work.module.css";
 import { confirmKnock } from "./work";
+import QuietMarks from "./QuietMarks";
 import s from "./Constellation.module.css";
 import { usePresence, usePresenceText } from "../../store/presence";
 import { presenceTone } from "../../utils/presence";
@@ -304,6 +305,8 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
                           hint={{ display_name: presenceName(detail, p), avatar_url: presenceAvatar(detail, p) }}>
                           {presenceName(detail, p)}
                         </ProfileLink>
+                        {" "}
+                        <QuietMarks of={p} />
                       </span>
                       {p.visitor && <span className={s.listSub}>🎟 гость по ссылке</span>}
                       {badge(p.user_id) && <span className={s.listSub}>{badge(p.user_id)}</span>}
@@ -514,6 +517,9 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
                 <span className={`${s.voicePeerState} ${state.muted ? s.voicePeerMuted : ""}`}>
                   {state.text}
                 </span>
+                {presenceOf?.sound_off && (
+                  <span className={`${s.voicePeerState} ${s.voicePeerMuted}`}>динамики выключены</span>
+                )}
                 {badge(peer.userId) && <span className={s.voicePeerState}>{badge(peer.userId)}</span>}
                 {sharing.some((p) => p.user_id === peer.userId) && <span className={s.voicePeerState}>🖥 показывает экран</span>}
                 {!peer.isLocal && <PeerVolume userId={peer.userId} name={displayName(m?.user) ?? peer.name} />}

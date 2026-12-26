@@ -360,6 +360,21 @@ export default function GuestPage() {
     setList(people(room));
   };
 
+  // Участники Звезды видят у гостя выключенные микрофон и динамики. Входят с включёнными — об этом молчим.
+  const quietSent = useRef("");
+  useEffect(() => {
+    if (state !== "in") { quietSent.current = ""; return; }
+    const quiet = { mic_off: !info?.listen_only && !micOn, sound_off: deafened };
+    const key = `${quiet.mic_off}:${quiet.sound_off}`;
+    if (key === (quietSent.current || "false:false")) return;
+    const timer = setTimeout(() => {
+      if (!meRef.current) return;
+      quietSent.current = key;
+      void http.put(`/guest/${encodeURIComponent(code)}/quiet`, { ...meRef.current, ...quiet }).catch(() => {});
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [state, micOn, deafened, info?.listen_only, code]);
+
   const leave = async () => {
     await roomRef.current?.disconnect();
   };

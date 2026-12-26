@@ -384,6 +384,7 @@ fun RoomBody(star: Star, room: Channel, unread: Int, way: Way, onChat: () -> Uni
                 else Avatar(name, who.userId, star.faceOf(who), 40.dp)
                 Text(name ?: "Имя скрыто", Modifier.weight(1f), if (name == null) colors.muted else colors.text, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (who.guestName != null) Text("гость", color = colors.muted, fontSize = 13.sp)
+                QuietMarks(who)
             }
         }
     }
@@ -433,13 +434,24 @@ private fun StarPicker(list: List<StarInfo>, chosen: String?, unread: Map<String
 private fun Members(star: Star, presence: Map<String, Presence>, onInvite: () -> Unit) = LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
     item { Text("Участники", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
     if (star.canInvite) item("invite") { SecondButton("Пригласить в Звезду", onInvite, Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) }
+    val inside = star.voice.values.flatten().filterNot { it.hidden }.associateBy { it.userId }
     items(star.members, { it.user.id }) { m ->
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 24.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             Avatar(m.user.title, m.user.id, m.user.avatarUrl, 42.dp, online = presence[m.user.id]?.online == true, behind = colors.surface)
             Text(m.user.title, Modifier.weight(1f), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val role = when (m.role) { "owner" -> "владелец"; "admin" -> "админ"; "moderator" -> "модератор"; else -> null }
             if (role != null) Text(role, color = colors.muted, fontSize = 13.sp)
+            inside[m.user.id]?.let { QuietMarks(it) }
         }
+    }
+}
+
+/** У человека в Комнате выключены микрофон или звук. Всё включено — ничего. */
+@Composable
+private fun QuietMarks(who: Occupant) {
+    if (who.mute || who.soundOff) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (who.mute) Icon(Icons.MicOff, if (who.silenced) "Микрофон выключил модератор" else "Микрофон выключен", Modifier.size(18.dp), colors.danger)
+        if (who.soundOff) Icon(Icons.SoundOff, "Звук выключен", Modifier.size(18.dp), colors.danger)
     }
 }
 

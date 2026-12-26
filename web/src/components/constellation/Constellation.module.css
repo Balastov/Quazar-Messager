@@ -1376,6 +1376,20 @@
     0 0 10px rgba(52, 211, 153, 0.55);
 }
 
+/* Выключенные микрофон и динамики у человека в комнате. */
+.quietMarks {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  vertical-align: -2px;
+  color: var(--qz-danger);
+}
+
+.quietMarks > span {
+  display: inline-flex;
+}
+
 .presenceName {
   overflow: hidden;
   text-overflow: ellipsis;

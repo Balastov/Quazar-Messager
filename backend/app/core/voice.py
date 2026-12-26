@@ -153,6 +153,11 @@ class Planet:
     host_id: str | None = None
     # Когда в пустую Планету вошёл первый человек.
     active_since: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    # Кто сам выключил микрофон и кто — звук собеседников: об этом говорят их приложения (set_quiet).
+    # Хранится у Планеты, а не у участника: при выкладке по очереди прежняя копия backend не прочла бы
+    # участника с незнакомым полем.
+    mic_off: set[str] = field(default_factory=set)
+    sound_off: set[str] = field(default_factory=set)
 
 
 _DATES = ("joined_at", "recording_since", "recording_paused_at")
@@ -164,6 +169,8 @@ def _dump_planet(planet: Planet) -> dict:
         "listen_only": planet.listen_only,
         "host_id": planet.host_id,
         "active_since": planet.active_since.isoformat(),
+        "mic_off": sorted(planet.mic_off),
+        "sound_off": sorted(planet.sound_off),
         "participants": {
             uid: {k: (v.isoformat() if k in _DATES and v else v) for k, v in asdict(p).items()}
             for uid, p in planet.participants.items()
@@ -182,6 +189,8 @@ def _load_planet(data: dict) -> Planet:
         participants=people,
         host_id=data.get("host_id"),
         active_since=datetime.fromisoformat(data["active_since"]),
+        mic_off=set(data.get("mic_off") or ()),
+        sound_off=set(data.get("sound_off") or ()),
     )
 
 
@@ -229,8 +238,18 @@ def host(channel_id: str) -> str | None:
 
 
 def presence(channel_id: str) -> list[dict]:
-    host_id = host(channel_id)
-    return [{**p.out(), "is_host": p.user_id == host_id} for p in participants(channel_id)]
+    planet = _planets.get(channel_id)
+    if not planet:
+        return []
+    return [
+        {
+            **p.out(),
+            "is_host": p.user_id == planet.host_id,
+            "mic_off": p.user_id in planet.mic_off,
+            "sound_off": p.user_id in planet.sound_off,
+        }
+        for p in participants(channel_id)
+    ]
 
 
 def star_presence(star_id: str) -> dict[str, list[dict]]:
@@ -275,7 +294,7 @@ def masked_presence(channel_id: str) -> list[dict]:
             "user_id": f"{HIDDEN_PREFIX}{n}", "joined_at": since.isoformat(), "server_muted": False,
             "screen_sharing": False, "camera": False, "camera_blocked": False, "recording": False,
             "recording_since": None, "guest_name": None, "name": None, "avatar_url": None,
-            "visitor": False, "is_host": False, "hidden": True,
+            "visitor": False, "is_host": False, "mic_off": False, "sound_off": False, "hidden": True,
         }
         for n in range(1, len(participants(channel_id)) + 1)
     ]
@@ -375,6 +394,8 @@ def _remove_from(planet: Planet, user_id: str) -> bool:
     if user_id not in planet.participants:
         return False
     del planet.participants[user_id]
+    planet.mic_off.discard(user_id)
+    planet.sound_off.discard(user_id)
     if planet.participants and planet.host_id == user_id:
         members = sorted(
             (p for p in planet.participants.values() if not is_guest(p.user_id) and not p.visitor),
@@ -567,6 +588,27 @@ async def set_server_muted(star_id: str, channel_id: str, user_id: str, muted: b
         except livekit.LiveKitError:
             participant.server_muted = previous
             raise
+    await broadcast(star_id, channel_id)
+    return True
+
+
+async def set_quiet(star_id: str, channel_id: str, user_id: str, mic_off: bool, sound_off: bool) -> bool:
+    """Человек сам выключил или включил микрофон и звук собеседников. LiveKit вебхуков об этом не шлёт,
+    поэтому сообщает приложение. False — его нет в комнате или ничего не поменялось."""
+    async with _planets.edit(channel_id) as box:
+        planet = box.value
+        if (
+            not planet
+            or user_id not in planet.participants
+            or (user_id in planet.mic_off, user_id in planet.sound_off) == (mic_off, sound_off)
+        ):
+            box.keep()
+            return False
+        for people, on in ((planet.mic_off, mic_off), (planet.sound_off, sound_off)):
+            if on:
+                people.add(user_id)
+            else:
+                people.discard(user_id)
     await broadcast(star_id, channel_id)
     return True
 

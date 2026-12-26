@@ -68,7 +68,13 @@ data class Occupant(
     @SerialName("is_host") val host: Boolean = false,
     /** Камера включена. */
     val camera: Boolean = false,
+    /** Микрофон выключен самим человеком. null — сервер прежней версии и об этом не знает. */
+    @SerialName("mic_off") val micOff: Boolean? = null,
+    /** Человек выключил звук и никого не слышит. */
+    @SerialName("sound_off") val soundOff: Boolean = false,
 ) {
+    /** Микрофон выключен — самим человеком или модератором. */
+    val mute get() = silenced || micOff == true
     /** Пришёл по ссылке, без аккаунта. */
     val isGuest get() = userId.startsWith("guest-")
 }

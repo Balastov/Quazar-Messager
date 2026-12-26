@@ -16,6 +16,7 @@ import { placeNouns, roomWords } from "./words";
 import { currentBooking, doorSign, hhmm, useBookings } from "./work";
 import NotifyDialog from "../NotifyDialog";
 import { channelLevel, starLevel, STAR_DEFAULT, useNotifyStore } from "../../notifications/levels";
+import QuietMarks from "./QuietMarks";
 import s from "./Constellation.module.css";
 import { compareNames } from "../../utils/profile";
 import { useUiStore } from "../../store/ui";
@@ -186,7 +187,7 @@ export default function ChannelSidebar({
                   {p.is_host && c.access === "invite" && c.room_kind !== "lobby" && (
                     <span title="Главный в комнате: впускает и зовёт">👑</span>
                   )}
-                  {p.server_muted && <span title="Микрофон выключил модератор">🔇</span>}
+                  <QuietMarks of={p} size={14} />
                   {p.screen_sharing && <span title="Показывает экран">🖥</span>}
                 </div>
               );

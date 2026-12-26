@@ -97,6 +97,15 @@ class GuestsTest(StarsTestBase):
         await camera(False)
         self.assertEqual(voice.cameras(self.room.id), [])
 
+        # Микрофон и звук гость выключил сам — участники это видят; с чужим ключом нельзя.
+        quiet = lambda secret: self.public(guests.guest_quiet, link.code, guests.GuestQuietIn(  # noqa: E731
+            identity=out.identity, secret=secret, mic_off=True, sound_off=False))
+        with self.assertRaises(HTTPException) as ctx:
+            await quiet("0" * 64)
+        self.assertEqual(ctx.exception.status_code, 403)
+        await quiet(out.secret)
+        self.assertEqual([(p["mic_off"], p["sound_off"]) for p in voice.presence(self.room.id)], [(True, False)])
+
         # Главный в комнате выключает камеру гостя и не даёт включить снова.
         self.lk.rooms[out.room].add(self.users["bob"].id)
         await voice.handle_webhook({"event": "participant_joined", "room": {"name": out.room},

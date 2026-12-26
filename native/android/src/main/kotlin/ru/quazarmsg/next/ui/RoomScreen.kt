@@ -262,7 +262,7 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
         val level = if (here) levels[who.userId] ?: 0f else 0f
         // Кто с выключенным микрофоном, знаем только внутри.
         val quiet = who.silenced || here && view.open?.contains(who.userId) == false
-        Soul(who.userId, star.nameOf(who), star.faceOf(who), level, quiet, when { level > SPEAKS -> "говорит"; who.guestName != null -> "гость"; else -> "слушает" })
+        Soul(who.userId, star.nameOf(who), star.faceOf(who), level, quiet, when { level > SPEAKS -> "говорит"; who.soundOff -> "не слышит"; who.guestName != null -> "гость"; else -> "слушает" }, deaf = who.soundOff)
     }
     val me = Soul(view.me.id, "Вы", view.me.avatarUrl, if (stay.speaks) levels[view.me.id] ?: 0f else 0f, !stay.speaks, when {
         !here -> ""
@@ -271,7 +271,7 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
         !stay.speaks -> "вас не слышно"
         (levels[view.me.id] ?: 0f) > SPEAKS -> "говорите"
         else -> "вас слышно"
-    }, me = true)
+    }, me = true, deaf = stay.deaf)
     val all = seats(others + me, view.pictures)
     /** Кого попросили крупно; чьи экраны, наоборот, с большого экрана убрали. */
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
@@ -380,6 +380,9 @@ private fun One(soul: Soul, size: Dp, width: Dp, onPerson: (Soul) -> Unit, modif
         else Crowned(soul.name, soul.id, soul.face, size, if (soul.quiet) 0f else soul.level)
         if (soul.quiet) Box(Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp).size(26.dp).background(colors.surfaceHigh, CircleShape).border(2.dp, colors.background, CircleShape), Alignment.Center) {
             Icon(Icons.MicOff, if (soul.me) null else "Микрофон выключен", Modifier.size(13.dp), colors.danger)
+        }
+        if (soul.deaf) Box(Modifier.align(Alignment.BottomStart).offset((-3).dp, 3.dp).size(26.dp).background(colors.surfaceHigh, CircleShape).border(2.dp, colors.background, CircleShape), Alignment.Center) {
+            Icon(Icons.SoundOff, if (soul.me) null else "Звук выключен", Modifier.size(13.dp), colors.danger)
         }
     }
     Text(soul.title, Modifier.padding(top = 10.dp), if (soul.name == null) colors.muted else colors.text, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)

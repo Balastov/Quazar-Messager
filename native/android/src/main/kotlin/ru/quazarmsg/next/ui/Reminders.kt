@@ -90,13 +90,14 @@ fun LazyListScope.bookings(view: BookingsView) {
     if (view.list.isEmpty()) return
     item("bookings") { Subtitle("Брони", Modifier.padding(horizontal = 8.dp)) }
     items(view.list, { "booking/${it.id}" }) { b ->
-        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        val own = b.createdBy == view.myId || view.admin
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 24.dp, end = if (own) 12.dp else 24.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(b.title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${Dates.ahead(b.startsAt)}–${Dates.clock(b.endsAt)}", color = colors.muted, fontSize = 13.sp, lineHeight = 17.sp)
                 if (b.remind != null) Text(if (b.remind!!.isEmpty()) "Без напоминаний" else "Напомним ${Reminders.describe(b.remind!!)}", color = colors.muted, fontSize = 13.sp, lineHeight = 17.sp)
             }
-            if (b.createdBy == view.myId || view.admin) IconAction(Icons.Bell, "Напоминания: ${b.title}", { view.onRemind(b) }, tint = colors.online)
+            if (own) IconAction(Icons.Bell, "Напоминания: ${b.title}", { view.onRemind(b) }, tint = colors.online)
         }
     }
 }

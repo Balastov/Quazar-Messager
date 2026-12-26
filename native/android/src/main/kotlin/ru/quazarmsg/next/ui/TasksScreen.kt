@@ -62,7 +62,7 @@ import ru.quazarmsg.core.star.TaskTime
 private val STATUSES = listOf(StarTask.OPEN to "Открыта", StarTask.WORKING to "В работе", StarTask.DONE to "Готово")
 private val NUMBERS = KeyboardOptions(keyboardType = KeyboardType.Number)
 
-private fun Star.personName(id: String?) = members.firstOrNull { it.user.id == id }?.user?.title ?: "Бывший участник"
+internal fun Star.personName(id: String?) = members.firstOrNull { it.user.id == id }?.user?.title ?: "Бывший участник"
 private fun Star.assignee(task: StarTask) = if (task.assigneeId == null) "Без исполнителя" else personName(task.assigneeId)
 /** «до 15 января»: другой год называем, а сегодняшний день — словом. */
 private fun due(task: StarTask): String? {
@@ -81,7 +81,7 @@ private fun taskChanges(account: Account, starId: String): Int {
 }
 
 @Composable
-fun TasksRoute(account: Account, starId: String, onBack: () -> Unit, onOpen: (StarTask) -> Unit) {
+fun TasksRoute(account: Account, starId: String, onBack: () -> Unit, onNew: () -> Unit, onOpen: (StarTask) -> Unit) {
     val all by account.stars.stars.collectAsStateWithLifecycle()
     val star = all[starId] ?: return LaunchedEffect(Unit) { onBack() }
     val scope = rememberCoroutineScope()
@@ -108,15 +108,15 @@ fun TasksRoute(account: Account, starId: String, onBack: () -> Unit, onOpen: (St
                 } catch (e: ApiException) { error = e.message } finally { busy = false }
             }
         }
-    }, onBack, onOpen)
+    }, onBack, onNew, onOpen)
 }
 
 @Composable
 fun TasksScreen(
     star: Star, tasks: List<StarTask>?, mine: Boolean, more: Boolean, busy: Boolean, error: String?,
-    onMine: (Boolean) -> Unit, onMore: () -> Unit, onBack: () -> Unit, onOpen: (StarTask) -> Unit,
+    onMine: (Boolean) -> Unit, onMore: () -> Unit, onBack: () -> Unit, onNew: () -> Unit, onOpen: (StarTask) -> Unit,
 ) = Column(Modifier.fillMaxSize()) {
-    TopBar(onBack, { Title("Задачи") })
+    TopBar(onBack, { Title("Задачи") }) { if (star.rulesAccepted) IconAction(Icons.Attach, "Новая задача", onNew, tint = colors.accentText) }
     Row(Modifier.selectableGroup().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
         Chip("Все", !mine) { onMine(false) }
         Chip("Назначены мне", mine) { onMine(true) }
@@ -124,7 +124,7 @@ fun TasksScreen(
     if (error != null) Hint(error, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = colors.danger)
     when {
         tasks == null -> if (error == null) Centered { CircularProgressIndicator(Modifier.size(32.dp), colors.accent, 3.dp) }
-        tasks.isEmpty() -> Centered { Hint(if (mine) "Вам пока ничего не назначено." else "Задач пока нет. Создать их можно на сайте quazar-msg.ru.", center = true) }
+        tasks.isEmpty() -> Centered { Hint(if (mine) "Вам пока ничего не назначено." else "Задач пока нет. Создать первую можно кнопкой «+» вверху.", center = true) }
         else -> LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(tasks, { it.id }) { TaskRow(star, it) { onOpen(it) } }
             if (more) item("more") { SecondButton("Показать ещё", onMore, enabled = !busy) }
@@ -152,6 +152,7 @@ private fun TaskRow(star: Star, task: StarTask, onClick: () -> Unit) {
 
 interface TaskActs {
     fun back()
+    fun edit()
     fun status(value: String)
     fun estimate(hours: Int?)
     /** done — когда сервер списал. */
@@ -160,7 +161,7 @@ interface TaskActs {
 }
 
 @Composable
-fun TaskRoute(account: Account, starId: String, id: String, app: CoroutineScope, onBack: () -> Unit) {
+fun TaskRoute(account: Account, starId: String, id: String, app: CoroutineScope, onBack: () -> Unit, onEdit: () -> Unit) {
     val stars = account.stars
     val all by stars.stars.collectAsStateWithLifecycle()
     val star = all[starId] ?: return LaunchedEffect(Unit) { onBack() }
@@ -182,6 +183,7 @@ fun TaskRoute(account: Account, starId: String, id: String, app: CoroutineScope,
     }
     TaskScreen(star, now, time, account.myId, doing.busy, doing.error ?: failed, object : TaskActs {
         override fun back() = onBack()
+        override fun edit() = onEdit()
         override fun status(value: String) = doing.run({ stars.setTaskStatus(now, value) }) { task = it }
         override fun estimate(hours: Int?) = doing.run({ stars.setTaskEstimate(now, hours) }) { task = it }
         override fun log(minutes: Int, comment: String, done: () -> Unit) = doing.run({ stars.logTime(now, request, minutes, comment) }) { request = UUID.randomUUID().toString(); mine++; done() }
@@ -191,7 +193,7 @@ fun TaskRoute(account: Account, starId: String, id: String, app: CoroutineScope,
 
 /** Два числа через черту: дни и часы или часы и минуты. */
 @Composable
-private fun TwoNumbers(first: String, firstLabel: String, second: String, secondLabel: String, firstLength: Int, onChange: (String, String) -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+internal fun TwoNumbers(first: String, firstLabel: String, second: String, secondLabel: String, firstLength: Int, onChange: (String, String) -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
     Field(first, { onChange(TaskClock.digits(it, firstLength), second) }, firstLabel, Modifier.weight(1f), keyboard = NUMBERS)
     Text("/", color = colors.muted, fontSize = 20.sp)
     Field(second, { onChange(first, TaskClock.digits(it, 2)) }, secondLabel, Modifier.weight(1f), keyboard = NUMBERS)
@@ -200,9 +202,10 @@ private fun TwoNumbers(first: String, firstLabel: String, second: String, second
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TaskScreen(star: Star, task: StarTask, time: List<TaskTime>?, myId: String, busy: Boolean, error: String?, act: TaskActs) = Column(Modifier.fillMaxSize().imePadding()) {
-    TopBar(act::back, { Title("Задача") })
     // Кому что можно, как на сайте; последнее слово за сервером.
-    val editable = star.rulesAccepted && (star.isAdmin || task.createdBy == myId || task.assigneeId == myId)
+    val manages = star.rulesAccepted && (star.isAdmin || task.createdBy == myId)
+    TopBar(act::back, { Title("Задача") }) { if (manages) IconAction(Icons.Edit, "Изменить задачу", act::edit) }
+    val editable = manages || star.rulesAccepted && task.assigneeId == myId
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
         Text(task.title, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
         val place = star.channels.firstOrNull { it.id == task.channelId }?.let { "Спутник «${it.name}»" }

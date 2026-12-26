@@ -5,7 +5,7 @@ import ru.quazarmsg.core.star.TaskTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** Те же случаи, что у сайта в taskTime.test.ts. */
+/** Те же случаи, что у сайта в taskHours.test.ts. */
 class TaskClockTest {
     @Test fun estimate() {
         assertEquals(listOf(16, 4, 20, null, null), listOf("2" to "", "" to "4", "1" to "12", "" to "", "0" to "0").map { (d, h) -> TaskClock.estimate(d, h) })

@@ -332,13 +332,18 @@ class ScreensTest {
     }
     private val task = StarTask("k1", "Подготовить презентацию к выпуску", StarTask.WORKING, "s1", "t1", vera.id, me.id, "2027-01-15", 20, 465)
     private val spent = listOf(TaskTime("e3", 90, "Добавил слайды про календарь", me.id, ago(12)), TaskTime("e2", 135, "Собрал макет и согласовал с командой", boris.id, ago(60 * 26)), TaskTime("e1", 240, "Требования", vera.id, ago(60 * 30)))
-    @Test fun tasks() = shot("tasks") { TasksScreen(office, listOf(task, StarTask("k2", "Проверить сборку", assigneeId = boris.id, estimateHours = 16), StarTask("k3", "Разобрать обращения", StarTask.DONE, spentMinutes = 45)), false, true, false, null, {}, {}, {}, {}) }
-    @Test fun tasksEmpty() = shot("tasks-empty", false) { TasksScreen(office, emptyList(), true, false, false, null, {}, {}, {}, {}) }
-    @Test fun task() = shot("task") { TaskScreen(office, task, spent, me.id, false, null, NoTask) }
+    @Test fun tasks() = shot("tasks") { TasksScreen(office, listOf(task, StarTask("k2", "Проверить сборку", assigneeId = boris.id, estimateHours = 16), StarTask("k3", "Разобрать обращения", StarTask.DONE, spentMinutes = 45)), false, true, false, null, {}, {}, {}, {}, {}) }
+    @Test fun tasksEmpty() = shot("tasks-empty", false) { TasksScreen(office, emptyList(), true, false, false, null, {}, {}, {}, {}, {}) }
+    @Test fun task() = shot("task") { TaskScreen(own, task, spent, me.id, false, null, NoTask) }
     @Test fun taskOver() = shot("task-over", false) { TaskScreen(office, task.copy(assigneeId = boris.id, estimateHours = 4), spent, me.id, false, "Нет связи с сервером", NoTask) }
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun taskSmall() = shot("task-small") { TaskScreen(office, task, spent, me.id, false, null, NoTask) }
+    private val form = TaskForm("Подготовить презентацию к выпуску", boris.id, "2027-01-15", "2", "4")
+    @Test fun taskNew() = shot("task-new") { TaskFormScreen(own, true, TaskForm(), false, null, {}, {}, {}) }
+    @Test fun taskEdit() = shot("task-edit", false) { TaskFormScreen(own, false, form, false, "Нет связи с сервером", {}, {}, {}) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun taskFormSmall() = shot("task-form-small") { TaskFormScreen(own, true, form.copy(channel = "t2"), false, null, {}, {}, {}) }
     private object NoTask : TaskActs {
         override fun back() {}
+        override fun edit() {}
         override fun status(value: String) {}
         override fun estimate(hours: Int?) {}
         override fun log(minutes: Int, comment: String, done: () -> Unit) {}

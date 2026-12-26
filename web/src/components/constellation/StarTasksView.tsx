@@ -8,7 +8,7 @@ import { socket } from "../../ws/socket";
 import { IconBack } from "../icons";
 import { apiError } from "./rules";
 import { useStarDisplayName } from "./StarProfiles";
-import { estimateText, spentText } from "./taskTime";
+import { estimateText, spentText } from "./taskHours";
 import s from "./Constellation.module.css";
 import t from "./StarTasks.module.css";
 

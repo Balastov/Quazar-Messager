@@ -34,6 +34,7 @@ import WallpaperHost from "../components/WallpaperHost";
 import CallOverlay from "../components/CallOverlay";
 import ConstellationView from "../components/constellation/ConstellationView";
 import VoiceBarHost from "../components/constellation/VoiceBar";
+import ScreenWindowHost from "../components/constellation/ScreenWindowHost";
 import DoorToasts from "../components/constellation/DoorToasts";
 import { useDoorsStore } from "../store/doors";
 import { useInboxStore } from "../store/inbox";
@@ -438,6 +439,7 @@ export default function MessengerPage() {
       <ReturnToPlace />
       <ContactsPrompt />
       <VoiceBarHost />
+      <ScreenWindowHost />
       <DoorToasts />
       <CallOverlay />
       <WallpaperHost />

@@ -2,50 +2,40 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { StarChannel, StarDetail } from "../../api/stars";
 import { useVoiceStore } from "../../store/voice";
 import { useAuthStore } from "../../store/auth";
-import { pointerSharers, useRoomActivities } from "../../store/roomActivities";
+import { useRoomActivities } from "../../store/roomActivities";
 import { socket } from "../../ws/socket";
 import { apiError } from "./rules";
-import ScreenStages, { type StageScreen } from "./ScreenStages";
+import ScreenStages from "./ScreenStages";
+import { useRoomReadOnly, useStageScreens, type RoomSharer } from "./roomScreens";
+import { canOpenScreenWindow } from "../../platform/screenWindow";
+import { useScreenWindow } from "../../store/screenWindow";
 import FocusOrbit from "./FocusOrbit";
 import RoomTools from "./RoomTools";
 import RoomBoard from "./RoomBoard";
 import RoomVideo from "./RoomVideo";
 import ActivityFrame from "./ActivityFrame";
-import ScreenAudioControls, { ShareScreenAudioToggle } from "../ScreenAudioControls";
 import s from "./RoomActivities.module.css";
 
-/** Кто показывает экран: в игровой Планете — один, в рабочей Комнате — до двух. */
-export interface RoomSharer {
-  userId: string;
-  name: string;
-  /** Остановить: свой показ — всегда, чужой — модератор. */
-  onStop?: () => void;
-}
-
-export default function RoomActivities({ detail, channel, sharers, controls }: {
+export default function RoomActivities({ detail, channel, sharers, controls, miniControls }: {
   detail: StarDetail; channel: StarChannel; sharers: RoomSharer[]; controls: ReactNode;
+  /** Кнопки разговора для мини-формы поверх показа. */
+  miniControls: ReactNode;
 }) {
   const sharerId = sharers[0]?.userId ?? null;
   const sharerKey = sharers.map((sharer) => sharer.userId).join(",");
   const myId = useAuthStore((st) => st.user?.id);
   const status = useVoiceStore((st) => st.status);
-  const screens = useVoiceStore((st) => st.screens);
-  const hiddenScreens = useVoiceStore((st) => st.hiddenScreens);
-  const setScreenVisible = useVoiceStore((st) => st.setScreenVisible);
-  const screenAudioAvailable = useVoiceStore((st) => st.screenAudioAvailable);
-  const screenAudioSharing = useVoiceStore((st) => st.screenAudioSharing);
-  const setScreenAudioSharing = useVoiceStore((st) => st.setScreenAudioSharing);
   const room = useRoomActivities((st) => st.rooms[channel.id]);
   const load = useRoomActivities((st) => st.load);
-  const setPointers = useRoomActivities((st) => st.setPointers);
-  const point = useRoomActivities((st) => st.point);
+  const openWindow = useScreenWindow((st) => st.open);
+  const closeWindow = useScreenWindow((st) => st.close);
+  // undefined — отдельного окна нет; null — в нём оба показа.
+  const detached = useScreenWindow((st) => (st.target?.channelId === channel.id ? st.target.sharerId : undefined));
   const [view, setView] = useState<"screen" | "board" | "video" | null>(sharerId ? "screen" : null);
   const [error, setError] = useState<string | null>(null);
   const present = detail.voice?.[channel.id] ?? [];
   const confirmed = present.some((p) => p.user_id === myId);
-  const me = detail.members.find((m) => m.user.id === myId);
-  const readOnly = status !== "connected" || detail.rules_accepted === false ||
-    !!(me?.timeout_until && Date.parse(me.timeout_until) > Date.now());
+  const readOnly = useRoomReadOnly(detail);
   const canClear = ["owner", "admin", "moderator"].includes(detail.my_role) || present.some((p) => p.user_id === myId && p.is_host);
   useEffect(() => {
     setView(sharerId ? "screen" : null); setError(null);
@@ -68,7 +58,7 @@ export default function RoomActivities({ detail, channel, sharers, controls }: {
     const timer = setInterval(refresh, 30_000);
     return () => { active = false; off(); clearInterval(timer); };
   }, [detail.id, channel.id, confirmed, status, load, visitor]);
-  const withPointers = room ? pointerSharers(room) : [];
+  const stageScreens = useStageScreens(detail, channel, sharers, setError);
   // «Орбита фокуса» — для работы: только в комнатах рабочих Звёзд.
   const focus = room?.ready && detail.kind === "work";
   const fullscreenControls = <>{controls}{focus && <FocusOrbit detail={detail} channel={channel} room={room} readOnly={readOnly} compact />}</>;
@@ -93,26 +83,12 @@ export default function RoomActivities({ detail, channel, sharers, controls }: {
         placeInside={detail.kind === "work" ? "в Комнате" : "на Планете"}
         controls={fullscreenControls}
         pointers={Object.values(room?.pointers ?? {})}
-        screens={sharers.map((sharer): StageScreen => {
-          const mine = sharer.userId === myId;
-          const screen = screens.find((sc) => sc.userId === sharer.userId) ?? null;
-          const pointersOn = withPointers.includes(sharer.userId);
-          return {
-            userId: sharer.userId, name: sharer.name, screen, isMine: mine, onStop: sharer.onStop,
-            viewing: mine || !hiddenScreens.includes(sharer.userId),
-            onToggleView: mine ? undefined : () => setScreenVisible(sharer.userId, hiddenScreens.includes(sharer.userId)),
-            pointersEnabled: pointersOn,
-            audioControls: mine ? <ShareScreenAudioToggle enabled={screenAudioSharing} available={screenAudioAvailable}
-              onChange={(enabled) => void setScreenAudioSharing(enabled).catch((err) => setError(apiError(err, "Не удалось изменить передачу звука")))} />
-              // Два показа — у каждого своя громкость.
-              : <ScreenAudioControls available={!!screen?.hasAudio} sharerId={sharers.length > 1 ? sharer.userId : undefined}
-                label={sharers.length > 1 ? sharer.name : undefined} />,
-            onPoint: !readOnly && pointersOn ? (x, y) => point(detail.id, channel.id, sharer.userId, x, y) : undefined,
-            onTogglePointers: mine && room?.ready && !readOnly ? () => {
-              void setPointers(detail.id, channel.id, !pointersOn).catch((err) => setError(apiError(err, "Не удалось изменить указатели")));
-            } : undefined,
-          };
-        })}
+        people={present.length}
+        miniControls={miniControls}
+        onDetach={canOpenScreenWindow() ? (sharer) => openWindow({ starId: detail.id, channelId: channel.id, sharerId: sharer }) : undefined}
+        detached={detached}
+        onReturn={closeWindow}
+        screens={stageScreens}
       /> : <p className={s.hint}>Сейчас никто не показывает экран. Начать показ можно кнопкой в панели разговора.</p>)}
       {(view === "board" || view === "video") && !room?.ready && !error && <p className={s.hint}>Подключаем активности комнаты…</p>}
       {view === "board" && room?.ready && <ActivityFrame title="Общая доска" controls={fullscreenControls}>

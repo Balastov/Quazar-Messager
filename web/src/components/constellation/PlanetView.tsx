@@ -15,11 +15,12 @@ import { IconBack, IconGear, IconPlanet, IconStarCamera, IconStarCameraOff, Icon
 import { ActiveTime, activeSince } from "./ActiveTime";
 import Dialog from "./Dialog";
 import AudioDevices from "../AudioDevices";
-import RoomActivities, { type RoomSharer } from "./RoomActivities";
+import RoomActivities from "./RoomActivities";
+import { roomSharers } from "./roomScreens";
 import ScreenShareDialog from "../ScreenShareDialog";
 import { Soundboard, VoiceKeysSettings } from "./VoicePanels";
 import { actionKey, comboLabel, keyLabel } from "../../voice/keys";
-import { apiError, can, canStopScreen, HIDDEN_PEOPLE_HINT, MAX_CAMERAS, outranks, passUntil, presenceAvatar, presenceName, ROOM_LABEL, roomDoor, screenLimit, splitHidden } from "./rules";
+import { apiError, can, HIDDEN_PEOPLE_HINT, MAX_CAMERAS, outranks, passUntil, presenceAvatar, presenceName, ROOM_LABEL, roomDoor, screenLimit, splitHidden } from "./rules";
 import { placeNouns, roomWords } from "./words";
 import RoomTools from "./RoomTools";
 import RoomCalendar from "./RoomCalendar";
@@ -128,28 +129,8 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
         : null;
   const serverMuted = (userId: string) =>
     presence.find((p) => p.user_id === userId)?.server_muted ?? false;
-  // Кто показывает экран — решает сервер; чужие треки экрана без слота не показываем.
-  // Кто показывает экран (в рабочей Комнате — до двух человек), в порядке входа.
   const sharing = presence.filter((p) => p.screen_sharing);
-  const sharers: RoomSharer[] = sharing.map((p) => {
-    const name = presenceName(detail, p);
-    const role = member(p.user_id)?.role;
-    const canStop = p.user_id !== myId && !!role && canStopScreen(detail, role);
-    return {
-      userId: p.user_id,
-      name,
-      onStop:
-        p.user_id === myId
-          ? () => void voice.stopScreenShare()
-          : canStop
-            ? () => {
-                if (window.confirm(`Остановить показ экрана ${name}?`)) {
-                  void moderate(() => starsApi.stopScreenOf(detail.id, channel.id, p.user_id));
-                }
-              }
-            : undefined,
-    };
-  });
+  const sharers = roomSharers(detail, channel, myId, (action) => void moderate(action));
   const canModerate = (userId: string) => {
     // Гостя по ссылке выключает и выводит модератор или главный в комнате.
     if (userId.startsWith("guest-")) return can(detail, "voice_moderate") || door.hostId === myId;
@@ -498,6 +479,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
             channel={channel}
             sharers={sharers}
             controls={<RoomControls detail={detail} channel={channel} />}
+            miniControls={<RoomControls detail={detail} channel={channel} mini />}
           />
         )}
         <div className={s.voiceGrid}>
@@ -622,8 +604,9 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
 /**
  * Панель Комнаты/Планеты внизу: микрофон, шумоподавление, звук, экран, устройства, «Позвать»
  * и «Покинуть Планету» / «Выйти из Комнаты». Та же панель стоит под картой офиса, пока вы в Комнате этой Звезды.
+ * mini — для мини-формы поверх показа экрана: только микрофон, звук, «Позвать», «Выйти» и отметка о записи.
  */
-export function RoomControls({ detail, channel }: { detail: StarDetail; channel: StarChannel }) {
+export function RoomControls({ detail, channel, mini = false }: { detail: StarDetail; channel: StarChannel; mini?: boolean }) {
   const myId = useAuthStore((st) => st.user?.id);
   const voice = useVoiceStore();
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -683,7 +666,7 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
 
   return (
     <>
-      <div className={s.voiceControls} role="toolbar" aria-label="Управление разговором">
+      <div className={mini ? s.miniControls : s.voiceControls} role={mini ? "group" : "toolbar"} aria-label="Управление разговором">
         {(recorderHere || myRecordingHere) && (
           <div className={recordingPaused ? `${s.recordingBadge} ${s.recordingBadgePaused}` : s.recordingBadge} role="status">
             <span className={recordingPaused ? s.recordingPausedMark : s.recordingDot} aria-hidden />
@@ -737,7 +720,7 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
               onClick={() => void (voice.micUnavailable ? voice.retryMic() : voice.toggleMic())}
             />
             {deafenButton}
-            <ControlButton
+            {!mini && <ControlButton
               icon={voice.cameraOn ? <IconStarCamera /> : <IconStarCameraOff />}
               tone={voice.cameraOn ? "on" : "default"}
               label={
@@ -754,7 +737,7 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
               pressed={voice.cameraOn}
               disabled={(cameraBlocked && !voice.cameraOn) || voice.cameraStarting || camerasFull || voice.status !== "connected"}
               onClick={() => void voice.toggleCamera()}
-            />
+            />}
           </>
         )}
         <ControlButton
@@ -765,7 +748,7 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
           disabled={voice.status !== "connected"}
           onClick={() => voice.setHand(!voice.handUp)}
         />
-        {canShareScreen() && !visitor &&
+        {!mini && canShareScreen() && !visitor &&
           (voice.sharingScreen || presence.some((p) => p.screen_sharing && p.user_id === myId) ? (
             <ControlButton
               icon={<IconScreenStop />}
@@ -792,12 +775,12 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
               onClick={() => setScreenDialogOpen(true)}
             />
           ))}
-        <ControlButton
+        {!mini && <ControlButton
           icon={<IconStarAudioSettings />}
           label="Микрофон и динамик"
           onClick={() => setDevicesOpen(true)}
-        />
-        {detail.soundboard !== false && !visitor && (
+        />}
+        {!mini && detail.soundboard !== false && !visitor && (
           <ControlButton
             icon={<span aria-hidden>🎵</span>}
             label="Звуковая панель"
@@ -805,7 +788,7 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
             onClick={() => setSoundsOpen(true)}
           />
         )}
-        {recorderHere && !myRecordingHere && recorderHere.user_id !== myId && !visitor &&
+        {!mini && recorderHere && !myRecordingHere && recorderHere.user_id !== myId && !visitor &&
           roleRank(detail.my_role) >= roleRank("moderator") && (
             <ControlButton
               icon={recordingPaused ? <IconPlayerPlay /> : <IconPlayerPause />}
@@ -816,7 +799,7 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
               onClick={() => void recording.pauseInRoom(detail.id, channel.id, !recordingPaused)}
             />
           )}
-        {recorderHere && !myRecordingHere && recorderHere.user_id !== myId && !visitor &&
+        {!mini && recorderHere && !myRecordingHere && recorderHere.user_id !== myId && !visitor &&
           roleRank(detail.my_role) >= roleRank("moderator") && (
             <ControlButton
               icon={<span aria-hidden>⏹</span>}
@@ -830,7 +813,7 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
               }}
             />
           )}
-        {myRecordingHere && (
+        {!mini && myRecordingHere && (
           <ControlButton
             icon={recordingPaused ? <IconPlayerPlay /> : <IconPlayerPause />}
             pressed={recordingPaused}
@@ -841,7 +824,7 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
             onClick={() => void recording.setPaused(!recordingPaused)}
           />
         )}
-        {myRecordingHere ? (
+        {mini ? null : myRecordingHere ? (
           <ControlButton
             icon={<span aria-hidden>⏹</span>}
             tone="off"
@@ -868,8 +851,9 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
             onClick={() => setInviteOpen(true)}
           />
         )}
-        <button type="button" className={`${s.danger} ${s.leaveBtn}`} onClick={() => void voice.leave()}>
-          {words.leave}
+        <button type="button" className={`${s.danger} ${s.leaveBtn}`} onClick={() => void voice.leave()}
+          aria-label={words.leave} title={mini ? words.leave : undefined}>
+          {mini ? "Выйти" : words.leave}
         </button>
       </div>
       {devicesOpen && (

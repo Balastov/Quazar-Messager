@@ -246,3 +246,30 @@ it("Stars: a resource owner joins any Star without an invite", async () => {
   expect(host.querySelectorAll("[class*=row]")[0].textContent).toContain("вы участник");
   expect(button("Вступить")).toBeUndefined();
 });
+
+it("blocks a user from its own dialog, without window.prompt; cancel does nothing", async () => {
+  const prompt = vi.fn();
+  vi.stubGlobal("prompt", prompt);
+  vi.mocked(adminApi.users).mockResolvedValue([user({ id: "a", username: "alice" })]);
+  const block = vi.spyOn(adminApi, "block").mockResolvedValue(
+    user({ id: "a", username: "alice", blocked_at: "2026-12-26T06:00:00Z", blocked_reason: "Спам" }));
+  await open();
+  await act(async () => button("Заблокировать").click());
+  await act(async () => button("Отмена").click());
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(block).not.toHaveBeenCalled();
+
+  await act(async () => button("Заблокировать").click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  const input = dialog.querySelector("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, " Спам ");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+  await flush();
+  expect(block).toHaveBeenCalledWith("a", "Спам");
+  expect(prompt).not.toHaveBeenCalled();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(button("Разблокировать")).toBeDefined();
+});

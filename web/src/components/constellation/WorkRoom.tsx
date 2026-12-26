@@ -20,6 +20,8 @@ import { useAuthStore } from "../../store/auth";
 import { useStarsStore } from "../../store/stars";
 import Dialog from "./Dialog";
 import { apiError } from "./rules";
+import { BOOKING_REMIND, describeRemind, type Remind } from "./remind";
+import RemindPicker from "./RemindPicker";
 import { bookingRange, currentBooking, DOOR_SIGNS, doorSign, hhmm, upcomingBookings, useBookings } from "./work";
 import {
   describeRepeat,
@@ -228,6 +230,7 @@ function RoomBookings({ detail, channel }: { detail: StarDetail; channel: StarCh
                 b.title,
                 b.repeat ? `повтор: ${describeRepeat(b.repeat, new Date(b.starts_at))}` : "",
                 b.record ? "встреча будет записана" : "",
+                b.remind ? `напоминания: ${describeRemind(b.remind, BOOKING_REMIND)}` : "",
                 `бронь: ${nameOf(b.created_by)}`,
               ].filter(Boolean).join(" · ")}
             >
@@ -477,6 +480,7 @@ export function BookingDialog({
   const [attendees, setAttendees] = useState<Set<string>>(new Set(editing?.attendees ?? []));
   // «Записывать встречу»: новая бронь — с записью, у старых брони (до автозаписи) — без.
   const [record, setRecord] = useState(editing ? !!editing.record : true);
+  const [remind, setRemind] = useState<Remind>(editing?.remind ?? null);
   const [scope, setScope] = useState<CancelScope>("one");
   // У нескольких встреч серии меняется время, а день у каждой остаётся свой.
   const dayLocked = !!editing?.series_id && scope !== "one";
@@ -570,6 +574,7 @@ export function BookingDialog({
             ends_at: endsAt.toISOString(),
             attendees: [...attendees],
             record,
+            remind,
           },
           editing.series_id ? scope : "one"
         );
@@ -589,6 +594,7 @@ export function BookingDialog({
         ends_at: endsAt.toISOString(),
         attendees: [...attendees],
         record,
+        remind,
         ...(agenda.trim() ? { agenda } : {}),
         ...(rule
           ? { repeat: rule, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, skip_busy: skipBusy }
@@ -830,6 +836,7 @@ export function BookingDialog({
             ))}
           </div>
         </div>
+        <RemindPicker value={remind} usual={BOOKING_REMIND} startsAt={first.getTime()} onChange={setRemind} />
         <label className={g.check}>
           <input type="checkbox" checked={record} onChange={(e) => setRecord(e.target.checked)} />
           Записывать встречу
@@ -842,7 +849,7 @@ export function BookingDialog({
           </p>
         )}
         <p className={s.hint}>
-          За 10 минут всем придёт напоминание, а на время встречи статус станет «на встрече» (кроме
+          Напоминания придут всем участникам, а на время встречи статус станет «на встрече» (кроме
           тех, кто сам поставил «не беспокоить»). До 8 часов, не дальше чем на 60 дней вперёд.
           {rule && " Повторяющиеся встречи бронируются на 60 дней вперёд, следующие — сами по мере приближения."}
         </p>

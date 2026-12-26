@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CoroutineScope
+import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.Presence
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.NoticeLevel
@@ -67,9 +69,11 @@ import ru.quazarmsg.core.chat.channel
 import ru.quazarmsg.core.chat.star
 import ru.quazarmsg.core.room.isFull
 import ru.quazarmsg.core.room.opens
+import ru.quazarmsg.core.star.Booking
 import ru.quazarmsg.core.star.Channel
 import ru.quazarmsg.core.star.Floor
 import ru.quazarmsg.core.star.Occupant
+import ru.quazarmsg.core.star.Reminders
 import ru.quazarmsg.core.star.Star
 import ru.quazarmsg.core.star.StarInfo
 import ru.quazarmsg.core.star.StarUnread
@@ -122,7 +126,7 @@ private fun starsState(account: Account): StarsState {
 
 @Composable
 fun StarsRoute(
-    account: Account, entrance: Entrance, onNew: () -> Unit, onJoin: () -> Unit, onInvite: (starId: String) -> Unit, onBuild: (starId: String, room: Boolean) -> Unit,
+    account: Account, app: CoroutineScope, entrance: Entrance, onNew: () -> Unit, onJoin: () -> Unit, onInvite: (starId: String) -> Unit, onBuild: (starId: String, room: Boolean) -> Unit,
     onOpen: (starId: String, channel: Channel) -> Unit, onTasks: (starId: String) -> Unit, onTab: (Tab) -> Unit,
 ) {
     val state = starsState(account)
@@ -150,7 +154,7 @@ fun StarsRoute(
     if (picking) Sheet({ picking = false }) { StarPicker(state.list.orEmpty(), star?.id, state.unread, { picking = false; onNew() }, { picking = false; onJoin() }) { picking = false; account.stars.choose(it) } }
     if (tuning && star != null) NoticeSheet(account, star, null) { tuning = false }
     if (listing && star != null) Sheet({ listing = false }) { Members(star, presence) { listing = false; onInvite(star.id) } }
-    RoomSheet(account, star, shown, state.unread, entrance, { shown = null }) { star?.let { s -> onOpen(s.id, it) } }
+    RoomSheet(account, app, star, shown, state.unread, entrance, { shown = null }) { star?.let { s -> onOpen(s.id, it) } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -158,10 +162,21 @@ fun StarsRoute(
 internal fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) = ModalBottomSheet(onClose, containerColor = colors.surface) { Box(Modifier.navigationBarsPadding()) { content() } }
 
 @Composable
-private fun RoomSheet(account: Account, star: Star?, id: String?, unread: Map<String, StarUnread>, entrance: Entrance, onClose: () -> Unit, onChat: (Channel) -> Unit) {
+private fun RoomSheet(account: Account, app: CoroutineScope, star: Star?, id: String?, unread: Map<String, StarUnread>, entrance: Entrance, onClose: () -> Unit, onChat: (Channel) -> Unit) {
     val room = star?.rooms?.firstOrNull { it.id == id } ?: return
     val stay by account.rooms.now.collectAsStateWithLifecycle()
     val knock by account.rooms.knock.collectAsStateWithLifecycle()
+    // Брони бывают только в рабочей Звезде; гостю по ссылке сервер их не отдаёт.
+    var bookings by remember(room.id) { mutableStateOf(emptyList<Booking>()) }
+    var tuned by remember { mutableStateOf<Booking?>(null) }
+    var asked by remember { mutableStateOf(0) }
+    if (star.isWork && star.myRole != "visitor") LaunchedEffect(room.id, asked) {
+        try { bookings = account.stars.bookings(star.id).filter { it.channelId == room.id } } catch (_: ApiException) {}
+    }
+    tuned?.let { b ->
+        RemindSheet(b.title, b.startsAt, b.remind, Reminders.BOOKING, b.seriesId != null, app, { tuned = null }) { value, scope -> account.stars.remind(star.id, b, value, scope); asked++ }
+        return
+    }
     val way = when {
         stay?.channelId == room.id -> Way.Inside
         star.isFull(room, account.myId) -> Way.Full
@@ -170,7 +185,7 @@ private fun RoomSheet(account: Account, star: Star?, id: String?, unread: Map<St
         else -> Way.Knock
     }
     Sheet(onClose) {
-        RoomBody(star, room, unread[room.id]?.count ?: 0, way, { onClose(); onChat(room) }) {
+        RoomBody(star, room, unread[room.id]?.count ?: 0, way, { onClose(); onChat(room) }, BookingsView(bookings, account.myId, star.isAdmin) { tuned = it }) {
             when (way) { Way.Knock -> { onClose(); entrance.knock(star.id, room.id) }; Way.Knocking -> account.rooms.cancelKnock(); else -> { onClose(); entrance.enter(star.id, room.id) } }
         }
     }
@@ -376,7 +391,7 @@ enum class Way { Open, Knock, Knocking, Full, Inside }
 
 /** Кто в Комнате, вход и её чат. */
 @Composable
-fun RoomBody(star: Star, room: Channel, unread: Int, way: Way, onChat: () -> Unit, onEnter: () -> Unit) = Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+fun RoomBody(star: Star, room: Channel, unread: Int, way: Way, onChat: () -> Unit, bookings: BookingsView? = null, onEnter: () -> Unit) = Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
     val people = star.people(room)
     Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
         Planet(room.id, 64.dp, people.isNotEmpty())
@@ -400,6 +415,7 @@ fun RoomBody(star: Star, room: Channel, unread: Int, way: Way, onChat: () -> Uni
                 QuietMarks(who)
             }
         }
+        if (bookings != null) bookings(bookings)
     }
     Box(Modifier.padding(horizontal = 24.dp)) {
         MainButton(

@@ -219,7 +219,7 @@ data class StarMessage(
     @SerialName("link_preview") val link: LinkPreview? = null,
     @SerialName("bot_name") val botName: String? = null,
     val poll: Poll? = null,
-    val lfg: Titled? = null,
+    val lfg: Gathering? = null,
     val recording: Titled? = null,
     @SerialName("thread_id") val threadId: String? = null,
     @SerialName("thread_count") val threadCount: Int = 0,
@@ -249,9 +249,9 @@ data class StarMessage(
                     VideoMeta(v.w, v.h, v.dur, if (v.thumb) ImageRef(file.id, thumbKey(starId), "image/jpeg", v.w, v.h) else null)
                 }), text,
             )
-            // Сам опрос лента рисует отдельно, а это — для цитат.
+            // Сам опрос и сбор лента рисует отдельно, а это — для цитат.
             kind == "poll" && poll != null -> "📊 ${poll.question}"
-            kind == "lfg" -> "🎮 Сбор: ${lfg?.title.orEmpty()}\n$later"
+            kind == "lfg" -> "🎮 Сбор: ${lfg?.title.orEmpty()}"
             kind == "recording" -> "🎙 Запись встречи ${recording?.title.orEmpty()}".trimEnd() + "\n$later"
             else -> text
         }

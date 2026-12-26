@@ -104,6 +104,7 @@ import ru.quazarmsg.core.chat.OutboxItem
 import ru.quazarmsg.core.chat.Payloads
 import ru.quazarmsg.core.chat.PeerKey
 import ru.quazarmsg.core.chat.Search
+import ru.quazarmsg.core.star.GatheringStep
 
 /** Порядок и набор — web/src/chat/reactions.ts. */
 val REACTIONS = listOf("👍", "👎", "❤️", "🔥", "😂", "😮", "😢", "🎉")
@@ -168,6 +169,9 @@ interface ChatActions {
     fun newPoll() {}
     fun vote(message: Message, options: List<Int>) {}
     fun closePoll(message: Message) {}
+    fun gathering(message: Message, step: GatheringStep) {}
+    /** Когда напомнить о сборе. */
+    fun remind(message: Message) {}
 }
 
 @Composable
@@ -307,7 +311,7 @@ private fun rows(state: ChatState): List<Row> {
         // Уголок-«хвост» — только у последнего из сообщений подряд.
         if (joined) (out.last() as Row.Item).let { out[out.lastIndex] = Row.Item(it.data.copy(tail = false)) }
         out += Row.Item(BubbleData(
-            m.id, m.payload, m.senderId == me, m.createdAt, m, poll = state.satellite?.polls?.get(m.id), replies = state.satellite?.replies?.get(m.id),
+            m.id, m.payload, m.senderId == me, m.createdAt, m, poll = state.satellite?.polls?.get(m.id), gathering = state.satellite?.gatherings?.get(m.id), replies = state.satellite?.replies?.get(m.id),
             author = if ((state.chat.type == "group" || state.satellite != null) && m.senderId != me && !joined) name(m.senderId) ?: "Удалённый аккаунт" else null,
             replyAuthor = m.replyTo?.let { name(it.senderId) }, replyPayload = m.replyTo?.payload, joined = joined, showStatus = state.chat.type != "saved" && state.satellite == null,
         ))
@@ -432,6 +436,7 @@ private fun Feed(state: ChatState, act: ChatActions, modifier: Modifier) = BoxWi
                     },
                     movie = state.round, flash = flash == row.key,
                     onThread = { row.data.message?.let(act::thread) }, onVote = { chosen -> row.data.message?.let { act.vote(it, chosen) } }, onClosePoll = { row.data.message?.let(act::closePoll) },
+                    onGathering = { step -> row.data.message?.let { act.gathering(it, step) } }, onRemind = { row.data.message?.let(act::remind) },
                 )
             }
         }
@@ -573,7 +578,7 @@ fun MenuBody(
     onThread: (() -> Unit)? = null,
 ) = Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)) {
     val content = remember(data.payload) { Payloads.open(data.payload).content }
-    val text = when (content) { is Content.Text -> if (data.poll != null) null else content.text; is Content.Photos -> content.caption.takeIf { it.isNotBlank() }; else -> null }
+    val text = when (content) { is Content.Text -> if (data.poll != null || data.gathering != null) null else content.text; is Content.Photos -> content.caption.takeIf { it.isNotBlank() }; else -> null }
     val message = data.message
     if (message == null) {
         if (data.error != null) MenuItem(Icons.Send, "Отправить ещё раз") { run(onRetry) }
@@ -595,7 +600,7 @@ fun MenuBody(
     if (onThread != null) MenuItem(Icons.Chats, "Ответить в ветке") { run(onThread) }
     if (text != null) MenuItem(Icons.Copy, "Скопировать текст") { run { onCopy(text) } }
     if (content is Content.File) MenuItem(Icons.Save, "Сохранить") { run(onSave) }
-    if (data.mine && content is Content.Text && data.poll == null && chat.type != "support") MenuItem(Icons.Edit, "Изменить") { run(onEdit) }
+    if (data.mine && content is Content.Text && data.poll == null && data.gathering == null && chat.type != "support") MenuItem(Icons.Edit, "Изменить") { run(onEdit) }
     if (writable && chat.type != SATELLITE) MenuItem(Icons.Hide, "Удалить у себя") { run(onHide) }
     val deletable = (data.mine || moderator) && writable && chat.type != "saved"
     if (deletable) Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).height(1.dp).background(colors.line))

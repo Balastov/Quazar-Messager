@@ -447,6 +447,10 @@ class StarLfg(Base):
     floor_id: Mapped[str | None] = mapped_column(
         ForeignKey("star_floors.id", ondelete="SET NULL"), nullable=True
     )
+    # Когда напоминать, минуты до начала (app/core/event_reminders.py); null — как обычно.
+    remind: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # Ближайшее напоминание из своего набора; null — больше не будет.
+    remind_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -530,6 +534,8 @@ class StarBookingSeries(Base):
     finished: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # «Записывать встречу» — у новых встреч серии (app/core/auto_record.py).
     record: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Когда напоминать, минуты до начала (app/core/event_reminders.py); null — как обычно.
+    remind: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     # Повестка, с которой начинается каждая новая встреча серии (дальше у каждой — своя).
     agenda: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
@@ -558,7 +564,11 @@ class StarBooking(Base):
     series_id: Mapped[str | None] = mapped_column(
         ForeignKey("star_booking_series.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    # Уже напомнили (за 10 минут) и уже поставили «на встрече» в начале.
+    # Когда напоминать, минуты до начала (app/core/event_reminders.py); null — как обычно.
+    remind: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # Ближайшее напоминание из своего набора; null — больше не будет.
+    remind_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    # Уже напомнили (за 10 минут, если своего набора нет) и уже поставили «на встрече» в начале.
     reminded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     started: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # «Записывать встречу»: запись включается сама (app/core/auto_record.py). Брони до этой

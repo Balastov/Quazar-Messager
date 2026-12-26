@@ -225,7 +225,7 @@ interface StarsState {
   /** Изменить бронь; у встречи серии — эту, эту и следующие или все. */
   updateBooking: (
     booking: StarBooking,
-    body: { title: string; starts_at: string; ends_at: string; attendees: string[]; record?: boolean },
+    body: { title: string; starts_at: string; ends_at: string; attendees: string[]; record?: boolean; remind?: number[] | null },
     scope?: CancelScope
   ) => Promise<void>;
   setDoorSign: (
@@ -240,6 +240,7 @@ interface StarsState {
   loadAssets: (starId: string) => Promise<void>;
   loadBoardSounds: (starId: string) => Promise<void>;
   vote: (message: StarMessage, options: number[]) => Promise<void>;
+  setLfgRemind: (message: StarMessage, remind: number[] | null) => Promise<void>;
   lfgAction: (message: StarMessage, action: "join" | "leave" | "start" | "cancel") => Promise<void>;
   createStar: (name: string, kind: StarKind) => Promise<void>;
   joinByCode: (code: string) => Promise<void>;
@@ -1441,6 +1442,12 @@ export const useStarsStore = create<StarsState>((set, get) => {
       if (!message.poll) return;
       const poll = await starsApi.vote(message.star_id, message.poll.id, options);
       patchMessages(message.channel_id, (list) => list.map((m) => (m.id === message.id ? { ...m, poll } : m)));
+    },
+
+    setLfgRemind: async (message, remind) => {
+      if (!message.lfg) return;
+      const lfg = await starsApi.setLfgRemind(message.star_id, message.lfg.id, remind);
+      patchMessages(message.channel_id, (list) => list.map((m) => (m.id === message.id ? { ...m, lfg } : m)));
     },
 
     lfgAction: async (message, action) => {

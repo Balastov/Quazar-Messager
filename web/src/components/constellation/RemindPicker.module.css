@@ -1,0 +1,81 @@
+/* «Когда напомнить» — плашки с несколькими вариантами сразу. */
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.usual {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--qz-online);
+  font: inherit;
+  font-size: calc(13px * var(--qz-text-scale));
+  cursor: pointer;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  min-height: 34px;
+  padding: 5px 12px;
+  border: 1px solid var(--qz-border);
+  border-radius: 999px;
+  background: var(--qz-bg-soft);
+  color: var(--qz-text-muted);
+  font: inherit;
+  font-size: calc(13px * var(--qz-text-scale));
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+
+.chip:hover:not(:disabled) {
+  border-color: var(--qz-online);
+  color: var(--qz-text);
+}
+
+.chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.on,
+.on:hover:not(:disabled) {
+  border-color: var(--qz-online);
+  background: var(--qz-online-fill);
+  color: #06281c;
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.35);
+}
+
+.own {
+  border-style: dashed;
+}
+
+.chip:focus-visible,
+.usual:focus-visible {
+  outline: 2px solid var(--qz-online);
+  outline-offset: 2px;
+}
+
+.custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.custom input {
+  width: 76px;
+}
+
+.custom select {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}

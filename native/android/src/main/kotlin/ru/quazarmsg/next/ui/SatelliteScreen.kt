@@ -40,6 +40,8 @@ import ru.quazarmsg.core.chat.NoticeLevel
 import ru.quazarmsg.core.chat.Payloads
 import ru.quazarmsg.core.chat.channel
 import ru.quazarmsg.core.star.Channel
+import ru.quazarmsg.core.star.GatheringStep
+import ru.quazarmsg.core.star.Reminders
 import ru.quazarmsg.core.star.Star
 import ru.quazarmsg.core.star.StarFeed
 import ru.quazarmsg.core.star.StarMessage
@@ -57,6 +59,7 @@ data class Satellite(
     /** Служебные строки: «Вера теперь в Звезде». */
     val notes: Set<String> = emptySet(),
     val polls: Map<String, PollView> = emptyMap(),
+    val gatherings: Map<String, GatheringView> = emptyMap(),
     val replies: Map<String, Replies> = emptyMap(),
     /** Открыта не вся лента, а ветка. */
     val thread: ThreadView? = null,
@@ -86,6 +89,9 @@ fun satelliteState(star: Star, channel: Channel, feed: StarFeed, me: User, threa
             if (channel.announcement && !admin && !thread) "Здесь пишут только владелец и админы" else null, star.rules?.takeIf { !star.rulesAccepted },
             "delete_messages" in star.permissions && channel.sharedFrom == null, feed.messages.filter { it.kind == "system" }.mapTo(HashSet()) { it.id },
             feed.messages.mapNotNull { m -> m.poll?.let { m.id to PollView(it, it.options.map { o -> o.voters.map { id -> people[id]?.title ?: "Бывший участник" } }, !it.closed && (it.createdBy == me.id || star.isStaff)) } }.toMap(),
+            feed.messages.mapNotNull { m -> m.lfg?.let { lfg ->
+                m.id to GatheringView(lfg, lfg.members.map { people[it]?.title ?: "Бывший участник" }, me.id in lfg.members, lfg.organizedBy(me.id) || star.isStaff, star.myRole != "visitor", star.isWork)
+            } }.toMap(),
             if (thread) emptyMap() else feed.messages.filter { it.threadCount > 0 }.associate { it.id to Replies(it.threadCount, it.threadUnread) },
             if (thread) ThreadView((feed.messages.size - 1).let { if (feed.loading && it <= 0) "Загружаем ответы…" else if (it <= 0) "Ответов пока нет. Начните обсуждение" else replies(it) }, feed.followed) else null,
             pollable = !thread && channel.sharedFrom == null,
@@ -135,6 +141,7 @@ fun SatelliteRoute(
         } catch (e: ApiException) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
         onGoal()
     }
+    var reminding by remember { mutableStateOf<StarMessage?>(null) }
     var asking by rememberSaveable { mutableStateOf(false) }
     var publishing by remember { mutableStateOf(false) }
     LaunchedEffect(model) { model.problems.collect { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
@@ -187,6 +194,8 @@ fun SatelliteRoute(
         override fun arrived() { model.target = null }
         override fun notices() { tuning = true }
         override fun closePoll(message: Message) = model.attempt { talk.original(message)?.let { stars.closePoll(it) } }
+        override fun gathering(message: Message, step: GatheringStep) = model.attempt { talk.original(message)?.let { stars.gathering(it, step) } }
+        override fun remind(message: Message) { reminding = feed.messages.firstOrNull { it.id == message.id } }
     })
 
     val sent = menu?.let { open -> open.message == null && pending.none { it.clientId == open.key } } == true
@@ -210,4 +219,8 @@ fun SatelliteRoute(
     }
     Opened(model, channelId, attaching)
     if (tuning) NoticeSheet(account, star, channel) { tuning = false }
+    reminding?.let { m ->
+        val lfg = m.lfg ?: return@let
+        RemindSheet(lfg.title, lfg.startsAt ?: return@let, lfg.remind, Reminders.GATHERING, false, app, { reminding = null }) { value, _ -> stars.remind(m, value) }
+    }
 }

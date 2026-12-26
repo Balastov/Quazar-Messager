@@ -27,11 +27,12 @@ from app.api.stars import (
     floors_event,
 )
 from app.core import floors as floors_svc
-from app.core import inbox, notify, pseudonyms, room_chat, star_assets, voice, work_hours
+from app.core import event_reminders, inbox, notify, pseudonyms, room_chat, star_assets, voice, work_hours
 from app.core import stars as rules
 from app.core import premium, shares
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.event_reminders import Remind
 from app.core.push import send_push_to_user
 from app.core.stars import Perm
 from app.models.board_sound import BoardSound
@@ -346,6 +347,8 @@ class LfgBody(BaseModel):
     admin_ids: list[str] = Field(default_factory=list, max_length=MAX_LFG_ADMINS)
     # Рабочая Звезда: этаж, где появится комната сбора и из чьих участников выбирают организаторов.
     floor_id: str | None = None
+    # Когда напоминать; null — как обычно, в момент начала. Без назначенного времени не нужно.
+    remind: Remind | None = None
 
     @field_validator("title")
     @classmethod
@@ -380,6 +383,7 @@ async def lfgs_out(db: AsyncSession, ids: list[str]) -> dict[str, LfgOut]:
             created_by=g.created_by,
             admins=list(g.admin_ids or []),
             floor_id=g.floor_id,
+            remind=g.remind,
         )
         for g in groups
     }
@@ -470,9 +474,11 @@ async def create_lfg(star_id: str, channel_id: str, body: LfgBody, current_user:
             )
     elif body.admin_ids:
         raise HTTPException(status_code=422, detail="Выберите другого пользователя — вы организатор и так")
+    remind = body.remind if body.starts_at else None
     lfg = StarLfg(
         star_id=star_id, channel_id=channel_id, title=body.title, slots=body.slots,
         starts_at=body.starts_at, created_by=current_user.id, admin_ids=admin_ids or None, floor_id=floor_id,
+        remind=remind, remind_at=event_reminders.next_at(remind, body.starts_at, _now()),
     )
     db.add(lfg)
     await db.flush()
@@ -595,8 +601,69 @@ async def leave_lfg(star_id: str, lfg_id: str, current_user: CurrentUser, db: Db
     return (await lfgs_out(db, [lfg_id]))[lfg_id]
 
 
-async def start_lfg(db: AsyncSession, lfg: StarLfg) -> StarChannel | None:
-    """Сбор начинается: временная Планета на всех записавшихся, им — уведомление."""
+class LfgRemindBody(BaseModel):
+    # null — как обычно.
+    remind: Remind | None
+
+
+@router.put("/{star_id}/lfg/{lfg_id}/remind", response_model=LfgOut)
+async def set_lfg_remind(star_id: str, lfg_id: str, body: LfgRemindBody, current_user: CurrentUser, db: Db):
+    """Когда напомнить участникам о сборе с назначенным временем."""
+    _, me = await _feed_of(db, star_id, current_user.id, "lfg", lfg_id)
+    lfg = await _lfg(db, star_id, lfg_id)
+    if not manages_lfg(lfg, me):
+        raise _forbid("Настроить напоминания может организатор сбора или модератор")
+    if lfg.status != "open":
+        raise HTTPException(status_code=409, detail="Сбор уже начался или отменён")
+    if lfg.starts_at is None:
+        raise HTTPException(status_code=422, detail="У сбора не назначено время")
+    lfg.remind = body.remind
+    lfg.remind_at = event_reminders.next_at(body.remind, lfg.starts_at, _now())
+    await db.commit()
+    await _lfg_event(db, lfg)
+    return (await lfgs_out(db, [lfg_id]))[lfg_id]
+
+
+async def remind_due_lfg(db: AsyncSession, now: datetime | None = None) -> int:
+    """Напоминания о сборах по своему набору — записавшимся и организаторам: «Активность» и push."""
+    now = now or _now()
+    rows = (
+        await db.execute(select(StarLfg).where(StarLfg.remind_at <= now).with_for_update(skip_locked=True))
+    ).scalars().all()
+    for lfg in rows:
+        lfg.remind_at = event_reminders.next_at(lfg.remind, lfg.starts_at, now)
+    await db.commit()
+    told = 0
+    for lfg in rows:
+        if lfg.status != "open" or lfg.starts_at <= now:
+            continue
+        star = await db.get(Star, lfg.star_id)
+        message = await _message_of(db, "lfg", lfg.id)
+        if not star or not message:
+            continue
+        members = (
+            await db.execute(select(StarLfgMember.user_id).where(StarLfgMember.lfg_id == lfg.id))
+        ).scalars().all()
+        soon = lfg.starts_at - now <= timedelta(hours=1)
+        title = f"Скоро сбор «{lfg.title}»" if soon else f"Напоминание: сбор «{lfg.title}»"
+        when = lfg_when(star, lfg.starts_at, now)
+        body = f"Начало {when} · {star.name}"
+        place = {"star_id": star.id, "channel_id": message.channel_id, "message_id": message.id}
+        activity = await inbox.notify(
+            db, list(dict.fromkeys([*members, *lfg_admins(lfg)])), "lfg_soon", title, body, {**place, "lfg_id": lfg.id}
+        )
+        for row in activity:
+            await send_push_to_user(
+                row.user_id,
+                {"type": "inbox", "title": title, "body": body, "tag": f"quazar-inbox-{row.id}", **place,
+                 "notification_id": row.id},
+            )
+        told += 1
+    return told
+
+
+async def start_lfg(db: AsyncSession, lfg: StarLfg, *, call: bool = True) -> StarChannel | None:
+    """Сбор начинается: временная Планета на всех записавшихся, им — уведомление (call)."""
     members = (
         await db.execute(select(StarLfgMember.user_id).where(StarLfgMember.lfg_id == lfg.id))
     ).scalars().all()
@@ -615,6 +682,8 @@ async def start_lfg(db: AsyncSession, lfg: StarLfg) -> StarChannel | None:
     await db.commit()
     await _lfg_event(db, lfg)
     star_name = (await db.execute(select(Star.name).where(Star.id == lfg.star_id))).scalar_one()
+    if not call:
+        return planet
     # Зовём записавшихся и организаторов (организатор мог и не записываться).
     for user_id in dict.fromkeys([*members, *admins]):
         await manager.send_to_user(
@@ -665,7 +734,8 @@ async def start_due_lfg(db: AsyncSession, now: datetime | None = None) -> int:
         )
     ).scalars().all()
     for lfg in rows:
-        await start_lfg(db, lfg)
+        # Момент начала сняли в напоминаниях — Планета появится молча, вход — в карточке сбора.
+        await start_lfg(db, lfg, call=event_reminders.tells_start(lfg.remind))
     return len(rows)
 
 

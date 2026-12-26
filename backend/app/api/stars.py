@@ -1476,6 +1476,8 @@ async def ask_stargazer(star_id: str, body: StargazerQuestion, current_user: Cur
     assert_can_post(star, member)
     # Для уточнений берём свою историю с сервера; body.history остаётся для старых клиентов.
     earlier = await stargazer.history(db, star_id, current_user.id, limit=3)
+    closed = await stargazer.closed_ids(db, star, member, earlier)
+    earlier = [item for item in earlier if item.id not in closed]
     history = [{"question": item.question[:500], "answer": item.answer[:800]} for item in earlier] or [
         {"question": turn.question[:500], "answer": turn.answer[:800]} for turn in body.history]
     result = await stargazer.ask(db, star, member, body.question, body.tz, history)
@@ -1502,8 +1504,11 @@ async def regenerate_stargazer(star_id: str, exchange_id: str, body: StargazerRe
     question, previous, created_at = item.question, item.answer, item.created_at
     earlier = [entry for entry in await stargazer.history(db, star_id, current_user.id)
                if (entry.created_at, entry.id) < (created_at, exchange_id)][-3:]
-    history = [{"question": entry.question[:500], "answer": entry.answer[:800]} for entry in earlier]
-    prompt = stargazer.REWRITE_PROMPTS[body.mode]
+    # Ответ, который человеку больше не положен, модели не отдаём — ни в уточнения, ни на переписывание.
+    closed = await stargazer.closed_ids(db, star, member, [*earlier, item])
+    history = [{"question": entry.question[:500], "answer": entry.answer[:800]} for entry in earlier
+               if entry.id not in closed]
+    prompt = None if exchange_id in closed else stargazer.REWRITE_PROMPTS[body.mode]
     result = await stargazer.ask(db, star, member, question, body.tz, history,
                                  rewrite=(previous, prompt) if prompt else None)
     # Пока модель думала, запись могли стереть («Очистить историю» на другом устройстве).
@@ -1517,8 +1522,10 @@ async def regenerate_stargazer(star_id: str, exchange_id: str, body: StargazerRe
 
 @router.get("/{star_id}/stargazer/history")
 async def stargazer_history(star_id: str, current_user: CurrentUser, db: Db, response: Response):
-    await _stargazer_member(db, star_id, current_user.id, response)
-    return [stargazer.exchange_out(item) for item in await stargazer.history(db, star_id, current_user.id)]
+    star, member = await _stargazer_member(db, star_id, current_user.id, response)
+    items = await stargazer.history(db, star_id, current_user.id)
+    closed = await stargazer.closed_ids(db, star, member, items)
+    return [stargazer.exchange_out(item, item.id in closed) for item in items]
 
 
 @router.delete("/{star_id}/stargazer/history", status_code=status.HTTP_204_NO_CONTENT)

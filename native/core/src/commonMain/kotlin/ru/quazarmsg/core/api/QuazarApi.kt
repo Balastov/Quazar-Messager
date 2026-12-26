@@ -45,8 +45,10 @@ import ru.quazarmsg.core.star.Gathering
 import ru.quazarmsg.core.star.GatheringStep
 import ru.quazarmsg.core.star.Poll
 import ru.quazarmsg.core.star.SeriesScope
+import ru.quazarmsg.core.star.Rewrite
 import ru.quazarmsg.core.star.RoomKind
 import ru.quazarmsg.core.star.Star
+import ru.quazarmsg.core.star.StargazerExchange
 import ru.quazarmsg.core.star.StarFile
 import ru.quazarmsg.core.star.StarInfo
 import ru.quazarmsg.core.star.StarInvite
@@ -292,6 +294,16 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
         }
     suspend fun starFile(starId: String, fileId: String): ByteArray = call(HttpMethod.Get, "/stars/${seg(starId)}/files/${seg(fileId)}", timeoutMs = TRANSFER_MS).readRawBytes()
 
+    // --- Звездочёт ---
+
+    private fun stargazer(starId: String, tail: String = "") = "/stars/${seg(starId)}/stargazer$tail"
+    suspend fun stargazerHistory(starId: String) = get<List<StargazerExchange>>(stargazer(starId, "/history"))
+    suspend fun clearStargazer(starId: String) { call(HttpMethod.Delete, stargazer(starId, "/history")) }
+    /** tz — пояс телефона: «вчера» считается в нём. Ответ пишет языковая модель, это бывает долго. */
+    suspend fun askStargazer(starId: String, question: String, tz: String) { slowly(stargazer(starId), json { put("question", question); put("tz", tz) }) }
+    suspend fun rewriteStargazer(starId: String, id: String, how: Rewrite, tz: String) { slowly(stargazer(starId, "/${seg(id)}/regenerate"), json { put("mode", how.mode); put("tz", tz) }) }
+    private suspend fun slowly(path: String, body: JsonObject) = call(HttpMethod.Post, path, body) { timeout { requestTimeoutMillis = ANSWER_MS; socketTimeoutMillis = ANSWER_MS } }
+
     // --- задачи Звезды ---
 
     suspend fun tasks(starId: String, mine: Boolean, after: StarTask?) = get<StarTasks>("/stars/${seg(starId)}/tasks") {
@@ -437,5 +449,5 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
 
     private fun seg(value: String) = value.encodeURLPathPart()
 
-    private companion object { const val TRANSFER_MS = 10 * 60_000L }
+    private companion object { const val TRANSFER_MS = 10 * 60_000L; const val ANSWER_MS = 3 * 60_000L }
 }

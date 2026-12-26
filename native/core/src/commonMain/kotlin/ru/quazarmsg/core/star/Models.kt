@@ -97,6 +97,8 @@ data class Star(
     @SerialName("room_passes") val passes: Map<String, String> = emptyMap(),
     @SerialName("rules_text") val rules: String? = null,
     @SerialName("rules_accepted") val rulesAccepted: Boolean = true,
+    /** Можно спрашивать Звездочёта: решает сервер. */
+    @SerialName("stargazer_enabled") val stargazer: Boolean = false,
 ) {
     val isWork get() = kind == "work"
     val rooms get() = channels.filter { it.isRoom }

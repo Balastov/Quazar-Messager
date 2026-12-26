@@ -15,6 +15,9 @@ contextBridge.exposeInMainWorld('quazarDesktop', {
   onUpdate: callback => subscribe('desktop:update', callback),
   setSessionBusy: busy => ipcRenderer.send('desktop:busy', busy === true),
   setOverlay: state => ipcRenderer.send('desktop:overlay', state ?? null),
+  // Показ экрана в отдельном окне (с 4.1.0): «full» — на весь экран и обратно, «move» — на другой монитор.
+  screenWindow: action => ipcRenderer.send('desktop:screen-window', action),
+  onScreenWindow: callback => subscribe('desktop:screen-window-state', callback),
   setBadge: value => ipcRenderer.send('desktop:badge', value ?? null),
   onHotkey: callback => subscribe('desktop:hotkey', callback),
   listDisplays: () => ipcRenderer.invoke('desktop:displays'),

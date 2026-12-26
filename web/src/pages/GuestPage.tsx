@@ -12,6 +12,8 @@ import ScreenAudioControls from "../components/ScreenAudioControls";
 import { screenAudioVolume, useScreenAudio } from "../store/screenAudio";
 import PeerVideo from "../components/constellation/PeerVideo";
 import { cameraErrorText } from "../calls/cameraErrors";
+import { IconStarHeadphones, IconStarHeadphonesOff, IconStarMic, IconStarMicOff } from "../components/icons";
+import c from "../components/constellation/Constellation.module.css";
 import s from "./GuestPage.module.css";
 import QuazarMark from "../components/brand/QuazarMark";
 import { playMicSound } from "../sounds/micSounds";
@@ -497,6 +499,17 @@ export default function GuestPage() {
     <button type="button" className={s.danger} onClick={() => void leave()}>Выйти из Комнаты</button>
   </div>;
 
+  // То же — для мини-формы поверх показа на весь экран: коротко, значками; полная панель — в «Ещё».
+  const micLabel = micOn ? "Выключить микрофон" : "Включить микрофон";
+  const soundLabel = deafened ? "Включить звук собеседников" : "Не слышать собеседников";
+  const miniControls = <>
+    {!info?.listen_only && <button type="button" className={`${c.ctrl} ${micOn ? "" : c.ctrlOff}`} aria-label={micLabel} title={micLabel}
+      onClick={() => void toggleMic()}>{micOn ? <IconStarMic /> : <IconStarMicOff />}</button>}
+    <button type="button" className={`${c.ctrl} ${deafened ? c.ctrlOff : ""}`} aria-label={soundLabel} title={soundLabel}
+      onClick={() => void toggleDeafen()}>{deafened ? <IconStarHeadphonesOff /> : <IconStarHeadphones />}</button>
+    <button type="button" className={s.danger} aria-label="Выйти из Комнаты" title="Выйти из Комнаты" onClick={() => void leave()}>Выйти</button>
+  </>;
+
   return (
     <div className={s.page}>
       <div className={`${s.card} ${state === "in" && screens.length ? s.cardWithScreen
@@ -546,7 +559,7 @@ export default function GuestPage() {
         {state === "in" && (
           <>
             {screens.length > 0 && <section aria-label="Демонстрация экрана в комнате">
-              <ScreenStages placeInside="в комнате" controls={controls}
+              <ScreenStages placeInside="в комнате" controls={controls} miniControls={miniControls} people={list.length}
                 screens={screens.map((screen) => ({
                   userId: screen.userId, name: screen.name, isMine: false, pointersEnabled: false,
                   screen: screen.track ? { userId: screen.userId, isLocal: false, track: screen.track, hasAudio: screen.hasAudio } : null,

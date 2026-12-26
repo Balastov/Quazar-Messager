@@ -90,6 +90,9 @@ private const val INVITE = "invite/"
 /** tasks/<звезда> и task/<звезда>/<задача>. */
 private const val TASKS = "tasks/"
 private const val TASK = "task/"
+/** new-task/<звезда> и edit-task/<звезда>/<задача>. */
+private const val NEW_TASK = "new-task/"
+private const val EDIT_TASK = "edit-task/"
 private const val NEW_ROOM = "new-room/"
 private const val NEW_SATELLITE = "new-satellite/"
 
@@ -212,8 +215,10 @@ private fun Home(app: QuazarApp, account: Account) {
                             val star = screen.removePrefix(NEW_SATELLITE)
                             NewPlaceRoute(account, star, false, app.scope, ::pop) { made -> pop(); push("$SATELLITES$star/${made.id}") }
                         }
-                        screen.startsWith(TASKS) -> TasksRoute(account, screen.removePrefix(TASKS), ::pop) { push("$TASK${it.starId}/${it.id}") }
-                        screen.startsWith(TASK) -> screen.removePrefix(TASK).split('/').let { (star, id) -> TaskRoute(account, star, id, app.scope, ::pop) }
+                        screen.startsWith(TASKS) -> TasksRoute(account, screen.removePrefix(TASKS), ::pop, { push(NEW_TASK + screen.removePrefix(TASKS)) }) { push("$TASK${it.starId}/${it.id}") }
+                        screen.startsWith(TASK) -> screen.removePrefix(TASK).split('/').let { (star, id) -> TaskRoute(account, star, id, app.scope, ::pop) { push("$EDIT_TASK$star/$id") } }
+                        screen.startsWith(NEW_TASK) -> TaskFormRoute(account, screen.removePrefix(NEW_TASK), null, app.scope, ::pop) { made -> pop(); push("$TASK${made.starId}/${made.id}") }
+                        screen.startsWith(EDIT_TASK) -> screen.removePrefix(EDIT_TASK).split('/').let { (star, id) -> TaskFormRoute(account, star, id, app.scope, ::pop) { pop() } }
                         screen.startsWith(SATELLITES) -> {
                             // Звезда / Спутник, а у ветки ещё и корень.
                             val path = screen.removePrefix(SATELLITES).split('/')

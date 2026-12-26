@@ -7,7 +7,7 @@ export interface TaskFields {
   title: string;
   assignee_id: string | null;
   due_on: string | null;
-  /** В часах; день — 8 часов (taskTime.ts). */
+  /** В часах; день — 8 часов (taskHours.ts). */
   estimate_hours: number | null;
   status: TaskStatus;
 }

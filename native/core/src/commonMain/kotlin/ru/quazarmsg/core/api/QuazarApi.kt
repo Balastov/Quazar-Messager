@@ -55,6 +55,7 @@ import ru.quazarmsg.core.star.StarMessage
 import ru.quazarmsg.core.star.StarTask
 import ru.quazarmsg.core.star.StarTasks
 import ru.quazarmsg.core.star.StarUnread
+import ru.quazarmsg.core.star.TaskDraft
 import ru.quazarmsg.core.star.TaskTime
 import kotlin.time.Instant
 
@@ -298,6 +299,18 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
         if (after != null) { parameter("before", after.createdAt); parameter("before_id", after.id) }
     }
     suspend fun task(starId: String, id: String) = get<StarTask>(task(starId, id, ""))
+    /** requestId — метка запроса: повтор с той же меткой второй задачи не создаст. */
+    suspend fun createTask(starId: String, requestId: String, draft: TaskDraft) = post<StarTask>("/stars/${seg(starId)}/tasks") {
+        put("request_id", requestId); put("title", draft.title); put("assignee_id", draft.assigneeId); put("due_on", draft.dueOn)
+        put("estimate_hours", draft.estimateHours); put("channel_id", draft.channelId)
+    }
+    /** Только то, что изменили: остальное тем временем мог поменять кто-то другой. */
+    suspend fun editTask(before: StarTask, draft: TaskDraft): StarTask = decode(call(HttpMethod.Patch, task(before.starId, before.id, ""), json {
+        if (draft.title != before.title) put("title", draft.title)
+        if (draft.assigneeId != before.assigneeId) put("assignee_id", draft.assigneeId)
+        if (draft.dueOn != before.dueOn) put("due_on", draft.dueOn)
+        if (draft.estimateHours != before.estimateHours) put("estimate_hours", draft.estimateHours)
+    }))
     suspend fun setTaskStatus(starId: String, id: String, status: String): StarTask = decode(call(HttpMethod.Patch, task(starId, id, ""), json { put("status", status) }))
     /** hours — null, чтобы убрать оценку. */
     suspend fun setTaskEstimate(starId: String, id: String, hours: Int?): StarTask = decode(call(HttpMethod.Patch, task(starId, id, ""), json { put("estimate_hours", hours) }))

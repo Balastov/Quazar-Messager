@@ -189,6 +189,8 @@ class Stars internal constructor(
 
     suspend fun tasks(starId: String, mine: Boolean, after: StarTask? = null) = api.tasks(starId, mine, after)
     suspend fun task(starId: String, id: String) = api.task(starId, id)
+    suspend fun createTask(starId: String, requestId: String, draft: TaskDraft) = api.createTask(starId, requestId, draft.copy(title = draft.title.trim()))
+    suspend fun editTask(before: StarTask, draft: TaskDraft) = api.editTask(before, draft.copy(title = draft.title.trim()))
     suspend fun setTaskStatus(task: StarTask, status: String) = api.setTaskStatus(task.starId, task.id, status)
     suspend fun setTaskEstimate(task: StarTask, hours: Int?) = api.setTaskEstimate(task.starId, task.id, hours)
     suspend fun taskTime(starId: String, id: String) = api.taskTime(starId, id)

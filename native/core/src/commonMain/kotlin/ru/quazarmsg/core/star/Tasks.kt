@@ -22,6 +22,9 @@ data class StarTask(
     companion object { const val OPEN = "open"; const val WORKING = "in_progress"; const val DONE = "done" }
 }
 
+/** Что вписали в форму задачи. dueOn — день: 2026-12-30. Спутник выбирают только у новой. */
+data class TaskDraft(val title: String, val assigneeId: String? = null, val dueOn: String? = null, val estimateHours: Int? = null, val channelId: String? = null)
+
 @Serializable
 data class StarTasks(val items: List<StarTask> = emptyList(), @SerialName("has_more") val more: Boolean = false)
 
@@ -33,7 +36,7 @@ data class TaskTime(
     @SerialName("created_at") val createdAt: String = "",
 )
 
-/** Время задач словами и в полях. Правила общие с сайтом: web/src/components/constellation/taskTime.ts. */
+/** Время задач словами и в полях. Правила общие с сайтом: web/src/components/constellation/taskHours.ts. */
 object TaskClock {
     /** Рабочий день: так считаются дни в оценке. На сервере оценка лежит в часах. */
     const val HOURS_IN_DAY = 8

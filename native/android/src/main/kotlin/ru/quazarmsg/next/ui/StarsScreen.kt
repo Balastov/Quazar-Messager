@@ -160,7 +160,7 @@ fun StarsRoute(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) = ModalBottomSheet(onClose, containerColor = colors.surface) { Box(Modifier.navigationBarsPadding()) { content() } }
+internal fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) = ModalBottomSheet(onClose, containerColor = colors.surface) { Box(Modifier.navigationBarsPadding()) { content() } }
 
 @Composable
 private fun RoomSheet(account: Account, app: CoroutineScope, star: Star?, id: String?, unread: Map<String, StarUnread>, entrance: Entrance, onClose: () -> Unit, onCalendar: (Channel) -> Unit, onChat: (Channel) -> Unit) {

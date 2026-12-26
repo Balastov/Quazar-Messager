@@ -751,7 +751,7 @@ class Journey(
         tapRow("Задачи")
         tapRow("Подготовить презентацию")
         see("Списано 0 мин")
-        val task = wait("задача у собеседника") { boris.stars.tasks(office.id, false) }.items.single()
+        val task = wait("задача у собеседника") { boris.stars.tasks(office.id, false) }.items.first { it.title == "Подготовить презентацию" }
         ui.onNode(hasText("Минуты") and hasSetTextAction()).performScrollTo().performTextInput("45")
         ui.onNode(hasText("Что сделано") and hasSetTextAction()).performScrollTo().performTextInput("Нашли картинки")
         noKeyboard(hide = true)
@@ -765,6 +765,33 @@ class Journey(
         tapRow("Удалить")
         see("Списано 1 ч")
         ui.waitUntil("запись убрана", LONG) { ui.onAllNodes(hasText("Нашли картинки")).fetchSemanticsNodes().isEmpty() }
+        tap(hasContentDescription("Назад"))
+        see("Назначены мне")
+
+        // Своя задача: создать, поручить Борису, переименовать.
+        tap(hasContentDescription("Новая задача"))
+        ui.onNode(hasText("Название") and hasSetTextAction()).performTextInput("Заказать пиццу")
+        noKeyboard(hide = true)
+        tapRow("Без исполнителя")
+        tapRow("Борис Громов")
+        ui.onNode(hasText("Часы") and hasSetTextAction()).performScrollTo().performTextInput("2")
+        noKeyboard(hide = true)
+        // Календарь открывается на сегодняшнем дне.
+        tapRow("Без срока")
+        tap(hasText("Выбрать"))
+        ui.appears(hasContentDescription("Убрать срок"), LONG)
+        tap(hasText("Создать задачу"))
+        see("Списано 0 мин")
+        val pizza = wait("задача у Бориса") { boris.stars.tasks(office.id, true) }.items.single()
+        check(pizza.title == "Заказать пиццу" && pizza.assigneeId == boris.myId && pizza.estimateHours == 2 && pizza.dueOn == java.time.LocalDate.now().toString()) { "Создалось не то: $pizza" }
+        tap(hasContentDescription("Изменить задачу"))
+        see("Борис Громов")
+        ui.onNode(hasText("Название") and hasSetTextAction()).performTextReplacement("Заказать две пиццы")
+        noKeyboard(hide = true)
+        tap(hasText("Сохранить"))
+        see("Списано 0 мин")
+        see("Заказать две пиццы")
+        wait("правка у Бориса") { boris.stars.task(office.id, pizza.id) }.let { check(it == pizza.copy(title = "Заказать две пиццы")) { "Изменилось лишнее: $it" } }
         tap(hasContentDescription("Назад"))
         see("Назначены мне")
         tap(hasContentDescription("Назад"))

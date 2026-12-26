@@ -15,6 +15,7 @@ const { recordingElapsed, RecordingAlertHost, resetRecordingAlertsForTests } = a
 const { VoiceBar } = await import("../VoiceBar");
 const { roomRecording } = await import("../../../pages/GuestPage");
 const { useStarsStore } = await import("../../../store/stars");
+const { useUiStore } = await import("../../../store/ui");
 const { useVoiceStore } = await import("../../../store/voice");
 const { useAuthStore } = await import("../../../store/auth");
 
@@ -128,6 +129,21 @@ describe("плашка «Вы в Комнате»", () => {
     expect(host.textContent).not.toContain("Вы в Комнате");
     expect(host.textContent).not.toContain("Офис");
     expect(info.getAttribute("title")).toBe("Вы в Комнате: Переговорная · Офис");
+  });
+
+  it.each(["map", "files", "tasks", "channel"] as const)("нажатие открывает саму комнату, даже если в Звезде открыто «%s»", async (view) => {
+    inRoom("room", { room: [] });
+    useUiStore.setState({ tab: "chats" });
+    useStarsStore.setState({
+      loaded: true, stars: [{ id: "star", name: "Офис", kind: "work" }] as never, activeStarId: null,
+      viewByStar: { star: view }, activeChannelByStar: { star: "hall" }, mobileChannelOpen: false,
+    });
+    render(createElement(VoiceBar, {}));
+    await act(async () => Simulate.click(host.querySelector("button[title]")!));
+    expect(useUiStore.getState().tab).toBe("stars");
+    expect(useStarsStore.getState()).toMatchObject({
+      activeStarId: "star", viewByStar: { star: "channel" }, activeChannelByStar: { star: "room" }, mobileChannelOpen: true,
+    });
   });
 
   it("показывает, кто записывает и сколько идёт запись", () => {

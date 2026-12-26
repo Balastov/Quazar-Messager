@@ -326,35 +326,39 @@ private fun Headcount(people: Int) = Row(Modifier.semantics(true) { contentDescr
 @Composable
 private fun RoomRow(star: Star, room: Channel, onClick: () -> Unit) {
     val people = star.people(room)
-    Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 6.dp),
-        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-    ) {
-        Planet(room.id, 38.dp, people.isNotEmpty())
-        Column(Modifier.weight(1f)) {
-            Text(room.name, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(seats(room, people.size), color = if (people.isEmpty()) colors.muted else colors.online, fontSize = 13.sp, lineHeight = 17.sp)
+    Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Planet(room.id, 38.dp, people.isNotEmpty())
+            Column(Modifier.weight(1f)) {
+                Text(room.name, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(seats(room, people.size), color = if (people.isEmpty()) colors.muted else colors.online, fontSize = 13.sp, lineHeight = 17.sp)
+            }
+            if (room.access != "open") Icon(Icons.Lock, if (room.access == "personal") "Кабинет" else "По приглашениям", Modifier.size(17.dp), colors.muted)
         }
-        if (room.access != "open") Icon(Icons.Lock, if (room.access == "personal") "Кабинет" else "По приглашениям", Modifier.size(17.dp), colors.muted)
-        if (people.isNotEmpty()) Faces(star, people, if (star.isWork) colors.surfaceHigh else colors.surface)
+        if (people.isNotEmpty()) Inside(star, people)
+    }
+}
+
+/** Кто сидит в Комнате: по строке на человека, справа — выключенные микрофон и звук. */
+@Composable
+private fun Inside(star: Star, people: List<Occupant>) = Column(Modifier.fillMaxWidth().padding(start = 64.dp, end = 14.dp, bottom = 8.dp)) {
+    val (hidden, known) = people.partition { star.nameOf(it) == null }
+    known.forEach { who ->
+        val name = star.nameOf(who).orEmpty()
+        Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Avatar(name, who.userId, star.faceOf(who), 24.dp)
+            Text(name, Modifier.weight(1f), fontSize = 14.sp, lineHeight = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (who.isGuest) Text("гость", color = colors.muted, fontSize = 13.sp)
+            QuietMarks(who)
+        }
+    }
+    if (hidden.isNotEmpty()) Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Box(Modifier.size(24.dp).background(colors.surfaceHigh, CircleShape), Alignment.Center) { Icon(Icons.Person, null, Modifier.size(13.dp), colors.muted) }
+        Text(if (known.isEmpty()) "Кто внутри, скрыто" else "и ещё ${hidden.size}, скрыто", color = colors.muted, fontSize = 14.sp, lineHeight = 19.sp)
     }
 }
 
 private fun seats(room: Channel, inside: Int) = if (room.capacity == null) "$inside ${plural(inside, "человек", "человека", "человек")}" else "$inside из ${room.capacity}"
-
-/** До четырёх лиц внахлёст, дальше числом. */
-@Composable
-private fun Faces(star: Star, people: List<Occupant>, behind: Color) = Row(horizontalArrangement = Arrangement.spacedBy((-7).dp), verticalAlignment = Alignment.CenterVertically) {
-    val shown = people.take(if (people.size > 4) 3 else 4)
-    shown.forEach { who ->
-        Box(Modifier.background(behind, CircleShape).padding(2.dp)) {
-            val name = star.nameOf(who)
-            if (name == null) Box(Modifier.size(28.dp).background(colors.surfaceHigh, CircleShape), Alignment.Center) { Icon(Icons.Person, "Кто-то", Modifier.size(15.dp), colors.muted) }
-            else Avatar(name, who.userId, star.faceOf(who), 28.dp)
-        }
-    }
-    if (people.size > shown.size) Text("+${people.size - shown.size}", Modifier.padding(start = 12.dp), colors.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-}
 
 @Composable
 private fun SatelliteRow(channel: Channel, unread: StarUnread?, quiet: Boolean, onClick: () -> Unit) = Row(
@@ -447,14 +451,12 @@ private fun StarPicker(list: List<StarInfo>, chosen: String?, unread: Map<String
 private fun Members(star: Star, presence: Map<String, Presence>, onInvite: () -> Unit) = LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
     item { Text("Участники", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
     if (star.canInvite) item("invite") { SecondButton("Пригласить в Звезду", onInvite, Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) }
-    val inside = star.voice.values.flatten().filterNot { it.hidden }.associateBy { it.userId }
     items(star.members, { it.user.id }) { m ->
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 24.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             Avatar(m.user.title, m.user.id, m.user.avatarUrl, 42.dp, online = presence[m.user.id]?.online == true, behind = colors.surface)
             Text(m.user.title, Modifier.weight(1f), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val role = when (m.role) { "owner" -> "владелец"; "admin" -> "админ"; "moderator" -> "модератор"; else -> null }
             if (role != null) Text(role, color = colors.muted, fontSize = 13.sp)
-            inside[m.user.id]?.let { QuietMarks(it) }
         }
     }
 }

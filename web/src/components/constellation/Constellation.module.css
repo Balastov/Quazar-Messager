@@ -1342,7 +1342,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 0 0 6px 36px;
+  padding: 0 12px 6px 36px;
 }
 
 .presenceRow {
@@ -1388,6 +1388,11 @@
 
 .quietMarks > span {
   display: inline-flex;
+}
+
+/* В списке комнат — столбиком у правого края: видно с одного взгляда, не читая имён. */
+.presenceRow .quietMarks {
+  margin-left: auto;
 }
 
 .presenceName {
@@ -2449,21 +2454,6 @@
 
 .membersCompact .memberRow {
   justify-content: center;
-}
-
-/* Микрофон и динамики — слева внизу у аватара: справа точка статуса. */
-.quietCorner {
-  position: absolute;
-  left: 2px;
-  bottom: 3px;
-  display: flex;
-  border-radius: 999px;
-  background: rgba(var(--qz-glass-tint), 0.94);
-  pointer-events: none;
-}
-
-.quietCorner:empty {
-  display: none;
 }
 
 /* Имя, статус и комната переносятся на новые строки, а не обрезаются. */

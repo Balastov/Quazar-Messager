@@ -429,9 +429,9 @@ class ScreensTest {
     }
     @Test fun starSearchLight() = shot("star-search-light", false) { ChatScreen(starSearching("буду", StarSearch(), true), NoChat) }
     @Test fun starSearchFailed() = shot("star-search-failed") { ChatScreen(starSearching("палатка", StarSearch(complete = false, error = "Нет связи с сервером")), NoChat) }
-    @Test fun notices() = shot("notices") { NoticeBody("общий", null, NoticeLevel.All, false, null, {}, {}) }
+    @Test fun notices() = shot("notices") { NoticeBody("общий", null, NoticeLevel.All, false, "Комнат", null, {}, {}) }
     @Test fun noticesLight() = shot("notices-light", false) {
-        NoticeBody(office.name, NoticeRule(NoticeScope.Star, "s1", NoticeLevel.Mentions, java.time.OffsetDateTime.now().plusDays(1).withHour(9).withMinute(0).toString()), null, false, "Нет связи с сервером", {}, {})
+        NoticeBody(office.name, NoticeRule(NoticeScope.Star, "s1", NoticeLevel.Mentions, java.time.OffsetDateTime.now().plusDays(1).withHour(9).withMinute(0).toString()), null, false, "Комнат", "Нет связи с сервером", {}, {})
     }
     @Test fun satelliteClosed() = shot("satellite-closed", false) { ChatScreen(satellite("t3"), NoChat) }
     @Test fun satelliteRules() = shot("satellite-rules") { ChatScreen(satellite("t1", office.copy(rules = "1. Уважаем друг друга\n2. Важное пишем в **объявления**", rulesAccepted = false)), NoChat) }

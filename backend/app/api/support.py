@@ -5,7 +5,7 @@
 """
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -43,8 +43,6 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 Super = Annotated[User, Depends(get_superuser)]
 Db = Annotated[AsyncSession, Depends(get_db)]
 
-TICKETS_PER_DAY = 20
-
 
 @router.post("/chat", response_model=ChatOut)
 async def open_support_chat(current_user: CurrentUser, db: Db):
@@ -55,15 +53,8 @@ async def open_support_chat(current_user: CurrentUser, db: Db):
 
 @router.post("/tickets", response_model=TicketOut, status_code=status.HTTP_201_CREATED)
 async def create_ticket(body: CreateTicket, current_user: CurrentUser, db: Db):
-    since = datetime.now(timezone.utc) - timedelta(days=1)
-    recent = (
-        await db.execute(
-            select(func.count())
-            .select_from(SupportTicket)
-            .where(SupportTicket.user_id == current_user.id, SupportTicket.created_at > since)
-        )
-    ).scalar_one()
-    if recent >= TICKETS_PER_DAY:
+    left = await support.tickets_left(db, current_user)
+    if left is not None and left <= 0:
         raise HTTPException(status_code=429, detail="Слишком много обращений — попробуйте завтра")
     return await support.create_ticket(db, current_user, body.kind, body.text, body.images)
 

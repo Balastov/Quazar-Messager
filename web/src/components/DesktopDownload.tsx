@@ -76,7 +76,7 @@ export function DesktopDownloads({ children }: { children: ReactNode }) {
       if (preference && preference.nextAt > Date.now()) { schedule(Math.min(preference.nextAt - Date.now(), 30 * 60_000)); return; }
       const typing = document.activeElement?.closest("input, textarea, select, [contenteditable='true']");
       if (Date.now() < readyAt || document.visibilityState !== "visible" || !document.hasFocus() || typing ||
-          /^\/(auth|guest)(\/|$)/.test(window.location.pathname) || document.querySelector('[role="dialog"], [aria-modal="true"], [data-notify-prompt]')) {
+          /^\/(auth|guest|get)(\/|$)/.test(window.location.pathname) || document.querySelector('[role="dialog"], [aria-modal="true"], [data-notify-prompt]')) {
         schedule(Math.max(15_000, readyAt - Date.now())); return;
       }
       setNever(false); setMode({ kind: "offer", automatic: true });
@@ -115,7 +115,7 @@ export function DesktopDownloads({ children }: { children: ReactNode }) {
       // Только на списке чатов: в переписке, Звезде или Комнате окно мешает работе — подождём, пока человек выйдет.
       const ui = useUiStore.getState();
       const busyScreen = ui.tab !== "chats" || ui.mobileChatOpen;
-      if (document.visibilityState !== "visible" || typing || busyScreen || /^\/(auth|guest)(\/|$)/.test(window.location.pathname) ||
+      if (document.visibilityState !== "visible" || typing || busyScreen || /^\/(auth|guest|get)(\/|$)/.test(window.location.pathname) ||
           document.querySelector('[role="dialog"], [aria-modal="true"], [data-notify-prompt]')) {
         timer = setTimeout(check, 15_000); return;
       }

@@ -27,6 +27,7 @@ import f from "./support/Support.module.css";
 import { displayName } from "../utils/profile";
 import AppVersion from "./AppVersion";
 import InboxBell from "./InboxBell";
+import { PhoneAppsDialog, phoneQrUseful } from "./PhoneApps";
 import DesktopDownloadButton from "./DesktopDownloadButton";
 import { DesktopDownloadContext } from "./DesktopDownloadContext";
 import { useBackButton } from "../platform/backButton";
@@ -55,6 +56,7 @@ export default function AppNav() {
     (mobileChatOpen && !!activeChatId) || (tab === "stars" && starChannelOpen);
   const user = useAuthStore((st) => st.user);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [phoneApps, setPhoneApps] = useState(false);
   const [exiting, setExiting] = useState<ExitKind | null>(null);
   const profileRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -209,6 +211,18 @@ export default function AppNav() {
                   >
                     Настройки статуса
                   </button>
+                  {phoneQrUseful() && (
+                    <button
+                      type="button"
+                      className={s.statusLink}
+                      onClick={() => {
+                        setStatusOpen(false);
+                        setPhoneApps(true);
+                      }}
+                    >
+                      Quazar на телефон
+                    </button>
+                  )}
                   <ExitButtons
                     onPick={(kind) => {
                       setStatusOpen(false);
@@ -221,6 +235,7 @@ export default function AppNav() {
           </div>
         )}
       </aside>
+      {phoneApps && <PhoneAppsDialog onClose={() => setPhoneApps(false)} />}
       {exiting && <ExitDialog kind={exiting} onClose={() => setExiting(null)} />}
       {!hideBottomNav && <nav className={s.bottom} data-tour="nav">{renderItems("bottom")}</nav>}
     </>

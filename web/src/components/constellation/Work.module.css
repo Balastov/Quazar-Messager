@@ -892,9 +892,8 @@ button.ackCount:hover {
       width: min(var(--room-chat-width, 340px), 100%);
       max-width: 100%;
       min-width: 0;
-      background: var(--qz-glass-bg-strong);
-      backdrop-filter: var(--qz-glass-filter);
-      -webkit-backdrop-filter: var(--qz-glass-filter);
+      /* Фон сплошной: сквозь стекло были видны кнопки комнаты, которые нельзя нажать. */
+      background: var(--qz-glass-sheen), var(--qz-surface-deep);
       box-shadow: var(--qz-glass-shine), -18px 0 48px rgba(0, 0, 0, 0.45);
     }
 

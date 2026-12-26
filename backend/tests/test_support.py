@@ -332,12 +332,44 @@ class SupportTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNotNone(await db.get(Message, kept.message_id))
 
     async def test_rate_limit(self):
-        with mock.patch.object(api, "TICKETS_PER_DAY", 2):
+        with mock.patch.object(support, "TICKETS_PER_DAY", 2):
             await self.ticket()
             await self.ticket()
             await self.expect_error(
                 429, api.create_ticket, CreateTicket(kind="bug", text="ещё"), user="alice"
             )
+            # У суперпользователя ограничения нет.
+            for _ in range(3):
+                await self.ticket(user="carol")
+
+    async def _limit_warnings(self, chat_id: str, user: str) -> list[int]:
+        """Номера ответов бота (с единицы), в которых он предупредил о лимите."""
+        replies = [m for m in await self.chat_messages(chat_id, user=user) if m.sender_id != self.uid(user)]
+        return [i for i, m in enumerate(replies, 1) if "До лимита осталось 3 обращения" in m.payload]
+
+    async def test_bot_warns_when_three_tickets_are_left(self):
+        with mock.patch.object(support, "TICKETS_PER_DAY", 5):
+            for _ in range(4):
+                ticket = await self.ticket()
+            # Создано 2 из 5 — осталось 3; дальше бот не повторяется.
+            self.assertEqual(await self._limit_warnings(ticket.chat_id, "alice"), [2])
+            for _ in range(4):
+                ticket = await self.ticket(user="carol")
+            self.assertEqual(await self._limit_warnings(ticket.chat_id, "carol"), [])
+
+    async def test_question_written_to_the_bot_warns_about_the_limit_too(self):
+        with mock.patch.object(support, "TICKETS_PER_DAY", 4):
+            chat = await self.call(api.open_support_chat, user="alice")
+            await self.say(chat.id, "Как поменять фон?")
+            await self.say(chat.id, "В группе")
+            self.assertEqual(await self._limit_warnings(chat.id, "alice"), [1])
+
+    async def test_password_recovery_does_not_spend_the_limit(self):
+        with mock.patch.object(support, "TICKETS_PER_DAY", 4):
+            async with self.Session() as db:
+                user = await db.get(User, self.uid("alice"))
+                await support.create_ticket(db, user, "bug", "Забыт пароль", [], recovery_login="alice")
+                self.assertEqual(await support.tickets_left(db, user), 4)
 
     # --- Правка обращения человеком ---
 

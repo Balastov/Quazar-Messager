@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
@@ -45,6 +45,10 @@ STATUSES = {
 }
 # Закрытые обращения: дописки к ним не попадают, исправить их нельзя.
 CLOSED = ("done", "rejected", "obsolete")
+# Новых обращений от человека за сутки; у суперпользователей ограничения нет.
+TICKETS_PER_DAY = 20
+# Когда осталось столько, бот предупреждает о лимите.
+TICKETS_LEFT_WARNING = 3
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -185,11 +189,37 @@ async def bot_says(
     return message
 
 
-def _accepted_text(ticket: SupportTicket) -> str:
-    return (
+async def tickets_left(db: AsyncSession, user: User) -> int | None:
+    """Сколько обращений ещё можно создать за сутки; None — без ограничения.
+    Заявки с экрана входа создаёт система, поэтому они не в счёт."""
+    if user.is_superuser:
+        return None
+    recent = (
+        await db.execute(
+            select(func.count())
+            .select_from(SupportTicket)
+            .where(
+                SupportTicket.user_id == user.id,
+                SupportTicket.recovery_login.is_(None),
+                SupportTicket.created_at > _now() - timedelta(days=1),
+            )
+        )
+    ).scalar_one()
+    return max(TICKETS_PER_DAY - recent, 0)
+
+
+async def _accepted_text(db: AsyncSession, ticket: SupportTicket) -> str:
+    text = (
         f"Спасибо! Обращение №{ticket.number} ({KINDS[ticket.kind].lower()}) принято. "
         "Ответим здесь же — а пока можно дописать подробности."
     )
+    user = await db.get(User, ticket.user_id)
+    if ticket.recovery_login is None and await tickets_left(db, user) == TICKETS_LEFT_WARNING:
+        text += (
+            f"\n\nДо лимита осталось {TICKETS_LEFT_WARNING} обращения: за сутки можно создать "
+            f"не больше {TICKETS_PER_DAY}. Дополнять открытое обращение можно без ограничений."
+        )
+    return text
 
 
 async def create_ticket(
@@ -236,7 +266,7 @@ async def create_ticket(
         attachment.message_id = card.id
     db.add(SupportMessage(message_id=card.id, ticket_id=ticket.id))
     await db.commit()
-    await bot_says(db, ticket, _accepted_text(ticket))
+    await bot_says(db, ticket, await _accepted_text(db, ticket))
     await notify_team(db, ticket)
     return ticket
 
@@ -281,7 +311,7 @@ async def on_user_message(db: AsyncSession, chat: Chat, message: Message, reply_
     await db.flush()
     db.add(SupportMessage(message_id=message.id, ticket_id=ticket.id))
     await db.commit()
-    await bot_says(db, ticket, _accepted_text(ticket))
+    await bot_says(db, ticket, await _accepted_text(db, ticket))
     await notify_team(db, ticket)
 
 

@@ -172,9 +172,17 @@
     display: none;
   }
 
+  /* На телефоне — на всю ширину; что не поместилось, уходит второй строкой. */
   .bar {
+    grid-column: 1 / -1;
+    justify-self: center;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 100%;
+    box-sizing: border-box;
     gap: 5px;
     padding: 6px 8px;
+    border-radius: 28px;
   }
 
   .small {

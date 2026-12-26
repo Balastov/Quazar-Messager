@@ -644,6 +644,8 @@ export function RoomControls({ detail, channel, mini = false }: { detail: StarDe
     (roleRank(detail.my_role) >= roleRank("moderator") || !!mine?.is_host) &&
     canRecordMeetings();
 
+  const hands = presence.filter((p) => p.hand && p.user_id !== myId).map((p) => presenceName(detail, p));
+
   // Назначенные клавиши — в подсказках кнопок: «(Ctrl+Shift+D)».
   const keyHint = (action: "mic" | "deafen") => {
     const key = actionKey(voice.keys, action);
@@ -683,6 +685,12 @@ export function RoomControls({ detail, channel, mini = false }: { detail: StarDe
               </>
             )}
           </div>
+        )}
+        {/* Поверх показа участников не видно — чьи руки подняты, пишем в самой форме. */}
+        {mini && hands.length > 0 && (
+          <span className={s.miniHands} role="status" title={`Рука поднята: ${hands.join(", ")}`}>
+            <HandMark size={20} /> <span>{hands[0]}</span>{hands.length > 1 ? ` +${hands.length - 1}` : ""}
+          </span>
         )}
         {recording.notice && (
           <div className={s.recordingNotice} role="alert">

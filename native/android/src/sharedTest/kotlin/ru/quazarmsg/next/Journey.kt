@@ -887,6 +887,7 @@ class Journey(
         tap(hasContentDescription("О чём уведомлять"))
         see("Как во всей Звезде")
         shot("4-notices")
+        tap(hasText("Настроить точнее"))
         tap(hasText("Только упоминания"))
         wait("настройка сохранилась") { me.noticeRules.all.first { it?.get(NoticeScope.Channel to talk.id)?.level == NoticeLevel.MentionsOnly } }
         ui.waitUntil("настройка закрылась", LONG) { ui.onAllNodes(hasText("Как во всей Звезде")).fetchSemanticsNodes().isEmpty() }

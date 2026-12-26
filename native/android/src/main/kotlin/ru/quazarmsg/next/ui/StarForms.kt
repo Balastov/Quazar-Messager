@@ -104,25 +104,34 @@ fun NewStarScreen(
             return@FormScreen
         }
         Field(name, { onName(it.take(64)) }, "Название", keyboard = SENTENCES)
+        Text("Для чего вам Звезда?", fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+        Hint("Переписка, голос, камера, показ экрана и файлы есть в любой. Разница в том, как всё устроено:")
+        val most = limits ?: StarLimits()
         Column(Modifier.selectableGroup(), Arrangement.spacedBy(10.dp)) {
-            Kind("Работа", "Комнаты для разговоров на этажах офиса и сколько угодно Спутников.${if (limits?.work == false) " Нужен Quazar Premium." else ""}", work == true) { onWork(true) }
-            Kind("Игры", "Несколько Планет для голоса и Спутников для переписки.", work == false) { onWork(false) }
+            Kind("Игры", listOf(
+                "Для друзей и сообществ", "Голосовые Планеты простым списком", "Временные Планеты на один вечер",
+                if (most.satellites > 0 && most.planets > 0) "До ${most.satellites} Спутников и ${most.planets} Планет" else "Спутников и Планет без ограничений",
+            ), work == false) { onWork(false) }
+            Kind("Работа", listOfNotNull(
+                "Для команды и компании", "Карта офиса: этажи и Комнаты", "Брони, запись встреч, задачи", "Спутников и Комнат без ограничений",
+                "Нужен Quazar Premium".takeIf { limits?.work == false },
+            ), work == true) { onWork(true) }
         }
         if (locked) Hint("Звёзды «Работа» создаются с Quazar Premium, в пробном месяце тоже. Подключить его можно на сайте quazar-msg.ru.")
-        else Hint("Тип Звезды потом не сменить.")
+        else Hint("Выбирайте сразу: сменить тип потом нельзя.")
         if (limits != null) Hint("${limits.most?.let { "Создано ${limits.owned} из $it. " }.orEmpty()}В одной Звезде до ${limits.members} ${plural(limits.members, "участника", "участников", "участников")}.")
     }
 }
 
 @Composable
-private fun Kind(title: String, text: String, chosen: Boolean, onClick: () -> Unit) {
+private fun Kind(title: String, points: List<String>, chosen: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(if (chosen) colors.selected else colors.surface).border(1.dp, if (chosen) colors.accent else colors.line, shape)
             .selectable(chosen, role = Role.RadioButton, onClick = onClick).padding(16.dp), Arrangement.spacedBy(4.dp),
     ) {
         Text(title, color = if (chosen) colors.onSelected else colors.text, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
-        Text(text, color = if (chosen) colors.onSelected else colors.muted, fontSize = 14.sp, lineHeight = 19.sp)
+        points.forEach { Text("•  $it", color = if (chosen) colors.onSelected else colors.muted, fontSize = 14.sp, lineHeight = 19.sp) }
     }
 }
 

@@ -19,11 +19,11 @@ export const CHAT_DEFAULT: NotifyLevel = "all";
 export const STAR_DEFAULT: NotifyLevel = "all";
 
 export const LEVEL_LABEL: Record<NotifyLevel, string> = {
-  all: "Все сообщения",
+  all: "Обо всём",
   mentions_only: "Только упоминания",
   replies: "Только ответы мне",
-  mentions: "Упоминания и ответы мне",
-  none: "Ничего",
+  mentions: "Только важное",
+  none: "Не отвлекать",
 };
 
 type Settings = Record<string, NotifySetting>;
@@ -47,7 +47,7 @@ export function starLevel(settings: Settings, starId: string, now = Date.now()):
   return s?.level ?? STAR_DEFAULT;
 }
 
-/** Чат комнаты без своей настройки: «Все сообщения» Звезды там значат «Упоминания и ответы мне». */
+/** Чат комнаты без своей настройки: «Обо всём» у Звезды там значит «Только важное». */
 export const ROOM_DEFAULT: NotifyLevel = "mentions";
 
 export function roomDefaultLevel(starLevel: NotifyLevel): NotifyLevel {
@@ -69,7 +69,7 @@ export function wants(level: NotifyLevel, mentioned: boolean, replied = false): 
   return level === "all" || (level === "mentions_only" && mentioned) || (level === "replies" && replied) || (level === "mentions" && (mentioned || replied));
 }
 
-/** Варианты «выключить на…»; null — навсегда (уровень «Ничего»). */
+/** Варианты «выключить на…»; null — навсегда (уровень «Не отвлекать»). */
 export const MUTE_OPTIONS: { label: string; minutes: number }[] = [
   { label: "На 1 час", minutes: 60 },
   { label: "На 8 часов", minutes: 8 * 60 },

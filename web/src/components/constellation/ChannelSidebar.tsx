@@ -494,7 +494,8 @@ export default function ChannelSidebar({
         <NotifyDialog
           scope="star"
           targetId={detail.id}
-          title={`Уведомления: ${detail.name}`}
+          place={`«${detail.name}»`}
+          rooms={placeNouns(detail.kind).manyGen}
           inherited={STAR_DEFAULT}
           onClose={() => setNotifyOpen(false)}
         />

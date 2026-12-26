@@ -127,6 +127,9 @@ data class StarLimits(
     /** Звёзды «Работа» — с Quazar Premium и в пробном месяце. */
     @SerialName("can_create_work") val work: Boolean = true,
     @SerialName("max_star_members") val members: Int = 0,
+    /** Сколько Спутников и Планет в игровой Звезде; 0 — без ограничения. */
+    @SerialName("gaming_max_satellites") val satellites: Int = 3,
+    @SerialName("gaming_max_planets") val planets: Int = 5,
 ) {
     val reached get() = most != null && owned >= most
 }

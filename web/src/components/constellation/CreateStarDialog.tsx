@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { StarKind } from "../../api/stars";
+import type { StarKind, StarLimits } from "../../api/stars";
 import { useStarsStore } from "../../store/stars";
 import Dialog from "./Dialog";
 import PremiumUpsell from "../premium/PremiumUpsell";
@@ -11,18 +11,32 @@ interface Props {
   onClose: () => void;
 }
 
-const KINDS: { kind: StarKind; title: string; text: string }[] = [
-  {
-    kind: "gaming",
-    title: "🎮 Игры",
-    text: "Как в Дискорде: до 3 Спутников (текстовых каналов) и до 5 Планет (голосовых).",
-  },
-  {
-    kind: "work",
-    title: "💼 Работа",
-    text: "Сколько угодно каналов. Голосовые Комнаты на карте офиса: коворкинг, переговорные, кухня.",
-  },
-];
+/** Чем типы отличаются. Пределы игровой Звезды зависят от Premium; 0 — без ограничений, как и в рабочей. */
+function kinds(limits: StarLimits | null): { kind: StarKind; title: string; points: string[] }[] {
+  const { gaming_max_satellites: satellites = 3, gaming_max_planets: planets = 5 } = limits ?? {};
+  return [
+    {
+      kind: "gaming",
+      title: "🎮 Игры",
+      points: [
+        "Для друзей и сообществ",
+        "Голосовые Планеты простым списком",
+        "Временные Планеты на один вечер",
+        satellites && planets ? `До ${satellites} Спутников и ${planets} Планет` : "Спутников и Планет без ограничений",
+      ],
+    },
+    {
+      kind: "work",
+      title: "💼 Работа",
+      points: [
+        "Для команды и компании",
+        "Карта офиса: этажи и Комнаты",
+        "Брони, запись встреч, задачи",
+        "Спутников и Комнат без ограничений",
+      ],
+    },
+  ];
+}
 
 export default function CreateStarDialog({ onClose }: Props) {
   const limits = useStarsStore((st) => st.limits);
@@ -82,8 +96,14 @@ export default function CreateStarDialog({ onClose }: Props) {
             />
           </label>
 
-          <div className={s.kinds}>
-            {KINDS.map((k) => (
+          <div className={s.kindsIntro}>
+            <h3 id="star-kind-title">Для чего вам Звезда?</h3>
+            <p className={s.hint}>
+              Переписка, голос, камера, показ экрана и файлы есть в любой. Разница в том, как всё устроено:
+            </p>
+          </div>
+          <div className={s.kinds} role="group" aria-labelledby="star-kind-title">
+            {kinds(limits).map((k) => (
               <button
                 key={k.kind}
                 type="button"
@@ -96,7 +116,11 @@ export default function CreateStarDialog({ onClose }: Props) {
                   {k.title}
                   {k.kind === "work" && workLocked && <span className={s.kindPremium}> · с Premium</span>}
                 </span>
-                <span className={s.kindText}>{k.text}</span>
+                <span className={s.kindPoints}>
+                  {k.points.map((point) => (
+                    <span key={point}>{point}</span>
+                  ))}
+                </span>
               </button>
             ))}
           </div>
@@ -110,7 +134,7 @@ export default function CreateStarDialog({ onClose }: Props) {
               <PremiumUpsell onUpgraded={() => void refreshLimits()} onOpenSettings={onClose} />
             </>
           ) : (
-            <p className={`${s.hint} ${s.warn}`}>Тип Звезды потом не сменить.</p>
+            <p className={`${s.hint} ${s.warn}`}>Выбирайте сразу: сменить тип потом нельзя.</p>
           )}
           {limits && (
             <p className={s.hint}>

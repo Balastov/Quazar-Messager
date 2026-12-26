@@ -91,7 +91,7 @@ export default function ChatActions({ chat, className, title = "Ещё", extra =
         <NotifyDialog
           scope="chat"
           targetId={chat.id}
-          title={`Уведомления: ${chatTitle(chat, myId)}`}
+          place={`чате «${chatTitle(chat, myId)}»`}
           inherited={CHAT_DEFAULT}
           onClose={() => setDialog(null)}
         />

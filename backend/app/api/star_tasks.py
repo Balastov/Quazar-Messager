@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from sqlalchemy import func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,7 +14,7 @@ from app.core import inbox, shares, work_hours
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.star import Star, StarChannel, StarMember, StarMessage
-from app.models.star_task import StarTask
+from app.models.star_task import StarTask, StarTaskTime
 from app.models.user import User
 
 router = APIRouter(prefix="/stars/{star_id}/tasks", tags=["star-tasks"])
@@ -24,6 +24,9 @@ Db = Annotated[AsyncSession, Depends(get_db)]
 TaskStatus = Literal["open", "in_progress", "done"]
 BitrixStatus = Literal["queued", "sending", "sent", "failed"]
 TaskTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
+# До 999 рабочих дней по 8 часов.
+EstimateHours = Annotated[int, Field(ge=1, le=7999)]
+TimeComment = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
 class CreateTask(BaseModel):
@@ -33,6 +36,7 @@ class CreateTask(BaseModel):
     source_message_id: str | None = None
     assignee_id: str | None = None
     due_on: date | None = None
+    estimate_hours: EstimateHours | None = None
 
 
 class UpdateTask(BaseModel):
@@ -41,6 +45,7 @@ class UpdateTask(BaseModel):
     title: TaskTitle | None = None
     assignee_id: str | None = None
     due_on: date | None = None
+    estimate_hours: EstimateHours | None = None
     status: TaskStatus | None = None
 
     @field_validator("title", "status")
@@ -64,10 +69,29 @@ class TaskOut(BaseModel):
     title: str
     status: TaskStatus
     due_on: date | None
+    estimate_hours: int | None = None
+    spent_minutes: int = 0
     created_at: datetime
     bitrix_status: BitrixStatus | None = None
     bitrix_url: str | None = None
     bitrix_error: str | None = None
+
+
+class LogTime(BaseModel):
+    request_id: UUID | None = None
+    # Больше 99 часов 59 минут одной записью не списать.
+    minutes: Annotated[int, Field(ge=1, le=5999)]
+    comment: TimeComment
+
+
+class TimeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    user_id: str | None
+    minutes: int
+    comment: str
+    created_at: datetime
 
 
 class TaskPage(BaseModel):
@@ -161,14 +185,23 @@ def _remind_at(star: Star, task: StarTask) -> datetime | None:
     return datetime.combine(task.due_on, time(9), tz).astimezone(timezone.utc)
 
 
-def _out(task: StarTask, thread_id: str | None = None) -> TaskOut:
-    return TaskOut.model_validate(task).model_copy(update={"source_thread_id": thread_id})
+# Сколько всего списано на задачу из внешнего запроса.
+_SPENT = (
+    select(func.coalesce(func.sum(StarTaskTime.minutes), 0))
+    .where(StarTaskTime.task_id == StarTask.id).correlate(StarTask).scalar_subquery()
+)
 
 
-async def _thread_id(db: AsyncSession, task: StarTask) -> str | None:
-    if task.source_message_id:
-        return await db.scalar(select(StarMessage.thread_id).where(StarMessage.id == task.source_message_id))
-    return None
+def _out(task: StarTask, thread_id: str | None = None, spent: int = 0) -> TaskOut:
+    return TaskOut.model_validate(task).model_copy(update={"source_thread_id": thread_id, "spent_minutes": spent})
+
+
+async def _full(db: AsyncSession, task: StarTask) -> TaskOut:
+    thread_id, spent = (await db.execute(
+        select(StarMessage.thread_id, _SPENT).select_from(StarTask)
+        .outerjoin(StarMessage, StarMessage.id == StarTask.source_message_id).where(StarTask.id == task.id)
+    )).one()
+    return _out(task, thread_id, spent)
 
 
 def task_assignment(db: AsyncSession, task: StarTask, actor: str):
@@ -184,7 +217,7 @@ async def new_task(db: AsyncSession, star: Star, member: StarMember, body: Creat
     task = StarTask(
         id=task_id, star_id=star.id, created_by=member.user_id, title=body.title, status="open",
         channel_id=body.channel_id, source_message_id=body.source_message_id,
-        assignee_id=body.assignee_id, due_on=body.due_on,
+        assignee_id=body.assignee_id, due_on=body.due_on, estimate_hours=body.estimate_hours,
     )
     task.remind_at = _remind_at(star, task)
     return task
@@ -199,7 +232,7 @@ async def list_tasks(
 ):
     await _work_member(db, star_id, current_user.id)
     query = (
-        select(StarTask, StarMessage.thread_id)
+        select(StarTask, StarMessage.thread_id, _SPENT)
         .outerjoin(StarMessage, StarMessage.id == StarTask.source_message_id)
         .where(StarTask.star_id == star_id)
     )
@@ -212,14 +245,14 @@ async def list_tasks(
     if before and before_id:
         query = query.where(tuple_(StarTask.created_at, StarTask.id) < (before, before_id))
     rows = (await db.execute(query.order_by(StarTask.created_at.desc(), StarTask.id.desc()).limit(limit + 1))).all()
-    return TaskPage(items=[_out(task, thread_id) for task, thread_id in rows[:limit]], has_more=len(rows) > limit)
+    return TaskPage(items=[_out(task, thread_id, spent) for task, thread_id, spent in rows[:limit]], has_more=len(rows) > limit)
 
 
 @router.get("/{task_id}", response_model=TaskOut)
 async def get_task(star_id: str, task_id: str, current_user: CurrentUser, db: Db):
     await _work_member(db, star_id, current_user.id)
     task = await _task(db, star_id, task_id)
-    return _out(task, await _thread_id(db, task))
+    return await _full(db, task)
 
 
 @router.post("", response_model=TaskOut, status_code=201)
@@ -234,7 +267,7 @@ async def create_task(star_id: str, body: CreateTask, current_user: CurrentUser,
             return None
         if task.star_id != star_id or task.created_by != current_user.id:
             raise HTTPException(409, "Не удалось создать задачу с таким идентификатором")
-        return _out(task, await _thread_id(db, task))
+        return await _full(db, task)
 
     if cached := await existing():
         return cached
@@ -244,6 +277,7 @@ async def create_task(star_id: str, body: CreateTask, current_user: CurrentUser,
         id=task.id, star_id=task.star_id, created_by=task.created_by, title=task.title, status=task.status,
         channel_id=task.channel_id, source_message_id=task.source_message_id,
         assignee_id=task.assignee_id, due_on=task.due_on, remind_at=task.remind_at,
+        estimate_hours=task.estimate_hours,
     )
     created = (await db.scalars(
         insert(StarTask).values(**values)
@@ -268,11 +302,11 @@ async def update_task(star_id: str, task_id: str, body: UpdateTask, current_user
     task = await _task(db, star_id, task_id, lock=True)
     changes = body.model_dump(exclude_unset=True)
     can_manage = task.created_by == current_user.id or me.role in ("owner", "admin")
-    if not can_manage and (task.assignee_id != current_user.id or changes.keys() - {"status"}):
+    if not can_manage and (task.assignee_id != current_user.id or changes.keys() - {"status", "estimate_hours"}):
         raise _forbid()
     changes = {field: value for field, value in changes.items() if getattr(task, field) != value}
     if not changes:
-        return _out(task, await _thread_id(db, task))
+        return await _full(db, task)
     if "title" in changes:
         assert_clean_text(star, me, changes["title"])
     if "assignee_id" in changes:
@@ -286,4 +320,53 @@ async def update_task(star_id: str, task_id: str, body: UpdateTask, current_user
     await db.commit()
     await inbox.publish(db, activity)
     await _broadcast(db, star_id, {"type": "star_tasks_changed"})
-    return _out(task, await _thread_id(db, task))
+    return await _full(db, task)
+
+
+@router.get("/{task_id}/time", response_model=list[TimeOut])
+async def list_time(star_id: str, task_id: str, current_user: CurrentUser, db: Db):
+    await _work_member(db, star_id, current_user.id)
+    await _task(db, star_id, task_id)
+    return (await db.scalars(
+        select(StarTaskTime).where(StarTaskTime.task_id == task_id)
+        .order_by(StarTaskTime.created_at.desc(), StarTaskTime.id.desc())
+    )).all()
+
+
+@router.post("/{task_id}/time", response_model=TimeOut, status_code=201)
+async def log_time(star_id: str, task_id: str, body: LogTime, current_user: CurrentUser, db: Db):
+    """Время списывается только от своего имени."""
+    star, me = await _work_member(db, star_id, current_user.id)
+    assert_can_post(star, me)
+    await _task(db, star_id, task_id)
+    assert_clean_text(star, me, body.comment)
+    entry_id = str(body.request_id or uuid4())
+    entry = (await db.scalars(
+        insert(StarTaskTime)
+        .values(id=entry_id, task_id=task_id, user_id=current_user.id, minutes=body.minutes, comment=body.comment)
+        .on_conflict_do_nothing(index_elements=[StarTaskTime.id]).returning(StarTaskTime)
+    )).one_or_none()
+    if entry is None:
+        # Повтор того же запроса: второй раз не списываем.
+        entry = await db.get(StarTaskTime, entry_id)
+        if entry is None or entry.task_id != task_id or entry.user_id != current_user.id:
+            raise HTTPException(409, "Не удалось списать время с таким идентификатором")
+        return entry
+    await db.commit()
+    await _broadcast(db, star_id, {"type": "star_tasks_changed"})
+    return entry
+
+
+@router.delete("/{task_id}/time/{entry_id}", status_code=204)
+async def delete_time(star_id: str, task_id: str, entry_id: str, current_user: CurrentUser, db: Db):
+    star, me = await _work_member(db, star_id, current_user.id)
+    assert_can_post(star, me)
+    await _task(db, star_id, task_id)
+    entry = await db.get(StarTaskTime, entry_id)
+    if not entry or entry.task_id != task_id:
+        raise HTTPException(404, "Запись не найдена")
+    if entry.user_id != current_user.id:
+        raise _forbid("Удалить можно только свою запись")
+    await db.delete(entry)
+    await db.commit()
+    await _broadcast(db, star_id, {"type": "star_tasks_changed"})

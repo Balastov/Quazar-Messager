@@ -42,11 +42,22 @@ describe("снимок комнаты для оверлея", () => {
     const state = overlaySnapshot({ status: "connected", channelId: "room", peers, deafened: true }, detail, PREFS)!;
     expect(state).toMatchObject({ room: "Переговорная", reconnecting: false, more: 0, corner: "top-left" });
     expect(state.peers).toEqual([
-      { name: "Анна", speaking: true, micOn: true, isLocal: true, deafened: true, sharing: false },
+      { name: "Анна", speaking: true, micOn: true, isLocal: true, deafened: true, sharing: false, hand: false },
       // Микрофон выключен — «говорит» не показываем, даже если монитор что-то услышал.
-      { name: "Боб", speaking: false, micOn: false, isLocal: false, deafened: false, sharing: false },
+      { name: "Боб", speaking: false, micOn: false, isLocal: false, deafened: false, sharing: false, hand: false },
     ]);
     expect(overlaySnapshot({ status: "reconnecting", channelId: "room", peers, deafened: false }, detail, PREFS)?.reconnecting).toBe(true);
+  });
+
+  it("поднятые руки: чужая — от сервера, своя — сразу; видны и в большой комнате, и в «только говорящих»", () => {
+    const peers = [peer("Я", { isLocal: true }), ...Array.from({ length: 20 }, (_, i) => peer(`П${i + 1}`))];
+    const raised = { ...detail, voice: { room: [{ user_id: "П18", hand: true }, { user_id: "Я", hand: true }] } } as unknown as StarDetail;
+    const voice = { status: "connected", channelId: "room", peers, deafened: false, handUp: false };
+    const hands = (state: ReturnType<typeof overlaySnapshot>) => state!.peers.filter((p) => p.hand).map((p) => p.name);
+    expect(hands(overlaySnapshot(voice, raised, PREFS))).toEqual(["П18"]);
+    expect(hands(overlaySnapshot({ ...voice, handUp: true }, raised, PREFS))).toEqual(["Я", "П18"]);
+    const only = overlaySnapshot(voice, raised, PREFS, "Я", speakingOnly(new Map(), 0, () => {}))!;
+    expect(only.peers.map((p) => p.name)).toEqual(["П18"]);
   });
 
   it("в большой комнате я и говорящие видны всегда, порядок не меняется", () => {

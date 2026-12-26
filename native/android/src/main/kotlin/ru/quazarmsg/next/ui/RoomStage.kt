@@ -43,7 +43,7 @@ import ru.quazarmsg.core.room.Picture
 typealias RoomFilms = @Composable (picture: Picture, fit: Fit, modifier: Modifier) -> Unit
 
 /** Человек в Комнате, каким его показываем. name — null, если скрыто. */
-internal class Soul(val id: String, val name: String?, val face: String?, val level: Float, val quiet: Boolean, val status: String, val me: Boolean = false, val deaf: Boolean = false) {
+internal class Soul(val id: String, val name: String?, val face: String?, val level: Float, val quiet: Boolean, val status: String, val me: Boolean = false, val deaf: Boolean = false, val hand: Boolean = false) {
     val title get() = name ?: "Имя скрыто"
     val speaks get() = !quiet && level > SPEAKS
     /** Есть о чём рассказать: это не мы и не кто-то скрытый. */
@@ -101,6 +101,7 @@ private fun Card(seat: Seat, film: RoomFilms, onFlip: () -> Unit, onPick: (Seat)
                 })
                 .semantics(true) { if (seat.picture?.screen == false) contentDescription = "Камера, ${soul.title}" },
         ) { Label(seat, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
+        if (soul.hand && seat.picture?.screen != true) HandMark(28.dp, Modifier.align(Alignment.TopStart).padding(10.dp))
         if (soul.me && seat.picture?.screen == false) FlipCamera(onFlip, Modifier.align(Alignment.TopEnd))
     }
 }
@@ -120,11 +121,18 @@ internal fun Stage(seat: Seat, film: RoomFilms, bare: Boolean, onTap: () -> Unit
     Zoomable(Modifier.fillMaxSize().semantics { contentDescription = "Крупно: ${seat.title}" }, onTap = onTap) { zoom -> film(picture, if (picture.screen) Fit.Whole else Fit.Near, Modifier.fillMaxSize().then(zoom)) }
     if (bare) return@Box
     Label(seat, Modifier.align(Alignment.BottomStart).padding(12.dp))
+    if (seat.soul.hand && !picture.screen) HandMark(32.dp, Modifier.align(Alignment.TopStart).padding(12.dp))
     Row(Modifier.align(Alignment.TopEnd)) {
         if (seat.soul.me && !picture.screen) FlipCamera(onFlip, Modifier)
         if (seat.soul.known) Round(Icons.Person, "$ABOUT, ${seat.soul.title}") { onPerson(seat.soul) }
         Round(Icons.Close, "Показать всех", onClose)
     }
+}
+
+/** Рука поднята: ярко-жёлтая, как «Катапультирование». */
+@Composable
+internal fun HandMark(size: Dp, modifier: Modifier = Modifier) = Box(modifier.size(size).background(EjectYellow, CircleShape), Alignment.Center) {
+    Icon(Icons.Hand, "Рука поднята", Modifier.size(size * 0.64f), OnEjectYellow)
 }
 
 @Composable

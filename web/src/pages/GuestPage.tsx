@@ -17,6 +17,9 @@ import c from "../components/constellation/Constellation.module.css";
 import s from "./GuestPage.module.css";
 import QuazarMark from "../components/brand/QuazarMark";
 import { playMicSound } from "../sounds/micSounds";
+import { playStarSound } from "../sounds/starSounds";
+import HandMark from "../components/constellation/HandMark";
+import { LongTalk } from "../voice/longTalk";
 
 interface GuestInfo {
   star_name: string;
@@ -95,6 +98,16 @@ export function roomRecording(metadata: string | undefined): GuestRecording | nu
   }
 }
 
+/** Кто поднял руку: identity из метаданных комнаты. */
+export function roomHands(metadata: string | undefined): string[] {
+  try {
+    const { hands } = JSON.parse(metadata || "{}");
+    return Array.isArray(hands) ? hands.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 function errorText(err: unknown, fallback: string): string {
   if (axios.isAxiosError(err) && typeof err.response?.data?.detail === "string") return err.response.data.detail;
   return fallback;
@@ -147,6 +160,10 @@ export default function GuestPage() {
   const [recording, setRecording] = useState<GuestRecording | null>(null);
   // Окно «Ведётся запись разговора» уже закрыли для этой записи (кто:с какого времени).
   const [recordingSeen, setRecordingSeen] = useState<string | null>(null);
+  // Поднятые руки: чужие — из метаданных комнаты, своя — сразу по нажатию.
+  const [hands, setHands] = useState<string[]>([]);
+  const handsSeen = useRef<string[] | null>(null);
+  const [handUp, setHandUp] = useState(false);
   const roomRef = useRef<Room | null>(null);
   const audioRef = useRef<HTMLDivElement>(null);
   // Аудиоплееры: для звука показа — чей это показ (своя громкость у каждого), для голоса — null.
@@ -234,6 +251,11 @@ export default function GuestPage() {
           const next = roomRecording(room.metadata);
           return prev && next && prev.by === next.by && prev.since === next.since ? prev : next;
         });
+        const raised = roomHands(room.metadata).filter((id) => id !== data.identity);
+        // О руках, поднятых до входа, не сигналим.
+        if (handsSeen.current && !deafenedRef.current && raised.some((id) => !handsSeen.current!.includes(id))) void playStarSound("hand");
+        if (room.state === "connected") handsSeen.current = raised;
+        setHands((prev) => (prev.join() === raised.join() ? prev : raised));
         setScreens([...room.remoteParticipants.values()].flatMap((sharer) => {
           const video = sharer.getTrackPublication(lk.Track.Source.ScreenShare);
           const audio = sharer.getTrackPublication(lk.Track.Source.ScreenShareAudio);
@@ -298,6 +320,8 @@ export default function GuestPage() {
           roomRef.current = null;
           clearAudio();
           meRef.current = null;
+          handsSeen.current = null;
+          setHands([]); setHandUp(false);
           deafenedRef.current = false;
           setScreens([]); setList([]); setMicOn(false); setNeedsUnlock(false); setCameraBusy(false); setDeafened(false); setState("left");
         });
@@ -376,6 +400,30 @@ export default function GuestPage() {
     }, 400);
     return () => clearTimeout(timer);
   }, [state, micOn, deafened, info?.listen_only, code]);
+
+  const raiseHand = (up: boolean) => {
+    const me = meRef.current;
+    if (!me) return;
+    setHandUp(up);
+    if (up) void playStarSound("hand");
+    http.put(`/guest/${encodeURIComponent(code)}/hand`, { ...me, up }).catch((err) => {
+      if (meRef.current !== me) return;
+      setHandUp(!up);
+      setError(errorText(err, up ? "Не удалось поднять руку. Попробуйте ещё раз." : "Не удалось опустить руку. Попробуйте ещё раз."));
+    });
+  };
+
+  // Заговорил и говорит — рука опускается сама.
+  const lowerHand = useRef(() => {});
+  lowerHand.current = () => raiseHand(false);
+  const talk = useRef<LongTalk | null>(null);
+  const talking = handUp && list.some((p) => p.me && p.speaking && p.micOn);
+  useEffect(() => {
+    talk.current ??= new LongTalk(() => lowerHand.current());
+    if (handUp) talk.current.update(talking);
+    else talk.current.reset();
+  }, [handUp, talking]);
+  useEffect(() => () => talk.current?.reset(), []);
 
   const leave = async () => {
     await roomRef.current?.disconnect();
@@ -463,6 +511,7 @@ export default function GuestPage() {
 
   const me = list.find((p) => p.me);
   const cameras = list.filter((p) => p.camera);
+  const handOf = (p: Person) => (p.me ? handUp : hands.includes(p.id));
 
   const recorderName = recording?.by ? list.find((p) => p.id === recording.by)?.name ?? null : null;
   const recordingKey = recording ? `${recording.by ?? ""}:${recording.since ?? ""}` : null;
@@ -496,6 +545,9 @@ export default function GuestPage() {
       onClick={() => void toggleCamera()}>
       {cameraBusy ? "📷 Включаем камеру…" : me?.camera ? "📷 Выключить камеру" : "📷 Включить камеру"}
     </button>}
+    <button type="button" className={handUp ? s.handUp : s.secondary} aria-pressed={handUp} onClick={() => raiseHand(!handUp)}>
+      {handUp ? "✋ Опустить руку" : "✋ Поднять руку"}
+    </button>
     <button type="button" className={s.danger} onClick={() => void leave()}>Выйти из Комнаты</button>
   </div>;
 
@@ -575,7 +627,7 @@ export default function GuestPage() {
                   onClick={() => setBigCamera(big ? null : p.id)}
                   aria-label={big ? "Свернуть видео" : `Развернуть видео: ${p.name}`}>
                   <PeerVideo track={p.camera!} mirror={p.me} className={s.cameraVideo} />
-                  <span className={s.cameraName}>{p.name}{p.me ? " — вы" : ""}</span>
+                  <span className={s.cameraName}>{p.name}{p.me ? " — вы" : ""}{" "}{handOf(p) && <HandMark size={18} />}</span>
                 </button>;
               })}
             </section>}
@@ -589,6 +641,7 @@ export default function GuestPage() {
                     {p.name}
                     {p.me ? " — вы" : ""}
                   </span>
+                  {handOf(p) && <HandMark />}
                   <span className={s.personState}>{p.micOn ? (p.speaking ? "говорит" : "") : "🔇"}</span>
                 </div>
               ))}

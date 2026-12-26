@@ -52,7 +52,8 @@ test('sanitizes renderer state: bounded strings, booleans and peer count', () =>
   assert.equal(out.peers.length, MAX_PEERS);
   assert.equal(out.peers[0].name.length, 60);
   assert.ok(!out.peers[0].name.includes('\n'));
-  assert.deepEqual({ ...out.peers[0], name: '' }, { name: '', speaking: false, micOn: false, isLocal: false, deafened: false, sharing: false });
+  assert.deepEqual({ ...out.peers[0], name: '' }, { name: '', speaking: false, micOn: false, isLocal: false, deafened: false, sharing: false, hand: false });
+  assert.equal(sanitizeOverlay({ room: '', peers: [{ name: 'Анна', hand: true }] }).peers[0].hand, true);
   assert.deepEqual({ corner: out.corner, room: out.room, more: out.more, enabled: out.enabled, extra: out.extra }, { corner: 'top-left', room: '', more: 0, enabled: true, extra: undefined });
 });
 

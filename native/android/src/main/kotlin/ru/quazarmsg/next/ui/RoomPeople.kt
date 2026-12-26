@@ -78,7 +78,7 @@ fun PersonBody(star: Star, room: Channel, who: Occupant, myId: String, volume: F
                 Text(name, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val about = listOfNotNull(
                     "гость".takeIf { who.isGuest }, "главный".takeIf { star.hosts(room, who.userId) },
-                    "микрофон выключил модератор".takeIf { who.silenced }, "микрофон выключен".takeIf { !who.silenced && who.mute }, "звук выключен".takeIf { who.soundOff }, "показывает экран".takeIf { sharing },
+                    "микрофон выключил модератор".takeIf { who.silenced }, "микрофон выключен".takeIf { !who.silenced && who.mute }, "звук выключен".takeIf { who.soundOff }, "рука поднята".takeIf { who.hand == true }, "показывает экран".takeIf { sharing },
                 )
                 if (about.isNotEmpty()) Text(about.joinToString(", ").replaceFirstChar(Char::uppercase), color = colors.muted, fontSize = 14.sp, lineHeight = 19.sp)
             }

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { Hand } from "lucide-react";
 import { useAuthStore } from "../../store/auth";
 import { useStarsStore } from "../../store/stars";
 import { useUiStore } from "../../store/ui";
@@ -25,6 +26,8 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
   const retryMic = useVoiceStore((st) => st.retryMic);
   const leave = useVoiceStore((st) => st.leave);
   const sharingScreen = useVoiceStore((st) => st.sharingScreen);
+  const handUp = useVoiceStore((st) => st.handUp);
+  const setHand = useVoiceStore((st) => st.setHand);
   const stopScreenShare = useVoiceStore((st) => st.stopScreenShare);
   const detail = useStarsStore((st) => (starId ? st.details[starId] : undefined));
   const myId = useAuthStore((st) => st.user?.id);
@@ -86,6 +89,17 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         >
           {deafened ? <IconStarHeadphonesOff size={18} /> : <IconStarHeadphones size={18} />}
         </button>
+        {handUp && (
+          <button
+            type="button"
+            className={`${s.secondary} ${s.voiceBarBtn} ${s.handActive}`}
+            onClick={() => setHand(false)}
+            aria-label="Опустить руку"
+            title="Вы подняли руку — опустить"
+          >
+            <Hand size={18} />
+          </button>
+        )}
         {sharingScreen && (
           <button
             type="button"

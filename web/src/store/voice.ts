@@ -128,6 +128,8 @@ interface VoiceState {
   volumes: PeerVolumes;
   /** Звук собеседников выключен (и мой микрофон тоже, как в Discord). */
   deafened: boolean;
+  /** Моя рука поднята (серверу о ней говорит voice/hands.ts). */
+  handUp: boolean;
   /** Рация и её клавиша (настройки устройства). */
   keys: VoiceKeyPrefs;
   /** Рация: клавиша сейчас зажата — говорю. */
@@ -155,6 +157,7 @@ interface VoiceState {
   startScreenShare: (mode?: ScreenMode, shareAudio?: boolean) => Promise<void>;
   setScreenAudioSharing: (enabled: boolean) => Promise<void>;
   toggleDeafen: () => Promise<void>;
+  setHand: (up: boolean) => void;
   setVoiceKeys: (prefs: VoiceKeyPrefs) => Promise<void>;
   stopScreenShare: () => Promise<void>;
   setScreenVisible: (userId: string, visible: boolean) => void;
@@ -641,6 +644,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       noiseActive: false,
       needsAudioUnlock: false,
       deafened: false,
+      handUp: false,
       pttActive: false,
       ...(notice ? { notice } : {}),
     });
@@ -912,6 +916,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
     noiseActive: false,
     volumes: loadPeerVolumes(),
     deafened: false,
+    handUp: false,
     keys: loadVoiceKeys(),
     pttActive: false,
     needsAudioUnlock: false,
@@ -1290,6 +1295,13 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       }
       await sound;
       syncPeers();
+    },
+
+    setHand: (up) => {
+      if (get().handUp === up || (up && get().status !== "connected")) return;
+      // Себе — сразу на нажатие, остальным — когда узнают от сервера.
+      if (up) void playStarSound("hand");
+      set({ handUp: up });
     },
 
     setVoiceKeys: async (keys) => {

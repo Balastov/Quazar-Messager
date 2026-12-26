@@ -9,6 +9,7 @@ const STAR_SOUNDS: [StarSoundEvent, string][] = [
   ["peerJoin", "Кто-то вошёл"],
   ["peerLeave", "Кто-то вышел"],
   ["knock", "Стук"],
+  ["hand", "Подняли руку"],
   ["invite", "Приглашение"],
   ["recordOn", "Включили запись"],
   ["recordOff", "Запись остановлена"],
@@ -33,7 +34,7 @@ export default function StarSoundsCard() {
           }}
         />
         <span className={s.toggleUi} />
-        <span className={s.toggleLabel}>Вход и выход, стук, приглашения</span>
+        <span className={s.toggleLabel}>Вход и выход, стук, приглашения, поднятая рука</span>
       </label>
       <div className={s.rowBtns}>
         {STAR_SOUNDS.map(([event, label]) => (

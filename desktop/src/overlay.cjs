@@ -44,6 +44,7 @@ function sanitizeOverlay(value) {
     isLocal: peer?.isLocal === true,
     deafened: peer?.isLocal === true && peer?.deafened === true,
     sharing: peer?.sharing === true,
+    hand: peer?.hand === true,
   }));
   const x = coordinate(value.position?.x), y = coordinate(value.position?.y);
   const custom = value.corner === 'custom' && x !== null && y !== null;

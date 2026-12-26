@@ -63,6 +63,7 @@ import PhoneVerificationPrompt from "../components/profile/PhoneVerificationProm
 import ReturnToPlace from "../components/constellation/ReturnToPlace";
 import { trackLastPlace } from "../store/lastPlace";
 import { trackQuiet } from "../voice/shareQuiet";
+import { trackHands } from "../voice/hands";
 import { useAuthStore } from "../store/auth";
 import FeedbackDialog from "../components/support/FeedbackDialog";
 import SwipeBack from "../navigation/SwipeBack";
@@ -88,6 +89,8 @@ export default function MessengerPage() {
   useEffect(() => (userId ? trackLastPlace(userId) : undefined), [userId]);
   // Выключил микрофон или динамики в комнате — это видят в списках участников.
   useEffect(() => (userId ? trackQuiet(userId) : undefined), [userId]);
+  // Поднятые руки: моя — серверу, чужие — звуком.
+  useEffect(() => (userId ? trackHands(userId) : undefined), [userId]);
   // Раздел «Чёрная дыра» запомнился, а роли уже нет — открываем чаты.
   // «Контакты» есть только на телефоне; окно расширили — переходим в чаты.
   const tab = (storedTab === "blackhole" && isSuper === false) || (storedTab === "contacts" && !phone) ? "chats" : storedTab;

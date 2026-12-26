@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import HelpButton from "../../help/HelpButton";
 import { openHelp } from "../../help/store";
-import { CalendarDays, FileText, MessageCircle, MoreVertical } from "lucide-react";
+import { CalendarDays, FileText, Hand, MessageCircle, MoreVertical } from "lucide-react";
 import { usePhoneLayout } from "../../navigation/usePhoneLayout";
 import MessageMenu, { type MenuAction } from "../messages/MessageMenu";
 import { starsApi, type StarChannel, type StarDetail } from "../../api/stars";
@@ -15,11 +15,12 @@ import { IconBack, IconGear, IconPlanet, IconStarCamera, IconStarCameraOff, Icon
 import { ActiveTime, activeSince } from "./ActiveTime";
 import Dialog from "./Dialog";
 import AudioDevices from "../AudioDevices";
-import RoomActivities, { type RoomSharer } from "./RoomActivities";
+import RoomActivities from "./RoomActivities";
+import { roomSharers } from "./roomScreens";
 import ScreenShareDialog from "../ScreenShareDialog";
 import { Soundboard, VoiceKeysSettings } from "./VoicePanels";
 import { actionKey, comboLabel, keyLabel } from "../../voice/keys";
-import { apiError, can, canStopScreen, HIDDEN_PEOPLE_HINT, MAX_CAMERAS, outranks, passUntil, presenceAvatar, presenceName, ROOM_LABEL, roomDoor, screenLimit, splitHidden } from "./rules";
+import { apiError, can, HIDDEN_PEOPLE_HINT, MAX_CAMERAS, outranks, passUntil, presenceAvatar, presenceName, ROOM_LABEL, roomDoor, screenLimit, splitHidden } from "./rules";
 import { placeNouns, roomWords } from "./words";
 import RoomTools from "./RoomTools";
 import RoomCalendar from "./RoomCalendar";
@@ -37,6 +38,7 @@ import { canRecordMeetings } from "../../voice/meetingRecorder";
 import w from "./Work.module.css";
 import { confirmKnock } from "./work";
 import QuietMarks from "./QuietMarks";
+import HandMark from "./HandMark";
 import s from "./Constellation.module.css";
 import { usePresence, usePresenceText } from "../../store/presence";
 import { presenceTone } from "../../utils/presence";
@@ -127,28 +129,8 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
         : null;
   const serverMuted = (userId: string) =>
     presence.find((p) => p.user_id === userId)?.server_muted ?? false;
-  // Кто показывает экран — решает сервер; чужие треки экрана без слота не показываем.
-  // Кто показывает экран (в рабочей Комнате — до двух человек), в порядке входа.
   const sharing = presence.filter((p) => p.screen_sharing);
-  const sharers: RoomSharer[] = sharing.map((p) => {
-    const name = presenceName(detail, p);
-    const role = member(p.user_id)?.role;
-    const canStop = p.user_id !== myId && !!role && canStopScreen(detail, role);
-    return {
-      userId: p.user_id,
-      name,
-      onStop:
-        p.user_id === myId
-          ? () => void voice.stopScreenShare()
-          : canStop
-            ? () => {
-                if (window.confirm(`Остановить показ экрана ${name}?`)) {
-                  void moderate(() => starsApi.stopScreenOf(detail.id, channel.id, p.user_id));
-                }
-              }
-            : undefined,
-    };
-  });
+  const sharers = roomSharers(detail, channel, myId, (action) => void moderate(action));
   const canModerate = (userId: string) => {
     // Гостя по ссылке выключает и выводит модератор или главный в комнате.
     if (userId.startsWith("guest-")) return can(detail, "voice_moderate") || door.hostId === myId;
@@ -327,6 +309,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
                           {presenceName(detail, p)}
                         </ProfileLink>
                         {" "}
+                        {p.hand && <><HandMark size={18} />{" "}</>}
                         <QuietMarks of={p} />
                       </span>
                       {p.visitor && <span className={s.listSub}>🎟 гость по ссылке</span>}
@@ -496,6 +479,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
             channel={channel}
             sharers={sharers}
             controls={<RoomControls detail={detail} channel={channel} />}
+            miniControls={<RoomControls detail={detail} channel={channel} mini />}
           />
         )}
         <div className={s.voiceGrid}>
@@ -508,6 +492,8 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
             const big = !!camera && bigCamera === peer.userId;
             const speaking = peer.speaking && peer.micOn;
             const presenceOf = presence.find((p) => p.user_id === peer.userId);
+            // Своя рука — сразу по нажатию, чужая — как показывает сервер.
+            const hand = peer.isLocal ? voice.handUp : !!presenceOf?.hand;
             return (
               <div key={peer.userId}
                 className={`${s.voicePeer} ${camera ? s.voicePeerVideo : ""} ${big ? s.voicePeerBig : ""}`}>
@@ -518,6 +504,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
                     aria-label={big ? "Свернуть видео" : `Развернуть видео: ${displayName(m?.user) ?? peer.name}`}
                     title={big ? "Свернуть" : "Развернуть"}>
                     <PeerVideo track={camera.track} mirror={camera.isLocal} className={s.peerVideoEl} />
+                    {hand && <span className={s.peerVideoHand}><HandMark size={32} /></span>}
                   </button>
                 ) : (
                   <div className={`${s.voiceAvatar} ${speaking ? s.voiceAvatarSpeaking : ""}`}>
@@ -528,6 +515,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
                         size="lg"
                       />
                     </ProfileLink>
+                    {hand && <HandMark size={28} corner />}
                   </div>
                 )}
                 <span className={s.voicePeerName}>
@@ -616,8 +604,9 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
 /**
  * Панель Комнаты/Планеты внизу: микрофон, шумоподавление, звук, экран, устройства, «Позвать»
  * и «Покинуть Планету» / «Выйти из Комнаты». Та же панель стоит под картой офиса, пока вы в Комнате этой Звезды.
+ * mini — для мини-формы поверх показа экрана: только микрофон, звук, «Позвать», «Выйти» и отметка о записи.
  */
-export function RoomControls({ detail, channel }: { detail: StarDetail; channel: StarChannel }) {
+export function RoomControls({ detail, channel, mini = false }: { detail: StarDetail; channel: StarChannel; mini?: boolean }) {
   const myId = useAuthStore((st) => st.user?.id);
   const voice = useVoiceStore();
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -655,12 +644,14 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
     (roleRank(detail.my_role) >= roleRank("moderator") || !!mine?.is_host) &&
     canRecordMeetings();
 
+  const hands = presence.filter((p) => p.hand && p.user_id !== myId).map((p) => presenceName(detail, p));
+
   // Назначенные клавиши — в подсказках кнопок: «(Ctrl+Shift+D)».
   const keyHint = (action: "mic" | "deafen") => {
     const key = actionKey(voice.keys, action);
     return key ? ` (${comboLabel(key)})` : "";
   };
-  // Порядок кнопок (решение 17.12): Микрофон, Выкл звук, Камера, Демонстрация, Настройки, Звуки, [запись], Пригласить, Выйти.
+  // Порядок кнопок (решение 17.12): Микрофон, Выкл звук, Камера, Рука (26.12), Демонстрация, Настройки, Звуки, [запись], Пригласить, Выйти.
   // «Не слышать собеседников»: между микрофоном и камерой (в «Только слушать» — после значка).
   const deafenButton = (
     <ControlButton
@@ -677,7 +668,7 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
 
   return (
     <>
-      <div className={s.voiceControls} role="toolbar" aria-label="Управление разговором">
+      <div className={mini ? s.miniControls : s.voiceControls} role={mini ? "group" : "toolbar"} aria-label="Управление разговором">
         {(recorderHere || myRecordingHere) && (
           <div className={recordingPaused ? `${s.recordingBadge} ${s.recordingBadgePaused}` : s.recordingBadge} role="status">
             <span className={recordingPaused ? s.recordingPausedMark : s.recordingDot} aria-hidden />
@@ -694,6 +685,12 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
               </>
             )}
           </div>
+        )}
+        {/* Поверх показа участников не видно — чьи руки подняты, пишем в самой форме. */}
+        {mini && hands.length > 0 && (
+          <span className={s.miniHands} role="status" title={`Рука поднята: ${hands.join(", ")}`}>
+            <HandMark size={20} /> <span>{hands[0]}</span>{hands.length > 1 ? ` +${hands.length - 1}` : ""}
+          </span>
         )}
         {recording.notice && (
           <div className={s.recordingNotice} role="alert">
@@ -731,7 +728,7 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
               onClick={() => void (voice.micUnavailable ? voice.retryMic() : voice.toggleMic())}
             />
             {deafenButton}
-            <ControlButton
+            {!mini && <ControlButton
               icon={voice.cameraOn ? <IconStarCamera /> : <IconStarCameraOff />}
               tone={voice.cameraOn ? "on" : "default"}
               label={
@@ -748,10 +745,18 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
               pressed={voice.cameraOn}
               disabled={(cameraBlocked && !voice.cameraOn) || voice.cameraStarting || camerasFull || voice.status !== "connected"}
               onClick={() => void voice.toggleCamera()}
-            />
+            />}
           </>
         )}
-        {canShareScreen() && !visitor &&
+        <ControlButton
+          icon={<Hand />}
+          tone={voice.handUp ? "hand" : "default"}
+          label={voice.handUp ? "Опустить руку (опустится сама, когда вы заговорите)" : "Поднять руку"}
+          pressed={voice.handUp}
+          disabled={voice.status !== "connected"}
+          onClick={() => voice.setHand(!voice.handUp)}
+        />
+        {!mini && canShareScreen() && !visitor &&
           (voice.sharingScreen || presence.some((p) => p.screen_sharing && p.user_id === myId) ? (
             <ControlButton
               icon={<IconScreenStop />}
@@ -778,12 +783,12 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
               onClick={() => setScreenDialogOpen(true)}
             />
           ))}
-        <ControlButton
+        {!mini && <ControlButton
           icon={<IconStarAudioSettings />}
           label="Микрофон и динамик"
           onClick={() => setDevicesOpen(true)}
-        />
-        {detail.soundboard !== false && !visitor && (
+        />}
+        {!mini && detail.soundboard !== false && !visitor && (
           <ControlButton
             icon={<span aria-hidden>🎵</span>}
             label="Звуковая панель"
@@ -791,7 +796,7 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
             onClick={() => setSoundsOpen(true)}
           />
         )}
-        {recorderHere && !myRecordingHere && recorderHere.user_id !== myId && !visitor &&
+        {!mini && recorderHere && !myRecordingHere && recorderHere.user_id !== myId && !visitor &&
           roleRank(detail.my_role) >= roleRank("moderator") && (
             <ControlButton
               icon={recordingPaused ? <IconPlayerPlay /> : <IconPlayerPause />}
@@ -802,7 +807,7 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
               onClick={() => void recording.pauseInRoom(detail.id, channel.id, !recordingPaused)}
             />
           )}
-        {recorderHere && !myRecordingHere && recorderHere.user_id !== myId && !visitor &&
+        {!mini && recorderHere && !myRecordingHere && recorderHere.user_id !== myId && !visitor &&
           roleRank(detail.my_role) >= roleRank("moderator") && (
             <ControlButton
               icon={<span aria-hidden>⏹</span>}
@@ -816,7 +821,7 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
               }}
             />
           )}
-        {myRecordingHere && (
+        {!mini && myRecordingHere && (
           <ControlButton
             icon={recordingPaused ? <IconPlayerPlay /> : <IconPlayerPause />}
             pressed={recordingPaused}
@@ -827,7 +832,7 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
             onClick={() => void recording.setPaused(!recordingPaused)}
           />
         )}
-        {myRecordingHere ? (
+        {mini ? null : myRecordingHere ? (
           <ControlButton
             icon={<span aria-hidden>⏹</span>}
             tone="off"
@@ -854,8 +859,9 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
             onClick={() => setInviteOpen(true)}
           />
         )}
-        <button type="button" className={`${s.danger} ${s.leaveBtn}`} onClick={() => void voice.leave()}>
-          {words.leave}
+        <button type="button" className={`${s.danger} ${s.leaveBtn}`} onClick={() => void voice.leave()}
+          aria-label={words.leave} title={mini ? words.leave : undefined}>
+          {mini ? "Выйти" : words.leave}
         </button>
       </div>
       {devicesOpen && (
@@ -1032,11 +1038,11 @@ function ControlButton({
   icon: React.ReactNode;
   label: string;
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
-  tone?: "default" | "on" | "off";
+  tone?: "default" | "on" | "off" | "hand";
   pressed?: boolean;
   disabled?: boolean;
 }) {
-  const toneClass = tone === "on" ? s.ctrlOn : tone === "off" ? s.ctrlOff : "";
+  const toneClass = tone === "on" ? s.ctrlOn : tone === "off" ? s.ctrlOff : tone === "hand" ? s.ctrlHand : "";
   return (
     <button
       type="button"

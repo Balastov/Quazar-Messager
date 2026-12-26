@@ -16,7 +16,7 @@ const lk = vi.hoisted(() => ({
   ].map(key => [key, key])),
 }));
 vi.mock("livekit-client", () => lk);
-vi.mock("../../api/client", () => ({ http: { get: vi.fn(), post: vi.fn() } }));
+vi.mock("../../api/client", () => ({ http: { get: vi.fn(), post: vi.fn(), put: vi.fn(async () => ({})) } }));
 const memory = new Map<string, string>();
 vi.stubGlobal("localStorage", { getItem: (key: string) => memory.get(key) ?? null,
   setItem: (key: string, value: string) => void memory.set(key, value) });
@@ -223,8 +223,13 @@ describe("guest screen viewing", () => {
     await act(async () => button("На весь экран").click());
     const expanded = document.querySelector('[role="dialog"][aria-label="Демонстрация экрана"]')!;
     expect(expanded).not.toBeNull();
-    await act(async () => button("🎙 Выключить микрофон", expanded).click());
+    await act(async () => (expanded.querySelector('[aria-label="Выключить микрофон"]') as HTMLButtonElement).click());
     expect(room.localParticipant.setMicrophoneEnabled).toHaveBeenLastCalledWith(false);
+    expect(expanded.querySelector('[aria-label="Включить микрофон"]')).not.toBeNull();
+    await act(async () => (expanded.querySelector('[aria-label="Поднять руку"]') as HTMLButtonElement).click());
+    expect(expanded.querySelector('[aria-label="Опустить руку"]')!.getAttribute("aria-pressed")).toBe("true");
+    // Громкость показа и остальные кнопки — в «Ещё» мини-формы.
+    await act(async () => (expanded.querySelector('[aria-label^="Ещё"]') as HTMLButtonElement).click());
     expect(button("🔇 Включить микрофон", expanded)).toBeDefined();
     expect(expanded.querySelector('[aria-label="Громкость трансляции"]')).not.toBeNull();
     await act(async () => button("Выйти из Комнаты", expanded).click());

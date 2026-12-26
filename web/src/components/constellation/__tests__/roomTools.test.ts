@@ -50,7 +50,7 @@ it("collapses the tools together without losing guest options or an unfinished t
   await act(async () => button("🔗 Позвать гостя").click());
   const select = host.querySelector("select")!;
   await act(async () => { select.value = "4"; Simulate.change(select); });
-  await act(async () => button("Начать").click());
+  await act(async () => button("25 / 5").click());
   const minutes = host.querySelector<HTMLInputElement>('input[type="number"]')!;
   await act(async () => { minutes.value = "42"; Simulate.change(minutes); });
   const toggle = button("Свернуть");

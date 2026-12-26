@@ -44,6 +44,7 @@ function sanitizeOverlay(value) {
     isLocal: peer?.isLocal === true,
     deafened: peer?.isLocal === true && peer?.deafened === true,
     sharing: peer?.sharing === true,
+    hand: peer?.hand === true,
   }));
   const x = coordinate(value.position?.x), y = coordinate(value.position?.y);
   const custom = value.corner === 'custom' && x !== null && y !== null;
@@ -183,9 +184,9 @@ function mainInFront(main) {
 }
 
 class Overlay {
-  constructor({ BrowserWindow, screen, globalShortcut, getMain, onHotkey, onKeys = () => {}, onAction = () => {}, onMoved = () => {},
+  constructor({ BrowserWindow, screen, globalShortcut, getMain, getScreenWindow = () => null, onHotkey, onKeys = () => {}, onAction = () => {}, onMoved = () => {},
     onPlacing = () => {}, onOpen = () => {}, platform = process.platform, setTimer = setTimeout, clearTimer = clearTimeout }) {
-    Object.assign(this, { BrowserWindow, screen, globalShortcut, getMain, onHotkey, onKeys, onAction, onMoved, onPlacing, onOpen, platform, setTimer, clearTimer });
+    Object.assign(this, { BrowserWindow, screen, globalShortcut, getMain, getScreenWindow, onHotkey, onKeys, onAction, onMoved, onPlacing, onOpen, platform, setTimer, clearTimer });
     this.state = null;
     this.window = null;
     this.loaded = false;
@@ -196,6 +197,8 @@ class Overlay {
     this.bounds = '';
     this.taken = '[]';
     this.placing = false;
+    // Впереди окно показа экрана: кнопки созвона есть в нём самом.
+    this.watching = false;
     this.placeTimer = null;
     // Подключили или отключили монитор, сменили разрешение — оверлей встаёт на место.
     for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) {
@@ -212,14 +215,18 @@ class Overlay {
   /** Окно Quazar свернули, развернули, переключились на другое приложение и обратно. */
   refresh() {
     const away = !!this.state && !mainInFront(this.getMain());
-    this.setKeys(away && this.state.globalKeys && this.state.room !== null);
-    const content = !!this.state && (this.state.room !== null || this.state.toasts.length > 0);
+    // Смотрят показ в отдельном окне — панель комнаты его не закрывает, клавиши ловит оно само; всплывашки остаются.
+    this.watching = away && mainInFront(this.getScreenWindow());
+    const inRoom = !!this.state && this.state.room !== null && !this.watching;
+    this.setKeys(away && inRoom && this.state.globalKeys);
+    const content = inRoom || !!this.state?.toasts.length;
     if (this.placing || (away && this.state.enabled && content)) this.show(); else this.hide();
   }
 
   /** Что рисовать: при перестановке вне комнаты — пример, чтобы было за что тянуть. */
   view() {
-    const state = this.state ?? sanitizeOverlay({ room: null });
+    let state = this.state ?? sanitizeOverlay({ room: null });
+    if (this.watching && !this.placing) state = { ...state, room: null, peers: [], more: 0, recording: null, focus: null };
     const shown = this.placing && state.room === null ? { ...state, ...SAMPLE } : state;
     return { ...shown, placing: this.placing };
   }

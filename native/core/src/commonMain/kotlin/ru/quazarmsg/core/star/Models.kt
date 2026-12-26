@@ -74,6 +74,8 @@ data class Occupant(
     @SerialName("mic_off") val micOff: Boolean? = null,
     /** Человек выключил звук и никого не слышит. */
     @SerialName("sound_off") val soundOff: Boolean = false,
+    /** Просит слова. null — сервер прежней версии и об этом не знает. */
+    val hand: Boolean? = null,
 ) {
     /** Микрофон выключен — самим человеком или модератором. */
     val mute get() = silenced || micOff == true

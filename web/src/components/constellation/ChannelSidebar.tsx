@@ -17,6 +17,7 @@ import { currentBooking, doorSign, hhmm, useBookings } from "./work";
 import NotifyDialog from "../NotifyDialog";
 import { channelLevel, starLevel, STAR_DEFAULT, useNotifyStore } from "../../notifications/levels";
 import QuietMarks from "./QuietMarks";
+import HandMark from "./HandMark";
 import s from "./Constellation.module.css";
 import { compareNames } from "../../utils/profile";
 import { useUiStore } from "../../store/ui";
@@ -197,6 +198,7 @@ export default function ChannelSidebar({
                     {initials(name)}
                   </span>
                   <span className={s.presenceName}>{name}</span>
+                  {p.hand && <HandMark size={18} />}
                   {p.visitor && <span title="Гость по ссылке, не участник Звезды">🎟</span>}
                   {p.is_host && c.access === "invite" && c.room_kind !== "lobby" && (
                     <span title="Главный в комнате: впускает и зовёт">👑</span>

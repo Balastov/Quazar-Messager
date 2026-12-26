@@ -588,15 +588,10 @@ export interface StarRecapRef {
   hidden: boolean;
 }
 
+/** Прежняя общая расшифровка встречи (одним текстом); новые делаются только по участникам. */
 export interface RecordingTranscript {
-  enabled: boolean;
-  status: "idle" | "queued" | "running" | "failed" | "ready";
+  status: "idle" | "failed" | "ready";
   text: string;
-  processed_seconds: number;
-  total_seconds: number;
-  error: string | null;
-  /** Включивший запись или модератор: может расшифровать заново с заменой текста. */
-  can_redo: boolean;
 }
 
 export interface SpeakerTranscript {
@@ -618,6 +613,8 @@ export interface VoicePresence {
   mic_off?: boolean;
   /** Сам выключил звук собеседников: никого не слышит. */
   sound_off?: boolean;
+  /** Поднял руку: просит слова. */
+  hand?: boolean;
   /** Показывает экран (на Планете — не больше одного). */
   screen_sharing?: boolean;
   /** Включил камеру (в комнате — не больше 9). */
@@ -1225,13 +1222,6 @@ export const starsApi = {
   }) => http.put<StarRecording>(`${base(starId)}/recordings/${recordingId}/metadata`, body).then((r) => r.data),
   recordingTranscript: (starId: string, recordingId: string) =>
     http.get<RecordingTranscript>(`${base(starId)}/recordings/${recordingId}/transcription`).then((r) => r.data),
-  transcribeRecording: (starId: string, recordingId: string) =>
-    http.post<RecordingTranscript>(`${base(starId)}/recordings/${recordingId}/transcription`, null,
-      { headers: { "X-Transcription-Consent": "cloudflare" } }).then((r) => r.data),
-  /** Расшифровать заново: прежний текст заменяется новым. */
-  retranscribeRecording: (starId: string, recordingId: string) =>
-    http.post<RecordingTranscript>(`${base(starId)}/recordings/${recordingId}/transcription/redo`, null,
-      { headers: { "X-Transcription-Consent": "cloudflare" } }).then((r) => r.data),
   speakerTranscript: (starId: string, recordingId: string) =>
     http.get<SpeakerTranscript>(`${base(starId)}/recordings/${recordingId}/speaker-transcript`).then((r) => r.data),
   transcribeSpeakers: (starId: string, recordingId: string) =>
@@ -1520,6 +1510,8 @@ export const starsApi = {
   /** Мой микрофон и звук собеседников выключены или включены — видят все в списках участников. */
   shareQuiet: (starId: string, channelId: string, quiet: { mic_off: boolean; sound_off: boolean }) =>
     http.put(`${base(starId)}/planets/${channelId}/voice/quiet`, quiet),
+  raiseHand: (starId: string, channelId: string, up: boolean) =>
+    http.put(`${base(starId)}/planets/${channelId}/voice/hand`, { up }),
   voiceRemove: (starId: string, channelId: string, userId: string) =>
     http.post(`${base(starId)}/planets/${channelId}/voice/${userId}/remove`),
   startScreen: (starId: string, channelId: string) =>

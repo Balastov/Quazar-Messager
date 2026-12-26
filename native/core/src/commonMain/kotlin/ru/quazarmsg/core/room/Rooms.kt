@@ -7,7 +7,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -34,8 +36,11 @@ import ru.quazarmsg.core.star.Occupant
 import ru.quazarmsg.core.star.Star
 import ru.quazarmsg.core.star.Stars
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 enum class StayPhase { Entering, Inside, Lost }
 
@@ -56,6 +61,8 @@ data class Stay(
     val trouble: String? = null,
     /** Своя камера включена. Остальные её не видят, пока экран Комнаты скрыт. */
     val camera: Boolean = false,
+    /** Мы подняли руку. Опускается сама, когда заговорили и говорим LONG_TALK_MS. */
+    val hand: Boolean = false,
 ) {
     val speaks: Boolean get() = !muted && !listenOnly && !silenced && !deaf && trouble == null
 }
@@ -107,6 +114,9 @@ class Rooms internal constructor(
     private val _notice = MutableStateFlow<String?>(null)
     /** Что случилось, словами для человека; показали — noted(). */
     val notice: StateFlow<String?> = _notice
+    private val _raised = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** Кто-то в нашей Комнате (или мы) только что поднял руку: пора дать сигнал. */
+    val raised: SharedFlow<Unit> = _raised
     private val _doors = MutableStateFlow<List<OpenDoor>>(emptyList())
     val doors: StateFlow<List<OpenDoor>> = _doors
     private val _knock = MutableStateFlow<MyKnock?>(null)
@@ -200,6 +210,9 @@ class Rooms internal constructor(
             }
         }
         ours.scope.launch { tell(starId, channelId) }
+        ours.scope.launch { tellHand(starId, channelId) }
+        ours.scope.launch { hands(starId, channelId) }
+        ours.scope.launch { lowerHand() }
         voice(ours)
         hush(ours)
         for (task in ours.tasks) try { task(line) } catch (e: CancellationException) { throw e } catch (_: Exception) { ours.voiceless() }
@@ -219,6 +232,45 @@ class Rooms internal constructor(
         delay(SETTLE_MS)
         try { api.shareQuiet(starId, channelId, micOff, soundOff) } catch (_: ApiException) {}
     }
+
+    /** Поднята ли наша рука, решаем мы, а сервер рассылает остальным. Знает не то — говорим снова. */
+    private suspend fun tellHand(starId: String, channelId: String) = combine(_now, stars.stars) { stay, all ->
+        val seen = all[starId]?.voice?.get(channelId)?.firstOrNull { it.userId == myId }?.hand
+        stay?.hand?.takeIf { stay.phase == StayPhase.Inside && seen != null && seen != it }
+    }.distinctUntilChanged().collectLatest { up ->
+        // Ответ придёт рассылкой, и ждать перестанем; не дошло — повторяем.
+        while (up != null) { try { api.raiseHand(starId, channelId, up) } catch (_: ApiException) {}; delay(HAND_RETRY_MS) }
+    }
+
+    /** О руках, поднятых до нас, не сигналим. */
+    private suspend fun hands(starId: String, channelId: String) {
+        var before: Set<String>? = null
+        stars.stars.collect { all ->
+            val now = all[starId]?.voice?.get(channelId)?.filter { it.hand == true && it.userId != myId }?.mapTo(HashSet()) { it.userId } ?: return@collect
+            if (before?.containsAll(now) == false && _now.value?.deaf == false) _raised.tryEmit(Unit)
+            before = now
+        }
+    }
+
+    /** Заговорили и говорим — слово уже дали. Короткие паузы речь не прерывают. */
+    private suspend fun lowerHand() {
+        var since: TimeMark? = null
+        combine(_now, _voices) { stay, voices -> (stay?.hand == true) to (stay?.speaks == true && (voices[myId] ?: 0f) > SPEAKS) }.distinctUntilChanged().collectLatest { (up, speaks) ->
+            if (up && speaks) {
+                val start = since ?: TimeSource.Monotonic.markNow().also { since = it }
+                delay(LONG_TALK_MS.milliseconds - start.elapsedNow())
+                _now.update { it?.copy(hand = false) }
+            } else if (up) delay(TALK_GAP_MS)
+            since = null
+        }
+    }
+
+    fun hand(up: Boolean) { scope.launch {
+        val stay = _now.value ?: return@launch
+        if (stay.hand == up || up && stay.phase != StayPhase.Inside) return@launch
+        _now.value = stay.copy(hand = up)
+        if (up) _raised.tryEmit(Unit)
+    } }
 
     fun leave() { scope.launch { close() } }
 
@@ -425,6 +477,12 @@ class Rooms internal constructor(
     companion object {
         /** Громче не делаем: голос захрипит. Как на сайте. */
         const val LOUDEST = 2f
+        /** Громче этого — говорит, 0…1. */
+        const val SPEAKS = 0.06f
+        /** Как на сайте (web/src/voice/longTalk.ts). */
+        const val LONG_TALK_MS = 5_000L
+        private const val TALK_GAP_MS = 1_500L
+        private const val HAND_RETRY_MS = 3_000L
         private const val VOLUMES = "room-volumes"
         private const val SETTLE_MS = 400L
         /** Приглашение живёт пять минут (backend/app/core/doors.py). */

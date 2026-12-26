@@ -158,6 +158,8 @@ class Planet:
     # участника с незнакомым полем.
     mic_off: set[str] = field(default_factory=set)
     sound_off: set[str] = field(default_factory=set)
+    # Кто поднял руку (set_hand). Хранится здесь по той же причине.
+    hands: set[str] = field(default_factory=set)
 
 
 _DATES = ("joined_at", "recording_since", "recording_paused_at")
@@ -171,6 +173,7 @@ def _dump_planet(planet: Planet) -> dict:
         "active_since": planet.active_since.isoformat(),
         "mic_off": sorted(planet.mic_off),
         "sound_off": sorted(planet.sound_off),
+        "hands": sorted(planet.hands),
         "participants": {
             uid: {k: (v.isoformat() if k in _DATES and v else v) for k, v in asdict(p).items()}
             for uid, p in planet.participants.items()
@@ -191,6 +194,7 @@ def _load_planet(data: dict) -> Planet:
         active_since=datetime.fromisoformat(data["active_since"]),
         mic_off=set(data.get("mic_off") or ()),
         sound_off=set(data.get("sound_off") or ()),
+        hands=set(data.get("hands") or ()),
     )
 
 
@@ -247,6 +251,7 @@ def presence(channel_id: str) -> list[dict]:
             "is_host": p.user_id == planet.host_id,
             "mic_off": p.user_id in planet.mic_off,
             "sound_off": p.user_id in planet.sound_off,
+            "hand": p.user_id in planet.hands,
         }
         for p in participants(channel_id)
     ]
@@ -294,7 +299,8 @@ def masked_presence(channel_id: str) -> list[dict]:
             "user_id": f"{HIDDEN_PREFIX}{n}", "joined_at": since.isoformat(), "server_muted": False,
             "screen_sharing": False, "camera": False, "camera_blocked": False, "recording": False,
             "recording_since": None, "guest_name": None, "name": None, "avatar_url": None,
-            "visitor": False, "is_host": False, "mic_off": False, "sound_off": False, "hidden": True,
+            "visitor": False, "is_host": False, "mic_off": False, "sound_off": False, "hand": False,
+            "hidden": True,
         }
         for n in range(1, len(participants(channel_id)) + 1)
     ]
@@ -396,6 +402,7 @@ def _remove_from(planet: Planet, user_id: str) -> bool:
     del planet.participants[user_id]
     planet.mic_off.discard(user_id)
     planet.sound_off.discard(user_id)
+    planet.hands.discard(user_id)
     if planet.participants and planet.host_id == user_id:
         members = sorted(
             (p for p in planet.participants.values() if not is_guest(p.user_id) and not p.visitor),
@@ -469,8 +476,12 @@ async def _after_leave(star_id: str, channel_id: str, user_id: str | None) -> No
 async def _publish_departure(star_id: str, channel_id: str, user_id: str) -> None:
     participant = _participant(channel_id, user_id)
     recording = bool(participant and participant.recording)
+    planet = _planets.get(channel_id)
+    hand = bool(planet and user_id in planet.hands)
     if not await _leave(channel_id, user_id):
         return
+    if hand:
+        await _remember_start(channel_id)  # вернётся — у гостей рука уже опущена
     if recording:
         # У остальных индикатор исчезнет только после остановки захвата.
         await _after_leave(star_id, channel_id, user_id)
@@ -610,6 +621,22 @@ async def set_quiet(star_id: str, channel_id: str, user_id: str, mic_off: bool, 
             else:
                 people.discard(user_id)
     await broadcast(star_id, channel_id)
+    return True
+
+
+async def set_hand(star_id: str, channel_id: str, user_id: str, up: bool) -> bool:
+    """Поднять или опустить руку. False — человека нет в комнате или ничего не поменялось."""
+    async with _planets.edit(channel_id) as box:
+        planet = box.value
+        if not planet or user_id not in planet.participants or (user_id in planet.hands) == up:
+            box.keep()
+            return False
+        if up:
+            planet.hands.add(user_id)
+        else:
+            planet.hands.discard(user_id)
+    await broadcast(star_id, channel_id)
+    await _remember_start(channel_id)  # руки видят и гости
     return True
 
 
@@ -823,7 +850,7 @@ async def handle_webhook(event: dict) -> None:
 
 async def _remember_start(channel_id: str) -> None:
     """Метаданные комнаты в LiveKit: с какого времени она активна (переживает перезапуск бэкенда)
-    и идёт ли запись — её видят и гости по ссылке, у которых нет присутствия Звезды."""
+    идёт ли запись и кто поднял руку — это видят и гости по ссылке, у которых нет присутствия Звезды."""
     planet = _planets.get(channel_id)
     if not planet:
         return
@@ -840,6 +867,8 @@ async def _remember_start(channel_id: str) -> None:
             meta["recording_paused_at"] = recorder.recording_paused_at.isoformat()
         if recorder.recording_paused_ms:
             meta["recording_paused_ms"] = recorder.recording_paused_ms
+    if planet.hands:
+        meta["hands"] = sorted(planet.hands)
     try:
         await livekit.room_service.update_room_metadata(room_name(channel_id), json.dumps(meta))
     except livekit.LiveKitError as exc:

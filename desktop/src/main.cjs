@@ -11,6 +11,7 @@ const { applyBadge } = require('./badge.cjs');
 const { waitForMainWindow } = require('./startup-window.cjs');
 const { DesktopLauncher } = require('./launch.cjs');
 const { Overlay, displayList } = require('./overlay.cjs');
+const { ScreenWindow, isScreenWindow } = require('./screen-window.cjs');
 const { Games } = require('./games.cjs');
 const { WindowState } = require('./window-state.cjs');
 
@@ -24,7 +25,7 @@ if (process.platform === 'win32') app.setAppUserModelId('ru.quazar.messenger');
 let window = null, tray = null, quitting = false, busy = false, updates = null;
 let startupWindow = null, startup = null, starting = true, opening = false;
 let pendingAuth = null, pendingLink = null, rendererReady = false;
-let launcher = null, pendingLaunch = false, overlay = null, games = null, windowState = null;
+let launcher = null, pendingLaunch = false, overlay = null, games = null, windowState = null, screenWindow = null;
 const notifications = new Map();
 const mainSender = event => !!window && !window.isDestroyed() && trustedMainFrame(event, window.webContents);
 const show = () => { const target = starting ? startupWindow : window; if (target && !target.isDestroyed()) { if (target.isMinimized()) target.restore(); target.show(); target.focus(); } };
@@ -98,15 +99,22 @@ else {
       event.preventDefault(); void openExternal(isAppUrl(url) ? SERVER_ORIGIN + new URL(url).pathname + new URL(url).search : url);
     });
     window.webContents.on('will-attach-webview', event => event.preventDefault());
-    window.webContents.setWindowOpenHandler(({ url }) => { void openExternal(url); return { action: 'deny' }; });
-    window.webContents.on('render-process-gone', () => { busy = false; overlay?.place(false); overlay?.update(null); });
+    // Показ экрана в отдельном окне; всё остальное, что просит открыть страница, — ссылки для браузера.
+    screenWindow = new ScreenWindow({ screen, fs, file: path.join(app.getPath('userData'), 'screen-window-state.json'), getMain: () => window,
+      icon: path.join(root, 'icons/icon-512.png'), onState: state => send('desktop:screen-window-state', state), onFocus: () => overlay?.refresh() });
+    window.webContents.setWindowOpenHandler(details => {
+      if (isScreenWindow(details)) return screenWindow.open ? { action: 'deny' } : { action: 'allow', overrideBrowserWindowOptions: screenWindow.options() };
+      void openExternal(details.url); return { action: 'deny' };
+    });
+    window.webContents.on('did-create-window', (child, details) => { if (isScreenWindow(details)) screenWindow.attach(child); else child.destroy(); });
+    window.webContents.on('render-process-gone', () => { busy = false; screenWindow.destroy(); overlay?.place(false); overlay?.update(null); });
     // Оверлей поверх окон: пока я в комнате, а окно Quazar не впереди.
-    overlay = new Overlay({ BrowserWindow, screen, globalShortcut, getMain: () => window, onHotkey: action => send('desktop:hotkey', action),
+    overlay = new Overlay({ BrowserWindow, screen, globalShortcut, getMain: () => window, getScreenWindow: () => screenWindow?.window, onHotkey: action => send('desktop:hotkey', action),
       onKeys: taken => send('desktop:overlay-keys', taken), onAction: value => send('desktop:overlay-action', value),
       onMoved: position => send('desktop:overlay-moved', position), onPlacing: on => send('desktop:overlay-placing', on),
       onOpen: () => { if (process.platform === 'darwin') app.focus({ steal: true }); show(); } });
     for (const name of ['focus', 'blur', 'show', 'hide', 'minimize', 'restore']) window.on(name, () => overlay?.refresh());
-    window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) { overlay?.place(false); overlay?.update(null); } });
+    window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) { screenWindow.destroy(); overlay?.place(false); overlay?.update(null); } });
     app.on('will-quit', () => { overlay?.dispose(); games?.stop(); });
     installCapture({ session: ses, BrowserWindow, desktopCapturer, ipcMain, getWindow: () => window });
 
@@ -140,6 +148,7 @@ else {
     ipcMain.handle('desktop:auth-return', guarded(() => { const fragment = pendingAuth; pendingAuth = null; return fragment; }));
     ipcMain.handle('desktop:take-link', guarded(() => { const to = pendingLink; pendingLink = null; return to; }));
     ipcMain.on('desktop:overlay', (event, value) => { if (mainSender(event)) overlay?.update(value); });
+    ipcMain.on('desktop:screen-window', (event, action) => { if (mainSender(event)) screenWindow?.command(action); });
     ipcMain.on('desktop:badge', (event, value) => { if (mainSender(event)) applyBadge({ app, window, nativeImage }, value); });
     ipcMain.handle('desktop:displays', guarded(() => displayList(screen)));
     ipcMain.on('desktop:overlay-place', (event, on) => { if (mainSender(event)) overlay?.place(on === true); });

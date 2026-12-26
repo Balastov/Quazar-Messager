@@ -111,10 +111,10 @@ describe("room activities interface", () => {
       ends_at: new Date(Date.now() + 1500000).toISOString() } };
     vi.mocked(roomActivitiesApi.focus).mockResolvedValue(next);
     await act(async () => root.render(createElement(Focus)));
-    await act(async () => button("Начать").click());
+    await act(async () => button("25 / 5").click());
     // Цикл «работа — перерыв» включён по умолчанию.
     expect(host.querySelector('[aria-label="Цикл работы и перерыва включён"]')?.getAttribute("aria-pressed")).toBe("true");
-    await act(async () => button("Запустить для комнаты").click());
+    await act(async () => button("Начать").click());
     expect(roomActivitiesApi.focus).toHaveBeenCalledWith("star", "room", "start", 0, 25, 5, true);
     expect(host.textContent).toContain("Фокус");
     // Ни автора, ни «общий таймер комнаты · по кругу» — только фаза и время.
@@ -134,13 +134,30 @@ describe("room activities interface", () => {
     expect(host.querySelector('[role="timer"]')?.getAttribute("aria-label")).toMatch(/^На паузе/);
   });
 
+  it("starts right away from «Начать», also after a session whose controls were left open", async () => {
+    const session = (phase: "work" | "done", version: number) => ({ ...state(), revision: version, focus: {
+      owner_id: "me", version, phase, running: phase === "work", work_seconds: 1500, break_seconds: 300,
+      remaining_seconds: phase === "work" ? 1500 : 0,
+      ends_at: phase === "work" ? new Date(Date.now() + 1500000).toISOString() : null } });
+    await act(async () => root.render(createElement(Focus)));
+    vi.mocked(roomActivitiesApi.focus).mockResolvedValue(session("work", 1));
+    await act(async () => button("Начать").click());
+    expect(roomActivitiesApi.focus).toHaveBeenLastCalledWith("star", "room", "start", 0, 25, 5, true);
+    vi.mocked(roomActivitiesApi.focus).mockResolvedValue(session("done", 2));
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Завершить"]')!.click());
+    vi.mocked(roomActivitiesApi.focus).mockResolvedValue(session("work", 3));
+    await act(async () => button("Начать").click());
+    expect(roomActivitiesApi.focus).toHaveBeenLastCalledWith("star", "room", "start", 2, 25, 5, true);
+    expect(host.querySelector('button[aria-label="Завершить"]')).not.toBeNull();
+  });
+
   it("starts a single round when the loop button is switched off", async () => {
     vi.mocked(roomActivitiesApi.focus).mockResolvedValue({ ...state(), revision: 1 });
     await act(async () => root.render(createElement(Focus)));
-    await act(async () => button("Начать").click());
+    await act(async () => button("25 / 5").click());
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Цикл работы и перерыва включён"]')!.click());
     expect(host.querySelector('[aria-label="Цикл работы и перерыва выключен"]')?.getAttribute("aria-pressed")).toBe("false");
-    await act(async () => button("Запустить для комнаты").click());
+    await act(async () => button("Начать").click());
     expect(roomActivitiesApi.focus).toHaveBeenCalledWith("star", "room", "start", 0, 25, 5, false);
   });
 

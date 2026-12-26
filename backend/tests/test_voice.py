@@ -201,6 +201,46 @@ class VoiceApiTest(StarsTestBase):
         await self.expect_error(404, voice_api.share_quiet, self.star.id, self.planet.id,
                                 voice_api.VoiceQuiet(mic_off=True, sound_off=False), user="carol")
 
+    async def test_raised_hand_is_visible_to_all(self):
+        await self.enter("alice")
+        await self.enter("bob")
+        alice = self.users["alice"].id
+        name = voice.room_name(self.planet.id)
+
+        async def hand(user, up):
+            await self.call(voice_api.raise_hand, self.star.id, self.planet.id, voice_api.VoiceHand(up=up), user=user)
+
+        def raised():
+            return [p["user_id"] for p in voice.presence(self.planet.id) if p["hand"]]
+
+        def guests_see():
+            meta = [c[2] for c in self.lk.calls if c[0] == "update_room_metadata" and c[1] == name][-1]
+            return json.loads(meta).get("hands", [])
+
+        self.events.clear()
+        await hand("alice", True)
+        sent = [e for _, e in self.events if e["type"] == "star_voice"][-1]["participants"]
+        self.assertEqual([p["user_id"] for p in sent if p["hand"]], [alice])
+        self.assertEqual(guests_see(), [alice])
+        detail = await self.call(api.get_star, self.star.id, user="mod")
+        self.assertEqual([p.user_id for p in detail.voice[self.planet.id] if p.hand], [alice])
+        # То же самое ещё раз или не из комнаты — никого не беспокоим.
+        self.events.clear()
+        await hand("alice", True)
+        await hand("mod", True)
+        self.assertEqual(self.events, [])
+        planet = voice._planets.get(self.planet.id)
+        self.assertEqual(voice._load_planet(json.loads(json.dumps(voice._dump_planet(planet)))), planet)
+        await hand("alice", False)
+        self.assertEqual((raised(), guests_see()), ([], []))
+        # Вышел с поднятой рукой и вернулся — рука опущена у всех.
+        await hand("alice", True)
+        await voice.handle_webhook({"event": "participant_left", "room": {"name": name}, "participant": {"identity": alice}})
+        self.assertEqual(guests_see(), [])
+        await self.enter("alice")
+        self.assertEqual(raised(), [])
+        await self.expect_error(404, voice_api.raise_hand, self.star.id, self.planet.id, voice_api.VoiceHand(up=True), user="carol")
+
     async def test_moderator_mutes_and_removes(self):
         await self.enter("alice")
         await self.enter("admin")

@@ -7,6 +7,16 @@ import a from "./RoomActivities.module.css";
 import s from "./Constellation.module.css";
 import { useBackButton } from "../../platform/backButton";
 import { Eye, EyeOff } from "lucide-react";
+import { attachScreen } from "../../voice/attachScreen";
+import { useVoiceStore } from "../../store/voice";
+import ScreenMiniBar from "./ScreenMiniBar";
+
+/** Показ открыт в отдельном окне: он занимает его целиком. */
+export interface WindowedStage {
+  onExit: () => void;
+  /** «Показать в окне», «На другой монитор». */
+  actions: ReactNode;
+}
 
 interface Props {
   /** Кто показывает (по данным сервера). */
@@ -20,8 +30,17 @@ interface Props {
   onToggleView?: () => void;
   /** Остановить: свой показ — всегда, чужой — модератор. */
   onStop?: () => void;
-  /** Та же панель разговора, что под сценой, — внутри полноэкранного просмотра. */
+  /** Та же панель разговора, что под сценой, — внутри полноэкранного просмотра, в «Ещё». */
   controls?: ReactNode;
+  /** Кнопки разговора в мини-форме; нет — в ней вся панель. */
+  miniControls?: ReactNode;
+  /** Сколько людей в комнате — подпись мини-формы. */
+  people?: number;
+  windowed?: WindowedStage;
+  /** Открыть в отдельном окне вместо полного экрана; false — не вышло. */
+  onDetach?: () => boolean;
+  /** Уже развёрнуты оба показа вместе — свой «На весь экран» не нужен. */
+  nested?: boolean;
   audioControls?: ReactNode;
   pointersEnabled?: boolean;
   pointers?: (ScreenPointer & { expires: number })[];
@@ -38,6 +57,7 @@ function readBarCollapsed(): boolean {
 /** Сцена Планеты: трансляция экрана на всю ширину, с полноэкранным режимом. Панель показа —
  * строкой над картинкой (ничего не закрывает) и сворачивается. */
 export default function ScreenStage({ sharerName, placeInside, screen, isMine, onStop, controls,
+  miniControls, people, windowed, onDetach, nested = false,
   audioControls, pointersEnabled = false, pointers = [], onPoint, onTogglePointers,
   viewing = true, onToggleView }: Props) {
   const frameRef = useRef<HTMLDivElement>(null);
@@ -55,7 +75,8 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
   const [pointerNow, setPointerNow] = useState(Date.now);
   const mediaRef = useRef<HTMLDivElement>(null);
   const [bounds, setBounds] = useState<ReturnType<typeof containedVideo>>(null);
-  const fullscreen = nativeFullscreen || expanded;
+  const fullscreen = nativeFullscreen || expanded || !!windowed;
+  const micOn = useVoiceStore((st) => (st.status === "idle" ? undefined : st.micOn));
   const track = viewing && (!isMine || previewMine) ? (screen?.track ?? null) : null;
 
   useEffect(() => { if (!pointersEnabled) setPointMode(false); }, [pointersEnabled]);
@@ -69,10 +90,7 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
   useEffect(() => {
     const el = videoRef.current;
     if (!track || !el) return;
-    track.attach(el);
-    return () => {
-      track.detach(el);
-    };
+    return attachScreen(track, el);
   }, [track, expanded]);
 
   useEffect(() => {
@@ -81,10 +99,13 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
     const update = () => setBounds(containedVideo(media.clientWidth, media.clientHeight, video.videoWidth, video.videoHeight));
     update();
     video.addEventListener("loadedmetadata", update);
-    window.addEventListener("resize", update);
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    // Показ бывает и в отдельном окне: размеры сообщает оно.
+    const view = media.ownerDocument.defaultView ?? window;
+    view.addEventListener("resize", update);
+    const Observer = (view as typeof window).ResizeObserver;
+    const observer = Observer ? new Observer(update) : null;
     observer?.observe(media);
-    return () => { observer?.disconnect(); video.removeEventListener("loadedmetadata", update); window.removeEventListener("resize", update); };
+    return () => { observer?.disconnect(); video.removeEventListener("loadedmetadata", update); view.removeEventListener("resize", update); };
   }, [track, fullscreen, expanded, previewMine]);
 
   useEffect(() => {
@@ -105,6 +126,10 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
   }, [expanded]);
 
   const toggleFullscreen = () => {
+    if (windowed) {
+      windowed.onExit();
+      return;
+    }
     if (expanded) {
       setExpanded(false);
       return;
@@ -113,6 +138,7 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
       void document.exitFullscreen().catch(() => {});
       return;
     }
+    if (onDetach?.()) return;
     const frame = frameRef.current;
     if (frame?.requestFullscreen) void frame.requestFullscreen().catch(() => setExpanded(true));
     // Браузеры без полноэкранного контейнера: разворачиваем внутри страницы.
@@ -149,6 +175,28 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
     );
   }
 
+  // Кнопки самого показа: в обычном виде — строкой над картинкой, на весь экран — в «Ещё» мини-формы.
+  const actions = (
+    <>
+      {onToggleView && <button type="button" className={`${s.secondary} ${s.small}`}
+        aria-pressed={!viewing} onClick={onToggleView}>
+        {viewing ? <><EyeOff size={15} aria-hidden /> Скрыть экран</> : <><Eye size={15} aria-hidden /> Смотреть экран</>}
+      </button>}
+      {pointerToggle}
+      {onPoint && track && <button type="button" className={`${s.secondary} ${s.small}`} aria-pressed={pointMode}
+        onClick={() => setPointMode(!pointMode)}>{pointMode ? "Указатель включён" : "Указатель"}</button>}
+      {isMine && <button type="button" className={`${s.secondary} ${s.small}`} onClick={() => {
+        setExpanded(false); setPreviewMine(false);
+        if (nativeFullscreen) void document.exitFullscreen().catch(() => {});
+      }}>Скрыть миниатюру</button>}
+      {onStop && (
+        <button type="button" className={`${s.danger} ${s.small}`} onClick={onStop}>
+          Остановить показ
+        </button>
+      )}
+    </>
+  );
+
   const frame = (
     <div
       ref={frameRef}
@@ -157,33 +205,18 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
       aria-modal={expanded ? true : undefined}
       aria-label={expanded ? "Демонстрация экрана" : undefined}
     >
-      {!barCollapsed && <div className={s.screenBar}>
+      {!barCollapsed && !fullscreen && <div className={s.screenBar}>
         <span className={s.screenLabel}>🖥 {sharerName}</span>
-        {onToggleView && <button type="button" className={`${s.secondary} ${s.small}`}
-          aria-pressed={!viewing} onClick={onToggleView}>
-          {viewing ? <><EyeOff size={15} aria-hidden /> Скрыть экран</> : <><Eye size={15} aria-hidden /> Смотреть экран</>}
-        </button>}
-        {pointerToggle}
-        {onPoint && track && <button type="button" className={`${s.secondary} ${s.small}`} aria-pressed={pointMode}
-          onClick={() => setPointMode(!pointMode)}>{pointMode ? "Указатель включён" : "Указатель"}</button>}
-        {isMine && <button type="button" className={`${s.secondary} ${s.small}`} onClick={() => {
-          setExpanded(false); setPreviewMine(false);
-          if (nativeFullscreen) void document.exitFullscreen().catch(() => {});
-        }}>Скрыть миниатюру</button>}
-        {onStop && (
-          <button type="button" className={`${s.danger} ${s.small}`} onClick={onStop}>
-            Остановить показ
-          </button>
-        )}
-        {(track || fullscreen) && (
+        {actions}
+        {track && !nested && (
           <button
             type="button"
             className={`${s.secondary} ${s.small}`}
             onClick={toggleFullscreen}
-            aria-label={fullscreen ? "Выйти из полноэкранного режима" : "На весь экран"}
-            title={fullscreen ? "Выйти из полноэкранного режима" : "На весь экран"}
+            aria-label="На весь экран"
+            title={onDetach ? "На весь экран — в отдельном окне" : "На весь экран"}
           >
-            {fullscreen ? "↙" : "⛶"}
+            ⛶
           </button>
         )}
         <button type="button" className={s.screenBarToggle} onClick={() => collapseBar(true)}
@@ -192,7 +225,7 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
         </button>
       </div>}
       <div ref={mediaRef} className={s.screenMedia}>
-        {barCollapsed && <button type="button" className={`${s.screenBarToggle} ${s.screenBarRestore}`}
+        {barCollapsed && !fullscreen && <button type="button" className={`${s.screenBarToggle} ${s.screenBarRestore}`}
           onClick={() => collapseBar(false)} aria-label="Показать панель показа" title={`🖥 ${sharerName} — показать панель`}>
           ▾ Панель
         </button>}
@@ -224,9 +257,17 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
           </div>)}
         </div>}
       </div>
-      {fullscreen && (controls || audioControls) && <div className={s.screenControls}>{controls}{audioControls}</div>}
+      {fullscreen && (
+        <ScreenMiniBar name={sharerName} micOn={micOn}
+          hint={`показывает экран${people ? ` · ${people} ${placeInside}` : ""}`}
+          exitLabel={windowed ? "Вернуть показ в Quazar" : "Выйти из полноэкранного режима"} onExit={toggleFullscreen}
+          more={<>{audioControls}{actions}{windowed?.actions}{miniControls && controls}</>}>
+          {miniControls ?? controls}
+        </ScreenMiniBar>
+      )}
     </div>
   );
 
+  if (windowed) return frame;
   return <div className={s.screenStage}>{expanded ? createPortal(frame, document.body) : frame}{!fullscreen && audioControls}</div>;
 }

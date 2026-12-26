@@ -331,6 +331,7 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun makeHost(starId: String, channelId: String, userId: String) { call(HttpMethod.Post, "${planet(starId, channelId)}/host", json { put("user_id", userId) }) }
     /** Наши микрофон и звук выключены или включены: это видят в списках участников. */
     suspend fun shareQuiet(starId: String, channelId: String, micOff: Boolean, soundOff: Boolean) { call(HttpMethod.Put, "${planet(starId, channelId)}/voice/quiet", json { put("mic_off", micOff); put("sound_off", soundOff) }) }
+    suspend fun raiseHand(starId: String, channelId: String, up: Boolean) { call(HttpMethod.Put, "${planet(starId, channelId)}/voice/hand", json { put("up", up) }) }
     suspend fun silence(starId: String, channelId: String, userId: String, on: Boolean) { call(HttpMethod.Post, "${planet(starId, channelId)}/voice/${seg(userId)}/mute", json { put("muted", on) }) }
     suspend fun blockCamera(starId: String, channelId: String, userId: String, on: Boolean) { call(HttpMethod.Post, "${planet(starId, channelId)}/voice/${seg(userId)}/camera", json { put("blocked", on) }) }
     suspend fun stopScreenOf(starId: String, channelId: String, userId: String) { call(HttpMethod.Post, "${planet(starId, channelId)}/voice/${seg(userId)}/screen/stop") }

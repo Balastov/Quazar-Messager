@@ -41,6 +41,10 @@ class VoiceQuiet(BaseModel):
     sound_off: bool
 
 
+class VoiceHand(BaseModel):
+    up: bool
+
+
 def _unavailable(detail: str = "Голосовая связь на Планетах пока не настроена на сервере") -> HTTPException:
     return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=detail)
 
@@ -140,6 +144,14 @@ async def share_quiet(star_id: str, channel_id: str, body: VoiceQuiet, current_u
     await _load_viewer(db, star_id, current_user.id)
     await _planet(db, star_id, channel_id)
     await voice.set_quiet(star_id, channel_id, current_user.id, body.mic_off, body.sound_off)
+
+
+@router.put("/{star_id}/planets/{channel_id}/voice/hand", status_code=status.HTTP_204_NO_CONTENT)
+async def raise_hand(star_id: str, channel_id: str, body: VoiceHand, current_user: CurrentUser, db: Db):
+    """Поднять или опустить свою руку: её видят и слышат все в комнате."""
+    await _load_viewer(db, star_id, current_user.id)
+    await _planet(db, star_id, channel_id)
+    await voice.set_hand(star_id, channel_id, current_user.id, body.up)
 
 
 @router.post(

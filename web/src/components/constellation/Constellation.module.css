@@ -1172,6 +1172,13 @@
   cursor: zoom-out;
 }
 
+.peerVideoHand {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+}
+
 .peerVideoSpeaking {
   border-color: var(--qz-online);
   box-shadow: 0 0 16px rgba(52, 211, 153, 0.5);
@@ -1196,6 +1203,7 @@
 }
 
 .voiceAvatar {
+  position: relative;
   /* flex, а не блок: фото (inline) иначе садится на базовую линию, под ним остаётся место под «хвосты»
      букв — рамка говорящего становится выше, чем шире (эллипс снизу), и плитка съезжает вниз. */
   display: flex;
@@ -1358,6 +1366,57 @@
   backdrop-filter: var(--qz-glass-filter);
   -webkit-backdrop-filter: var(--qz-glass-filter);
   box-shadow: var(--qz-glass-shine);
+}
+
+/* Те же кнопки в мини-форме поверх показа: фон и рамка — у самой формы. */
+.miniControls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.miniHands {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: calc(13px * var(--qz-text-scale));
+  white-space: nowrap;
+}
+
+.miniHands > span:last-of-type {
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.miniControls .ctrl {
+  width: 44px;
+  height: 44px;
+}
+
+@media (max-width: 680px) {
+  .miniControls {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .miniHands {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}
+
+.miniControls .leaveBtn {
+  margin-left: 0;
+  min-height: 44px;
+}
+
+.miniControls .recordingNotice {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 0;
+  right: 0;
 }
 
 .voiceToggle,
@@ -1935,6 +1994,9 @@
 }
 
 .screenPairFull {
+  position: relative;
+  height: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1960,10 +2022,22 @@
   max-height: none;
 }
 
-.screenPairControls {
-  flex-shrink: 0;
-  max-height: 40%;
-  overflow-y: auto;
+/* Показ открыт в отдельном окне — на его месте в Комнате. */
+.screenAway {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px 16px;
+  text-align: center;
+  border-radius: var(--qz-radius);
+  border: 1px solid var(--qz-glass-border);
+  background: var(--qz-glass-inner);
+}
+
+.screenAway button {
+  margin-top: 8px;
 }
 
 .screenFrame {
@@ -2008,14 +2082,6 @@
 .screenFrameFull .screenMedia {
   flex: 1;
   height: auto;
-}
-
-.screenControls {
-  flex-shrink: 0;
-  width: 100%;
-  max-height: 45%;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 .screenVideo {
@@ -2251,6 +2317,22 @@
 
 .ctrlOff:hover:not(:disabled) {
   box-shadow: var(--qz-glass-shine), 0 0 18px rgba(248, 113, 113, 0.45);
+}
+
+/* Рука поднята: ярко-жёлтый, как отметка у аватарки. */
+.ctrlHand,
+.ctrlHand:hover:not(:disabled),
+.handActive,
+.handActive:hover:not(:disabled) {
+  color: #1a1500;
+  border-color: #ffd400;
+  background: #ffd400;
+}
+
+.ctrlHand,
+.ctrlHand:hover:not(:disabled),
+.ctrlHand:focus-visible {
+  box-shadow: 0 0 18px rgba(255, 212, 0, 0.6);
 }
 
 .leaveBtn {

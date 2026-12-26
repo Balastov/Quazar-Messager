@@ -136,6 +136,7 @@ interface RoomActs {
     fun camera(on: Boolean)
     fun flip()
     fun deaf(on: Boolean)
+    fun hand(up: Boolean)
     fun speaker(on: Boolean)
     fun chat()
     fun calendar()
@@ -194,6 +195,7 @@ fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onCalendar: 
                 }
                 override fun flip() = rooms.flip()
                 override fun deaf(on: Boolean) = rooms.deaf(on)
+                override fun hand(up: Boolean) = rooms.hand(up)
                 override fun speaker(on: Boolean) = app.center.audio.speaker(on)
                 override fun callIn() { calling = true }
                 override fun person(userId: String) { asked = userId }
@@ -265,7 +267,7 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
         val level = if (here) levels[who.userId] ?: 0f else 0f
         // Кто с выключенным микрофоном, знаем только внутри.
         val quiet = who.silenced || here && view.open?.contains(who.userId) == false
-        Soul(who.userId, star.nameOf(who), star.faceOf(who), level, quiet, when { level > SPEAKS -> "говорит"; who.soundOff -> "не слышит"; who.guestName != null -> "гость"; else -> "слушает" }, deaf = who.soundOff)
+        Soul(who.userId, star.nameOf(who), star.faceOf(who), level, quiet, when { level > SPEAKS -> "говорит"; who.soundOff -> "не слышит"; who.guestName != null -> "гость"; else -> "слушает" }, deaf = who.soundOff, hand = who.hand == true)
     }
     val me = Soul(view.me.id, "Вы", view.me.avatarUrl, if (stay.speaks) levels[view.me.id] ?: 0f else 0f, !stay.speaks, when {
         !here -> ""
@@ -274,7 +276,7 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
         !stay.speaks -> "вас не слышно"
         (levels[view.me.id] ?: 0f) > SPEAKS -> "говорите"
         else -> "вас слышно"
-    }, me = true, deaf = stay.deaf)
+    }, me = true, deaf = stay.deaf, hand = stay.hand)
     val all = seats(others + me, view.pictures)
     /** Кого попросили крупно; чьи экраны, наоборот, с большого экрана убрали. */
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
@@ -283,6 +285,10 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
     LaunchedEffect(films) { if (chosen !in films) chosen = null; away = away.filter { it in films } }
     val big = all.firstOrNull { it.picture != null && it.key == chosen } ?: all.firstOrNull { it.picture?.screen == true && it.key !in away }
     var bare by remember(big?.key) { mutableStateOf(false) }
+    // Сервер прежней версии о руках не знает.
+    val hands = here && star != null && room != null && star.people(room).any { it.userId == view.me.id && it.hand != null }
+    // На боку кнопка руки — в шапке: иначе она отняла бы место у экрана.
+    val low = LocalWindowInfo.current.containerDpSize.height <= 480.dp
     if (!bare) Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconAction(Icons.Back, "Свернуть", act::minimize)
         Column(Modifier.weight(1f).padding(start = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
@@ -294,6 +300,7 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
                 color = if (stay.phase == StayPhase.Lost) EjectYellow else colors.muted, fontSize = 13.sp, lineHeight = 17.sp,
             )
         }
+        if (hands && low) IconAction(Icons.Hand, if (stay.hand) "Опустить руку" else "Поднять руку", { act.hand(!stay.hand) }, tint = if (stay.hand) EjectYellow else colors.online)
         if (room != null && star.callsInto(room, view.me.id)) IconAction(Icons.Invite, if (stay.work) "Позвать в Комнату" else "Позвать на Планету", act::callIn, tint = colors.online, enabled = here)
         if (room != null && RoomDays.bookable(star, room)) IconAction(Icons.Calendar, "Календарь броней", act::calendar, tint = colors.online)
         if (room?.isLobby == false) Box {
@@ -308,7 +315,7 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
             big != null -> Column {
                 Stage(big, film, bare, { bare = !bare }, act::flip, about, { chosen = null; if (big.picture?.screen == true) away = away + big.key }, Modifier.weight(1f).fillMaxWidth())
                 // На боку места хватает только самой картинке.
-                if (!bare && LocalWindowInfo.current.containerDpSize.height > 480.dp) Strip(all - big, film, act::flip, pick, about)
+                if (!bare && !low) Strip(all - big, film, act::flip, pick, about)
             }
             films.isEmpty() -> Souls(stay.channelId, others, me, about)
             else -> Tiles(all, film, act::flip, pick, about)
@@ -324,6 +331,15 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
         trouble, Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 16.dp).background(colors.surfaceHigh, RoundedCornerShape(18.dp)).padding(horizontal = 18.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
         center = true,
     )
+    if (hands && !low) Row(
+        Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).heightIn(min = 48.dp).clip(CircleShape).background(if (stay.hand) EjectYellow else colors.surfaceHigh)
+            .border(1.dp, if (stay.hand) EjectYellow else colors.line, CircleShape).clickable(role = Role.Button) { act.hand(!stay.hand) }.padding(horizontal = 20.dp, vertical = 10.dp),
+        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+    ) {
+        val tint = if (stay.hand) OnEjectYellow else colors.text
+        Icon(Icons.Hand, null, Modifier.size(20.dp), tint)
+        Text(if (stay.hand) "Опустить руку" else "Поднять руку", color = tint, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+    }
     Row(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp).background(colors.surface, RoundedCornerShape(28.dp)).border(1.dp, colors.line, RoundedCornerShape(28.dp)).padding(horizontal = 6.dp, vertical = 12.dp),
         Arrangement.SpaceEvenly, Alignment.Top,
@@ -385,6 +401,7 @@ private fun One(soul: Soul, size: Dp, width: Dp, onPerson: (Soul) -> Unit, modif
         if (soul.quiet) Box(Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp).size(26.dp).background(colors.surfaceHigh, CircleShape).border(2.dp, colors.background, CircleShape), Alignment.Center) {
             Icon(Icons.MicOff, if (soul.me) null else "Микрофон выключен", Modifier.size(13.dp), colors.danger)
         }
+        if (soul.hand) HandMark(30.dp, Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp))
         if (soul.deaf) Box(Modifier.align(Alignment.BottomStart).offset((-3).dp, 3.dp).size(26.dp).background(colors.surfaceHigh, CircleShape).border(2.dp, colors.background, CircleShape), Alignment.Center) {
             Icon(Icons.SoundOff, if (soul.me) null else "Звук выключен", Modifier.size(13.dp), colors.danger)
         }

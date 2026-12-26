@@ -3,8 +3,8 @@ package ru.quazarmsg.next
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -12,18 +12,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -39,12 +43,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.captureToImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import ru.quazarmsg.core.chat.PeerKey
-import ru.quazarmsg.core.crypto.SafetyCode
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,10 +79,12 @@ import ru.quazarmsg.core.chat.NoticeRule
 import ru.quazarmsg.core.chat.NoticeScope
 import ru.quazarmsg.core.chat.OutboxItem
 import ru.quazarmsg.core.chat.Payloads
+import ru.quazarmsg.core.chat.PeerKey
 import ru.quazarmsg.core.chat.PhotoFile
 import ru.quazarmsg.core.chat.Search
 import ru.quazarmsg.core.chat.VideoMeta
 import ru.quazarmsg.core.chat.VoiceRef
+import ru.quazarmsg.core.crypto.SafetyCode
 import ru.quazarmsg.core.room.DoorKind
 import ru.quazarmsg.core.room.MyKnock
 import ru.quazarmsg.core.room.OpenDoor
@@ -90,20 +92,25 @@ import ru.quazarmsg.core.room.Picture
 import ru.quazarmsg.core.room.Stay
 import ru.quazarmsg.core.room.StayPhase
 import ru.quazarmsg.core.room.Visitor
+import ru.quazarmsg.core.star.Booking
 import ru.quazarmsg.core.star.Channel
 import ru.quazarmsg.core.star.Floor
-import ru.quazarmsg.core.star.Occupant
-import ru.quazarmsg.core.star.SharedStar
-import ru.quazarmsg.core.star.Star
-import ru.quazarmsg.core.star.Booking
 import ru.quazarmsg.core.star.Gathering
-import ru.quazarmsg.core.star.Reminders
-import ru.quazarmsg.core.star.SeriesScope
-import ru.quazarmsg.core.star.StarFeed
+import ru.quazarmsg.core.star.InvitePreview
+import ru.quazarmsg.core.star.Occupant
 import ru.quazarmsg.core.star.Poll
 import ru.quazarmsg.core.star.PollOption
+import ru.quazarmsg.core.star.Reminders
+import ru.quazarmsg.core.star.RoomDays
+import ru.quazarmsg.core.star.SeriesScope
+import ru.quazarmsg.core.star.SharedStar
+import ru.quazarmsg.core.star.Span
+import ru.quazarmsg.core.star.Star
+import ru.quazarmsg.core.star.StarFeed
 import ru.quazarmsg.core.star.StarFile
 import ru.quazarmsg.core.star.StarInfo
+import ru.quazarmsg.core.star.StarInvite
+import ru.quazarmsg.core.star.StarLimits
 import ru.quazarmsg.core.star.StarMember
 import ru.quazarmsg.core.star.StarMessage
 import ru.quazarmsg.core.star.StarReaction
@@ -112,24 +119,29 @@ import ru.quazarmsg.core.star.StarTask
 import ru.quazarmsg.core.star.StarUnread
 import ru.quazarmsg.core.star.TaskTime
 import ru.quazarmsg.next.ui.*
-import ru.quazarmsg.next.ui.ChatSearch
+import ru.quazarmsg.next.ui.BookingBody
+import ru.quazarmsg.next.ui.BookingForm
+import ru.quazarmsg.next.ui.BookingFormBody
 import ru.quazarmsg.next.ui.BookingsView
-import ru.quazarmsg.next.ui.NoticeBody
-import ru.quazarmsg.next.ui.RemindBody
+import ru.quazarmsg.next.ui.CalendarActs
+import ru.quazarmsg.next.ui.CalendarMode
+import ru.quazarmsg.next.ui.CalendarScreen
+import ru.quazarmsg.next.ui.CalendarView
+import ru.quazarmsg.next.ui.CallInScreen
+import ru.quazarmsg.next.ui.CancelBody
+import ru.quazarmsg.next.ui.ChatSearch
 import ru.quazarmsg.next.ui.Fit
 import ru.quazarmsg.next.ui.InviteScreen
 import ru.quazarmsg.next.ui.JoinStarScreen
-import ru.quazarmsg.next.ui.CallInScreen
 import ru.quazarmsg.next.ui.NewPlace
-import ru.quazarmsg.next.ui.PersonActs
-import ru.quazarmsg.next.ui.PersonBody
 import ru.quazarmsg.next.ui.NewPlaceScreen
 import ru.quazarmsg.next.ui.NewStarScreen
-import ru.quazarmsg.core.star.InvitePreview
-import ru.quazarmsg.core.star.StarInvite
-import ru.quazarmsg.core.star.StarLimits
-import ru.quazarmsg.next.ui.StarSearch
+import ru.quazarmsg.next.ui.NoticeBody
+import ru.quazarmsg.next.ui.PersonActs
+import ru.quazarmsg.next.ui.PersonBody
+import ru.quazarmsg.next.ui.RemindBody
 import ru.quazarmsg.next.ui.ShareScreen
+import ru.quazarmsg.next.ui.StarSearch
 import ru.quazarmsg.next.ui.StickerPanel
 import ru.quazarmsg.next.ui.StickerSource
 
@@ -371,7 +383,65 @@ class ScreensTest {
         Booking("b1", "r1", "Планёрка", at(1, 10), at(1, 11), me.id, listOf(vera.id), remind = listOf(1440, 60, 0)),
         Booking("b2", "r1", "Ретро спринта с очень длинным названием встречи", at(2, 15), at(2, 16), vera.id),
     )
-    @Test fun roomBooked() = shot("room-booked") { RoomBody(office, office.rooms.first(), 0, Way.Open, {}, BookingsView(meetings, me.id, false) {}) {} }
+    @Test fun roomBooked() = shot("room-booked") { RoomBody(office, office.rooms.first(), 0, Way.Open, {}, BookingsView(meetings, me.id, false) {}, {}) {} }
+
+    /** Среда, 23 декабря 2026 года, 13:19 по Москве. */
+    private val noon = kotlin.time.Instant.parse("2026-12-23T13:19:00+03:00")
+    private val wednesday = RoomDays.day(noon)
+    private fun meet(id: String, title: String, day: Int, from: String, to: String, author: User, vararg guests: User, series: String? = null) =
+        Booking(id, "r1", title, "2026-12-${day}T$from:00+03:00", "2026-12-${day}T$to:00+03:00", author.id, guests.map { it.id }, series, record = true)
+    private val diary = listOf(
+        meet("c1", "Планёрка", 21, "10:00", "11:00", me, series = "s"), meet("c2", "Собеседование", 21, "14:00", "15:30", vera),
+        meet("c3", "Разбор ошибок", 22, "09:30", "10:30", boris), meet("c4", "Обучение новичков", 22, "16:00", "18:00", vera),
+        meet("c5", "Планёрка", 23, "10:00", "11:00", me, series = "s"), meet("c6", "Релиз 4.1", 23, "13:00", "14:00", boris),
+        meet("c7", "Дизайн-ревью нового календаря бронирования", 23, "15:00", "16:30", vera, me, boris), meet("c8", "Созвон", 23, "18:00", "18:30", boris), meet("c9", "Созвон с Владивостоком", 23, "21:00", "22:00", vera),
+        meet("d1", "Бюджет", 24, "09:00", "10:00", boris), meet("d2", "Итоги недели", 25, "15:00", "17:00", me),
+    )
+    private fun calendar(mode: CalendarMode, day: Long = wednesday, list: List<Booking>? = diary, error: String? = null) =
+        CalendarView(office, office.rooms.first(), me.id, day, mode, noon, list, setOf("r1"), error)
+    private object NoCalendar : CalendarActs {
+        override fun back() {}
+        override fun room(id: String) {}
+        override fun day(day: Long) {}
+        override fun mode(mode: CalendarMode) {}
+        override fun show(booking: Booking) {}
+        override fun book(day: Long, span: Span?) {}
+    }
+    @Test fun calendarWeek() = shot("calendar-week") { CalendarScreen(calendar(CalendarMode.Week), NoCalendar) }
+    @Test fun calendarWeekLight() = shot("calendar-week-light", false) { CalendarScreen(calendar(CalendarMode.Week), NoCalendar) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun calendarWeekSmall() = shot("calendar-week-small") { CalendarScreen(calendar(CalendarMode.Week), NoCalendar) }
+    @Test fun calendarDay() = shot("calendar-day") { CalendarScreen(calendar(CalendarMode.Day), NoCalendar) }
+    @Test fun calendarDayLight() = shot("calendar-day-light", false) { CalendarScreen(calendar(CalendarMode.Day, wednesday + 1), NoCalendar) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun calendarDaySmall() = shot("calendar-day-small") { CalendarScreen(calendar(CalendarMode.Day), NoCalendar) }
+    @Test fun calendarMonth() = shot("calendar-month") { CalendarScreen(calendar(CalendarMode.Month), NoCalendar) }
+    @Test fun calendarFailed() = shot("calendar-failed", false) { CalendarScreen(calendar(CalendarMode.Month, wednesday + 30, null, "Нет связи с сервером"), NoCalendar) }
+    @Test fun booking() = shot("booking") { BookingBody(calendar(CalendarMode.Week), diary.first { it.id == "c5" }.copy(startsAt = "2026-12-23T15:00:00+03:00", endsAt = "2026-12-23T16:00:00+03:00", attendees = listOf(vera.id, boris.id)), {}, {}) {} }
+    @Test fun bookingForm() = shot("booking-form") { BookingFormBody(calendar(CalendarMode.Week), BookingForm(title = "Кофе с Орбитой", day = wednesday, from = 990, length = 60, attendees = listOf(vera.id)), false, null, {}) {} }
+    @Test fun bookingFormClash() = shot("booking-form-clash", false) { BookingFormBody(calendar(CalendarMode.Week), BookingForm.of(diary.last()).copy(day = wednesday, from = 930), false, "Нет связи с сервером", {}) {} }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun bookingFormSmall() = shot("booking-form-small") { BookingFormBody(calendar(CalendarMode.Week), BookingForm.of(diary.first()), false, null, {}) {} }
+    @Test fun bookingCancel() = shot("booking-cancel") { CancelBody(diary.first(), SeriesScope.Following, false, null, {}) {} }
+    /** Нажали на свободное — час с этого места; на чужую встречу — её карточка. */
+    @Test fun calendarTaps() {
+        var asked: Span? = null
+        var opened: Booking? = null
+        compose.setContent { QuazarTheme(true) { CalendarScreen(calendar(CalendarMode.Week, wednesday + 1), object : CalendarActs by NoCalendar {
+            override fun show(booking: Booking) { opened = booking }
+            override fun book(day: Long, span: Span?) { asked = span }
+        }) } }
+        compose.onNodeWithText("Бюджет").performClick()
+        assertEquals("d1", opened?.id)
+        // Касание в тестах отсчитывают от видимой части, а сетка пролистана к утру.
+        val grid = compose.onNodeWithTag("grid").fetchSemanticsNode()
+        val y = grid.positionInRoot.y + grid.size.height * 11.1f / 24 - grid.boundsInRoot.top
+        compose.onNodeWithTag("grid").performTouchInput { click(androidx.compose.ui.geometry.Offset(centerX, y)) }
+        assertEquals(Span(11 * 60, 12 * 60), asked)
+    }
+    @Test fun bookingFormTime() {
+        val view = calendar(CalendarMode.Week)
+        assertEquals(840 to 60, BookingForm.new(view, wednesday, null).let { it.from to it.length })
+        assertEquals(wednesday, BookingForm.new(view, wednesday - 2, null).day)
+        assertEquals(diary[1].starts to diary[1].ends, BookingForm.of(diary[1]).let { it.starts to it.ends })
+    }
     @Test fun remind() = shot("remind") { RemindBody("Планёрка", at(1, 10), listOf(1440, 90, 0), Reminders.BOOKING, SeriesScope.One, false, null, {}, {}, {}) }
     @Test fun remindLight() = shot("remind-light", false) { RemindBody("Ретро", at(0, 23), null, Reminders.GATHERING, null, false, "Нет связи с сервером", {}, {}, {}) }
     private fun gathering(author: User, status: String = "open", remind: List<Int>? = null) =
@@ -389,6 +459,7 @@ class ScreensTest {
         override fun deaf(on: Boolean) {}
         override fun speaker(on: Boolean) {}
         override fun chat() {}
+        override fun calendar() {}
         override fun callIn() {}
         override fun person(userId: String) {}
         override fun leave() {}

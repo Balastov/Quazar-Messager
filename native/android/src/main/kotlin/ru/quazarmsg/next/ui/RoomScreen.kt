@@ -84,6 +84,7 @@ import ru.quazarmsg.core.room.callsInto
 import ru.quazarmsg.core.room.isFull
 import ru.quazarmsg.core.room.opens
 import ru.quazarmsg.core.star.Channel
+import ru.quazarmsg.core.star.RoomDays
 import ru.quazarmsg.core.star.Star
 import ru.quazarmsg.next.CallActivity
 import ru.quazarmsg.next.LiveKitRooms
@@ -137,6 +138,7 @@ interface RoomActs {
     fun deaf(on: Boolean)
     fun speaker(on: Boolean)
     fun chat()
+    fun calendar()
     fun callIn()
     fun person(userId: String)
     fun leave()
@@ -144,7 +146,7 @@ interface RoomActs {
 }
 
 @Composable
-fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onChat: (starId: String, channelId: String) -> Unit) {
+fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onCalendar: (starId: String, channelId: String) -> Unit, onChat: (starId: String, channelId: String) -> Unit) {
     val rooms = account.rooms
     val stay by rooms.now.collectAsStateWithLifecycle()
     var seen by remember { mutableStateOf(false) }
@@ -196,6 +198,7 @@ fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onChat: (sta
                 override fun callIn() { calling = true }
                 override fun person(userId: String) { asked = userId }
                 override fun chat() = onChat(now.starId, now.channelId)
+                override fun calendar() = onCalendar(now.starId, now.channelId)
                 override fun leave() = rooms.leave()
                 override fun minimize() = onBack()
             }) { picture, fit, modifier ->
@@ -292,6 +295,7 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
             )
         }
         if (room != null && star.callsInto(room, view.me.id)) IconAction(Icons.Invite, if (stay.work) "Позвать в Комнату" else "Позвать на Планету", act::callIn, tint = colors.online, enabled = here)
+        if (room != null && RoomDays.bookable(star, room)) IconAction(Icons.Calendar, "Календарь броней", act::calendar, tint = colors.online)
         if (room?.isLobby == false) Box {
             IconAction(Icons.Chats, if (stay.work) "Чат Комнаты" else "Чат Планеты", act::chat, tint = colors.online)
             if (view.unread > 0) Counter(view.unread, Modifier.align(Alignment.TopEnd), small = true)

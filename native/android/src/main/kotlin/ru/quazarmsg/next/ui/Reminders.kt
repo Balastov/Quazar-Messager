@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import ru.quazarmsg.core.star.Booking
 import ru.quazarmsg.core.star.Gathering
@@ -88,13 +89,13 @@ class BookingsView(val list: List<Booking>, val myId: String, val admin: Boolean
 
 fun LazyListScope.bookings(view: BookingsView) {
     if (view.list.isEmpty()) return
-    item("bookings") { Subtitle("Брони", Modifier.padding(horizontal = 8.dp)) }
+    item("bookings") { Subtitle("Брони, время московское", Modifier.padding(horizontal = 8.dp)) }
     items(view.list, { "booking/${it.id}" }) { b ->
         val own = b.createdBy == view.myId || view.admin
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 24.dp, end = if (own) 12.dp else 24.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(b.title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${Dates.ahead(b.startsAt)}–${Dates.clock(b.endsAt)}", color = colors.muted, fontSize = 13.sp, lineHeight = 17.sp)
+                Text("${Dates.ahead(b.startsAt, Dates.MOSCOW)}–${Dates.clock(b.endsAt, Dates.MOSCOW)}", color = colors.muted, fontSize = 13.sp, lineHeight = 17.sp)
                 if (b.remind != null) Text(if (b.remind!!.isEmpty()) "Без напоминаний" else "Напомним ${Reminders.describe(b.remind!!)}", color = colors.muted, fontSize = 13.sp, lineHeight = 17.sp)
             }
             if (own) IconAction(Icons.Bell, "Напоминания: ${b.title}", { view.onRemind(b) }, tint = colors.online)
@@ -106,13 +107,13 @@ fun LazyListScope.bookings(view: BookingsView) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RemindSheet(
-    name: String, startsAt: String, now: List<Int>?, usual: List<Int>, series: Boolean, app: CoroutineScope, onClose: () -> Unit,
+    name: String, startsAt: String, now: List<Int>?, usual: List<Int>, series: Boolean, app: CoroutineScope, onClose: () -> Unit, zone: ZoneId = ZoneId.systemDefault(),
     onSave: suspend (List<Int>?, SeriesScope) -> Unit,
 ) = ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surface) {
     val doing = rememberDoing(app)
     var value by remember { mutableStateOf(now) }
     var scope by remember { mutableStateOf(SeriesScope.One) }
-    RemindBody(name, startsAt, value, usual, scope.takeIf { series }, doing.busy, doing.error, { value = it }, { scope = it }) { doing.run({ onSave(value, scope) }) { onClose() } }
+    RemindBody(name, startsAt, value, usual, scope.takeIf { series }, doing.busy, doing.error, { value = it }, { scope = it }, { doing.run({ onSave(value, scope) }) { onClose() } }, zone)
 }
 
 private enum class Span(val minutes: Int, val title: String) { Minutes(1, "минут"), Hours(60, "часов"), Days(1440, "дней") }
@@ -121,13 +122,13 @@ private enum class Span(val minutes: Int, val title: String) { Minutes(1, "ми�
 @Composable
 fun RemindBody(
     name: String, startsAt: String, value: List<Int>?, usual: List<Int>, scope: SeriesScope?, busy: Boolean, error: String?,
-    onChange: (List<Int>?) -> Unit, onScope: (SeriesScope) -> Unit, onSave: () -> Unit,
+    onChange: (List<Int>?) -> Unit, onScope: (SeriesScope) -> Unit, onSave: () -> Unit, zone: ZoneId = ZoneId.systemDefault(),
 ) = Column(Modifier.verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 16.dp), Arrangement.spacedBy(10.dp)) {
     val chosen = value ?: usual
     var amount by remember { mutableStateOf("") }
     var span by remember { mutableStateOf(Span.Minutes) }
     Text("Когда напомнить", fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
-    Hint("$name, начало ${Dates.ahead(startsAt)}. Напоминания придут всем участникам.")
+    Hint("$name, начало ${Dates.ahead(startsAt, zone)}${if (zone == Dates.MOSCOW) " по Москве" else ""}. Напоминания придут всем участникам.")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Reminders.sorted(Reminders.PRESETS + chosen).forEach { m ->
             val on = m in chosen
@@ -148,18 +149,25 @@ fun RemindBody(
     if (late.isNotEmpty()) Hint("Уже не успеет: ${late.joinToString(", ") { Reminders.label(it).lowercase() }}")
     if (value != null) LinkButton("Вернуть как обычно: ${Reminders.describe(usual)}", { onChange(null) })
     if (scope != null) {
-        Text("Каким встречам серии", color = colors.muted, fontSize = 14.sp)
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(SeriesScope.One to "Только этой", SeriesScope.Following to "Этой и следующим", SeriesScope.All to "Всем").forEach { (s, title) -> Chip(title, scope == s) { onScope(s) } }
-        }
+        SeriesChoice("Каким встречам серии", listOf("Только этой", "Этой и следующим", "Всем"), scope, onScope)
     }
     if (error != null) Hint(error, color = colors.danger)
     MainButton("Сохранить", onSave, busy = busy)
 }
 
+/** Какие встречи серии менять; titles — по порядку SeriesScope. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SeriesChoice(title: String, titles: List<String>, scope: SeriesScope, onScope: (SeriesScope) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Text(title, color = colors.muted, fontSize = 14.sp)
+    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SeriesScope.entries.forEach { s -> Chip(titles[s.ordinal], scope == s) { onScope(s) } }
+    }
+}
+
 /** Плашка, которых можно выбрать несколько. */
 @Composable
-private fun Toggle(text: String, on: Boolean, enabled: Boolean, onClick: () -> Unit) = Box(Modifier.heightIn(min = 48.dp).toggleable(on, enabled, Role.Checkbox) { onClick() }, Alignment.Center) {
+internal fun Toggle(text: String, on: Boolean, enabled: Boolean, onClick: () -> Unit) = Box(Modifier.heightIn(min = 48.dp).toggleable(on, enabled, Role.Checkbox) { onClick() }, Alignment.Center) {
     Row(
         Modifier.background(if (on) colors.selected else Color.Transparent, CircleShape).border(1.dp, if (on) colors.online else colors.line, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
         Arrangement.spacedBy(6.dp), Alignment.CenterVertically,

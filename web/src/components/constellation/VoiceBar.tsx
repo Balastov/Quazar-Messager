@@ -6,6 +6,7 @@ import { useVoiceStore } from "../../store/voice";
 import { IconPlanet, IconScreenStop, IconStarMic, IconStarHeadphones, IconStarHeadphonesOff, IconStarMicOff } from "../icons";
 import { placeNouns, roomWords } from "./words";
 import { RecordingClock, RecordingAlertHost } from "./RecordingAlert";
+import { useRoomCalendar } from "./calendar";
 import { presenceName } from "./rules";
 import s from "./Constellation.module.css";
 
@@ -37,7 +38,10 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
   const roomName = planet?.name ?? placeNouns(detail?.kind).one;
 
   // Открываем саму Комнату/Планету: иначе в Звезде остались бы карта офиса, «Файлы» или «Задачи».
-  const open = () => void useStarsStore.getState().openChannelLink(starId, channelId);
+  const open = () => {
+    useRoomCalendar.getState().close();
+    void useStarsStore.getState().openChannelLink(starId, channelId);
+  };
 
   return (
     <div className={floating ? `${s.voiceBar} ${s.voiceBarFloating}` : s.voiceBar}>

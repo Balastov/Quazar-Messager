@@ -1,7 +1,7 @@
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import HelpButton from "../../help/HelpButton";
 import { openHelp } from "../../help/store";
-import { FileText, MessageCircle, MoreVertical } from "lucide-react";
+import { CalendarDays, FileText, MessageCircle, MoreVertical } from "lucide-react";
 import { usePhoneLayout } from "../../navigation/usePhoneLayout";
 import MessageMenu, { type MenuAction } from "../messages/MessageMenu";
 import { starsApi, type StarChannel, type StarDetail } from "../../api/stars";
@@ -22,6 +22,8 @@ import { actionKey, comboLabel, keyLabel } from "../../voice/keys";
 import { apiError, can, canStopScreen, HIDDEN_PEOPLE_HINT, MAX_CAMERAS, outranks, passUntil, presenceAvatar, presenceName, ROOM_LABEL, roomDoor, screenLimit, splitHidden } from "./rules";
 import { placeNouns, roomWords } from "./words";
 import RoomTools from "./RoomTools";
+import RoomCalendar from "./RoomCalendar";
+import { bookable, useRoomCalendar } from "./calendar";
 import RoomChat from "./RoomChat";
 import RoomRecapsDialog from "./RoomRecapsDialog";
 import PeerVideo from "./PeerVideo";
@@ -90,6 +92,14 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
       || (door.kind === "gathering" && door.entersFreely));
   const chatOpen = useStarsStore((st) => st.roomChatOpen) && chatAvailable;
   const setChatOpen = useStarsStore((st) => st.setRoomChatOpen);
+  // Календарь броней — на месте самой Комнаты; разговор при этом продолжается.
+  const calendarAvailable = detail.kind === "work" && detail.my_role !== "visitor" && bookable(channel);
+  const calendarOpen = useRoomCalendar((st) => st.room === channel.id) && calendarAvailable;
+  const toggleCalendar = () => (calendarOpen ? useRoomCalendar.getState().close() : useRoomCalendar.getState().open(channel.id));
+  useEffect(() => () => {
+    // Ушли из Комнаты — вернёмся в неё, а не в календарь. Комнату в самом календаре сменили — он остаётся.
+    if (useRoomCalendar.getState().room === channel.id) useRoomCalendar.getState().close();
+  }, [channel.id]);
   const chatUnread = useStarsStore((st) => st.unread[channel.id]);
   // Ширина чата на компьютере: тянут за левый край; null — по умолчанию из вёрстки.
   const [chatWidth, setChatWidth] = useState<number | null>(savedChatWidth);
@@ -156,6 +166,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
   };
 
   const moreActions: MenuAction[] = [
+    ...(calendarAvailable ? [{ label: calendarOpen ? "🪐 Вернуться в Комнату" : "📅 Календарь броней", onClick: toggleCalendar }] : []),
     ...(detail.kind === "work" ? [{ label: "❔ Справка: что есть в комнате", onClick: () => openHelp("in-room") }] : []),
     ...(recapAvailable && !chatOpen ? [{ label: "📄 Подвести итоги", onClick: () => setRecapsOpen(true) }] : []),
     ...(can(detail, "manage_channels") ? [{ label: `⚙️ Изменить ${nouns.acc}`, onClick: onEdit }] : []),
@@ -219,6 +230,10 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
         </>
       ) : (
         <div className={w.roomHeaderTools}>
+          {calendarAvailable && <button type="button" className={`${s.iconBtn} ${s.toolBtn}`} onClick={toggleCalendar}
+            aria-pressed={calendarOpen} aria-label="Календарь броней" title={calendarOpen ? "Вернуться в Комнату" : "Календарь броней"}>
+            <CalendarDays size={17} />
+          </button>}
           {detail.kind === "work" && <HelpButton article="in-room" className={`${s.iconBtn} ${s.toolBtn}`} label="Справка: что есть в комнате" />}
           {recapAvailable && !chatOpen && <button type="button" className={`${s.iconBtn} ${s.toolBtn}`}
             onClick={() => setRecapsOpen(true)} aria-label="Подвести итоги" title="Подвести итоги">
@@ -262,6 +277,10 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
       {recapAvailable && recapsOpen && <RoomRecapsDialog key={channel.id} detail={detail} room={channel} onClose={() => setRecapsOpen(false)} />}
     </>
   );
+
+  const calendar = calendarOpen && <RoomCalendar detail={detail} channel={channel} />;
+
+  if (!here && calendar) return withChat(<>{header}{calendar}</>);
 
   if (!here) {
     return withChat(
@@ -422,7 +441,8 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
   return withChat(
     <>
       {header}
-      <div className={s.voice}>
+      {calendar}
+      <div className={s.voice} style={calendarOpen ? { display: "none" } : undefined}>
         {statusText && <div className={s.voiceStatus}>{statusText}</div>}
         {voice.needsAudioUnlock && (
           <button type="button" className={s.primary} onClick={() => void voice.unlockAudio()}>

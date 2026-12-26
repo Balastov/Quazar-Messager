@@ -36,6 +36,7 @@ object Icons {
     val Check = icon("M20 6 9 17l-5-5")
     val Sent = icon("M20 6 9 17l-5-5")
     val Read = icon("M18 6 7 17l-5-5M22 10l-7.5 7.5L13 16")
+    val Calendar = icon("M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z")
     val Clock = icon("M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0M12 6v6l4 2")
     val Down = icon("M6 9l6 6 6-6")
     val Phone = icon("M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384")

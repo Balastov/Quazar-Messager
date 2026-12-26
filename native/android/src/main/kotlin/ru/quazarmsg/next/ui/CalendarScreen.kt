@@ -312,7 +312,7 @@ private fun Grid(view: CalendarView, act: CalendarActs) {
         Row(Modifier.fillMaxWidth().height(HOUR * 24)) {
             val label = with(density) { minOf(12.sp.toDp(), 16.dp).toSp() }
             Column(Modifier.width(52.dp).clearAndSetSemantics {}) { repeat(24) { h -> Text(if (h == 0) "" else "$h:00", Modifier.fillMaxWidth().height(HOUR).offset(y = (-8).dp).padding(end = 8.dp), colors.muted, fontSize = label, lineHeight = label * 1.3f, textAlign = TextAlign.End, maxLines = 1) } }
-            BoxWithConstraints(
+            Box(
                 Modifier.weight(1f).height(HOUR * 24).testTag("grid").drawBehind {
                     repeat(24) { drawLine(line, Offset(0f, it * hour), Offset(size.width, it * hour), 1f) }
                     drawLine(line, Offset.Zero, Offset(0f, size.height), 1f)

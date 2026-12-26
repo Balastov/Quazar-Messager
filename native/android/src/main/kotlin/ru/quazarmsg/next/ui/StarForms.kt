@@ -272,10 +272,10 @@ private val RoomKind.label get() = when (this) {
     RoomKind.Custom -> "Другое"
 }
 
-private val SENTENCES = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
+internal val SENTENCES = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
 
 @Composable
-private fun Label(text: String) = Text(text, Modifier.padding(top = 6.dp), colors.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+internal fun Label(text: String) = Text(text, Modifier.padding(top = 6.dp), colors.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
 
 /** Поля сверху, кнопка внизу над клавиатурой. */
 @Composable

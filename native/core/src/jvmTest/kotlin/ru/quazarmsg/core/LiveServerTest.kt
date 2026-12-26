@@ -228,6 +228,32 @@ class LiveServerTest {
         later.kill()
     }
 
+    /** Задачи Звезды: оценка, статус и списанное время. */
+    @Test fun taskTime() = runBlocking {
+        if (server == null) return@runBlocking
+        val phone = Device(); val laptop = Device()
+        val fedor = phone.signIn("fedor"); val galya = laptop.signIn("galya")
+        listOf(fedor, galya).forEach { it.connected.until("соединение") { on -> on } }
+        val starId = fedor.stars.list.until("Звёзды") { it != null }!!.single().id
+        val task = fedor.stars.tasks(starId, mine = true).items.single()
+        assertEquals(20 to 0, task.estimateHours to task.spentMinutes)
+        assertTrue(galya.stars.tasks(starId, mine = true).items.isEmpty())
+
+        val heard = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { galya.stars.tasksChanged.first { it == starId } } }
+        val request = java.util.UUID.randomUUID().toString()
+        val entry = fedor.stars.logTime(task, request, 90, " Собрал слайды ")
+        assertEquals(entry.id, fedor.stars.logTime(task, request, 90, "Собрал слайды").id, "повтор не списывает дважды")
+        heard.await()
+        assertEquals(listOf(Triple(fedor.myId, 90, "Собрал слайды")), galya.stars.taskTime(starId, task.id).map { Triple(it.userId, it.minutes, it.comment) })
+        assertEquals(403, assertFailsWith<ApiException> { galya.stars.deleteTime(task, entry) }.status)
+
+        assertEquals("in_progress", fedor.stars.setTaskStatus(task, "in_progress").status)
+        assertEquals(null to 90, fedor.stars.setTaskEstimate(task, null).let { it.estimateHours to it.spentMinutes })
+        fedor.stars.setTaskEstimate(task, 20); fedor.stars.setTaskStatus(task, "open")
+        fedor.stars.deleteTime(task, entry)
+        assertEquals(task, fedor.stars.task(starId, task.id))
+    }
+
     /** «Созвездие»: этажи, люди в Комнатах, переписка в Спутнике. */
     @Test fun stars() = runBlocking {
         if (server == null) return@runBlocking

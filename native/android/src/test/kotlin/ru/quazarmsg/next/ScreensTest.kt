@@ -95,6 +95,10 @@ import ru.quazarmsg.core.star.Floor
 import ru.quazarmsg.core.star.Occupant
 import ru.quazarmsg.core.star.SharedStar
 import ru.quazarmsg.core.star.Star
+import ru.quazarmsg.core.star.Booking
+import ru.quazarmsg.core.star.Gathering
+import ru.quazarmsg.core.star.Reminders
+import ru.quazarmsg.core.star.SeriesScope
 import ru.quazarmsg.core.star.StarFeed
 import ru.quazarmsg.core.star.Poll
 import ru.quazarmsg.core.star.PollOption
@@ -107,7 +111,9 @@ import ru.quazarmsg.core.star.StarReply
 import ru.quazarmsg.core.star.StarUnread
 import ru.quazarmsg.next.ui.*
 import ru.quazarmsg.next.ui.ChatSearch
+import ru.quazarmsg.next.ui.BookingsView
 import ru.quazarmsg.next.ui.NoticeBody
+import ru.quazarmsg.next.ui.RemindBody
 import ru.quazarmsg.next.ui.Fit
 import ru.quazarmsg.next.ui.InviteScreen
 import ru.quazarmsg.next.ui.JoinStarScreen
@@ -333,6 +339,22 @@ class ScreensTest {
     @Test fun starsGaming() = shot("stars-gaming") { StarsScreen(sky().copy(star = office.copy(kind = "gaming", floors = emptyList())), NoStars) }
     @Test fun room() = shot("room") { RoomBody(office, office.rooms.first(), 3, Way.Open, {}, {}) }
     @Test fun roomClosed() = shot("room-closed", false) { RoomBody(office, office.rooms.first { it.access == "invite" }, 0, Way.Knock, {}, {}) }
+
+    private fun at(days: Long, hour: Int) = java.time.OffsetDateTime.now().plusDays(days).withHour(hour).withMinute(0).withSecond(0).withNano(0).toString()
+    private val meetings = listOf(
+        Booking("b1", "r1", "Планёрка", at(1, 10), at(1, 11), me.id, listOf(vera.id), remind = listOf(1440, 60, 0)),
+        Booking("b2", "r1", "Ретро спринта с очень длинным названием встречи", at(2, 15), at(2, 16), vera.id),
+    )
+    @Test fun roomBooked() = shot("room-booked") { RoomBody(office, office.rooms.first(), 0, Way.Open, {}, BookingsView(meetings, me.id, false) {}) {} }
+    @Test fun remind() = shot("remind") { RemindBody("Планёрка", at(1, 10), listOf(1440, 90, 0), Reminders.BOOKING, SeriesScope.One, false, null, {}, {}, {}) }
+    @Test fun remindLight() = shot("remind-light", false) { RemindBody("Ретро", at(0, 23), null, Reminders.GATHERING, null, false, "Нет связи с сервером", {}, {}, {}) }
+    private fun gathering(author: User, status: String = "open", remind: List<Int>? = null) =
+        Gathering("g", "Ретро спринта", 5, at(1, 19), status, listOf(vera.id, boris.id), author.id, remind = remind)
+    @Test fun gatherings() = shot("gatherings") { ChatScreen(satelliteState(office, office.satellites.first { it.id == "t1" }, StarFeed(listOf(
+        said("1", vera, "", 30, "lfg").copy(lfg = gathering(vera, "started")),
+        said("2", vera, "", 20, "lfg").copy(lfg = gathering(vera)),
+        said("3", me, "", 10, "lfg").copy(lfg = gathering(me, remind = listOf(60, 0)).let { it.copy(members = it.members + me.id) }),
+    ), complete = true), me), NoChat) }
 
     private object NoRoom : RoomActs {
         override fun mute(on: Boolean) {}

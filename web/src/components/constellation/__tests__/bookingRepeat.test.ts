@@ -229,7 +229,7 @@ describe("BookingDialog — изменение брони", () => {
     const [booking, body, scope] = updateBooking.mock.calls[0];
     expect(booking).toBe(single);
     expect(body).toEqual({ title: "Демо v2", starts_at: "2026-12-01T07:00:00.000Z", ends_at: "2026-12-01T08:30:00.000Z", attendees: [],
-      record: false }); // бронь до автозаписи — без записи, галочка как была
+      record: false, remind: null }); // бронь до автозаписи — без записи, галочка как была
     expect(scope).toBe("one");
     expect(onClose).toHaveBeenCalled();
   });

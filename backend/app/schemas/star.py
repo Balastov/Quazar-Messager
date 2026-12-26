@@ -429,6 +429,8 @@ class LfgOut(BaseModel):
     # Назначенные организаторы (автор — тоже организатор, в список не входит).
     admins: list[str] = []
     floor_id: str | None = None
+    # Свой набор напоминаний, минуты до начала; null — как обычно (app/core/event_reminders.py).
+    remind: list[int] | None = None
 
 
 class StarVideoOut(BaseModel):

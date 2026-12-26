@@ -279,6 +279,12 @@ async def start_due_lfg(db: AsyncSession, now: datetime | None = None) -> int:
     return await start(db, now)
 
 
+async def remind_due_lfg(db: AsyncSession, now: datetime | None = None) -> int:
+    from app.api.star_play import remind_due_lfg as remind
+
+    return await remind(db, now)
+
+
 async def sweep_temporary_planets(db: AsyncSession, now: datetime | None = None) -> int:
     from app.api.star_play import sweep_temporary_planets as sweep
 
@@ -327,6 +333,7 @@ async def run_forever(session_factory: async_sessionmaker) -> None:
             fire_due_star_reminders,
             fire_due_task_reminders,
             expire_messages,
+            remind_due_lfg,
             start_due_lfg,
             sweep_temporary_planets,
             booking_tick,

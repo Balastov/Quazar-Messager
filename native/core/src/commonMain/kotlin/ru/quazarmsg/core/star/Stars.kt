@@ -308,6 +308,16 @@ class Stars internal constructor(
 
     suspend fun closePoll(message: StarMessage) { api.closePoll(message.starId, message.poll?.id ?: return) }
 
+    // --- сборы и брони ---
+
+    suspend fun gathering(message: StarMessage, step: GatheringStep) { gathered(message, api.gathering(message.starId, message.lfg?.id ?: return, step)) }
+    /** remind — минуты до начала; null — как обычно. */
+    suspend fun remind(message: StarMessage, remind: List<Int>?) { gathered(message, api.remindGathering(message.starId, message.lfg?.id ?: return, remind)) }
+    private fun gathered(message: StarMessage, fresh: Gathering) = message(message.channelId, message.id) { it.copy(lfg = fresh) }
+
+    suspend fun bookings(starId: String): List<Booking> = api.bookings(starId)
+    suspend fun remind(starId: String, booking: Booking, remind: List<Int>?, scope: SeriesScope) = api.remindBooking(starId, booking, remind, scope)
+
     // --- отправка ---
 
     /**
@@ -418,6 +428,7 @@ class Stars internal constructor(
             "star_message_deleted" -> removed(channelId ?: return, e.string("message_id") ?: return)
             "star_message_reaction" -> reacted(channelId ?: return, e.string("message_id") ?: return, e.string("user_id") ?: return, e.string("emoji"))
             "star_poll" -> { val poll = QuazarJson.decodeFromJsonElement<Poll>(e.getValue("poll")); message(channelId ?: return, e.string("message_id")) { it.copy(poll = poll.copy(myVotes = mine(poll, it.poll))) } }
+            "star_lfg" -> { val lfg = QuazarJson.decodeFromJsonElement<Gathering>(e.getValue("lfg")); message(channelId ?: return, e.string("message_id")) { it.copy(lfg = lfg) } }
             "star_thread" -> { val count = e.string("count")?.toIntOrNull() ?: return; message(channelId ?: return, e.string("root_id")) { it.copy(threadCount = count) } }
             "star_thread_followed" -> { val on = e.string("followed") == "true"; threads.value[e.string("root_id") ?: return]?.update { it.copy(followed = on) } }
         }

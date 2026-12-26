@@ -87,6 +87,8 @@ export interface StarBooking {
   repeat?: RepeatRule | null;
   /** «Записывать встречу»: запись включится сама, когда встреча начнётся. */
   record?: boolean;
+  /** Когда напоминать, минуты до начала; null — как обычно (constellation/remind.ts). */
+  remind?: number[] | null;
   /** Повестка: текст с разметкой и чек-листами «- [ ]»; версия растёт с каждой правкой. */
   agenda?: string;
   agenda_version?: number;
@@ -106,6 +108,8 @@ export interface BookingRequest {
   skip_busy?: boolean;
   /** «Записывать встречу» (по умолчанию на сервере — да). */
   record?: boolean;
+  /** Когда напоминать, минуты до начала; null — как обычно. */
+  remind?: number[] | null;
   /** Повестка; у серии — с неё начинается каждая встреча. */
   agenda?: string;
 }
@@ -299,6 +303,8 @@ export interface StarLfg {
   admins?: string[];
   /** Этаж рабочей Звезды, где появится комната сбора. */
   floor_id?: string | null;
+  /** Когда напоминать, минуты до начала; null — как обычно. */
+  remind?: number[] | null;
 }
 
 export type AssetKind = "sticker" | "emoji" | "sound";
@@ -1382,7 +1388,7 @@ export const starsApi = {
   updateBooking: (
     starId: string,
     bookingId: string,
-    body: { title: string; starts_at: string; ends_at: string; attendees: string[]; record?: boolean },
+    body: { title: string; starts_at: string; ends_at: string; attendees: string[]; record?: boolean; remind?: number[] | null },
     scope: CancelScope = "one"
   ) =>
     http
@@ -1439,11 +1445,13 @@ export const starsApi = {
   createLfg: (
     starId: string,
     channelId: string,
-    body: { title: string; slots: number; starts_at: string | null; admin_ids?: string[]; floor_id?: string | null }
+    body: { title: string; slots: number; starts_at: string | null; admin_ids?: string[]; floor_id?: string | null; remind?: number[] | null }
   ) => http.post(`${base(starId)}/channels/${channelId}/lfg`, body),
   /** Кто бывает на этаже — из них выбирают организаторов сбора. */
   floorPeople: (starId: string, floorId: string) =>
     http.get<string[]>(`${base(starId)}/floors/${floorId}/people`).then((r) => r.data),
+  setLfgRemind: (starId: string, lfgId: string, remind: number[] | null) =>
+    http.put<StarLfg>(`${base(starId)}/lfg/${lfgId}/remind`, { remind }).then((r) => r.data),
   lfgAction: (starId: string, lfgId: string, action: "join" | "leave" | "start" | "cancel") =>
     http.post<StarLfg>(`${base(starId)}/lfg/${lfgId}/${action}`).then((r) => r.data),
   temporaryPlanet: (starId: string, name?: string) =>

@@ -9,6 +9,7 @@ export type InboxKind =
   | "booking_changed"
   /** День серии не забронирован: комната была занята. */
   | "booking_busy"
+  | "lfg_soon"
   | "mention"
   | "thread_reply"
   | "reminder"

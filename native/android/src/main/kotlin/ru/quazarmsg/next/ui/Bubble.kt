@@ -74,6 +74,7 @@ import ru.quazarmsg.core.chat.Mark
 import ru.quazarmsg.core.chat.Markup
 import ru.quazarmsg.core.chat.Payloads
 import ru.quazarmsg.core.chat.Span
+import ru.quazarmsg.core.star.GatheringStep
 import ru.quazarmsg.next.Movie
 import ru.quazarmsg.next.Picture
 import ru.quazarmsg.next.Pictures
@@ -93,7 +94,7 @@ data class BubbleData(
     /** Для очереди: null — ждёт, иначе причина отказа. */
     val error: String? = null,
     /** Только в Спутниках. */
-    val poll: PollView? = null, val replies: Replies? = null,
+    val poll: PollView? = null, val gathering: GatheringView? = null, val replies: Replies? = null,
 )
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
@@ -101,7 +102,7 @@ data class BubbleData(
 fun Bubble(
     data: BubbleData, chatId: String, myId: String, maxWidth: Int,
     onMenu: () -> Unit, onPhoto: (List<ImageRef>, Int) -> Unit, onVideo: (FileRef) -> Unit, onReaction: (String) -> Unit, onReplyClick: () -> Unit, movie: Movie? = null, flash: Boolean = false,
-    onThread: () -> Unit = {}, onVote: (List<Int>) -> Unit = {}, onClosePoll: () -> Unit = {},
+    onThread: () -> Unit = {}, onVote: (List<Int>) -> Unit = {}, onClosePoll: () -> Unit = {}, onGathering: (GatheringStep) -> Unit = {}, onRemind: () -> Unit = {},
 ) {
     val opened = remember(data.payload) { Payloads.open(data.payload) }
     val c = colors
@@ -138,6 +139,7 @@ fun Bubble(
                     .combinedClickable(onLongClick = hold, onClick = onReplyClick),
             )
             if (data.poll != null) PollCard(data.poll, textColor, quiet, inset, onVote, onClosePoll)
+            else if (data.gathering != null) GatheringCard(data.gathering, textColor, quiet, inset, onGathering, onRemind)
             else when (val content = opened.content) {
                 is Content.Text -> MarkupText(content.text, textColor, quiet, inset)
                 is Content.Photos -> {

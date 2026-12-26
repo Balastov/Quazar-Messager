@@ -29,11 +29,13 @@ from app.api.stars import (
     broadcast_member,
     thread_root,
 )
+from app.api.star_play import lfg_when
 from app.core import agenda as agenda_svc
 from app.core import floors as floors_svc
-from app.core import inbox, presence, recurrence, star_audit, star_unread, work_hours
+from app.core import event_reminders, inbox, presence, recurrence, star_audit, star_unread, work_hours
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.event_reminders import Remind
 from app.core.push import send_push_to_user
 from app.core.stars import Perm
 from app.models.star import Star, StarBooking, StarBookingSeries, StarChannel, StarMember, StarMessage, StarMessageAck, StarThreadSubscription
@@ -278,6 +280,8 @@ async def get_my_schedule(current_user: CurrentUser):
 MAX_BOOKING = timedelta(hours=8)
 BOOK_AHEAD = timedelta(days=60)
 REMIND_BEFORE = timedelta(minutes=10)
+# Оверлей десктопа держит «Скоро встреча» до самого начала — поэтому только о совсем близких.
+OVERLAY_BEFORE = timedelta(minutes=15)
 # Сколько занятых дней серии перечислить в ответе 409.
 BUSY_SHOWN = 20
 
@@ -307,6 +311,8 @@ class BookingBody(BaseModel):
     record: bool = True
     # Повестка (app/core/agenda.py); у серии — с неё начинается каждая встреча.
     agenda: str = Field("", max_length=agenda_svc.MAX_AGENDA)
+    # Когда напоминать; null — как обычно.
+    remind: Remind | None = None
 
     @field_validator("title")
     @classmethod
@@ -330,6 +336,8 @@ class BookingOut(BaseModel):
     repeat: dict | None = None
     # Встреча запишется сама («Записывать встречу»).
     record: bool = False
+    # Свой набор напоминаний, минуты до начала; null — как обычно.
+    remind: list[int] | None = None
     # Повестка и её версия (полную правку сохраняют от версии, с которой начали).
     agenda: str = ""
     agenda_version: int = 0
@@ -342,6 +350,7 @@ def _out(booking: StarBooking, rules: dict[str, dict]) -> BookingOut:
         id=booking.id, channel_id=booking.channel_id, title=booking.title, starts_at=booking.starts_at,
         ends_at=booking.ends_at, created_by=booking.created_by, attendees=booking.attendees,
         series_id=booking.series_id, repeat=rules.get(booking.series_id or ""), record=booking.record,
+        remind=booking.remind,
         agenda=booking.agenda or "", agenda_version=booking.agenda_version or 0,
         agenda_updated_by=booking.agenda_updated_by, agenda_updated_at=booking.agenda_updated_at,
     )
@@ -517,7 +526,8 @@ async def create_booking(star_id: str, channel_id: str, body: BookingBody, curre
     booking = StarBooking(
         star_id=star_id, channel_id=channel_id, title=body.title, starts_at=body.starts_at,
         ends_at=body.ends_at, created_by=current_user.id, attendees=attendees, record=body.record,
-        agenda=agenda_svc.clean(body.agenda),
+        agenda=agenda_svc.clean(body.agenda), remind=body.remind,
+        remind_at=event_reminders.next_at(body.remind, body.starts_at, _now()),
     )
     db.add(booking)
     await db.commit()
@@ -547,6 +557,7 @@ async def _create_series(
         star_id=star.id, channel_id=channel.id, title=body.title, created_by=user.id, attendees=attendees,
         rule=rule, tz=tz, first_starts_at=body.starts_at, duration_min=int(duration.total_seconds() // 60),
         generated_until=body.starts_at, record=body.record, agenda=agenda_svc.clean(body.agenda),
+        remind=body.remind,
     )
     duration = timedelta(minutes=series.duration_min)
     horizon = _now() + BOOK_AHEAD
@@ -578,7 +589,8 @@ async def _create_series(
     created = [
         StarBooking(star_id=star.id, channel_id=channel.id, title=body.title, starts_at=start, ends_at=end,
                     created_by=user.id, attendees=attendees, series_id=series.id, record=body.record,
-                    agenda=series.agenda)
+                    agenda=series.agenda, remind=series.remind,
+                    remind_at=event_reminders.next_at(series.remind, start, _now()))
         for index, (start, end) in enumerate(spans) if index not in busy
     ]
     db.add_all(created)
@@ -636,7 +648,8 @@ async def extend_series(db: AsyncSession, now: datetime | None = None) -> int:
         created = [
             StarBooking(star_id=series.star_id, channel_id=series.channel_id, title=series.title, starts_at=start,
                         ends_at=end, created_by=series.created_by, attendees=attendees, series_id=series.id,
-                        record=series.record, agenda=series.agenda or "")
+                        record=series.record, agenda=series.agenda or "", remind=series.remind,
+                        remind_at=event_reminders.next_at(series.remind, start, now))
             for index, (start, end) in enumerate(spans) if index not in busy
         ]
         db.add_all(created)
@@ -740,6 +753,8 @@ class BookingEdit(BaseModel):
     attendees: list[str] = Field(default_factory=list, max_length=50)
     # «Записывать встречу»; не прислали (старое приложение) — не меняем.
     record: bool | None = None
+    # Когда напоминать; null — как обычно, не прислали — не меняем.
+    remind: Remind | None = None
 
     @field_validator("title")
     @classmethod
@@ -835,8 +850,15 @@ async def update_booking(
             "busy": await _busy_detail(db, star, busy, spans), "free": 0,
         })
 
-    before = set(booking.attendees)
+    before, after_people = set(booking.attendees), set(attendees)
     old_span = (booking.starts_at, booking.ends_at)
+    set_remind = "remind" in body.model_fields_set
+    # Поменяли только напоминания — «Встреча изменена» участникам не шлём.
+    only_remind = set_remind and any(b.remind != body.remind for b, _, _ in targets) and all(
+        b.title == body.title and set(b.attendees) == after_people and (b.starts_at, b.ends_at) == (start, end)
+        and body.record in (None, b.record)
+        for b, start, end in targets
+    )
     for b, start, end in targets:
         if start != b.starts_at and start > now:
             # Новое время — напомнить и поставить «на встрече» заново.
@@ -846,6 +868,11 @@ async def update_booking(
         b.title, b.attendees, b.starts_at, b.ends_at = body.title, attendees, start, end
         if body.record is not None:
             b.record = body.record
+        if set_remind and b.remind != body.remind:
+            b.remind = body.remind
+            # Вернули «как обычно» позже, чем за 10 минут, — сразу не напоминаем.
+            b.reminded = start - REMIND_BEFORE <= now
+        b.remind_at = event_reminders.next_at(b.remind, start, now)
     if series is not None:
         # Следующие встречи серии планировщик создаст уже по-новому.
         zone = ZoneInfo(series.tz)
@@ -855,6 +882,8 @@ async def update_booking(
         series.title, series.attendees = body.title, attendees
         if body.record is not None:
             series.record = body.record
+        if set_remind:
+            series.remind = body.remind
     await db.commit()
     await _bookings_event(db, star_id, booking.channel_id)
 
@@ -863,7 +892,7 @@ async def update_booking(
     who = await pseudonyms.name_in_star(db, star_id, current_user) or current_user.display_name
     when = _series_text(star, series) if series is not None else _span(star, first.starts_at, first.ends_at)
     regular = "регулярную " if series is not None else ""
-    after = set(attendees)
+    after = after_people
     added = [uid for uid in attendees if uid not in before and uid != current_user.id]
     removed = [uid for uid in before - after if uid != current_user.id]
     kept = [uid for uid in {booking.created_by, *(before & after)} if uid and uid != current_user.id]
@@ -873,7 +902,7 @@ async def update_booking(
     if removed:
         await _tell(db, star, first, removed, "booking_cancelled", f"Вас убрали из встречи «{first.title}»",
                     f"«{room}» · {when} · {star.name} · изменил(а) {who}", push=True)
-    if kept:
+    if kept and not only_remind:
         moved = series is not None or (first.starts_at, first.ends_at) != old_span
         await _tell(db, star, first, kept, "booking_changed", f"Встреча «{first.title}» изменена",
                     f"«{room}» · {when} · {star.name} · изменил(а) {who}", push=moved)
@@ -884,36 +913,60 @@ async def update_booking(
     return _out(first, rules)
 
 
-async def booking_tick(db: AsyncSession, now: datetime | None = None) -> int:
-    """За 10 минут — напоминание участникам; в начале — статус «на встрече» до конца брони."""
-    now = now or _now()
-    done = 0
-    soon = (
-        await db.execute(
-            select(StarBooking)
-            .where(StarBooking.reminded.is_(False), StarBooking.starts_at <= now + REMIND_BEFORE, StarBooking.ends_at > now)
-            .with_for_update(skip_locked=True)
-        )
-    ).scalars().all()
-    for b in soon:
-        b.reminded = True
-        await db.commit()
-        room = (await db.execute(select(StarChannel.name).where(StarChannel.id == b.channel_id))).scalar_one_or_none()
-        star = (await db.execute(select(Star).where(Star.id == b.star_id))).scalar_one_or_none()
-        people = [uid for uid in {b.created_by, *b.attendees} if uid]
+async def _remind(db: AsyncSession, b: StarBooking, now: datetime) -> None:
+    """«Скоро встреча» всем участникам; о далёкой — с днём: «завтра в 14:00»."""
+    room = await _room_name(db, b.channel_id)
+    star = (await db.execute(select(Star).where(Star.id == b.star_id))).scalar_one_or_none()
+    people = [uid for uid in {b.created_by, *b.attendees} if uid]
+    left = b.starts_at - now
+    if left <= OVERLAY_BEFORE:
         for uid in people:
             await manager.send_to_user(
                 uid,
                 {"type": "star_booking_soon", "star_id": b.star_id, "channel_id": b.channel_id, "booking_id": b.id,
                  "title": b.title, "room": room, "starts_at": b.starts_at.isoformat()},
             )
-        await _tell(
-            db, star, b, people, "booking_soon",
-            f"Скоро встреча «{b.title}»",
-            f"«{room}» в {_local(star, b.starts_at)} · {star.name if star else ''}".rstrip(" ·") + _recorded(b),
-            push=True,
+    soon = left <= timedelta(hours=1)
+    when = f"в {_local(star, b.starts_at)}" if soon or not star else lfg_when(star, b.starts_at, now)
+    await _tell(
+        db, star, b, people, "booking_soon",
+        f"Скоро встреча «{b.title}»" if soon else f"Напоминание: встреча «{b.title}»",
+        f"«{room}» {when} · {star.name if star else ''}".rstrip(" ·") + _recorded(b),
+        push=True,
+    )
+
+
+async def booking_tick(db: AsyncSession, now: datetime | None = None) -> int:
+    """Напоминания участникам (за 10 минут или по своему набору брони); в начале — статус
+    «на встрече» до конца брони."""
+    now = now or _now()
+    done = 0
+    soon = (
+        await db.execute(
+            select(StarBooking)
+            .where(StarBooking.remind.is_(None), StarBooking.reminded.is_(False),
+                   StarBooking.starts_at <= now + REMIND_BEFORE, StarBooking.ends_at > now)
+            .with_for_update(skip_locked=True)
         )
+    ).scalars().all()
+    for b in soon:
+        b.reminded = True
+        await db.commit()
+        await _remind(db, b, now)
         done += 1
+    due = (
+        await db.execute(
+            select(StarBooking).where(StarBooking.remind_at <= now).with_for_update(skip_locked=True)
+        )
+    ).scalars().all()
+    for b in due:
+        b.remind_at = event_reminders.next_at(b.remind, b.starts_at, now)
+    # Одним коммитом: он снимает блокировку со всех строк сразу.
+    await db.commit()
+    for b in due:
+        if b.ends_at > now:
+            await _remind(db, b, now)
+            done += 1
     starting = (
         await db.execute(
             select(StarBooking)
@@ -926,12 +979,14 @@ async def booking_tick(db: AsyncSession, now: datetime | None = None) -> int:
         await db.commit()
         star = (await db.execute(select(Star).where(Star.id == b.star_id))).scalar_one_or_none()
         room = await _room_name(db, b.channel_id)
-        await _tell(
-            db, star, b, [uid for uid in {b.created_by, *b.attendees} if uid], "booking_started",
-            f"Началась встреча «{b.title}»",
-            f"«{room}» до {_local(star, b.ends_at)} · {star.name if star else ''}".rstrip(" ·"),
-            push=False,
-        )
+        if event_reminders.tells_start(b.remind):
+            await _tell(
+                db, star, b, [uid for uid in {b.created_by, *b.attendees} if uid], "booking_started",
+                f"Началась встреча «{b.title}»",
+                f"«{room}» до {_local(star, b.ends_at)} · {star.name if star else ''}".rstrip(" ·"),
+                # Момент начала выбрали сами — тогда и на телефон.
+                push=b.remind is not None,
+            )
         for uid in {b.created_by, *b.attendees} - {None}:
             current = (await db.execute(select(User.manual_status, User.manual_status_until).where(User.id == uid))).first()
             busy = current and current[0] and (current[1] is None or current[1] > now)

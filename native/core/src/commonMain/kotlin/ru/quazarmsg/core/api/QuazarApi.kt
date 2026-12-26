@@ -40,7 +40,11 @@ import ru.quazarmsg.core.room.Knock
 import ru.quazarmsg.core.room.RoomTicket
 import ru.quazarmsg.core.star.Channel
 import ru.quazarmsg.core.star.InvitePreview
+import ru.quazarmsg.core.star.Booking
+import ru.quazarmsg.core.star.Gathering
+import ru.quazarmsg.core.star.GatheringStep
 import ru.quazarmsg.core.star.Poll
+import ru.quazarmsg.core.star.SeriesScope
 import ru.quazarmsg.core.star.RoomKind
 import ru.quazarmsg.core.star.Star
 import ru.quazarmsg.core.star.StarFile
@@ -234,6 +238,19 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun vote(starId: String, pollId: String, options: List<Int>): Poll =
         decode(call(HttpMethod.Put, "/stars/${seg(starId)}/polls/${seg(pollId)}/vote", json { put("options", JsonArray(options.map(::JsonPrimitive))) }))
     suspend fun closePoll(starId: String, pollId: String) { call(HttpMethod.Post, "/stars/${seg(starId)}/polls/${seg(pollId)}/close") }
+    suspend fun gathering(starId: String, id: String, step: GatheringStep): Gathering =
+        decode(call(HttpMethod.Post, "/stars/${seg(starId)}/lfg/${seg(id)}/${step.wire}"))
+    suspend fun remindGathering(starId: String, id: String, remind: List<Int>?): Gathering =
+        decode(call(HttpMethod.Put, "/stars/${seg(starId)}/lfg/${seg(id)}/remind", json { put("remind", minutes(remind)) }))
+    /** Брони Звезды с этой минуты и на неделю вперёд. */
+    suspend fun bookings(starId: String) = get<List<Booking>>("/stars/${seg(starId)}/bookings")
+    /** Сервер ждёт бронь целиком; меняются только напоминания. */
+    suspend fun remindBooking(starId: String, booking: Booking, remind: List<Int>?, scope: SeriesScope): Booking =
+        decode(call(HttpMethod.Put, "/stars/${seg(starId)}/bookings/${seg(booking.id)}", json {
+            put("title", booking.title); put("starts_at", booking.startsAt); put("ends_at", booking.endsAt)
+            put("attendees", JsonArray(booking.attendees.map(::JsonPrimitive))); put("remind", minutes(remind))
+        }) { parameter("scope", scope.wire) })
+    private fun minutes(all: List<Int>?) = all?.let { JsonArray(it.map(::JsonPrimitive)) } ?: JsonNull
     suspend fun uploadStarFile(starId: String, channelId: String, name: String, mime: String, bytes: ByteArray): StarFile =
         decode(call(HttpMethod.Post, "${channel(starId, channelId)}/files", bytes, timeoutMs = TRANSFER_MS) { parameter("name", name); if (mime.isNotEmpty()) headers[HttpHeaders.ContentType] = mime })
     /** Размеры и обложка своего видео, пока оно не отправлено. */

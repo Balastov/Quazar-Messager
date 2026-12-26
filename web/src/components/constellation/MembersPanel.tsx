@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PremiumBadge from "../premium/PremiumBadge";
-import { starsApi, type StarDetail, type StarMember } from "../../api/stars";
+import { starsApi, type StarDetail, type StarMember, type VoicePresence } from "../../api/stars";
 import { useAuthStore } from "../../store/auth";
 import { useChatStore } from "../../store/chat";
 import { usePresenceStore } from "../../store/presence";
@@ -10,6 +10,7 @@ import { IconBack, IconChat } from "../icons";
 import { groupMembers } from "./members";
 import { apiError, can, outranks, ROLE_LABEL } from "./rules";
 import MessageMenu, { type MenuAction } from "../messages/MessageMenu";
+import QuietMarks from "./QuietMarks";
 import MyTags, { TagChip, memberColor } from "./MyTags";
 import Dialog from "./Dialog";
 import { formatWhen } from "../../chat/when";
@@ -112,15 +113,18 @@ export default function MembersPanel({ detail, onClose, fullscreen = false, comp
 
   // Кто на какой Планете / в какой Комнате прямо сейчас.
   const nouns = placeNouns(detail.kind);
-  const whereIs = useMemo(() => {
+  const { whereIs, voiceOf } = useMemo(() => {
     const names = new Map(detail.channels.map((c) => [c.id, c.name]));
     const at = new Map<string, string>();
+    const voiceOf = new Map<string, VoicePresence>();
     for (const [channelId, people] of Object.entries(detail.voice ?? {})) {
       for (const p of people) {
-        if (!p.hidden) at.set(p.user_id, names.get(channelId) ?? "");
+        if (p.hidden) continue;
+        at.set(p.user_id, names.get(channelId) ?? "");
+        voiceOf.set(p.user_id, p);
       }
     }
-    return at;
+    return { whereIs: at, voiceOf };
   }, [detail.voice, detail.channels]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- minute: «12 мин назад» пересчитывается
@@ -194,6 +198,7 @@ export default function MembersPanel({ detail, onClose, fullscreen = false, comp
             </h4>
             {group.rows.map(({ member, status, room, text, isMe }) => {
               const tone = presenceTone(status);
+              const inVoice = voiceOf.get(member.user.id);
               return (
                 <div
                   key={member.user.id}
@@ -201,7 +206,9 @@ export default function MembersPanel({ detail, onClose, fullscreen = false, comp
                 >
                   <ProfileLink userId={member.user.id} starId={detail.id} hint={member.user}
                     title={compact
-                      ? [displayName(member.user) + (isMe ? " (вы)" : ""), text, room !== undefined && `${nouns.inside} «${room}»`].filter(Boolean).join(" · ")
+                      ? [displayName(member.user) + (isMe ? " (вы)" : ""), text, room !== undefined && `${nouns.inside} «${room}»`,
+                          (inVoice?.server_muted || inVoice?.mic_off) && "микрофон выключен",
+                          inVoice?.sound_off && "динамики выключены"].filter(Boolean).join(" · ")
                       : undefined}>
                     <UserAvatar
                       username={displayName(member.user)}
@@ -211,6 +218,7 @@ export default function MembersPanel({ detail, onClose, fullscreen = false, comp
                       presenceOverride={status}
                     />
                   </ProfileLink>
+                  {compact && inVoice && <span className={s.quietCorner}><QuietMarks of={inVoice} size={12} /></span>}
                   {!compact && <div className={s.memberMain}>
                     <span className={s.memberName} style={{ color: memberColor(detail, member.user.id) }}>
                       <ProfileLink userId={member.user.id} starId={detail.id} hint={member.user}>
@@ -218,6 +226,8 @@ export default function MembersPanel({ detail, onClose, fullscreen = false, comp
                       </ProfileLink>
                       {member.user.is_premium && <PremiumBadge size={13} />}
                       {isMe ? " (вы)" : ""}
+                      {" "}
+                      {inVoice && <QuietMarks of={inVoice} />}
                       {member.role !== "member" && (
                         <>
                           {" "}

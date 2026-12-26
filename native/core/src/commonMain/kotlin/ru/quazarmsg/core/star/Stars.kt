@@ -97,7 +97,10 @@ class Stars internal constructor(
         scope.launch { refreshStar(starId) }
     }
 
-    fun chooseFloor(starId: String, floorId: String) { _place.update { it.copy(floors = it.floors + (starId to floorId)) }; remember() }
+    fun chooseFloor(starId: String, floorId: String) { _place.update { it.copy(floors = it.floors + (starId to floorId), folded = it.folded - floorId) }; remember() }
+
+    /** Свернуть или развернуть этаж (его id) или раздел Звезды. */
+    fun fold(what: String) { _place.update { it.copy(folded = if (what in it.folded) it.folded - what else it.folded + what) }; remember() }
 
     suspend fun refresh(): Unit = refreshing.withLock {
         try {

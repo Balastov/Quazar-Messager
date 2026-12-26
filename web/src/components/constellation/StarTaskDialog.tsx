@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { socket } from "../../ws/socket";
 import { starTasksApi, type StarTask, type TaskFields, type TaskStatus } from "../../api/starTasks";
 import type { StarChannel, StarDetail, StarMessage } from "../../api/stars";
@@ -10,6 +10,8 @@ import BitrixTaskStatus from "./BitrixTaskStatus";
 import { apiError } from "./rules";
 import { useStarDisplayName } from "./StarProfiles";
 import { TASK_STATUS, taskDate } from "./StarTasksView";
+import TaskTime, { TimePair } from "./TaskTime";
+import { estimateFields, estimateHours, estimateText, MAX_ESTIMATE_HOURS } from "./taskTime";
 import s from "./Constellation.module.css";
 import t from "./StarTasks.module.css";
 
@@ -69,10 +71,16 @@ function TaskEditor({ detail, source, task, onClose, onSaved }: Props & { task: 
   const [title, setTitle] = useState(task?.title ?? plainPreview(source?.text ?? "").slice(0, 160));
   const [assignee, setAssignee] = useState(task?.assignee_id ?? "");
   const [due, setDue] = useState(task?.due_on ?? "");
+  const [estimate, setEstimate] = useState(() => estimateFields(task?.estimate_hours));
   const [status, setStatus] = useState<TaskStatus>(task?.status ?? "open");
   const [channelId, setChannelId] = useState(source?.channel_id ?? task?.channel_id ?? "");
+  const [unlogged, setUnlogged] = useState(false);
+  const formId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Время списали или стёрли — напоминание о нём больше не нужно.
+  const noteDraft = useCallback((pending: boolean) => { setUnlogged(pending); if (!pending) setError(null); }, []);
 
   const muted = detail.members.some((member) => member.user.id === myId && Date.parse(member.timeout_until ?? "") > Date.now());
   const canWrite = detail.rules_accepted !== false && !muted;
@@ -87,13 +95,16 @@ function TaskEditor({ detail, source, task, onClose, onSaved }: Props & { task: 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (busy || (canManage && !title.trim()) || (!canManage && !canChangeStatus)) return;
+    const estimated = estimateHours(estimate.days, estimate.hours);
+    if (estimated && estimated > MAX_ESTIMATE_HOURS) return setError("Оценка не может быть больше 999 дней");
+    if (unlogged) return setError("Время введено, но не списано. Нажмите «Списать» или очистите поля");
     setBusy(true);
     setError(null);
     try {
       if (!task) {
         const created = await starTasksApi.create(detail.id, {
           request_id: requestId, title: title.trim(), assignee_id: assignee || null, due_on: due || null,
-          channel_id: channelId || null, source_message_id: source?.id ?? null,
+          estimate_hours: estimated, channel_id: channelId || null, source_message_id: source?.id ?? null,
         });
         onSaved(created);
         return;
@@ -104,7 +115,10 @@ function TaskEditor({ detail, source, task, onClose, onSaved }: Props & { task: 
         if ((assignee || null) !== task.assignee_id) changes.assignee_id = assignee || null;
         if ((due || null) !== task.due_on) changes.due_on = due || null;
       }
-      if (canChangeStatus && status !== task.status) changes.status = status;
+      if (canChangeStatus) {
+        if (status !== task.status) changes.status = status;
+        if (estimated !== task.estimate_hours) changes.estimate_hours = estimated;
+      }
       if (Object.keys(changes).length) onSaved(await starTasksApi.update(detail.id, task.id, changes));
       else onClose();
     } catch (cause) {
@@ -130,7 +144,7 @@ function TaskEditor({ detail, source, task, onClose, onSaved }: Props & { task: 
 
   return (
     <Dialog title={task ? "Задача" : "Новая задача"} onClose={() => { if (!busy) onClose(); }}>
-      <form className={s.list} onSubmit={(event) => void submit(event)}>
+      <form id={formId} className={s.list} onSubmit={(event) => void submit(event)}>
         {canManage ? (
           <label className={s.label}>Название
             <input className={s.input} value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={160} autoFocus={!task} />
@@ -154,6 +168,19 @@ function TaskEditor({ detail, source, task, onClose, onSaved }: Props & { task: 
             <div className={s.label}>Срок<strong>{due ? taskDate(due) : "Без срока"}</strong></div>
           </>}
         </div>
+
+        {(canManage || canChangeStatus) ? (
+          <div className={s.label}>Оценка, дни и часы
+            <div className={t.estimate}>
+              <TimePair
+                label="Оценка"
+                first={{ name: "Дни", unit: "дд", length: 3, value: estimate.days, set: (days) => setEstimate((now) => ({ ...now, days })) }}
+                second={{ name: "Часы", unit: "чч", length: 2, value: estimate.hours, set: (hours) => setEstimate((now) => ({ ...now, hours })) }}
+              />
+              <span className={s.hint}>Достаточно одного поля. День — 8 часов</span>
+            </div>
+          </div>
+        ) : <div className={s.label}>Оценка<strong>{task?.estimate_hours ? estimateText(task.estimate_hours) : "Нет"}</strong></div>}
 
         {task && (canChangeStatus ? (
           <label className={s.label}>Статус
@@ -184,14 +211,15 @@ function TaskEditor({ detail, source, task, onClose, onSaved }: Props & { task: 
             ? <button type="button" className={s.secondary} disabled={busy} onClick={() => void openSource()}>К исходному сообщению</button>
             : <span>Из сообщения</span>)}
         </div>}
-        {error && <div role="alert" className={s.error}>{error}</div>}
-        <div className={s.dialogActions}>
-          <button type="button" className={s.secondary} disabled={busy} onClick={onClose}>{canManage || canChangeStatus ? "Отмена" : "Закрыть"}</button>
-          {(canManage || canChangeStatus) && <button type="submit" className={s.primary} disabled={busy || (canManage && !title.trim())}>
-            {busy ? "Сохраняем…" : task ? "Сохранить" : "Создать задачу"}
-          </button>}
-        </div>
       </form>
+      {task && <TaskTime detail={detail} task={task} canLog={canWrite} onDraft={noteDraft} />}
+      {error && <div role="alert" className={s.error}>{error}</div>}
+      <div className={s.dialogActions}>
+        <button type="button" className={s.secondary} disabled={busy} onClick={onClose}>{canManage || canChangeStatus ? "Отмена" : "Закрыть"}</button>
+        {(canManage || canChangeStatus) && <button type="submit" form={formId} className={s.primary} disabled={busy || (canManage && !title.trim())}>
+          {busy ? "Сохраняем…" : task ? "Сохранить" : "Создать задачу"}
+        </button>}
+      </div>
     </Dialog>
   );
 }

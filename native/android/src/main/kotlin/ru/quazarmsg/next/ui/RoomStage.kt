@@ -43,7 +43,7 @@ import ru.quazarmsg.core.room.Picture
 typealias RoomFilms = @Composable (picture: Picture, fit: Fit, modifier: Modifier) -> Unit
 
 /** Человек в Комнате, каким его показываем. name — null, если скрыто. */
-internal class Soul(val id: String, val name: String?, val face: String?, val level: Float, val quiet: Boolean, val status: String, val me: Boolean = false) {
+internal class Soul(val id: String, val name: String?, val face: String?, val level: Float, val quiet: Boolean, val status: String, val me: Boolean = false, val deaf: Boolean = false) {
     val title get() = name ?: "Имя скрыто"
     val speaks get() = !quiet && level > SPEAKS
     /** Есть о чём рассказать: это не мы и не кто-то скрытый. */
@@ -109,6 +109,7 @@ private fun Card(seat: Seat, film: RoomFilms, onFlip: () -> Unit, onPick: (Seat)
 private fun Label(seat: Seat, modifier: Modifier) = Row(modifier.background(colors.surfaceHigh.copy(alpha = 0.85f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
     val screen = seat.picture?.screen == true
     if (seat.soul.quiet && !screen) Icon(Icons.MicOff, "Микрофон выключен", Modifier.size(13.dp), colors.danger)
+    if (seat.soul.deaf && !screen) Icon(Icons.SoundOff, "Звук выключен", Modifier.size(13.dp), colors.danger)
     Text(seat.title, Modifier.weight(1f, fill = false), if (seat.soul.speaks && !screen) colors.online else colors.text, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 

@@ -328,6 +328,9 @@ class VoiceParticipantOut(BaseModel):
     user_id: str
     joined_at: datetime
     server_muted: bool
+    # Сам выключил микрофон; sound_off — выключил звук собеседников и никого не слышит.
+    mic_off: bool = False
+    sound_off: bool = False
     screen_sharing: bool = False
     # Ведёт запись встречи — все в комнате видят «Идёт запись» и сколько она уже идёт.
     recording: bool = False

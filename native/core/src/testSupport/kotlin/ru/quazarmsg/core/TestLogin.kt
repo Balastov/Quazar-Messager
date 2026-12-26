@@ -32,6 +32,14 @@ object TestLogin {
         check(call.responseCode == 200) { "Смена ключа: ${call.responseCode}" }
     }
 
+    /** Человек подключил пробный Premium на другом устройстве. */
+    fun trial(server: String, token: String) {
+        val call = URI("$server/api/premium/trial").toURL().openConnection() as HttpURLConnection
+        call.requestMethod = "POST"
+        call.setRequestProperty("Authorization", "Bearer $token")
+        check(call.responseCode == 200) { "Пробный Premium: ${call.responseCode}" }
+    }
+
     /** Модератор: mute — выключить или вернуть микрофон, remove — вывести из Комнаты. */
     fun moderate(server: String, token: String, starId: String, roomId: String, userId: String, what: String, body: String = "") {
         val call = URI("$server/api/stars/$starId/planets/$roomId/voice/$userId/$what").toURL().openConnection() as HttpURLConnection

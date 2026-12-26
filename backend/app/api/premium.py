@@ -71,4 +71,5 @@ async def start_trial(me: Me, db: Db):
     await premium.start_trial(db, me)
     user = await db.get(User, me.id)
     await db.refresh(user)
+    await premium.announce(db, user)
     return await _info(db, user)

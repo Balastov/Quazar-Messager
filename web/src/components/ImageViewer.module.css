@@ -8,8 +8,9 @@
   background: rgba(5, 4, 12, 0.92);
   color: var(--qz-text-strong);
   cursor: zoom-out;
-  /* Свайпы листают фото, а не прокручивают страницу под ним. */
-  touch-action: pan-y pinch-zoom;
+  /* Свайпы и щипки достаются фото, а не странице под ним. */
+  touch-action: none;
+  overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -19,29 +20,60 @@
   align-items: center;
   justify-content: space-between;
   padding: 10px 12px;
+  /* Увеличенное фото проходит под кнопками. */
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  pointer-events: auto;
 }
 
 .counter {
   padding: 4px 12px;
   border-radius: 14px;
-  background: rgba(var(--qz-ink), 0.1);
+  background: rgba(5, 4, 12, 0.55);
   font-size: calc(14px * var(--qz-text-scale));
   font-variant-numeric: tabular-nums;
 }
 
-.close {
-  width: 36px;
+.tool,
+.percent {
+  min-width: 36px;
   height: 36px;
   border: none;
-  border-radius: 50%;
-  background: rgba(var(--qz-ink), 0.1);
+  border-radius: 18px;
+  background: rgba(5, 4, 12, 0.7);
+  box-shadow: inset 0 0 0 1px rgba(var(--qz-ink), 0.14);
   color: var(--qz-text-strong);
   font-size: calc(15px * var(--qz-text-scale));
   cursor: pointer;
 }
 
-.close:hover {
-  background: rgba(var(--qz-ink), 0.2);
+.zoom {
+  font-size: calc(22px * var(--qz-text-scale));
+  line-height: 1;
+}
+
+.percent {
+  min-width: 60px;
+  font-size: calc(13px * var(--qz-text-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+.tool:not(:disabled):hover,
+.percent:hover {
+  background: var(--qz-accent, var(--qz-indigo));
+}
+
+.tool:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .stage {
@@ -50,7 +82,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 16px 16px;
+  /* Не padding: середина блока должна совпадать с серединой фото — от неё считается масштаб. */
+  margin: 0 16px 16px;
   transition: transform 0.2s ease;
 }
 
@@ -59,7 +92,7 @@
   max-height: 100%;
   object-fit: contain;
   border-radius: 8px;
-  pointer-events: none;
+  transition: transform 0.2s ease;
 }
 
 .failed {
@@ -84,6 +117,7 @@
 
 .nav {
   position: absolute;
+  z-index: 1;
   top: 50%;
   width: 48px;
   height: 48px;
@@ -115,6 +149,15 @@
 
 /* На телефоне листают пальцем — стрелки поменьше и прозрачнее, чтобы не закрывать фото. */
 @media (pointer: coarse) {
+  .tool,
+  .percent {
+    min-width: 44px;
+    height: 44px;
+    border-radius: 22px;
+  }
+  .percent {
+    min-width: 62px;
+  }
   .nav {
     width: 40px;
     height: 40px;

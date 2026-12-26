@@ -251,6 +251,19 @@ async def revoke(db: AsyncSession, user: User, by: User) -> None:
     await db.commit()
 
 
+async def announce(db: AsyncSession, user: User) -> None:
+    """Premium выдали, продлили или сняли: открытые приложения узнают сразу, без перезахода.
+    Самому — свежий профиль, собеседникам — значок у имени, участникам его Звёзд — новые лимиты."""
+    from app.api.stars import _broadcast
+    from app.api.users import broadcast_user_updated
+    from app.models.star import Star
+
+    await broadcast_user_updated(user, db)
+    event = {"type": "star_limits", "limits": star_limits(user), "owner_premium": active(user)}
+    for star_id in (await db.execute(select(Star.id).where(Star.owner_id == user.id))).scalars().all():
+        await _broadcast(db, star_id, event)
+
+
 AFTER = ("снова можно будет создавать до {free} Звёзд, и только игровые; темы Premium сменятся на «Квазар» "
          "или «Пульсар»; свой фон чата уберётся в конце месяца; лимиты станут как без Premium. Всё уже "
          "созданное — Звёзды, в том числе рабочие, стикеры и файлы — останется. Выбранная тема вернётся с Premium.")

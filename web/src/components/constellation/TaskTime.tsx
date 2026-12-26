@@ -4,7 +4,7 @@ import type { StarDetail } from "../../api/stars";
 import { useAuthStore } from "../../store/auth";
 import { apiError } from "./rules";
 import { useStarDisplayName } from "./StarProfiles";
-import { byPerson, digits, estimateText, MAX_ENTRY_MINUTES, spentMinutes, spentText } from "./taskTime";
+import { byPerson, digits, estimateText, MAX_ENTRY_MINUTES, spentMinutes, spentText } from "./taskHours";
 import s from "./Constellation.module.css";
 import t from "./StarTasks.module.css";
 

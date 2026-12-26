@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byPerson, digits, estimateFields, estimateHours, estimateText, spentMinutes, spentText } from "../taskTime";
+import { byPerson, digits, estimateFields, estimateHours, estimateText, spentMinutes, spentText } from "../taskHours";
 
 describe("учёт времени в задачах", () => {
   it("оценке хватает одного поля, день — 8 часов", () => {

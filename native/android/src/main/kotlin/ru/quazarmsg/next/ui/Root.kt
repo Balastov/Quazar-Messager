@@ -87,6 +87,9 @@ private const val NEW_STAR = "new-star"
 private const val JOIN = "join/"
 /** Дальше — Звезда. */
 private const val INVITE = "invite/"
+/** tasks/<звезда> и task/<звезда>/<задача>. */
+private const val TASKS = "tasks/"
+private const val TASK = "task/"
 private const val NEW_ROOM = "new-room/"
 private const val NEW_SATELLITE = "new-satellite/"
 
@@ -200,7 +203,7 @@ private fun Home(app: QuazarApp, account: Account) {
                     when {
                         screen == NEW -> NewChatRoute(account, ::pop) { chat -> stack = listOf(CHAT + chat.id) }
                         screen == CALLS -> CallsRoute(account, dial, { push(CHAT + it.id) }, { push(DIAL) }, ::go)
-                        screen == STARS -> StarsRoute(account, entrance, { push(NEW_STAR) }, { push(JOIN) }, { push(INVITE + it) }, { star, room -> push((if (room) NEW_ROOM else NEW_SATELLITE) + star) }, { star, channel -> push("$SATELLITES$star/${channel.id}") }, ::go)
+                        screen == STARS -> StarsRoute(account, entrance, { push(NEW_STAR) }, { push(JOIN) }, { push(INVITE + it) }, { star, room -> push((if (room) NEW_ROOM else NEW_SATELLITE) + star) }, { star, channel -> push("$SATELLITES$star/${channel.id}") }, { push(TASKS + it) }, ::go)
                         screen == NEW_STAR -> NewStarRoute(account, app.scope, ::pop) { go(Tab.Stars) }
                         screen.startsWith(JOIN) -> JoinStarRoute(account, screen.removePrefix(JOIN).ifEmpty { null }, app.scope, ::pop) { go(Tab.Stars) }
                         screen.startsWith(INVITE) -> InviteRoute(account, screen.removePrefix(INVITE), app.scope, ::pop) { app.sendAway(context, it) }
@@ -209,6 +212,8 @@ private fun Home(app: QuazarApp, account: Account) {
                             val star = screen.removePrefix(NEW_SATELLITE)
                             NewPlaceRoute(account, star, false, app.scope, ::pop) { made -> pop(); push("$SATELLITES$star/${made.id}") }
                         }
+                        screen.startsWith(TASKS) -> TasksRoute(account, screen.removePrefix(TASKS), ::pop) { push("$TASK${it.starId}/${it.id}") }
+                        screen.startsWith(TASK) -> screen.removePrefix(TASK).split('/').let { (star, id) -> TaskRoute(account, star, id, app.scope, ::pop) }
                         screen.startsWith(SATELLITES) -> {
                             // Звезда / Спутник, а у ветки ещё и корень.
                             val path = screen.removePrefix(SATELLITES).split('/')

@@ -58,6 +58,10 @@ class Stars internal constructor(
     /** Прочитали здесь или на другом устройстве. */
     val read: SharedFlow<StarRead> = _read
 
+    private val _tasks = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Звезда, в которой что-то изменилось в задачах или списанном времени. */
+    val tasksChanged: SharedFlow<String> = _tasks
+
     private val feeds = MutableStateFlow<Map<String, MutableStateFlow<StarFeed>>>(emptyMap())
     /** Открытые ветки: корень → он сам и ответы. */
     private val threads = MutableStateFlow<Map<String, MutableStateFlow<StarFeed>>>(emptyMap())
@@ -175,6 +179,16 @@ class Stars internal constructor(
         val merged = if (old?.sharedFrom != null) fresh.copy(sharedFrom = old.sharedFrom, position = old.position) else fresh
         s.copy(channels = s.channels.filterNot { it.id == fresh.id } + merged).sorted()
     }
+
+    // --- задачи ---
+
+    suspend fun tasks(starId: String, mine: Boolean, after: StarTask? = null) = api.tasks(starId, mine, after)
+    suspend fun task(starId: String, id: String) = api.task(starId, id)
+    suspend fun setTaskStatus(task: StarTask, status: String) = api.setTaskStatus(task.starId, task.id, status)
+    suspend fun setTaskEstimate(task: StarTask, hours: Int?) = api.setTaskEstimate(task.starId, task.id, hours)
+    suspend fun taskTime(starId: String, id: String) = api.taskTime(starId, id)
+    suspend fun logTime(task: StarTask, requestId: String, minutes: Int, comment: String) = api.logTaskTime(task.starId, task.id, requestId, minutes, comment.trim())
+    suspend fun deleteTime(task: StarTask, entry: TaskTime) = api.deleteTaskTime(task.starId, task.id, entry.id)
 
     // --- лента ---
 
@@ -412,6 +426,7 @@ class Stars internal constructor(
                 val people = QuazarJson.decodeFromJsonElement<List<Occupant>>(e.getValue("participants"))
                 change(starId) { it.copy(voice = if (people.isEmpty()) it.voice - channelId else it.voice + (channelId to people)) }
             }
+            "star_tasks_changed" -> _tasks.tryEmit(starId)
             "star_channel_read" -> if (channelId != null) { _unread.update { it - channelId }; _read.tryEmit(StarRead(setOf(channelId))) }
             "star_message" -> arrived(QuazarJson.decodeFromJsonElement<StarMessage>(e.getValue("message")).copy(starId = starId))
             "star_message_edited" -> edited(channelId ?: return, e.string("message_id") ?: return, e.string("text") ?: return, e.string("edited_at"))

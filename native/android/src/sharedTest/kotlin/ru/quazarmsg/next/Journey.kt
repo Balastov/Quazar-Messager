@@ -677,6 +677,7 @@ class Journey(
         see("Квазар Офис")
         see("4 участника")
         see("0 из ${meeting.capacity}")
+        tasks(boris, office)
 
         TestLogin.room(BuildConfig.SERVER, meeting.id, boris.myId, true)
         see("1 из ${meeting.capacity}")
@@ -745,6 +746,31 @@ class Journey(
     }
 
     /** В открытом Спутнике: картинка, ветка под чужим сообщением и опрос. */
+    /** Раздел «Задачи»: списать время, увидеть чужое, убрать своё. */
+    private fun tasks(boris: Account, office: Star) {
+        tapRow("Задачи")
+        tapRow("Подготовить презентацию")
+        see("Списано 0 мин")
+        val task = wait("задача у собеседника") { boris.stars.tasks(office.id, false) }.items.single()
+        ui.onNode(hasText("Минуты") and hasSetTextAction()).performScrollTo().performTextInput("45")
+        ui.onNode(hasText("Что сделано") and hasSetTextAction()).performScrollTo().performTextInput("Нашли картинки")
+        noKeyboard(hide = true)
+        tapRow("Списать")
+        see("Списано 45 мин")
+        wait("запись у собеседника") { boris.stars.taskTime(office.id, task.id) }.single().let { check(it.minutes == 45 && it.comment == "Нашли картинки") { "Списалось не то: $it" } }
+        wait("Борис списал") { boris.stars.logTime(task, java.util.UUID.randomUUID().toString(), 60, "Проверка") }
+        see("Списано 1 ч 45 мин")
+        shot("4-task")
+        ui.onNode(hasContentDescription("Удалить запись")).performScrollTo().performClick()
+        tapRow("Удалить")
+        see("Списано 1 ч")
+        ui.waitUntil("запись убрана", LONG) { ui.onAllNodes(hasText("Нашли картинки")).fetchSemanticsNodes().isEmpty() }
+        tap(hasContentDescription("Назад"))
+        see("Назначены мне")
+        tap(hasContentDescription("Назад"))
+        see("Квазар Офис")
+    }
+
     private fun satellite(boris: Account, office: Star, talk: Channel) {
         val feed = boris.stars.feed(talk.id)
         val picture = PhotoFile(photo(), "image/jpeg", 480, 360)

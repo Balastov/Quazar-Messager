@@ -8,18 +8,20 @@ interface Props {
   starId?: string | null;
   hint?: ProfileHint;
   className?: string;
+  /** Подсказка, если рядом нет имени (колонка аватаров). */
+  title?: string;
   children: ReactNode;
 }
 
 /** Аватар или имя, по нажатию на которые открывается профиль человека. */
-export default function ProfileLink({ userId, starId, hint, className, children }: Props) {
+export default function ProfileLink({ userId, starId, hint, className, title = "Открыть профиль", children }: Props) {
   const open = useProfileStore((st) => st.open);
   if (!userId) return <>{children}</>;
   return (
     <button
       type="button"
       className={[s.link, className ?? ""].filter(Boolean).join(" ")}
-      title="Открыть профиль"
+      title={title}
       onClick={(e) => {
         // Не даём нажатию дойти до строки или сообщения (меню, выделение).
         e.stopPropagation();

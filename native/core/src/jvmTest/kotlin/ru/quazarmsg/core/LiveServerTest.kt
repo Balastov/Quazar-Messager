@@ -406,6 +406,10 @@ class LiveServerTest {
 
         assertFalse(egor.stars.limits().work)
         assertTrue("Premium" in assertFailsWith<ApiException> { egor.stars.create("Контора", work = true) }.message!!)
+        // Premium подключили на сайте: телефон узнаёт сразу, входить заново не нужно.
+        TestLogin.trial(server, TestLogin.token(server, phones.getValue("egor")))
+        egor.premium.until("Premium") { it?.active == true && it.kind == "trial" }
+        assertTrue(egor.stars.limits().work)
         assertTrue(zoya.stars.limits().let { it.work && it.owned == 0 && !it.reached })
         val made = zoya.stars.create(" Обсерватория ", work = true)
         assertEquals("Обсерватория", made.name)

@@ -181,7 +181,7 @@ async def update_me(
     await db.refresh(current_user)
 
     # Сменили только тему — это видно лишь своим устройствам, собеседникам слать нечего.
-    await _broadcast_user_updated(current_user, db, peers=not fields <= THEME_FIELDS)
+    await broadcast_user_updated(current_user, db, peers=not fields <= THEME_FIELDS)
     return current_user
 
 
@@ -216,7 +216,7 @@ def _apply_theme_fields(user: User, body: UpdateProfile, fields: set[str]) -> No
         user.theme_dark = body.theme_dark
 
 
-async def _broadcast_user_updated(user: User, db: AsyncSession, peers: bool = True) -> None:
+async def broadcast_user_updated(user: User, db: AsyncSession, peers: bool = True) -> None:
     if peers:
         partner_ids = await get_direct_chat_partner_ids(user.id, db)
         await manager.broadcast_to_users(
@@ -259,7 +259,7 @@ async def upload_avatar(
     current_user.avatar_url = url
     await db.commit()
     await db.refresh(current_user)
-    await _broadcast_user_updated(current_user, db)
+    await broadcast_user_updated(current_user, db)
     return current_user
 
 
@@ -320,7 +320,7 @@ async def remove_avatar(
     current_user.avatar_url = None
     await db.commit()
     await db.refresh(current_user)
-    await _broadcast_user_updated(current_user, db)
+    await broadcast_user_updated(current_user, db)
     return current_user
 
 

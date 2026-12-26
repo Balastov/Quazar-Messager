@@ -6,6 +6,7 @@ import { useUiStore } from "../../store/ui";
 import { apiError } from "../constellation/rules";
 import BuyPremiumDialog from "./BuyPremiumDialog";
 import PremiumBadge from "./PremiumBadge";
+import { usePremiumKey } from "./trial";
 import s from "./Premium.module.css";
 import base from "../SettingsView.module.css";
 
@@ -15,9 +16,10 @@ export default function PremiumUpsell({ onUpgraded, onOpenSettings }: { onUpgrad
   const [busy, setBusy] = useState(false);
   const [buying, setBuying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const premiumKey = usePremiumKey();
   useEffect(() => {
     premiumApi.get().then(setInfo).catch(() => {});
-  }, []);
+  }, [premiumKey]);
   if (!info || info.forever) return null;
   const { free, trial, premium } = info.star_limits;
 

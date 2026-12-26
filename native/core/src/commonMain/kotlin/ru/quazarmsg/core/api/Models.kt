@@ -14,9 +14,14 @@ data class User(
     @SerialName("avatar_url") val avatarUrl: String? = null,
     @SerialName("is_official") val isOfficial: Boolean = false,
     @SerialName("is_premium") val isPremium: Boolean = false,
+    /** Только у себя: какой Quazar Premium и до какого времени. */
+    val premium: Premium? = null,
 ) {
     val title: String get() = displayName.ifBlank { username }
 }
+
+@Serializable
+data class Premium(val active: Boolean = false, val kind: String? = null, val until: String? = null)
 
 @Serializable
 data class ChatMember(val user: User, val role: String = "member")

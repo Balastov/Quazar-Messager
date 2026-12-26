@@ -37,6 +37,7 @@ import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.Chat
 import ru.quazarmsg.core.api.Contact
 import ru.quazarmsg.core.api.Message
+import ru.quazarmsg.core.api.Premium
 import ru.quazarmsg.core.api.Presence
 import ru.quazarmsg.core.api.QuazarApi
 import ru.quazarmsg.core.api.QuazarJson
@@ -96,6 +97,9 @@ class Account internal constructor(
     roomLines: RoomLines? = null,
 ) {
     val myId: String get() = user.id
+    private val _premium = MutableStateFlow(user.premium)
+    /** Меняется сразу, как Premium выдали, продлили или сняли: перезаходить не нужно. */
+    val premium: StateFlow<Premium?> = _premium
     private val keyring = Keyring(user.id, api, store, platform)
     private val trust = PeerTrust(user.id, store)
     /** Ключи тех, с кем переписывались; кого здесь нет, того ещё не спрашивали у сервера. */
@@ -713,6 +717,7 @@ class Account internal constructor(
             "user_updated" -> {
                 val changed = QuazarJson.decodeFromJsonElement<User>(e.getValue("user"))
                 _chats.update { list -> list.map { c -> c.copy(members = c.members.map { if (it.user.id == changed.id) it.copy(user = changed) else it }) } }
+                if (changed.id == myId) _premium.value = changed.premium
             }
             else -> when {
                 type.startsWith("call_") -> calls.onEvent(type, e)

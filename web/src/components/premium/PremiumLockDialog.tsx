@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { premiumApi, type PremiumInfo } from "../../api/premium";
 import { useUiStore } from "../../store/ui";
@@ -6,7 +6,7 @@ import Dialog from "../constellation/Dialog";
 import { apiError } from "../constellation/rules";
 import BuyPremiumDialog from "./BuyPremiumDialog";
 import PremiumBadge from "./PremiumBadge";
-import { startPremiumTrial } from "./trial";
+import { startPremiumTrial, usePremiumActive } from "./trial";
 import s from "./Premium.module.css";
 import base from "../SettingsView.module.css";
 
@@ -16,7 +16,7 @@ interface Props {
   /** Одна строка: что откроется. */
   text: string;
   onClose(): void;
-  /** Premium подключён (пробный месяц) — можно сразу сделать то, что хотели. Окно тогда
+  /** Premium подключён (пробный месяц или выдали, пока окно открыто) — можно сразу сделать то, что хотели. Окно тогда
    * закрывает сам вызывающий; без onUpgraded окно закрывается. */
   onUpgraded?(): void;
 }
@@ -34,13 +34,21 @@ export default function PremiumLockDialog({ title, text, onClose, onUpgraded }: 
     premiumApi.get().then(setInfo).catch(() => {});
   }, []);
 
+  const active = usePremiumActive();
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (active === wasActive.current) return;
+    wasActive.current = active;
+    if (!active) return;
+    if (onUpgraded) onUpgraded();
+    else onClose();
+  }, [active, onUpgraded, onClose]);
+
   const trial = async () => {
     setBusy(true);
     setError(null);
     try {
       await startPremiumTrial();
-      if (onUpgraded) onUpgraded();
-      else onClose();
     } catch (err) {
       setError(apiError(err));
     } finally {

@@ -918,6 +918,8 @@ export type StarEvent =
       star_name: string;
     }
   | { type: "star_assets"; star_id: string }
+  /** Изменился Quazar Premium владельца — у Звезды другие лимиты. */
+  | { type: "star_limits"; star_id: string; limits: StarDetail["limits"]; owner_premium: boolean }
   | {
       type: "star_thread";
       star_id: string;

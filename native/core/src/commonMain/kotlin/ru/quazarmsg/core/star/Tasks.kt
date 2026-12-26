@@ -33,7 +33,7 @@ data class TaskTime(
     @SerialName("created_at") val createdAt: String = "",
 )
 
-/** Время задач словами и в полях. Правила общие с сайтом: web/src/components/constellation/taskTime.ts. */
+/** Время задач словами и в полях. Правила общие с сайтом: web/src/components/constellation/taskHours.ts. */
 object TaskClock {
     /** Рабочий день: так считаются дни в оценке. На сервере оценка лежит в часах. */
     const val HOURS_IN_DAY = 8

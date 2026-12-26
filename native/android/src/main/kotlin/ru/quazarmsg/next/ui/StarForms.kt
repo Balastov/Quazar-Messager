@@ -279,7 +279,7 @@ internal fun Label(text: String) = Text(text, Modifier.padding(top = 6.dp), colo
 
 /** Поля сверху, кнопка внизу над клавиатурой. */
 @Composable
-private fun FormScreen(title: String, onBack: () -> Unit, button: String, ready: Boolean, busy: Boolean, error: String?, onDone: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize().imePadding()) {
+internal fun FormScreen(title: String, onBack: () -> Unit, button: String, ready: Boolean, busy: Boolean, error: String?, onDone: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize().imePadding()) {
     TopBar(onBack, { Title(title) })
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), content = content)
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {

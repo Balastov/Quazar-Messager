@@ -27,6 +27,7 @@ import ru.quazarmsg.core.star.Occupant
 import ru.quazarmsg.core.star.RoomKind
 import ru.quazarmsg.core.star.StarInvite
 import ru.quazarmsg.core.star.Stars
+import ru.quazarmsg.core.star.TaskDraft
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.*
 import kotlin.time.Clock
@@ -252,6 +253,15 @@ class LiveServerTest {
         fedor.stars.setTaskEstimate(task, 20); fedor.stars.setTaskStatus(task, "open")
         fedor.stars.deleteTime(task, entry)
         assertEquals(task, fedor.stars.task(starId, task.id))
+
+        // Новая задача: повтор не создаёт вторую, правка не трогает лишнего, пустое очищается.
+        val again = java.util.UUID.randomUUID().toString()
+        val draft = TaskDraft(" Полить кактус ", galya.myId, "2027-01-15", 3)
+        val made = fedor.stars.createTask(starId, again, draft)
+        assertEquals(made, fedor.stars.createTask(starId, again, draft))
+        assertEquals(listOf<Any?>("Полить кактус", galya.myId, "2027-01-15", 3, fedor.myId), listOf(made.title, made.assigneeId, made.dueOn, made.estimateHours, made.createdBy))
+        galya.stars.setTaskStatus(made, "in_progress")
+        assertEquals(made.copy(title = "Полить оба", assigneeId = null, dueOn = null, estimateHours = null, status = "in_progress"), fedor.stars.editTask(made, TaskDraft("Полить оба")))
     }
 
     /** «Созвездие»: этажи, люди в Комнатах, переписка в Спутнике. */

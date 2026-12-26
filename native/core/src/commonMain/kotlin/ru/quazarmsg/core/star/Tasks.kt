@@ -22,6 +22,9 @@ data class StarTask(
     companion object { const val OPEN = "open"; const val WORKING = "in_progress"; const val DONE = "done" }
 }
 
+/** Что вписали в форму задачи. dueOn — день: 2026-12-30. Спутник выбирают только у новой. */
+data class TaskDraft(val title: String, val assigneeId: String? = null, val dueOn: String? = null, val estimateHours: Int? = null, val channelId: String? = null)
+
 @Serializable
 data class StarTasks(val items: List<StarTask> = emptyList(), @SerialName("has_more") val more: Boolean = false)
 

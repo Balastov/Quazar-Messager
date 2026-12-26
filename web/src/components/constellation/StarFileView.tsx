@@ -1,14 +1,13 @@
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { starsApi, type StarFile } from "../../api/stars";
 import { saveBytes, saveLink } from "../../attachments/file";
 import { detectImageMime, imageBlob } from "../../attachments/image";
 import { looksLikeVideo } from "../../attachments/video";
 import FileCard from "../messages/FileCard";
 import { VideoCover, VideoPlayer, type LoadVideo } from "../messages/VideoPlayer";
+import ImageViewer from "../ImageViewer";
 import ci from "../ChatImage.module.css";
 import w from "./Work.module.css";
-import { useBackButton } from "../../platform/backButton";
 
 const PREVIEW_MAX_BYTES = 10 * 1024 * 1024;
 const urls = new Map<string, Promise<string>>();
@@ -106,7 +105,6 @@ function StarFileOther({ starId, file }: { starId: string; file: StarFile }) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
-  useBackButton(() => setOpen(false), open);
 
   useEffect(() => {
     if (!image) return;
@@ -130,14 +128,7 @@ function StarFileOther({ starId, file }: { starId: string; file: StarFile }) {
       <button type="button" className={w.previewName} onClick={() => void downloadStarFile(starId, file)} title="Скачать">
         ⬇ {file.name}
       </button>
-      {open &&
-        url &&
-        createPortal(
-          <div className={ci.lightbox} data-qz-dark="" onClick={() => setOpen(false)} role="dialog" aria-label={file.name}>
-            <img src={url} alt="" className={ci.full} />
-          </div>,
-          document.body
-        )}
+      {open && url && <ImageViewer count={1} start={0} load={() => Promise.resolve(url)} onClose={() => setOpen(false)} label={file.name} />}
     </div>
   );
 }

@@ -92,6 +92,8 @@ describe("screen audio settings", () => {
       } });
       await act(async () => (host.querySelector('[aria-label="На весь экран"]') as HTMLButtonElement).click());
       expect(frame.querySelector('[aria-label="Микрофон"]')).not.toBeNull();
+      // Громкость — в «Ещё» мини-формы.
+      await act(async () => (frame.querySelector('[aria-label^="Ещё"]') as HTMLButtonElement).click());
       const volume = frame.querySelector<HTMLInputElement>('[aria-label="Громкость трансляции"]')!;
       expect(volume).not.toBeNull();
       await act(async () => { volume.value = "22"; Simulate.change(volume); });

@@ -223,8 +223,11 @@ describe("guest screen viewing", () => {
     await act(async () => button("На весь экран").click());
     const expanded = document.querySelector('[role="dialog"][aria-label="Демонстрация экрана"]')!;
     expect(expanded).not.toBeNull();
-    await act(async () => button("🎙 Выключить микрофон", expanded).click());
+    await act(async () => (expanded.querySelector('[aria-label="Выключить микрофон"]') as HTMLButtonElement).click());
     expect(room.localParticipant.setMicrophoneEnabled).toHaveBeenLastCalledWith(false);
+    expect(expanded.querySelector('[aria-label="Включить микрофон"]')).not.toBeNull();
+    // Громкость показа и остальные кнопки — в «Ещё» мини-формы.
+    await act(async () => (expanded.querySelector('[aria-label^="Ещё"]') as HTMLButtonElement).click());
     expect(button("🔇 Включить микрофон", expanded)).toBeDefined();
     expect(expanded.querySelector('[aria-label="Громкость трансляции"]')).not.toBeNull();
     await act(async () => button("Выйти из Комнаты", expanded).click());

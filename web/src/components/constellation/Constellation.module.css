@@ -1360,6 +1360,30 @@
   box-shadow: var(--qz-glass-shine);
 }
 
+/* Те же кнопки в мини-форме поверх показа: фон и рамка — у самой формы. */
+.miniControls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.miniControls .ctrl {
+  width: 44px;
+  height: 44px;
+}
+
+.miniControls .leaveBtn {
+  margin-left: 0;
+  min-height: 44px;
+}
+
+.miniControls .recordingNotice {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 0;
+  right: 0;
+}
+
 .voiceToggle,
 .voiceToggleOff {
   background: rgba(248, 113, 113, 0.16);
@@ -1935,6 +1959,9 @@
 }
 
 .screenPairFull {
+  position: relative;
+  height: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1960,10 +1987,22 @@
   max-height: none;
 }
 
-.screenPairControls {
-  flex-shrink: 0;
-  max-height: 40%;
-  overflow-y: auto;
+/* Показ открыт в отдельном окне — на его месте в Комнате. */
+.screenAway {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px 16px;
+  text-align: center;
+  border-radius: var(--qz-radius);
+  border: 1px solid var(--qz-glass-border);
+  background: var(--qz-glass-inner);
+}
+
+.screenAway button {
+  margin-top: 8px;
 }
 
 .screenFrame {
@@ -2008,14 +2047,6 @@
 .screenFrameFull .screenMedia {
   flex: 1;
   height: auto;
-}
-
-.screenControls {
-  flex-shrink: 0;
-  width: 100%;
-  max-height: 45%;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 .screenVideo {

@@ -17,13 +17,14 @@ body{font:13px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f4f1ff}
 #focus{display:flex;align-items:center;gap:6px;height:22px;color:#c4b5fd;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #focus svg{flex:none;width:13px;height:13px}
 .state .screen{color:#60a5fa}
+.state svg.hand{box-sizing:border-box;width:20px;height:20px;margin:-3px 0;padding:3px;border-radius:50%;color:#1a1500;background:#ffd400;box-shadow:0 0 8px #ffd40099}
 .peer{display:flex;align-items:center;gap:8px;height:28px;opacity:.82;transition:opacity .15s}
-.peer.speaking{opacity:1}
+.peer.speaking,.peer.hand{opacity:1}
 .avatar{flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#2a2340;color:#cfc6e6;font-size:11px;font-weight:700;box-shadow:0 0 0 2px transparent;transition:box-shadow .12s}
 .peer.speaking .avatar{box-shadow:0 0 0 2px #34d399}
 .name{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 2px #000a}
 .peer.speaking .name{color:#fff}
-.state{flex:none;display:flex;gap:3px;color:#f87171}
+.state{flex:none;display:flex;align-items:center;gap:3px;color:#f87171}
 .state svg{width:14px;height:14px}
 #more{height:20px;color:#b6adc6;font-size:12px;padding-left:30px}
 #place{display:flex;align-items:center;justify-content:space-between;gap:8px;height:30px;color:#c4b5fd;font-size:12px}

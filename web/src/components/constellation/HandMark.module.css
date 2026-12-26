@@ -1,0 +1,28 @@
+/* Жёлтый — как у «Катапультирования»; знак тёмный, чтобы читался и на светлых темах. */
+.mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 50%;
+  color: #1a1500;
+  background: #ffd400;
+  box-shadow: 0 0 0 1px rgba(26, 21, 0, 0.35), 0 0 10px rgba(255, 212, 0, 0.6);
+}
+
+.corner {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  z-index: 1;
+  animation: raise 0.35s ease-out;
+}
+
+@keyframes raise {
+  from { transform: translateY(10px) scale(0.6) rotate(-20deg); opacity: 0; }
+  70% { transform: translateY(-3px) scale(1.12) rotate(8deg); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .corner { animation: none; }
+}

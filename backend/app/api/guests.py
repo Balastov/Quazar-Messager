@@ -209,6 +209,12 @@ class GuestQuietIn(BaseModel):
     sound_off: bool
 
 
+class GuestHandIn(BaseModel):
+    identity: str = Field(max_length=120)
+    secret: str = Field(max_length=128)
+    up: bool
+
+
 def _check_guest(link: StarGuestLink, identity: str, secret: str) -> None:
     """Запрос из комнаты и правда от этого гостя."""
     if not identity.startswith(f"{voice.GUEST_PREFIX}{link.id}-") or not hmac.compare_digest(
@@ -349,3 +355,11 @@ async def guest_quiet(code: str, body: GuestQuietIn, db: Db):
     link, star, channel = await _active_link(db, code)
     _check_guest(link, body.identity, body.secret)
     await voice.set_quiet(star.id, channel.id, body.identity, body.mic_off, body.sound_off)
+
+
+@public_router.put("/{code}/hand", status_code=status.HTTP_204_NO_CONTENT)
+async def guest_hand(code: str, body: GuestHandIn, db: Db):
+    """Гость поднял или опустил руку."""
+    link, star, channel = await _active_link(db, code)
+    _check_guest(link, body.identity, body.secret)
+    await voice.set_hand(star.id, channel.id, body.identity, body.up)

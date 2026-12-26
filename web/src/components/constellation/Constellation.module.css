@@ -1172,6 +1172,13 @@
   cursor: zoom-out;
 }
 
+.peerVideoHand {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+}
+
 .peerVideoSpeaking {
   border-color: var(--qz-online);
   box-shadow: 0 0 16px rgba(52, 211, 153, 0.5);
@@ -1196,6 +1203,7 @@
 }
 
 .voiceAvatar {
+  position: relative;
   /* flex, а не блок: фото (inline) иначе садится на базовую линию, под ним остаётся место под «хвосты»
      букв — рамка говорящего становится выше, чем шире (эллипс снизу), и плитка съезжает вниз. */
   display: flex;
@@ -2251,6 +2259,22 @@
 
 .ctrlOff:hover:not(:disabled) {
   box-shadow: var(--qz-glass-shine), 0 0 18px rgba(248, 113, 113, 0.45);
+}
+
+/* Рука поднята: ярко-жёлтый, как отметка у аватарки. */
+.ctrlHand,
+.ctrlHand:hover:not(:disabled),
+.handActive,
+.handActive:hover:not(:disabled) {
+  color: #1a1500;
+  border-color: #ffd400;
+  background: #ffd400;
+}
+
+.ctrlHand,
+.ctrlHand:hover:not(:disabled),
+.ctrlHand:focus-visible {
+  box-shadow: 0 0 18px rgba(255, 212, 0, 0.6);
 }
 
 .leaveBtn {

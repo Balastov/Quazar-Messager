@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import HelpButton from "../../help/HelpButton";
 import { openHelp } from "../../help/store";
-import { CalendarDays, FileText, MessageCircle, MoreVertical } from "lucide-react";
+import { CalendarDays, FileText, Hand, MessageCircle, MoreVertical } from "lucide-react";
 import { usePhoneLayout } from "../../navigation/usePhoneLayout";
 import MessageMenu, { type MenuAction } from "../messages/MessageMenu";
 import { starsApi, type StarChannel, type StarDetail } from "../../api/stars";
@@ -37,6 +37,7 @@ import { canRecordMeetings } from "../../voice/meetingRecorder";
 import w from "./Work.module.css";
 import { confirmKnock } from "./work";
 import QuietMarks from "./QuietMarks";
+import HandMark from "./HandMark";
 import s from "./Constellation.module.css";
 import { usePresence, usePresenceText } from "../../store/presence";
 import { presenceTone } from "../../utils/presence";
@@ -327,6 +328,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
                           {presenceName(detail, p)}
                         </ProfileLink>
                         {" "}
+                        {p.hand && <><HandMark size={18} />{" "}</>}
                         <QuietMarks of={p} />
                       </span>
                       {p.visitor && <span className={s.listSub}>🎟 гость по ссылке</span>}
@@ -508,6 +510,8 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
             const big = !!camera && bigCamera === peer.userId;
             const speaking = peer.speaking && peer.micOn;
             const presenceOf = presence.find((p) => p.user_id === peer.userId);
+            // Своя рука — сразу по нажатию, чужая — как показывает сервер.
+            const hand = peer.isLocal ? voice.handUp : !!presenceOf?.hand;
             return (
               <div key={peer.userId}
                 className={`${s.voicePeer} ${camera ? s.voicePeerVideo : ""} ${big ? s.voicePeerBig : ""}`}>
@@ -518,6 +522,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
                     aria-label={big ? "Свернуть видео" : `Развернуть видео: ${displayName(m?.user) ?? peer.name}`}
                     title={big ? "Свернуть" : "Развернуть"}>
                     <PeerVideo track={camera.track} mirror={camera.isLocal} className={s.peerVideoEl} />
+                    {hand && <span className={s.peerVideoHand}><HandMark size={32} /></span>}
                   </button>
                 ) : (
                   <div className={`${s.voiceAvatar} ${speaking ? s.voiceAvatarSpeaking : ""}`}>
@@ -528,6 +533,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
                         size="lg"
                       />
                     </ProfileLink>
+                    {hand && <HandMark size={28} corner />}
                   </div>
                 )}
                 <span className={s.voicePeerName}>
@@ -660,7 +666,7 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
     const key = actionKey(voice.keys, action);
     return key ? ` (${comboLabel(key)})` : "";
   };
-  // Порядок кнопок (решение 17.12): Микрофон, Выкл звук, Камера, Демонстрация, Настройки, Звуки, [запись], Пригласить, Выйти.
+  // Порядок кнопок (решение 17.12): Микрофон, Выкл звук, Камера, Рука (26.12), Демонстрация, Настройки, Звуки, [запись], Пригласить, Выйти.
   // «Не слышать собеседников»: между микрофоном и камерой (в «Только слушать» — после значка).
   const deafenButton = (
     <ControlButton
@@ -751,6 +757,14 @@ export function RoomControls({ detail, channel }: { detail: StarDetail; channel:
             />
           </>
         )}
+        <ControlButton
+          icon={<Hand />}
+          tone={voice.handUp ? "hand" : "default"}
+          label={voice.handUp ? "Опустить руку (опустится сама, когда вы заговорите)" : "Поднять руку"}
+          pressed={voice.handUp}
+          disabled={voice.status !== "connected"}
+          onClick={() => voice.setHand(!voice.handUp)}
+        />
         {canShareScreen() && !visitor &&
           (voice.sharingScreen || presence.some((p) => p.screen_sharing && p.user_id === myId) ? (
             <ControlButton
@@ -1032,11 +1046,11 @@ function ControlButton({
   icon: React.ReactNode;
   label: string;
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
-  tone?: "default" | "on" | "off";
+  tone?: "default" | "on" | "off" | "hand";
   pressed?: boolean;
   disabled?: boolean;
 }) {
-  const toneClass = tone === "on" ? s.ctrlOn : tone === "off" ? s.ctrlOff : "";
+  const toneClass = tone === "on" ? s.ctrlOn : tone === "off" ? s.ctrlOff : tone === "hand" ? s.ctrlHand : "";
   return (
     <button
       type="button"

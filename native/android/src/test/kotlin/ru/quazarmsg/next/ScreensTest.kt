@@ -373,7 +373,7 @@ class ScreensTest {
     @Test fun starsGaming() = shot("stars-gaming") { StarsScreen(sky().copy(star = office.copy(kind = "gaming", floors = emptyList())), NoStars) }
     @Test fun room() = shot("room") { RoomBody(office, office.rooms.first(), 3, Way.Open, {}) {} }
     @Test fun roomQuiet() = shot("room-quiet") {
-        val people = listOf(Occupant(boris.id), Occupant(vera.id, micOff = true), Occupant("g", guestName = "Олег", micOff = true, soundOff = true), Occupant("u-i", "Игорь Петров", silenced = true))
+        val people = listOf(Occupant(boris.id, hand = true), Occupant(vera.id, micOff = true, hand = true), Occupant("g", guestName = "Олег", micOff = true, soundOff = true), Occupant("u-i", "Игорь Петров", silenced = true))
         RoomBody(office.copy(voice = mapOf("r1" to people)), office.rooms.first(), 3, Way.Open, {}) {}
     }
     @Test fun roomClosed() = shot("room-closed", false) { RoomBody(office, office.rooms.first { it.access == "invite" }, 0, Way.Knock, {}) {} }
@@ -457,6 +457,7 @@ class ScreensTest {
         override fun camera(on: Boolean) {}
         override fun flip() {}
         override fun deaf(on: Boolean) {}
+        override fun hand(up: Boolean) {}
         override fun speaker(on: Boolean) {}
         override fun chat() {}
         override fun calendar() {}
@@ -472,13 +473,15 @@ class ScreensTest {
     }
 
     /** В Переговорной столько людей; говорит Борис, у Веры выключены микрофон и звук. */
-    private fun voices(people: Int, loud: Map<String, Float> = mapOf(boris.id to 0.6f), pictures: Set<Picture> = emptySet(), change: Stay.() -> Stay = { this }): @Composable () -> Unit = {
+    private fun voices(people: Int, loud: Map<String, Float> = mapOf(boris.id to 0.6f), pictures: Set<Picture> = emptySet(), hands: Set<String> = emptySet(), change: Stay.() -> Stay = { this }): @Composable () -> Unit = {
         val names = listOf("Игорь Петров", "Ольга Ким", "Константин Александровский", "Мария Соколова", "Павел Ежов", "Нина Белова", "Глеб Котов", "Анна Лис")
         val all = listOf(Occupant(boris.id), Occupant(vera.id, silenced = true, soundOff = true)) + List(16) { Occupant("p$it", names[it % names.size]) }
-        val star = office.copy(voice = mapOf("r1" to all.take(people - 1) + Occupant(me.id)))
+        val star = office.copy(voice = mapOf("r1" to (all.take(people - 1) + Occupant(me.id)).map { it.copy(hand = it.userId in hands) }))
         RoomScreen(RoomView(Stay("s1", "r1", "Переговорная", phase = StayPhase.Inside).change(), star, me, setOf(boris.id) + List(16) { "p$it" }, unread = 2, pictures = pictures), MutableStateFlow(loud), NoRoom, ::Picturesque)
     }
     @Test fun roomVoices() = shot("room-voices", content = voices(4))
+    @Test fun roomHands() = shot("room-hands", content = voices(4, hands = setOf(vera.id, me.id)) { copy(hand = true) })
+    @Test fun roomHandsCameras() = shot("room-hands-cameras", content = voices(4, pictures = setOf(Picture(me.id), Picture(boris.id)), hands = setOf(vera.id, boris.id)) { copy(camera = true) })
     @Test fun roomAlone() = shot("room-alone", content = voices(1) { copy(phase = StayPhase.Entering) })
     @Test fun roomSix() = shot("room-six", content = voices(6, mapOf(me.id to 0.5f)))
     @Test fun roomCrowd() = shot("room-crowd", content = voices(14) { copy(muted = true, silenced = true) })

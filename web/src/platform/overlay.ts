@@ -58,6 +58,8 @@ export interface OverlayPeer {
   deafened: boolean;
   /** Показывает экран. */
   sharing: boolean;
+  /** Поднял руку (рисуют приложения с выпуска после 4.0.0). */
+  hand?: boolean;
 }
 
 /** «Орбита фокуса» комнаты для оверлея; время — по часам этого компьютера. */
@@ -196,12 +198,12 @@ export function overlaySupported(bridge: DesktopBridge | undefined): boolean {
 }
 
 /**
- * Не больше OVERLAY_MAX_PEERS строк: я и те, кто сейчас говорит, видны всегда, остальные — по порядку.
+ * Не больше OVERLAY_MAX_PEERS строк: я и те, кто сейчас говорит или поднял руку, видны всегда, остальные — по порядку.
  * Порядок строк не меняется, чтобы список не прыгал.
  */
-function pickPeers(peers: VoicePeer[]): VoicePeer[] {
+function pickPeers(peers: VoicePeer[], hands: ReadonlySet<string>): VoicePeer[] {
   if (peers.length <= OVERLAY_MAX_PEERS) return peers;
-  const keep = new Set(peers.filter((p) => p.isLocal || p.speaking).slice(0, OVERLAY_MAX_PEERS));
+  const keep = new Set(peers.filter((p) => p.isLocal || p.speaking || hands.has(p.userId)).slice(0, OVERLAY_MAX_PEERS));
   for (const p of peers) {
     if (keep.size >= OVERLAY_MAX_PEERS) break;
     keep.add(p);
@@ -218,13 +220,16 @@ function prefsOf(prefs: OverlayPrefs): OverlayPrefs {
 
 /** Снимок комнаты для оверлея; null — я не в комнате. */
 export function overlaySnapshot(
-  voice: { status: string; channelId: string | null; peers: VoicePeer[]; deafened: boolean },
+  voice: { status: string; channelId: string | null; peers: VoicePeer[]; deafened: boolean; handUp?: boolean },
   detail: StarDetail | undefined,
   prefs: OverlayPrefs,
   myId?: string,
   filter?: PeerFilter
 ): OverlayState | null {
   if ((voice.status !== "connected" && voice.status !== "reconnecting") || !voice.channelId) return null;
+  const people = detail?.voice?.[voice.channelId] ?? [];
+  const hands = new Set(voice.peers.filter((p) =>
+    p.isLocal ? voice.handUp : people.some((q) => q.hand && q.user_id === p.userId)).map((p) => p.userId));
   const row = (p: VoicePeer): OverlayPeer => ({
     name: p.name,
     speaking: p.speaking && p.micOn,
@@ -232,10 +237,11 @@ export function overlaySnapshot(
     isLocal: p.isLocal,
     deafened: p.isLocal && voice.deafened,
     sharing: p.screenSharing,
+    hand: hands.has(p.userId),
   });
   const candidates = filter ? voice.peers.filter((p) => filter(p.userId, row(p))) : voice.peers;
-  const shown = pickPeers(candidates);
-  const recorder = detail?.voice?.[voice.channelId]?.find((p) => p.recording);
+  const shown = pickPeers(candidates, hands);
+  const recorder = people.find((p) => p.recording);
   return {
     ...prefsOf(prefs),
     room: detail?.channels.find((c) => c.id === voice.channelId)?.name ?? "",
@@ -474,7 +480,7 @@ const PEER = "peer";
 
 /**
  * «Только говорящие»: строка видна, пока человек говорит, и ещё SPEAKING_LINGER_MS после — чтобы
- * паузы между словами не мигали. Я виден и тогда, когда у меня выключен микрофон или звук или я показываю
+ * паузы между словами не мигали. Кто поднял руку, виден всегда. Я виден и тогда, когда у меня выключен микрофон или звук или я показываю
  * экран — напоминание.
  * wakeAt(ms) — когда снова собрать снимок, чтобы погасить замолчавших.
  */
@@ -484,7 +490,7 @@ export function speakingOnly(lastSpoke: Map<string, number>, now: number, wakeAt
     const since = lastSpoke.get(key);
     const lingering = since !== undefined && now - since < SPEAKING_LINGER_MS;
     if (lingering && !peer.speaking) wakeAt(since + SPEAKING_LINGER_MS - now);
-    return peer.speaking || lingering || (peer.isLocal && (!peer.micOn || peer.deafened || peer.sharing));
+    return peer.speaking || lingering || !!peer.hand || (peer.isLocal && (!peer.micOn || peer.deafened || peer.sharing));
   };
 }
 

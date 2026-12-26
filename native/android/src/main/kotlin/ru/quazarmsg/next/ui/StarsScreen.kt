@@ -355,7 +355,7 @@ private fun RoomRow(star: Star, room: Channel, onClick: () -> Unit) {
     }
 }
 
-/** Кто сидит в Комнате: по строке на человека, справа — выключенные микрофон и звук. */
+/** Кто сидит в Комнате: по строке на человека, справа — поднятая рука, выключенные микрофон и звук. */
 @Composable
 private fun Inside(star: Star, people: List<Occupant>) = Column(Modifier.fillMaxWidth().padding(start = 64.dp, end = 14.dp, bottom = 8.dp)) {
     val (hidden, known) = people.partition { star.nameOf(it) == null }
@@ -479,10 +479,11 @@ private fun Members(star: Star, presence: Map<String, Presence>, onInvite: () ->
     }
 }
 
-/** У человека в Комнате выключены микрофон или звук. Всё включено — ничего. */
+/** У человека в Комнате поднята рука, выключены микрофон или звук. Всё как обычно — ничего. */
 @Composable
 private fun QuietMarks(who: Occupant) {
-    if (who.mute || who.soundOff) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (who.mute || who.soundOff || who.hand == true) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (who.hand == true) HandMark(22.dp)
         if (who.mute) Icon(Icons.MicOff, if (who.silenced) "Микрофон выключил модератор" else "Микрофон выключен", Modifier.size(18.dp), colors.danger)
         if (who.soundOff) Icon(Icons.SoundOff, "Звук выключен", Modifier.size(18.dp), colors.danger)
     }

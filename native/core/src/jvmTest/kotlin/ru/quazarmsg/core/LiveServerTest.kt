@@ -1,6 +1,7 @@
 package ru.quazarmsg.core
 
 import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -599,6 +600,19 @@ class LiveServerTest {
         fedorIs("выключил и звук") { it.mute && it.soundOff }
         fedor.rooms.mute(false)
         fedorIs("снова в разговоре") { !it.mute && !it.soundOff }
+        // Поднял руку — видно всем; заговорил надолго — опустилась сама.
+        fedor.rooms.hand(true)
+        fedorIs("поднял руку") { it.hand == true }
+        val voice = guest.rooms.opened.last().voices
+        voice.value = mapOf(fedor.myId to 0.5f)
+        delay(3_000)
+        voice.value = emptyMap()
+        delay(500)
+        assertEquals(true, fedor.rooms.now.value?.hand)
+        voice.value = mapOf(fedor.myId to 0.5f)
+        fedorIs("рука опустилась") { it.hand == false }
+        assertEquals(false, fedor.rooms.now.value?.hand)
+        voice.value = emptyMap()
         galya.rooms.silence(fedor.myId, true)
         fedorIs("микрофон выключен") { it.silenced }
         galya.rooms.silence(fedor.myId, false)

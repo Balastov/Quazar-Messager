@@ -618,6 +618,8 @@ export interface VoicePresence {
   mic_off?: boolean;
   /** Сам выключил звук собеседников: никого не слышит. */
   sound_off?: boolean;
+  /** Поднял руку: просит слова. */
+  hand?: boolean;
   /** Показывает экран (на Планете — не больше одного). */
   screen_sharing?: boolean;
   /** Включил камеру (в комнате — не больше 9). */
@@ -1520,6 +1522,8 @@ export const starsApi = {
   /** Мой микрофон и звук собеседников выключены или включены — видят все в списках участников. */
   shareQuiet: (starId: string, channelId: string, quiet: { mic_off: boolean; sound_off: boolean }) =>
     http.put(`${base(starId)}/planets/${channelId}/voice/quiet`, quiet),
+  raiseHand: (starId: string, channelId: string, up: boolean) =>
+    http.put(`${base(starId)}/planets/${channelId}/voice/hand`, { up }),
   voiceRemove: (starId: string, channelId: string, userId: string) =>
     http.post(`${base(starId)}/planets/${channelId}/voice/${userId}/remove`),
   startScreen: (starId: string, channelId: string) =>

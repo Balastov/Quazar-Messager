@@ -104,7 +104,9 @@ import ru.quazarmsg.core.star.StarMember
 import ru.quazarmsg.core.star.StarMessage
 import ru.quazarmsg.core.star.StarReaction
 import ru.quazarmsg.core.star.StarReply
+import ru.quazarmsg.core.star.StarTask
 import ru.quazarmsg.core.star.StarUnread
+import ru.quazarmsg.core.star.TaskTime
 import ru.quazarmsg.next.ui.*
 import ru.quazarmsg.next.ui.ChatSearch
 import ru.quazarmsg.next.ui.NoticeBody
@@ -294,6 +296,7 @@ class ScreensTest {
         override fun fold(what: String) {}
         override fun room(room: Channel) {}
         override fun open(satellite: Channel) {}
+        override fun tasks() {}
         override fun tab(tab: Tab) {}
     }
 
@@ -326,6 +329,25 @@ class ScreensTest {
     @Test fun joinStar() = shot("join-star") { JoinStarScreen("https://quazar-msg.ru/invite/abc", InvitePreview("abc", "s1", office.name, members = 3), true, false, null, {}, {}, {}) }
     @Test fun invites() = shot("invites", false) {
         InviteScreen(own, listOf(StarInvite("Zx81kQpLw0aT", me.id, java.time.OffsetDateTime.now().plusDays(1).withHour(9).withMinute(0).toString(), 10, 3), StarInvite("aB3", me.id)), me.id, false, null, {}, { _, _ -> }, {}, {})
+    }
+    private val task = StarTask("k1", "Подготовить презентацию к выпуску", StarTask.WORKING, "s1", "t1", vera.id, me.id, "2027-01-15", 20, 465)
+    private val spent = listOf(TaskTime("e3", 90, "Добавил слайды про календарь", me.id, ago(12)), TaskTime("e2", 135, "Собрал макет и согласовал с командой", boris.id, ago(60 * 26)), TaskTime("e1", 240, "Требования", vera.id, ago(60 * 30)))
+    @Test fun tasks() = shot("tasks") { TasksScreen(office, listOf(task, StarTask("k2", "Проверить сборку", assigneeId = boris.id, estimateHours = 16), StarTask("k3", "Разобрать обращения", StarTask.DONE, spentMinutes = 45)), false, true, false, null, {}, {}, {}, {}, {}) }
+    @Test fun tasksEmpty() = shot("tasks-empty", false) { TasksScreen(office, emptyList(), true, false, false, null, {}, {}, {}, {}, {}) }
+    @Test fun task() = shot("task") { TaskScreen(own, task, spent, me.id, false, null, NoTask) }
+    @Test fun taskOver() = shot("task-over", false) { TaskScreen(office, task.copy(assigneeId = boris.id, estimateHours = 4), spent, me.id, false, "Нет связи с сервером", NoTask) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun taskSmall() = shot("task-small") { TaskScreen(office, task, spent, me.id, false, null, NoTask) }
+    private val form = TaskForm("Подготовить презентацию к выпуску", boris.id, "2027-01-15", "2", "4")
+    @Test fun taskNew() = shot("task-new") { TaskFormScreen(own, true, TaskForm(), false, null, {}, {}, {}) }
+    @Test fun taskEdit() = shot("task-edit", false) { TaskFormScreen(own, false, form, false, "Нет связи с сервером", {}, {}, {}) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun taskFormSmall() = shot("task-form-small") { TaskFormScreen(own, true, form.copy(channel = "t2"), false, null, {}, {}, {}) }
+    private object NoTask : TaskActs {
+        override fun back() {}
+        override fun edit() {}
+        override fun status(value: String) {}
+        override fun estimate(hours: Int?) {}
+        override fun log(minutes: Int, comment: String, done: () -> Unit) {}
+        override fun delete(entry: TaskTime) {}
     }
     @Test fun newRoom() = shot("new-room") { NewPlaceScreen(own, true, NewPlace("Лаборатория", byInvite = true, floor = "f2"), false, "Нет связи с сервером", {}, {}, {}) }
     @Test fun newSatellite() = shot("new-satellite", false) { NewPlaceScreen(own, false, NewPlace("новости", true), false, null, {}, {}, {}) }

@@ -99,6 +99,7 @@ interface StarsActs {
     fun fold(what: String)
     fun room(room: Channel)
     fun open(satellite: Channel)
+    fun tasks()
     fun tab(tab: Tab)
 }
 
@@ -122,7 +123,7 @@ private fun starsState(account: Account): StarsState {
 @Composable
 fun StarsRoute(
     account: Account, entrance: Entrance, onNew: () -> Unit, onJoin: () -> Unit, onInvite: (starId: String) -> Unit, onBuild: (starId: String, room: Boolean) -> Unit,
-    onOpen: (starId: String, channel: Channel) -> Unit, onTab: (Tab) -> Unit,
+    onOpen: (starId: String, channel: Channel) -> Unit, onTasks: (starId: String) -> Unit, onTab: (Tab) -> Unit,
 ) {
     val state = starsState(account)
     val presence by account.presence.collectAsStateWithLifecycle()
@@ -142,6 +143,7 @@ fun StarsRoute(
         override fun fold(what: String) = account.stars.fold(what)
         override fun room(room: Channel) { shown = room.id }
         override fun open(satellite: Channel) { state.star?.let { onOpen(it.id, satellite) } }
+        override fun tasks() { state.star?.let { onTasks(it.id) } }
         override fun tab(tab: Tab) = onTab(tab)
     })
     val star = state.star
@@ -153,7 +155,7 @@ fun StarsRoute(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) = ModalBottomSheet(onClose, containerColor = colors.surface) { Box(Modifier.navigationBarsPadding()) { content() } }
+internal fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) = ModalBottomSheet(onClose, containerColor = colors.surface) { Box(Modifier.navigationBarsPadding()) { content() } }
 
 @Composable
 private fun RoomSheet(account: Account, star: Star?, id: String?, unread: Map<String, StarUnread>, entrance: Entrance, onClose: () -> Unit, onChat: (Channel) -> Unit) {
@@ -234,6 +236,7 @@ private fun Content(state: StarsState, star: Star, act: StarsActs) = LazyColumn(
             if (star.satellites.isEmpty()) Hint("Спутников пока нет", Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         }
     }
+    if (star.isWork) item("tasks") { SectionLink("Задачи", Icons.Tasks, act::tasks) }
     if (star.rooms.isNotEmpty() || star.floors.size > 1 || star.canBuild) item("rooms") {
         val people = star.rooms.sumOf { star.people(it).size }
         val add = (if (star.isWork) "Новая Комната" else "Новая Планета").takeIf { star.canBuild }
@@ -277,6 +280,16 @@ private fun Section(
         }
         if (open) content()
     }
+}
+
+/** Раздел, который открывается своим экраном. */
+@Composable
+private fun SectionLink(title: String, icon: ImageVector, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(CardShape).background(colors.surface).border(1.dp, colors.line, CardShape).clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp),
+    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    Icon(icon, null, Modifier.size(23.dp), colors.accentText)
+    Text(title, Modifier.weight(1f), fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /** Этаж плашкой внутри «Офиса»: цветная шапка, под ней его Комнаты. */

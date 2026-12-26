@@ -30,9 +30,11 @@ object Dates {
     fun day(date: LocalDate, today: LocalDate = LocalDate.now()): String = when {
         date == today -> "Сегодня"
         date == today.minusDays(1) -> "Вчера"
-        date.year == today.year -> date.format(dayMonth)
-        else -> date.format(dayMonthYear)
+        else -> full(date, today)
     }
+
+    /** Всегда датой: «15 января», а у другого года и он. */
+    fun full(date: LocalDate, today: LocalDate = LocalDate.now()): String = date.format(if (date.year == today.year) dayMonth else dayMonthYear)
 
     /** Для списка чатов: сегодня — время, на этой неделе — день недели, раньше — дата. */
     fun brief(value: String, today: LocalDate = LocalDate.now()): String {

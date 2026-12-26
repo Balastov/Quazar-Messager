@@ -11,7 +11,7 @@ import { apiError } from "./rules";
 import { useStarDisplayName } from "./StarProfiles";
 import { TASK_STATUS, taskDate } from "./StarTasksView";
 import TaskTime, { TimePair } from "./TaskTime";
-import { estimateFields, estimateHours, estimateText, MAX_ESTIMATE_HOURS } from "./taskTime";
+import { estimateFields, estimateHours, estimateText, MAX_ESTIMATE_HOURS } from "./taskHours";
 import s from "./Constellation.module.css";
 import t from "./StarTasks.module.css";
 

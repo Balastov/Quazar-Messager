@@ -56,7 +56,7 @@ import ru.quazarmsg.core.star.StarInvite
 import ru.quazarmsg.core.star.StarLimits
 
 /** Одно дело за раз. Запрос доводим до конца, даже если экран закрыли; then зовём, только если человек ещё здесь. */
-private class Doing(private val app: CoroutineScope, private val screen: CoroutineScope) {
+internal class Doing(private val app: CoroutineScope, private val screen: CoroutineScope) {
     var busy by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null)
 
@@ -75,7 +75,7 @@ private class Doing(private val app: CoroutineScope, private val screen: Corouti
 }
 
 @Composable
-private fun rememberDoing(app: CoroutineScope): Doing { val screen = rememberCoroutineScope(); return remember { Doing(app, screen) } }
+internal fun rememberDoing(app: CoroutineScope): Doing { val screen = rememberCoroutineScope(); return remember { Doing(app, screen) } }
 
 @Composable
 fun NewStarRoute(account: Account, app: CoroutineScope, onBack: () -> Unit, onDone: () -> Unit) {
@@ -281,14 +281,14 @@ private val RoomKind.label get() = when (this) {
     RoomKind.Custom -> "Другое"
 }
 
-private val SENTENCES = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
+internal val SENTENCES = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
 
 @Composable
-private fun Label(text: String) = Text(text, Modifier.padding(top = 6.dp), colors.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+internal fun Label(text: String) = Text(text, Modifier.padding(top = 6.dp), colors.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
 
 /** Поля сверху, кнопка внизу над клавиатурой. */
 @Composable
-private fun FormScreen(title: String, onBack: () -> Unit, button: String, ready: Boolean, busy: Boolean, error: String?, onDone: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize().imePadding()) {
+internal fun FormScreen(title: String, onBack: () -> Unit, button: String, ready: Boolean, busy: Boolean, error: String?, onDone: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize().imePadding()) {
     TopBar(onBack, { Title(title) })
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), content = content)
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {

@@ -48,7 +48,11 @@ import ru.quazarmsg.core.star.StarInfo
 import ru.quazarmsg.core.star.StarInvite
 import ru.quazarmsg.core.star.StarLimits
 import ru.quazarmsg.core.star.StarMessage
+import ru.quazarmsg.core.star.StarTask
+import ru.quazarmsg.core.star.StarTasks
 import ru.quazarmsg.core.star.StarUnread
+import ru.quazarmsg.core.star.TaskDraft
+import ru.quazarmsg.core.star.TaskTime
 
 val QuazarJson = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
 
@@ -258,6 +262,38 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
             if (before != null) parameter("before", before)
         }
     suspend fun starFile(starId: String, fileId: String): ByteArray = call(HttpMethod.Get, "/stars/${seg(starId)}/files/${seg(fileId)}", timeoutMs = TRANSFER_MS).readRawBytes()
+
+    // --- задачи Звезды ---
+
+    suspend fun tasks(starId: String, mine: Boolean, after: StarTask?) = get<StarTasks>("/stars/${seg(starId)}/tasks") {
+        parameter("mine", mine)
+        if (after != null) { parameter("before", after.createdAt); parameter("before_id", after.id) }
+    }
+    suspend fun task(starId: String, id: String) = get<StarTask>(task(starId, id, ""))
+    /** requestId — метка запроса: повтор с той же меткой второй задачи не создаст. */
+    suspend fun createTask(starId: String, requestId: String, draft: TaskDraft) = post<StarTask>("/stars/${seg(starId)}/tasks") {
+        put("request_id", requestId); put("title", draft.title); put("assignee_id", draft.assigneeId); put("due_on", draft.dueOn)
+        put("estimate_hours", draft.estimateHours); put("channel_id", draft.channelId)
+    }
+    /** Только то, что изменили: остальное тем временем мог поменять кто-то другой. */
+    suspend fun editTask(before: StarTask, draft: TaskDraft): StarTask = decode(call(HttpMethod.Patch, task(before.starId, before.id, ""), json {
+        if (draft.title != before.title) put("title", draft.title)
+        if (draft.assigneeId != before.assigneeId) put("assignee_id", draft.assigneeId)
+        if (draft.dueOn != before.dueOn) put("due_on", draft.dueOn)
+        if (draft.estimateHours != before.estimateHours) put("estimate_hours", draft.estimateHours)
+    }))
+    suspend fun setTaskStatus(starId: String, id: String, status: String): StarTask = decode(call(HttpMethod.Patch, task(starId, id, ""), json { put("status", status) }))
+    /** hours — null, чтобы убрать оценку. */
+    suspend fun setTaskEstimate(starId: String, id: String, hours: Int?): StarTask = decode(call(HttpMethod.Patch, task(starId, id, ""), json { put("estimate_hours", hours) }))
+    suspend fun taskTime(starId: String, id: String) = get<List<TaskTime>>(task(starId, id, "/time"))
+    /** requestId — метка запроса: повтор с той же меткой второй раз не спишет. */
+    suspend fun logTaskTime(starId: String, id: String, requestId: String, minutes: Int, comment: String) =
+        post<TaskTime>(task(starId, id, "/time")) { put("request_id", requestId); put("minutes", minutes); put("comment", comment) }
+    suspend fun deleteTaskTime(starId: String, id: String, entryId: String) { call(HttpMethod.Delete, task(starId, id, "/time/${seg(entryId)}")) }
+    private fun task(starId: String, id: String, rest: String) = "/stars/${seg(starId)}/tasks/${seg(id)}$rest"
+
+    // --- Комнаты ---
+
     suspend fun joinRoom(starId: String, channelId: String) = post<RoomTicket>("${planet(starId, channelId)}/join") {}
     /** Место для камеры: их в Комнате не больше девяти. */
     suspend fun startCamera(starId: String, channelId: String) { call(HttpMethod.Post, "${planet(starId, channelId)}/camera") }

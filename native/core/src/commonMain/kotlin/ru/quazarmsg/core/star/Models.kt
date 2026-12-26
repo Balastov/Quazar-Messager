@@ -40,6 +40,8 @@ data class Channel(
     val announcement: Boolean = false,
     @SerialName("floor_id") val floorId: String? = null,
     @SerialName("shared_from") val sharedFrom: SharedStar? = null,
+    /** Звёзды, которым открыт этот Спутник. */
+    @SerialName("shared_with") val sharedWith: List<SharedStar> = emptyList(),
     /** Говорить здесь нельзя: только слушать. */
     @SerialName("listen_only") val listenOnly: Boolean = false,
     @SerialName("cabinet_owner_id") val cabinetOwnerId: String? = null,
@@ -97,6 +99,8 @@ data class Star(
     val isWork get() = kind == "work"
     val rooms get() = channels.filter { it.isRoom }
     val satellites get() = channels.filterNot { it.isRoom }
+    /** Спутники, к которым можно привязать задачу: только внутренние. */
+    val taskSatellites get() = satellites.filter { it.sharedFrom == null && it.sharedWith.isEmpty() }
     val isAdmin get() = myRole == "owner" || myRole == "admin"
     val canInvite get() = "invite" in permissions
     val canBuild get() = "manage_channels" in permissions

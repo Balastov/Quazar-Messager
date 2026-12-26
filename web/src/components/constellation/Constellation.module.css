@@ -154,20 +154,20 @@
   border-color: var(--qz-border-strong);
 }
 
-/* Инструменты комнаты (справка, итоги, чат, настройки): заметнее обычных — мягкая подложка акцента. */
+/* Инструменты комнаты (справка, итоги, чат, настройки): заметнее обычных — зелёные. */
 .toolBtn {
-  color: var(--qz-accent-text);
-  background: var(--qz-accent-soft);
-  border-color: rgba(var(--qz-accent-rgb), 0.38);
+  color: var(--qz-success-text);
+  background: rgba(var(--qz-online-rgb), 0.16);
+  border-color: rgba(var(--qz-online-rgb), 0.45);
   font-weight: 700;
   font-size: calc(16px * var(--qz-text-scale));
   transition: background 0.15s, border-color 0.15s;
 }
 
 .toolBtn:hover {
-  color: var(--qz-accent-text);
-  background: rgba(var(--qz-accent-rgb), 0.26);
-  border-color: rgba(var(--qz-accent-rgb), 0.6);
+  color: var(--qz-success-text);
+  background: rgba(var(--qz-online-rgb), 0.28);
+  border-color: rgba(var(--qz-online-rgb), 0.7);
 }
 
 .channels {

@@ -291,9 +291,9 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
                 color = if (stay.phase == StayPhase.Lost) EjectYellow else colors.muted, fontSize = 13.sp, lineHeight = 17.sp,
             )
         }
-        if (room != null && star.callsInto(room, view.me.id)) IconAction(Icons.Invite, if (stay.work) "Позвать в Комнату" else "Позвать на Планету", act::callIn, enabled = here)
+        if (room != null && star.callsInto(room, view.me.id)) IconAction(Icons.Invite, if (stay.work) "Позвать в Комнату" else "Позвать на Планету", act::callIn, tint = colors.online, enabled = here)
         if (room?.isLobby == false) Box {
-            IconAction(Icons.Chats, if (stay.work) "Чат Комнаты" else "Чат Планеты", act::chat)
+            IconAction(Icons.Chats, if (stay.work) "Чат Комнаты" else "Чат Планеты", act::chat, tint = colors.online)
             if (view.unread > 0) Counter(view.unread, Modifier.align(Alignment.TopEnd), small = true)
         }
     }

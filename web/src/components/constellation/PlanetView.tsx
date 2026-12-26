@@ -172,14 +172,14 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
   );
 
   const header = (
-    <div className={s.channelHeader}>
+    <div className={`${s.channelHeader} ${w.roomHeader} ${aside && !chatOpen ? w.roomHeaderAside : ""}`}>
       {onBack && (
         <button type="button" className={s.iconBtn} onClick={onBack} aria-label="Назад">
           <IconBack />
         </button>
       )}
       <IconPlanet />
-      <div className={s.channelTitle}>
+      <div className={`${s.channelTitle} ${w.roomHeaderTitle}`}>
         <span className={s.channelTitleName}>{channel.name}</span>
         <span className={s.channelTitleSub}>
           {personal
@@ -215,7 +215,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
           {moreAt && <MessageMenu at={moreAt} reaction={null} actions={moreActions} onClose={() => setMoreAt(null)} />}
         </>
       ) : (
-        <>
+        <div className={w.roomHeaderTools}>
           {detail.kind === "work" && <HelpButton article="in-room" className={`${s.iconBtn} ${s.toolBtn}`} label="Справка: что есть в комнате" />}
           {recapAvailable && !chatOpen && <button type="button" className={`${s.iconBtn} ${s.toolBtn}`}
             onClick={() => setRecapsOpen(true)} aria-label="Подвести итоги" title="Подвести итоги">
@@ -233,7 +233,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
               <IconGear />
             </button>
           )}
-        </>
+        </div>
       )}
     </div>
   );

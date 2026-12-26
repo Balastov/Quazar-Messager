@@ -904,6 +904,39 @@ button.ackCount:hover {
   }
 }
 
+/* Компьютер: кнопки шапки — сразу за названием. Справа их накрывали «Участники», а в углу ждут крестик.
+   Наименьшая ширина названия — чтобы кнопки не прыгали, когда меняется число людей или время. */
+@media (min-width: 768px) {
+  .roomHeader .roomHeaderTitle {
+    flex: 0 1 auto;
+    min-width: min(220px, 24%);
+  }
+
+  .roomHeader > svg {
+    flex-shrink: 0;
+  }
+
+  .roomHeaderTools {
+    flex-shrink: 0;
+    display: flex;
+    gap: 8px;
+    margin-left: 6px;
+  }
+
+  /* Открыты «Участники» — название и кнопки помещаются левее панели. */
+  @container room-layout (min-width: 560px) {
+    .roomHeaderAside {
+      padding-right: 296px;
+    }
+
+    .roomHeaderAside .roomHeaderTitle > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+}
+
 /* «Участники» поверх правого края Планеты/Комнаты: комната и нижний ряд кнопок не сдвигаются. */
 .roomAside {
   display: none;

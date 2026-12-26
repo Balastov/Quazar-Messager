@@ -102,12 +102,17 @@ import ru.quazarmsg.core.star.Poll
 import ru.quazarmsg.core.star.PollOption
 import ru.quazarmsg.core.star.Reminders
 import ru.quazarmsg.core.star.RoomDays
+import ru.quazarmsg.core.star.Rewrite
 import ru.quazarmsg.core.star.SeriesScope
 import ru.quazarmsg.core.star.SharedStar
 import ru.quazarmsg.core.star.Span
 import ru.quazarmsg.core.star.Star
 import ru.quazarmsg.core.star.StarFeed
 import ru.quazarmsg.core.star.StarFile
+import ru.quazarmsg.core.star.StargazerAnswer
+import ru.quazarmsg.core.star.StargazerCard
+import ru.quazarmsg.core.star.StargazerExchange
+import ru.quazarmsg.core.star.StargazerSource
 import ru.quazarmsg.core.star.StarInfo
 import ru.quazarmsg.core.star.StarInvite
 import ru.quazarmsg.core.star.StarLimits
@@ -315,6 +320,7 @@ class ScreensTest {
         override fun room(room: Channel) {}
         override fun open(satellite: Channel) {}
         override fun tasks() {}
+        override fun stargazer() {}
         override fun tab(tab: Tab) {}
     }
 
@@ -366,6 +372,43 @@ class ScreensTest {
         override fun estimate(hours: Int?) {}
         override fun log(minutes: Int, comment: String, done: () -> Unit) {}
         override fun delete(entry: TaskTime) {}
+    }
+    private val wise = own.copy(stargazer = true)
+    private val told = StargazerExchange("q1", "Что решили на последней встрече?", StargazerAnswer(
+        "Команда **переходит на новый календарь** с понедельника [1].\n\n- Вера готовит презентацию\n- Борис проверяет сборку",
+        listOf(StargazerSource(1, "transcript", "Переговорная", "r1", "m1", date = ago(60 * 26)), StargazerSource(2, "recap", "Переговорная", "r1", date = ago(60 * 26))),
+        listOf(StargazerCard("meeting", title = "Планёрка", room = "Переговорная", channelId = "r1", messageId = "m1", startedAt = "2026-12-23T07:00:00Z", minutes = 75, participants = listOf("Вера Орлова", "Борис"),
+            recap = StargazerCard.Recap("Переходим с понедельника", listOf(StargazerCard.Action("Подготовить презентацию", "Вера Орлова", "2026-12-30"))), others = listOf("Планёрка отдела"))),
+    ))
+    private val listed = StargazerExchange("q2", "Кто вчера заходил и какие записи появились?", StargazerAnswer("Заходили двое, запись одна.", cards = listOf(
+        StargazerCard("visits", "2026-12-23", "2026-12-23", room = "Все комнаты", people = listOf(StargazerCard.Visit("Вера Орлова", 2, 45, "2026-12-23T07:00:00Z", now = true, rooms = listOf("Переговорная", "Кухня")))),
+        StargazerCard("recordings", "2026-12-17", "2026-12-23", items = listOf(StargazerCard.Item("Планёрка", "Переговорная", "r1", "m1", "2026-12-23T07:00:00Z", 75, listOf("a", "b")))),
+        StargazerCard("members", count = 1, total = 3, items = listOf(StargazerCard.Item(name = "Борис", joinedAt = "2026-12-20T07:00:00Z"))),
+        StargazerCard("notice", text = "История посещений комнат видна только владельцу и админам Звезды."),
+    )))
+    private object NoStargazer : StargazerActs {
+        override fun back() {}
+        override fun type(value: String) {}
+        override fun ask(question: String) {}
+        override fun rewrite(id: String, how: Rewrite) {}
+        override fun clear() {}
+        override fun open(channelId: String, messageId: String, threadId: String?) {}
+    }
+    @Test fun stargazer() = shot("stargazer") { StargazerScreen(StargazerState(wise, listOf(told)), NoStargazer) }
+    @Test fun stargazerCards() = shot("stargazer-cards", false) { StargazerScreen(StargazerState(wise, listOf(listed)), NoStargazer) }
+    @Test fun stargazerWaiting() = shot("stargazer-waiting") { StargazerScreen(StargazerState(wise, emptyList(), asked = "Кто присоединился за неделю?", busy = true), NoStargazer) }
+    @Test fun stargazerFailed() = shot("stargazer-failed") { StargazerScreen(StargazerState(wise, emptyList(), "Кто присоединился?", error = "Провайдер Звездочёта временно недоступен"), NoStargazer) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun stargazerSmall() = shot("stargazer-small") { StargazerScreen(StargazerState(wise.copy(myRole = "member"), emptyList()), NoStargazer) }
+    @Test fun starsStargazer() = shot("stars-stargazer") { StarsScreen(sky().copy(star = wise, folded = setOf("s1/chats")), NoStars) }
+    /** Посещения Комнат видят только владелец и админы: остальным такой вопрос не предлагаем. */
+    @Test fun stargazerExamplesByRole() {
+        var role by mutableStateOf("owner")
+        compose.setContent { QuazarTheme(true) { StargazerScreen(StargazerState(wise.copy(myRole = role), emptyList()), NoStargazer) } }
+        compose.onNodeWithText("Кто вчера посещал", substring = true).assertExists()
+        role = "moderator"
+        compose.waitForIdle()
+        compose.onNodeWithText("Кто вчера посещал", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Что обсуждали", substring = true).assertExists()
     }
     @Test fun newRoom() = shot("new-room") { NewPlaceScreen(own, true, NewPlace("Лаборатория", byInvite = true, floor = "f2"), false, "Нет связи с сервером", {}, {}, {}) }
     @Test fun newSatellite() = shot("new-satellite", false) { NewPlaceScreen(own, false, NewPlace("новости", true), false, null, {}, {}, {}) }

@@ -105,6 +105,7 @@ interface StarsActs {
     fun room(room: Channel)
     fun open(satellite: Channel)
     fun tasks()
+    fun stargazer()
     fun tab(tab: Tab)
 }
 
@@ -128,7 +129,7 @@ private fun starsState(account: Account): StarsState {
 @Composable
 fun StarsRoute(
     account: Account, app: CoroutineScope, entrance: Entrance, onNew: () -> Unit, onJoin: () -> Unit, onInvite: (starId: String) -> Unit, onBuild: (starId: String, room: Boolean) -> Unit,
-    onOpen: (starId: String, channel: Channel) -> Unit, onTasks: (starId: String) -> Unit, onCalendar: (starId: String, room: Channel) -> Unit, onTab: (Tab) -> Unit,
+    onOpen: (starId: String, channel: Channel) -> Unit, onTasks: (starId: String) -> Unit, onStargazer: (starId: String) -> Unit, onCalendar: (starId: String, room: Channel) -> Unit, onTab: (Tab) -> Unit,
 ) {
     val state = starsState(account)
     val presence by account.presence.collectAsStateWithLifecycle()
@@ -149,6 +150,7 @@ fun StarsRoute(
         override fun room(room: Channel) { shown = room.id }
         override fun open(satellite: Channel) { state.star?.let { onOpen(it.id, satellite) } }
         override fun tasks() { state.star?.let { onTasks(it.id) } }
+        override fun stargazer() { state.star?.let { onStargazer(it.id) } }
         override fun tab(tab: Tab) = onTab(tab)
     })
     val star = state.star
@@ -253,6 +255,7 @@ private fun Content(state: StarsState, star: Star, act: StarsActs) = LazyColumn(
         }
     }
     if (star.isWork) item("tasks") { SectionLink("Задачи", Icons.Tasks, act::tasks) }
+    if (star.stargazer) item("stargazer") { SectionLink("Звездочёт", Icons.Stargazer, act::stargazer) }
     if (star.rooms.isNotEmpty() || star.floors.size > 1 || star.canBuild) item("rooms") {
         val people = star.rooms.sumOf { star.people(it).size }
         val add = (if (star.isWork) "Новая Комната" else "Новая Планета").takeIf { star.canBuild }

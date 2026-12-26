@@ -63,6 +63,10 @@ class Stars internal constructor(
     /** Звезда, в которой что-то изменилось в задачах или списанном времени. */
     val tasksChanged: SharedFlow<String> = _tasks
 
+    private val _stargazer = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Звезда, в которой изменилась моя история разговора со Звездочётом: здесь или на другом устройстве. */
+    val stargazerChanged: SharedFlow<String> = _stargazer
+
     private val _bookings = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     /** Звезда, в которой забронировали, изменили или отменили бронь. */
     val bookingsChanged: SharedFlow<String> = _bookings
@@ -186,6 +190,11 @@ class Stars internal constructor(
     }
 
     // --- задачи ---
+
+    suspend fun stargazerHistory(starId: String) = api.stargazerHistory(starId)
+    suspend fun askStargazer(starId: String, question: String, tz: String) = api.askStargazer(starId, question.trim(), tz)
+    suspend fun rewriteStargazer(starId: String, id: String, how: Rewrite, tz: String) = api.rewriteStargazer(starId, id, how, tz)
+    suspend fun clearStargazer(starId: String) = api.clearStargazer(starId)
 
     suspend fun tasks(starId: String, mine: Boolean, after: StarTask? = null) = api.tasks(starId, mine, after)
     suspend fun task(starId: String, id: String) = api.task(starId, id)
@@ -450,6 +459,7 @@ class Stars internal constructor(
                 change(starId) { it.copy(voice = if (people.isEmpty()) it.voice - channelId else it.voice + (channelId to people)) }
             }
             "star_tasks_changed" -> _tasks.tryEmit(starId)
+            "stargazer_history" -> _stargazer.tryEmit(starId)
             "star_bookings" -> _bookings.tryEmit(starId)
             "star_channel_read" -> if (channelId != null) { _unread.update { it - channelId }; _read.tryEmit(StarRead(setOf(channelId))) }
             "star_message" -> arrived(QuazarJson.decodeFromJsonElement<StarMessage>(e.getValue("message")).copy(starId = starId))

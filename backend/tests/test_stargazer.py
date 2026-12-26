@@ -1,5 +1,7 @@
+import asyncio
 import json
 import unittest
+import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,9 +19,9 @@ from app.models.server_settings import ServerSettings
 from app.models.meeting_recap import MeetingRecap, RoomMeetingRecap
 from app.models.recording import RecordingParticipant, RoomRecording
 from app.models.room_visit import RoomVisit
-from app.models.star import StarMember, StarMessage
+from app.models.star import Star, StarMember, StarMessage
 from app.models.transcription import RecordingTranscript
-from app.schemas.star import UpdateChannel
+from app.schemas.star import UpdateChannel, UpdateMemberRole
 from tests.stars_base import StarsTestBase
 
 
@@ -42,9 +44,9 @@ class StargazerTest(StarsTestBase):
         request = stars.StargazerQuestion(question="Что обсуждали про маяк?")
         with TemporaryDirectory() as media, mock.patch.multiple(
             settings, MEDIA_ROOT=media, MEDIA_MARKER="", STARGAZER_STAR_ID=pilot.id,
-            STARGAZER_USER_IDS=self.users["alice"].id, STARGAZER_PROVIDER="cloudflare",
+            STARGAZER_PROVIDER="cloudflare",
         ), mock.patch.object(stargazer, "complete", complete):
-            await self.expect_error(404, stars.ask_stargazer, pilot.id, request, user="bob", response=Response())
+            await self.expect_error(404, stars.ask_stargazer, pilot.id, request, user="carol", response=Response())
             await self.expect_error(404, stars.ask_stargazer, other.id, request, user="owner", response=Response())
             response = Response()
             answer = await self.call(stars.ask_stargazer, pilot.id, request, user="alice", response=response)
@@ -217,7 +219,6 @@ class StargazerFactsTest(StarsTestBase):
         answers = mock.AsyncMock(side_effect=[plan_json, "Ответ модели"])
         with TemporaryDirectory() as media, mock.patch.multiple(
             settings, MEDIA_ROOT=media, MEDIA_MARKER="", STARGAZER_STAR_ID=self.star.id,
-            STARGAZER_USER_IDS=",".join(self.users[n].id for n in ("alice", "admin")),
             STARGAZER_PROVIDER="cloudflare",
         ), mock.patch.object(stargazer_providers, "routed_completion", answers):
             body = stars.StargazerQuestion(question=question, tz="Europe/Moscow")
@@ -263,12 +264,80 @@ class StargazerFactsTest(StarsTestBase):
         self.assertEqual((card["type"], card["count"], card["total"]), ("members", 4, 5))
         self.assertEqual(sent["data"][0]["joined_count"], 4)
 
+    async def test_open_to_every_member_but_not_visitors(self):
+        async with self.Session() as db:
+            star = await db.get(Star, self.star.id)
+            members = {m.user_id: m for m in await db.scalars(select(StarMember).where(StarMember.star_id == star.id))}
+        with mock.patch.multiple(settings, STARGAZER_STAR_ID=star.id, STARGAZER_PROVIDER="cloudflare"):
+            self.assertEqual(len(members), 5)
+            for member in members.values():
+                self.assertTrue(stargazer.enabled(star, member), member.role)
+            self.assertFalse(stargazer.enabled(star, StarMember(star_id=star.id, user_id="x", role="visitor")))
+            for name in ("owner", "bob"):
+                detail = await self.call(stars.get_star, star.id, user=name)
+                self.assertTrue(detail.stargazer_enabled)
+        with mock.patch.multiple(settings, STARGAZER_STAR_ID="", STARGAZER_PROVIDER="cloudflare"):
+            self.assertFalse(stargazer.enabled(star, members[self.users["owner"].id]))
+
+    async def close_meeting(self, hidden=True):
+        async with self.Session() as db:
+            (await db.get(RoomRecording, self.rec_id)).hidden = hidden
+            await db.commit()
+
+    async def test_closed_meeting_never_reaches_outsiders(self):
+        """Закрытая встреча: alice и bob — участники, mod и admin Звезды — нет, владелец видит всё."""
+        await self.close_meeting()
+        async with self.Session() as db:
+            db.add(RoomMeetingRecap(room_id=self.room.id, id=str(uuid.uuid4()), title="Бюджет GPT", hidden=True,
+                                    decisions="Секретный бюджет GPT", actions=[], created_by=self.users["alice"].id))
+            await db.commit()
+        plan = json.dumps({"steps": [
+            {"tool": "meeting", "title": "заменить курсор на gpt"}, {"tool": "meeting"},
+            {"tool": "recordings"}, {"tool": "search", "query": "GPT подписки бюджет"}]})
+        for name in ("mod", "admin"):
+            result, sent = await self.ask(name, "Что решили?", plan)
+            seen = json.dumps([result["cards"], result["sources"], sent["data"], sent["sources"]], ensure_ascii=False)
+            for secret in ("Переход на GPT", "Переходим", "Купить подписки", "Обсудили", "Секретный", "Бюджет",
+                           "Заменить Курсор", "alice", self.rec_id):
+                self.assertNotIn(secret, seen, name)
+        for name in ("bob", "owner"):
+            result, sent = await self.ask(name, "Что решили?", plan)
+            self.assertIn("Переходим", json.dumps(sent, ensure_ascii=False))
+        # Итоги без записи видят автор и владелец; bob — участник записи, но не этой встречи.
+        self.assertIn("Секретный", json.dumps(sent, ensure_ascii=False))
+        _, sent = await self.ask("bob", "Что решили?", plan)
+        self.assertNotIn("Секретный", json.dumps(sent, ensure_ascii=False))
+
+    async def test_one_question_per_person_and_others_wait(self):
+        release, started = asyncio.Event(), asyncio.Event()
+        plan = json.dumps({"steps": [{"tool": "recordings"}]})
+
+        async def slow(_stored, _messages, max_tokens=0):
+            started.set()
+            await release.wait()
+            return plan if max_tokens == 1000 else "Ответ"
+
+        body = stars.StargazerQuestion(question="Какие записи встреч были?")
+        with mock.patch.multiple(settings, STARGAZER_STAR_ID=self.star.id, STARGAZER_PROVIDER="cloudflare"), \
+                mock.patch.object(stargazer, "_slots", asyncio.Semaphore(1)), \
+                mock.patch.object(stargazer_providers, "routed_completion", slow):
+            ask = lambda user: self.call(stars.ask_stargazer, self.star.id, body, user=user, response=Response())  # noqa: E731
+            first = asyncio.create_task(ask("alice"))
+            await started.wait()
+            await self.expect_error(429, stars.ask_stargazer, self.star.id, body, user="alice", response=Response())
+            second = asyncio.create_task(ask("bob"))
+            await asyncio.sleep(0.05)
+            self.assertFalse(second.done())
+            release.set()
+            self.assertEqual([r["answer"] for r in await asyncio.gather(first, second)], ["Ответ", "Ответ"])
+        self.assertEqual(stargazer._asking, set())
+
     async def test_model_failure_still_returns_cards(self):
         answers = mock.AsyncMock(side_effect=[stargazer_providers.TemporaryProviderError(502, "нет"),
                                               stargazer_providers.TemporaryProviderError(502, "нет")])
         with TemporaryDirectory() as media, mock.patch.multiple(
             settings, MEDIA_ROOT=media, MEDIA_MARKER="", STARGAZER_STAR_ID=self.star.id,
-            STARGAZER_USER_IDS=self.users["alice"].id, STARGAZER_PROVIDER="cloudflare",
+            STARGAZER_PROVIDER="cloudflare",
         ), mock.patch.object(stargazer_providers, "routed_completion", answers):
             body = stars.StargazerQuestion(question="Какие записи встреч были за неделю?")
             result = await self.call(stars.ask_stargazer, self.star.id, body, user="alice", response=Response())
@@ -284,7 +353,7 @@ class StargazerHistoryTest(StargazerFactsTest):
         planner = mock.AsyncMock(side_effect=[plan, "Второй ответ"])
         with TemporaryDirectory() as media, mock.patch.multiple(
             settings, MEDIA_ROOT=media, MEDIA_MARKER="", STARGAZER_STAR_ID=self.star.id,
-            STARGAZER_USER_IDS=",".join(self.users[n].id for n in ("alice", "admin")), STARGAZER_PROVIDER="cloudflare",
+            STARGAZER_PROVIDER="cloudflare",
         ), mock.patch.object(stargazer_providers, "routed_completion", planner):
             body = stars.StargazerQuestion(question="А за вчера?", history=[{"question": "подделка", "answer": "x"}])
             await self.call(stars.ask_stargazer, self.star.id, body, user="alice", response=Response())
@@ -296,7 +365,9 @@ class StargazerHistoryTest(StargazerFactsTest):
                              [("Какие записи встреч были?", "Ответ модели"), ("А за вчера?", "Второй ответ")])
             self.assertEqual(history[0]["result"]["cards"][0]["type"], "recordings")
             self.assertEqual(await self.call(stars.stargazer_history, self.star.id, user="admin", response=Response()), [])
-            await self.expect_error(404, stars.stargazer_history, self.star.id, user="bob", response=Response())
+            # Участник той же Звезды видит только свою (пустую) историю, посторонний — ничего.
+            self.assertEqual(await self.call(stars.stargazer_history, self.star.id, user="bob", response=Response()), [])
+            await self.expect_error(404, stars.stargazer_history, self.star.id, user="carol", response=Response())
             self.assertIn((self.users["alice"].id, {"type": "stargazer_history", "star_id": self.star.id,
                                                     "id": history[-1]["id"]}), self.events)
 
@@ -310,7 +381,7 @@ class StargazerHistoryTest(StargazerFactsTest):
         answers = mock.AsyncMock(side_effect=[plan, "Подробный ответ", plan, "Ещё раз"])
         with TemporaryDirectory() as media, mock.patch.multiple(
             settings, MEDIA_ROOT=media, MEDIA_MARKER="", STARGAZER_STAR_ID=self.star.id,
-            STARGAZER_USER_IDS=",".join(self.users[n].id for n in ("alice", "admin")), STARGAZER_PROVIDER="cloudflare",
+            STARGAZER_PROVIDER="cloudflare",
         ), mock.patch.object(stargazer_providers, "routed_completion", answers):
             result = await self.call(stars.regenerate_stargazer, self.star.id, first["id"],
                                      stars.StargazerRegenerate(mode="details"), user="alice", response=Response())
@@ -331,6 +402,42 @@ class StargazerHistoryTest(StargazerFactsTest):
                              [(first["id"], "Подробный ответ"), (second["id"], "Ещё раз")])
             await self.expect_error(404, stars.regenerate_stargazer, self.star.id, first["id"],
                                     stars.StargazerRegenerate(), user="admin", response=Response())
+
+    async def test_saved_answers_follow_current_access(self):
+        meeting = json.dumps({"steps": [{"tool": "meeting", "title": "заменить курсор на gpt"}]})
+        first, _ = await self.ask("mod", "Итоги встречи про GPT", meeting)
+        day = (datetime.now(self.tz).date() - timedelta(days=1)).isoformat()
+        visits = json.dumps({"steps": [{"tool": "room_visits", "since": day, "until": day}]})
+        await self.ask("admin", "Кто вчера был в комнатах?", visits)
+
+        async def history(user):
+            with mock.patch.multiple(settings, STARGAZER_STAR_ID=self.star.id, STARGAZER_PROVIDER="cloudflare"):
+                return [h["result"] for h in await self.call(
+                    stars.stargazer_history, self.star.id, user=user, response=Response())]
+
+        closed = {"answer": stargazer.CLOSED_ANSWER, "sources": [], "cards": []}
+        self.assertEqual((await history("mod"))[0]["cards"][0]["type"], "meeting")
+        # Встречу закрыли уже после ответа: модератор в ней не участвовал.
+        await self.close_meeting()
+        self.assertEqual(await history("mod"), [closed])
+        # Ни в уточнения, ни на переписывание старый ответ модели не уходит.
+        answers = mock.AsyncMock(side_effect=[meeting, "Не нашёл", meeting, "Не нашёл"])
+        with mock.patch.multiple(settings, STARGAZER_STAR_ID=self.star.id, STARGAZER_PROVIDER="cloudflare"), \
+                mock.patch.object(stargazer_providers, "routed_completion", answers):
+            await self.call(stars.ask_stargazer, self.star.id, stars.StargazerQuestion(question="А подробнее?"),
+                            user="mod", response=Response())
+            self.assertEqual(json.loads(answers.call_args_list[0].args[1][1]["content"])["history"], [])
+            await self.call(stars.regenerate_stargazer, self.star.id, first["id"],
+                            stars.StargazerRegenerate(mode="details"), user="mod", response=Response())
+            self.assertEqual(len(answers.call_args_list[3].args[1]), 2)
+        # Открыли снова — у участников ничего и не пропадало, у остальных ответы возвращаются.
+        await self.close_meeting(False)
+        self.assertNotIn(closed, await history("mod"))
+        # Посещения — только пока человек админ.
+        self.assertEqual((await history("admin"))[0]["cards"][0]["type"], "visits")
+        await self.call(stars.update_member_role, self.star.id, self.users["admin"].id,
+                        UpdateMemberRole(role="member"), user="owner")
+        self.assertEqual(await history("admin"), [closed])
 
     async def test_history_is_capped_and_dropped_on_leave(self):
         async with self.Session() as db:

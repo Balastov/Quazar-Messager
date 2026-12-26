@@ -1,4 +1,8 @@
-"""Private source retrieval for the Stargazer pilot."""
+"""Звездочёт: ответы по данным Звезды.
+
+Открыт всем участникам пилотной рабочей Звезды (STARGAZER_STAR_ID), кроме посетителей по гостевой ссылке.
+Каждый получает только то, что ему и так видно в интерфейсе; ответы в истории проверяются заново (closed_ids).
+"""
 
 import asyncio
 import json
@@ -23,13 +27,13 @@ from app.models.stargazer import StargazerExchange
 from app.models.star import Star, StarChannel, StarFile, StarMember, StarMessage
 from app.models.transcription import RecordingTranscript
 
-_request = asyncio.Lock()
+# Спрашивает вся Звезда: у человека — один вопрос за раз, к модели — не больше трёх сразу, остальные ждут очереди.
+_asking: set[str] = set()
+_slots = asyncio.Semaphore(3)
 _ignored = frozenset("как когда кто какой какая какие что где или для по на от из ко во ли же был была были это мы вы они".split())
 
 def enabled(star: Star, member: StarMember) -> bool:
-    participants = {user_id.strip() for user_id in settings.STARGAZER_USER_IDS.split(",") if user_id.strip()}
-    return (star.id == settings.STARGAZER_STAR_ID and star.kind == "work"
-            and member.role != "visitor" and member.user_id in participants)
+    return star.id == settings.STARGAZER_STAR_ID and star.kind == "work" and member.role != "visitor"
 
 
 async def available(db: AsyncSession, star: Star, member: StarMember) -> bool:
@@ -205,69 +209,125 @@ def _source_rows(matches: list[tuple], offset: int) -> tuple[list[dict], list[di
 async def ask(db: AsyncSession, star: Star, member: StarMember, question: str,
               tz_name: str | None = None, history: list[dict] | None = None,
               rewrite: tuple[str, str] | None = None) -> dict:
-    if _request.locked():
-        raise HTTPException(429, "Звездочёт уже отвечает. Попробуйте чуть позже")
-    async with _request:
-        stored = await stargazer_providers.load(db)
-        if not (stargazer_providers.legacy_settings() if stored is None else stored).get("primary"):
-            raise HTTPException(503, "Выберите основного провайдера Звездочёта в настройках сервера")
-        # Транзакцию отпускаем на время запросов к модели; откат не должен «просрочить» Звезду и участника.
+    if member.user_id in _asking:
+        raise HTTPException(429, "Звездочёт ещё отвечает на ваш прошлый вопрос")
+    _asking.add(member.user_id)
+    try:
+        # Транзакцию отпускаем на время очереди и запросов к модели; откат не должен «просрочить» Звезду и участника.
         for item in (star, member):
             if item in db:
                 db.expunge(item)
-        tz = zone(tz_name, star)
-        today = datetime.now(tz).date()
-        hidden = await room_chat.hidden_rooms(db, star, member)
-        sc = await stargazer_facts.scope(db, star, member, tz, hidden)
-        # Пока модель думает над планом, транзакцию не держим.
         await db.rollback()
-        the_plan = await plan(question, today, tz, list(sc.rooms.values()), history or [], stored)
+        async with _slots:
+            return await _answer(db, star, member, question, tz_name, history, rewrite)
+    finally:
+        _asking.discard(member.user_id)
 
-        findings: list[stargazer_facts.Finding] = []
-        sources: list[dict] = []
-        parts: list[dict] = []
-        for step in the_plan.steps:
-            if step.tool == "search":
-                terms = keywords(step.query or question)
-                if not terms:
-                    continue
-                start, end = stargazer_plan.utc_range(step, tz)
-                try:
-                    matches = await gather(db, star, member, terms, start, end)
-                except (OSError, sqlite3.Error):
-                    raise HTTPException(503, "Индекс Звездочёта недоступен") from None
-                found, found_parts = _source_rows(matches, len(sources) + 1)
-                sources += found
-                parts += found_parts
-            else:
-                findings.append(await stargazer_facts.EXECUTORS[step.tool](db, sc, step))
-        await db.rollback()
 
-        cards = [finding.card for finding in findings if finding.card]
-        data = [{"tool": finding.tool, **finding.facts} for finding in findings]
-        if not data and not parts:
-            return {"answer": "В доступных вам данных ничего не нашлось. Уточните период, комнату или "
-                              "название встречи — например, возьмите его в кавычки.", "sources": [], "cards": []}
-        context = {"today": today.strftime("%d.%m.%Y"), "timezone": tz.key}
-        try:
-            answer = await complete(question, parts, stored, data, context, rewrite)
-        except HTTPException:
-            if not cards:
-                raise
-            # Точные данные уже есть — покажем их и без пересказа.
-            answer = "Не удалось получить пересказ от модели, но вот что нашлось в данных Звезды:"
-        return {"answer": answer, "sources": sources, "cards": cards,
-                "plan": [step.tool for step in the_plan.steps]}
+async def _answer(db: AsyncSession, star: Star, member: StarMember, question: str,
+                  tz_name: str | None, history: list[dict] | None, rewrite: tuple[str, str] | None) -> dict:
+    stored = await stargazer_providers.load(db)
+    if not (stargazer_providers.legacy_settings() if stored is None else stored).get("primary"):
+        raise HTTPException(503, "Выберите основного провайдера Звездочёта в настройках сервера")
+    tz = zone(tz_name, star)
+    today = datetime.now(tz).date()
+    hidden = await room_chat.hidden_rooms(db, star, member)
+    sc = await stargazer_facts.scope(db, star, member, tz, hidden)
+    # Пока модель думает над планом, транзакцию не держим.
+    await db.rollback()
+    the_plan = await plan(question, today, tz, list(sc.rooms.values()), history or [], stored)
+
+    findings: list[stargazer_facts.Finding] = []
+    sources: list[dict] = []
+    parts: list[dict] = []
+    for step in the_plan.steps:
+        if step.tool == "search":
+            terms = keywords(step.query or question)
+            if not terms:
+                continue
+            start, end = stargazer_plan.utc_range(step, tz)
+            try:
+                matches = await gather(db, star, member, terms, start, end)
+            except (OSError, sqlite3.Error):
+                raise HTTPException(503, "Индекс Звездочёта недоступен") from None
+            found, found_parts = _source_rows(matches, len(sources) + 1)
+            sources += found
+            parts += found_parts
+        else:
+            findings.append(await stargazer_facts.EXECUTORS[step.tool](db, sc, step))
+    await db.rollback()
+
+    cards = [finding.card for finding in findings if finding.card]
+    data = [{"tool": finding.tool, **finding.facts} for finding in findings]
+    if not data and not parts:
+        return {"answer": "В доступных вам данных ничего не нашлось. Уточните период, комнату или "
+                          "название встречи — например, возьмите его в кавычки.", "sources": [], "cards": []}
+    context = {"today": today.strftime("%d.%m.%Y"), "timezone": tz.key}
+    try:
+        answer = await complete(question, parts, stored, data, context, rewrite)
+    except HTTPException:
+        if not cards:
+            raise
+        # Точные данные уже есть — покажем их и без пересказа.
+        answer = "Не удалось получить пересказ от модели, но вот что нашлось в данных Звезды:"
+    return {"answer": answer, "sources": sources, "cards": cards,
+            "plan": [step.tool for step in the_plan.steps]}
 
 
 # --- история разговора (у аккаунта, на всех устройствах) ---
 
 MAX_HISTORY = 50
+CLOSED_ANSWER = "Ответ скрыт: у вас больше нет доступа к встрече или комнате, о которой он рассказывал."
 
 
-def exchange_out(item: StargazerExchange) -> dict:
-    return {"id": item.id, "question": item.question, "created_at": item.created_at.isoformat(),
-            "result": {"answer": item.answer, "sources": item.sources, "cards": item.cards}}
+def exchange_out(item: StargazerExchange, closed: bool = False) -> dict:
+    result = {"answer": CLOSED_ANSWER, "sources": [], "cards": []} if closed else {
+        "answer": item.answer, "sources": item.sources, "cards": item.cards}
+    return {"id": item.id, "question": item.question, "created_at": item.created_at.isoformat(), "result": result}
+
+
+def _references(item: StargazerExchange) -> tuple[set[str], set[str], set[tuple[str, str]]]:
+    """На что опирался сохранённый ответ: комнаты и Спутники, записи встреч, итоги комнат без записи."""
+    channels, recordings, room_recaps = set(), set(), set()
+    for source in item.sources or []:
+        channels.add(source["channel_id"])
+        if source["kind"] == "transcript" or (source["kind"] == "recap" and source["message_id"]):
+            recordings.add(source["source_id"])
+        elif source["kind"] == "recap":
+            room_recaps.add((source["channel_id"], source["source_id"]))
+    for card in item.cards or []:
+        if card["type"] == "recordings":
+            channels.update(entry["channel_id"] for entry in card["items"])
+            recordings.update(entry["id"] for entry in card["items"])
+        elif card["type"] == "meeting":
+            channels.add(card["channel_id"])
+            if card["recording_id"]:
+                recordings.add(card["recording_id"])
+            elif card["room_recap_id"]:
+                room_recaps.add((card["channel_id"], card["room_recap_id"]))
+    return channels, recordings, room_recaps
+
+
+async def closed_ids(db: AsyncSession, star: Star, member: StarMember, items: list[StargazerExchange]) -> set[str]:
+    """Ответы из истории, которые сейчас показывать нельзя: встречу закрыли, комнату закрыли, сняли роль админа.
+    В базе ответ остаётся: вернут доступ — вернётся и он."""
+    refs = {item.id: _references(item) for item in items}
+    recording_ids = set().union(*(ref[1] for ref in refs.values()))
+    recap_ids = {recap_id for ref in refs.values() for _, recap_id in ref[2]}
+    rooms = await room_chat.hidden_rooms(db, star, member)
+    recordings = set(await db.scalars(select(RoomRecording.id).where(
+        RoomRecording.id.in_(recording_ids), RoomRecording.hidden.is_(True)))) if recording_ids else set()
+    recordings -= await meeting_privacy.visible_recording_ids(db, star.id, list(recordings), member.user_id)
+    recaps = list(await db.scalars(select(RoomMeetingRecap).where(
+        RoomMeetingRecap.id.in_(recap_ids), RoomMeetingRecap.hidden.is_(True)))) if recap_ids else []
+    room_recaps = {(recap.room_id, recap.id) for recap in recaps}
+    room_recaps -= await meeting_privacy.visible_room_recaps(db, star.id, recaps, member.user_id)
+    visits = stargazer_facts.can_see_visits(member)
+    return {
+        item.id for item in items
+        if refs[item.id][0] & rooms or refs[item.id][1] & recordings or refs[item.id][2] & room_recaps
+        or (not visits and any(card["type"] == "visits" for card in item.cards or []))
+    }
 
 
 async def history(db: AsyncSession, star_id: str, user_id: str, limit: int = MAX_HISTORY) -> list[StargazerExchange]:

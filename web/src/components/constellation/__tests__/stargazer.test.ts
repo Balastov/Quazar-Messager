@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatMinutes, formatPeriod, mergeHistory, pendingLabel, plural, type StargazerExchange } from "../stargazer";
+import { formatMinutes, formatPeriod, mergeHistory, pendingLabel, plural, stargazerExamples, type StargazerExchange } from "../stargazer";
 
 describe("Звездочёт: подписи", () => {
   it("длительность в часах и минутах", () => {
@@ -24,6 +24,13 @@ describe("Звездочёт: подписи", () => {
     expect(plural(21, "визит", "визита", "визитов")).toBe("21 визит");
     expect(pendingLabel(0)).toBe("Разбираю вопрос…");
     expect(pendingLabel(5)).toBe("Смотрю данные Звезды…");
+  });
+});
+
+describe("Звездочёт: примеры вопросов", () => {
+  it("про посещения комнат спрашивают только владелец и админы", () => {
+    const visits = (role: string) => stargazerExamples(role).some((text) => text.includes("посещал"));
+    expect(["owner", "admin", "moderator", "member"].map(visits)).toEqual([true, true, false, false]);
   });
 });
 

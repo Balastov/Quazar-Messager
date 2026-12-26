@@ -90,6 +90,8 @@ private const val INVITE = "invite/"
 /** tasks/<звезда> и task/<звезда>/<задача>. */
 private const val TASKS = "tasks/"
 private const val TASK = "task/"
+/** Дальше — Звезда. */
+private const val STARGAZER = "stargazer/"
 /** calendar/<звезда>/<Комната>. */
 private const val CALENDAR = "calendar/"
 /** new-task/<звезда> и edit-task/<звезда>/<задача>. */
@@ -208,7 +210,7 @@ private fun Home(app: QuazarApp, account: Account) {
                     when {
                         screen == NEW -> NewChatRoute(account, ::pop) { chat -> stack = listOf(CHAT + chat.id) }
                         screen == CALLS -> CallsRoute(account, dial, { push(CHAT + it.id) }, { push(DIAL) }, ::go)
-                        screen == STARS -> StarsRoute(account, app.scope, entrance, { push(NEW_STAR) }, { push(JOIN) }, { push(INVITE + it) }, { star, room -> push((if (room) NEW_ROOM else NEW_SATELLITE) + star) }, { star, channel -> push("$SATELLITES$star/${channel.id}") }, { push(TASKS + it) }, { star, room -> push("$CALENDAR$star/${room.id}") }, ::go)
+                        screen == STARS -> StarsRoute(account, app.scope, entrance, { push(NEW_STAR) }, { push(JOIN) }, { push(INVITE + it) }, { star, room -> push((if (room) NEW_ROOM else NEW_SATELLITE) + star) }, { star, channel -> push("$SATELLITES$star/${channel.id}") }, { push(TASKS + it) }, { push(STARGAZER + it) }, { star, room -> push("$CALENDAR$star/${room.id}") }, ::go)
                         screen == NEW_STAR -> NewStarRoute(account, app.scope, ::pop) { go(Tab.Stars) }
                         screen.startsWith(JOIN) -> JoinStarRoute(account, screen.removePrefix(JOIN).ifEmpty { null }, app.scope, ::pop) { go(Tab.Stars) }
                         screen.startsWith(INVITE) -> InviteRoute(account, screen.removePrefix(INVITE), app.scope, ::pop) { app.sendAway(context, it) }
@@ -218,6 +220,11 @@ private fun Home(app: QuazarApp, account: Account) {
                             NewPlaceRoute(account, star, false, app.scope, ::pop) { made -> pop(); push("$SATELLITES$star/${made.id}") }
                         }
                         screen.startsWith(CALENDAR) -> screen.removePrefix(CALENDAR).split('/').let { (star, room) -> CalendarRoute(account, star, room, app.scope, ::pop) }
+                        screen.startsWith(STARGAZER) -> screen.removePrefix(STARGAZER).let { star ->
+                            StargazerRoute(account, star, app.scope, ::pop) { channel, message, thread ->
+                                StarMessage(message, star, channel, threadId = thread, createdAt = "").let { goal = it; push(screenOf(it)) }
+                            }
+                        }
                         screen.startsWith(TASKS) -> TasksRoute(account, screen.removePrefix(TASKS), ::pop, { push(NEW_TASK + screen.removePrefix(TASKS)) }) { push("$TASK${it.starId}/${it.id}") }
                         screen.startsWith(TASK) -> screen.removePrefix(TASK).split('/').let { (star, id) -> TaskRoute(account, star, id, app.scope, ::pop) { push("$EDIT_TASK$star/$id") } }
                         screen.startsWith(NEW_TASK) -> TaskFormRoute(account, screen.removePrefix(NEW_TASK), null, app.scope, ::pop) { made -> pop(); push("$TASK${made.starId}/${made.id}") }

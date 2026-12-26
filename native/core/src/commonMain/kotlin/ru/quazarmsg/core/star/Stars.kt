@@ -29,6 +29,7 @@ import ru.quazarmsg.core.chat.VideoMeta
 import ru.quazarmsg.core.chat.splice
 import kotlin.random.Random
 import kotlin.time.Clock
+import kotlin.time.Instant
 
 /**
  * «Созвездие»: Звёзды, их этажи, Комнаты с людьми и переписка в Спутниках.
@@ -61,6 +62,10 @@ class Stars internal constructor(
     private val _tasks = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     /** Звезда, в которой что-то изменилось в задачах или списанном времени. */
     val tasksChanged: SharedFlow<String> = _tasks
+
+    private val _bookings = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Звезда, в которой забронировали, изменили или отменили бронь. */
+    val bookingsChanged: SharedFlow<String> = _bookings
 
     private val feeds = MutableStateFlow<Map<String, MutableStateFlow<StarFeed>>>(emptyMap())
     /** Открытые ветки: корень → он сам и ответы. */
@@ -329,7 +334,13 @@ class Stars internal constructor(
     suspend fun remind(message: StarMessage, remind: List<Int>?) { gathered(message, api.remindGathering(message.starId, message.lfg?.id ?: return, remind)) }
     private fun gathered(message: StarMessage, fresh: Gathering) = message(message.channelId, message.id) { it.copy(lfg = fresh) }
 
-    suspend fun bookings(starId: String): List<Booking> = api.bookings(starId)
+    suspend fun bookings(starId: String, from: Instant? = null, to: Instant? = null): List<Booking> = api.bookings(starId, from, to)
+    suspend fun book(starId: String, channelId: String, title: String, from: Instant, to: Instant, attendees: List<String>, record: Boolean) =
+        api.book(starId, channelId, title.trim(), from, to, attendees, record)
+    /** scope — каким встречам серии; день меняется только у одной. */
+    suspend fun rebook(starId: String, booking: Booking, title: String, from: Instant, to: Instant, attendees: List<String>, record: Boolean, scope: SeriesScope) =
+        api.rebook(starId, booking.id, title.trim(), from, to, attendees, record, scope)
+    suspend fun cancel(starId: String, booking: Booking, scope: SeriesScope) = api.cancelBooking(starId, booking.id, scope)
     suspend fun remind(starId: String, booking: Booking, remind: List<Int>?, scope: SeriesScope) = api.remindBooking(starId, booking, remind, scope)
 
     // --- отправка ---
@@ -437,6 +448,7 @@ class Stars internal constructor(
                 change(starId) { it.copy(voice = if (people.isEmpty()) it.voice - channelId else it.voice + (channelId to people)) }
             }
             "star_tasks_changed" -> _tasks.tryEmit(starId)
+            "star_bookings" -> _bookings.tryEmit(starId)
             "star_channel_read" -> if (channelId != null) { _unread.update { it - channelId }; _read.tryEmit(StarRead(setOf(channelId))) }
             "star_message" -> arrived(QuazarJson.decodeFromJsonElement<StarMessage>(e.getValue("message")).copy(starId = starId))
             "star_message_edited" -> edited(channelId ?: return, e.string("message_id") ?: return, e.string("text") ?: return, e.string("edited_at"))

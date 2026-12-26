@@ -56,6 +56,7 @@ import ru.quazarmsg.core.star.StarTask
 import ru.quazarmsg.core.star.StarTasks
 import ru.quazarmsg.core.star.StarUnread
 import ru.quazarmsg.core.star.TaskTime
+import kotlin.time.Instant
 
 val QuazarJson = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
 
@@ -245,8 +246,19 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
         decode(call(HttpMethod.Post, "/stars/${seg(starId)}/lfg/${seg(id)}/${step.wire}"))
     suspend fun remindGathering(starId: String, id: String, remind: List<Int>?): Gathering =
         decode(call(HttpMethod.Put, "/stars/${seg(starId)}/lfg/${seg(id)}/remind", json { put("remind", minutes(remind)) }))
-    /** Брони Звезды с этой минуты и на неделю вперёд. */
-    suspend fun bookings(starId: String) = get<List<Booking>>("/stars/${seg(starId)}/bookings")
+    /** Брони всех Комнат Звезды; без дат — с этой минуты и на неделю вперёд. */
+    suspend fun bookings(starId: String, from: Instant? = null, to: Instant? = null) =
+        get<List<Booking>>("/stars/${seg(starId)}/bookings") { if (from != null) parameter("from", from.toString()); if (to != null) parameter("to", to.toString()) }
+    suspend fun book(starId: String, channelId: String, title: String, from: Instant, to: Instant, attendees: List<String>, record: Boolean): Booking =
+        decode(call(HttpMethod.Post, "${channel(starId, channelId)}/bookings", booking(title, from, to, attendees, record)))
+    /** Напоминания не присылаем: сервер оставит прежние. */
+    suspend fun rebook(starId: String, id: String, title: String, from: Instant, to: Instant, attendees: List<String>, record: Boolean, scope: SeriesScope): Booking =
+        decode(call(HttpMethod.Put, "/stars/${seg(starId)}/bookings/${seg(id)}", booking(title, from, to, attendees, record)) { parameter("scope", scope.wire) })
+    suspend fun cancelBooking(starId: String, id: String, scope: SeriesScope) { call(HttpMethod.Delete, "/stars/${seg(starId)}/bookings/${seg(id)}") { parameter("scope", scope.wire) } }
+    private fun booking(title: String, from: Instant, to: Instant, attendees: List<String>, record: Boolean) = json {
+        put("title", title); put("starts_at", from.toString()); put("ends_at", to.toString())
+        put("attendees", JsonArray(attendees.map(::JsonPrimitive))); put("record", record)
+    }
     /** Сервер ждёт бронь целиком; меняются только напоминания. */
     suspend fun remindBooking(starId: String, booking: Booking, remind: List<Int>?, scope: SeriesScope): Booking =
         decode(call(HttpMethod.Put, "/stars/${seg(starId)}/bookings/${seg(booking.id)}", json {
@@ -399,6 +411,8 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
             status == 401 && detail.text() == null -> "Вход больше не действует. Войдите ещё раз"
             detail.text() != null -> detail.text()!!
             detail is JsonArray -> detail.firstNotNullOfOrNull { ((it as? JsonObject)?.get("msg")).text() }?.removePrefix("Value error, ") ?: "Проверьте введённые данные"
+            // Занятые дни серии броней приходят списком, а рядом — объяснение.
+            detail is JsonObject && detail["message"].text() != null -> detail["message"].text()!!
             status == 429 -> "Слишком много попыток. Подождите немного"
             status >= 500 -> "Сервер Quazar временно не отвечает"
             else -> "Не получилось выполнить запрос ($status)"

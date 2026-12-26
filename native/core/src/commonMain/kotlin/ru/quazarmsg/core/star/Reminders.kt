@@ -58,7 +58,13 @@ data class Booking(
     /** Встреча повторяющейся серии. */
     @SerialName("series_id") val seriesId: String? = null,
     val remind: List<Int>? = null,
-)
+    /** Запись включится сама. */
+    val record: Boolean = false,
+) {
+    val starts get() = runCatching { Instant.parse(startsAt) }.getOrNull()
+    val ends get() = runCatching { Instant.parse(endsAt) }.getOrNull()
+    fun of(userId: String) = createdBy == userId || userId in attendees
+}
 
 /** Какие встречи серии менять. */
 enum class SeriesScope(internal val wire: String) { One("one"), Following("following"), All("all") }

@@ -74,6 +74,7 @@ import ru.quazarmsg.core.star.Channel
 import ru.quazarmsg.core.star.Floor
 import ru.quazarmsg.core.star.Occupant
 import ru.quazarmsg.core.star.Reminders
+import ru.quazarmsg.core.star.RoomDays
 import ru.quazarmsg.core.star.Star
 import ru.quazarmsg.core.star.StarInfo
 import ru.quazarmsg.core.star.StarUnread
@@ -127,7 +128,7 @@ private fun starsState(account: Account): StarsState {
 @Composable
 fun StarsRoute(
     account: Account, app: CoroutineScope, entrance: Entrance, onNew: () -> Unit, onJoin: () -> Unit, onInvite: (starId: String) -> Unit, onBuild: (starId: String, room: Boolean) -> Unit,
-    onOpen: (starId: String, channel: Channel) -> Unit, onTasks: (starId: String) -> Unit, onTab: (Tab) -> Unit,
+    onOpen: (starId: String, channel: Channel) -> Unit, onTasks: (starId: String) -> Unit, onCalendar: (starId: String, room: Channel) -> Unit, onTab: (Tab) -> Unit,
 ) {
     val state = starsState(account)
     val presence by account.presence.collectAsStateWithLifecycle()
@@ -154,7 +155,7 @@ fun StarsRoute(
     if (picking) Sheet({ picking = false }) { StarPicker(state.list.orEmpty(), star?.id, state.unread, { picking = false; onNew() }, { picking = false; onJoin() }) { picking = false; account.stars.choose(it) } }
     if (tuning && star != null) NoticeSheet(account, star, null) { tuning = false }
     if (listing && star != null) Sheet({ listing = false }) { Members(star, presence) { listing = false; onInvite(star.id) } }
-    RoomSheet(account, app, star, shown, state.unread, entrance, { shown = null }) { star?.let { s -> onOpen(s.id, it) } }
+    RoomSheet(account, app, star, shown, state.unread, entrance, { shown = null }, { room -> star?.let { onCalendar(it.id, room) } }) { star?.let { s -> onOpen(s.id, it) } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -162,7 +163,7 @@ fun StarsRoute(
 private fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) = ModalBottomSheet(onClose, containerColor = colors.surface) { Box(Modifier.navigationBarsPadding()) { content() } }
 
 @Composable
-private fun RoomSheet(account: Account, app: CoroutineScope, star: Star?, id: String?, unread: Map<String, StarUnread>, entrance: Entrance, onClose: () -> Unit, onChat: (Channel) -> Unit) {
+private fun RoomSheet(account: Account, app: CoroutineScope, star: Star?, id: String?, unread: Map<String, StarUnread>, entrance: Entrance, onClose: () -> Unit, onCalendar: (Channel) -> Unit, onChat: (Channel) -> Unit) {
     val room = star?.rooms?.firstOrNull { it.id == id } ?: return
     val stay by account.rooms.now.collectAsStateWithLifecycle()
     val knock by account.rooms.knock.collectAsStateWithLifecycle()
@@ -174,7 +175,7 @@ private fun RoomSheet(account: Account, app: CoroutineScope, star: Star?, id: St
         try { bookings = account.stars.bookings(star.id).filter { it.channelId == room.id } } catch (_: ApiException) {}
     }
     tuned?.let { b ->
-        RemindSheet(b.title, b.startsAt, b.remind, Reminders.BOOKING, b.seriesId != null, app, { tuned = null }) { value, scope -> account.stars.remind(star.id, b, value, scope); asked++ }
+        RemindSheet(b.title, b.startsAt, b.remind, Reminders.BOOKING, b.seriesId != null, app, { tuned = null }, Dates.MOSCOW) { value, scope -> account.stars.remind(star.id, b, value, scope); asked++ }
         return
     }
     val way = when {
@@ -185,7 +186,7 @@ private fun RoomSheet(account: Account, app: CoroutineScope, star: Star?, id: St
         else -> Way.Knock
     }
     Sheet(onClose) {
-        RoomBody(star, room, unread[room.id]?.count ?: 0, way, { onClose(); onChat(room) }, BookingsView(bookings, account.myId, star.isAdmin) { tuned = it }) {
+        RoomBody(star, room, unread[room.id]?.count ?: 0, way, { onClose(); onChat(room) }, BookingsView(bookings, account.myId, star.isAdmin) { tuned = it }, onCalendar.takeIf { RoomDays.bookable(star, room) }?.let { { onClose(); it(room) } }) {
             when (way) { Way.Knock -> { onClose(); entrance.knock(star.id, room.id) }; Way.Knocking -> account.rooms.cancelKnock(); else -> { onClose(); entrance.enter(star.id, room.id) } }
         }
     }
@@ -391,7 +392,7 @@ enum class Way { Open, Knock, Knocking, Full, Inside }
 
 /** Кто в Комнате, вход и её чат. */
 @Composable
-fun RoomBody(star: Star, room: Channel, unread: Int, way: Way, onChat: () -> Unit, bookings: BookingsView? = null, onEnter: () -> Unit) = Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+fun RoomBody(star: Star, room: Channel, unread: Int, way: Way, onChat: () -> Unit, bookings: BookingsView? = null, onCalendar: (() -> Unit)? = null, onEnter: () -> Unit) = Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
     val people = star.people(room)
     Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
         Planet(room.id, 64.dp, people.isNotEmpty())
@@ -402,6 +403,7 @@ fun RoomBody(star: Star, room: Channel, unread: Int, way: Way, onChat: () -> Uni
                 color = if (people.isEmpty()) colors.muted else colors.online, fontSize = 14.sp, lineHeight = 19.sp,
             )
         }
+        if (onCalendar != null) IconAction(Icons.Calendar, "Календарь броней", onCalendar, tint = colors.online)
     }
     LazyColumn(Modifier.weight(1f, fill = false).padding(vertical = 12.dp)) {
         if (people.isEmpty()) item { Hint("Сейчас здесь никого", Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) }

@@ -90,6 +90,8 @@ private const val INVITE = "invite/"
 /** tasks/<звезда> и task/<звезда>/<задача>. */
 private const val TASKS = "tasks/"
 private const val TASK = "task/"
+/** calendar/<звезда>/<Комната>. */
+private const val CALENDAR = "calendar/"
 private const val NEW_ROOM = "new-room/"
 private const val NEW_SATELLITE = "new-satellite/"
 
@@ -203,7 +205,7 @@ private fun Home(app: QuazarApp, account: Account) {
                     when {
                         screen == NEW -> NewChatRoute(account, ::pop) { chat -> stack = listOf(CHAT + chat.id) }
                         screen == CALLS -> CallsRoute(account, dial, { push(CHAT + it.id) }, { push(DIAL) }, ::go)
-                        screen == STARS -> StarsRoute(account, app.scope, entrance, { push(NEW_STAR) }, { push(JOIN) }, { push(INVITE + it) }, { star, room -> push((if (room) NEW_ROOM else NEW_SATELLITE) + star) }, { star, channel -> push("$SATELLITES$star/${channel.id}") }, { push(TASKS + it) }, ::go)
+                        screen == STARS -> StarsRoute(account, app.scope, entrance, { push(NEW_STAR) }, { push(JOIN) }, { push(INVITE + it) }, { star, room -> push((if (room) NEW_ROOM else NEW_SATELLITE) + star) }, { star, channel -> push("$SATELLITES$star/${channel.id}") }, { push(TASKS + it) }, { star, room -> push("$CALENDAR$star/${room.id}") }, ::go)
                         screen == NEW_STAR -> NewStarRoute(account, app.scope, ::pop) { go(Tab.Stars) }
                         screen.startsWith(JOIN) -> JoinStarRoute(account, screen.removePrefix(JOIN).ifEmpty { null }, app.scope, ::pop) { go(Tab.Stars) }
                         screen.startsWith(INVITE) -> InviteRoute(account, screen.removePrefix(INVITE), app.scope, ::pop) { app.sendAway(context, it) }
@@ -214,6 +216,7 @@ private fun Home(app: QuazarApp, account: Account) {
                         }
                         screen.startsWith(TASKS) -> TasksRoute(account, screen.removePrefix(TASKS), ::pop) { push("$TASK${it.starId}/${it.id}") }
                         screen.startsWith(TASK) -> screen.removePrefix(TASK).split('/').let { (star, id) -> TaskRoute(account, star, id, app.scope, ::pop) }
+                        screen.startsWith(CALENDAR) -> screen.removePrefix(CALENDAR).split('/').let { (star, room) -> CalendarRoute(account, star, room, app.scope, ::pop) }
                         screen.startsWith(SATELLITES) -> {
                             // Звезда / Спутник, а у ветки ещё и корень.
                             val path = screen.removePrefix(SATELLITES).split('/')
@@ -223,7 +226,7 @@ private fun Home(app: QuazarApp, account: Account) {
                             val finder = viewModel(key = "find/${account.hashCode()}/$screen") { StarFinder(account.stars, star, channel) }
                             SatelliteRoute(account, star, channel, root, model, finder, app.scope, goal?.takeIf { screenOf(it) == screen }?.id, { goal = null }, ::pop, { push("$SATELLITES$star/$channel/$it") }) { goal = it; push(screenOf(it)) }
                         }
-                        screen == ROOM -> RoomRoute(app, account, ::pop) { star, channel -> push("$SATELLITES$star/$channel") }
+                        screen == ROOM -> RoomRoute(app, account, ::pop, { star, room -> push("$CALENDAR$star/$room") }) { star, channel -> push("$SATELLITES$star/$channel") }
                         screen == DIAL -> NewChatRoute(account, ::pop, calling = true) { chat -> pop(); dial(chat) }
                         screen == KEYS -> KeysRoute(app, account, viewModel(key = "keys/${account.hashCode()}") { KeysModel(account) }, ::pop)
                         screen.startsWith(SAFETY) -> SafetyRoute(account, screen.removePrefix(SAFETY), ::pop)

@@ -25,7 +25,10 @@ object Dates {
         (runCatching { OffsetDateTime.parse(value).toInstant() }.getOrNull() ?: runCatching { Instant.parse(value + "Z") }.getOrNull())
             ?.atZone(zone)?.toLocalDateTime()
 
-    fun clock(value: String): String = parse(value)?.format(time).orEmpty()
+    /** Брони Комнат всегда по московскому времени. */
+    val MOSCOW: ZoneId = ZoneId.of("Europe/Moscow")
+
+    fun clock(value: String, zone: ZoneId = ZoneId.systemDefault()): String = parse(value, zone)?.format(time).orEmpty()
 
     fun day(date: LocalDate, today: LocalDate = LocalDate.now()): String = when {
         date == today -> "Сегодня"
@@ -44,8 +47,8 @@ object Dates {
     }
 
     /** О том, что впереди: «сегодня в 18:30», «завтра в 09:00», «3 января в 12:00». */
-    fun ahead(value: String, today: LocalDate = LocalDate.now()): String {
-        val at = parse(value) ?: return ""
+    fun ahead(value: String, zone: ZoneId = ZoneId.systemDefault(), today: LocalDate = LocalDate.now(zone)): String {
+        val at = parse(value, zone) ?: return ""
         val day = when (at.toLocalDate()) { today -> "сегодня"; today.plusDays(1) -> "завтра"; else -> at.format(dayMonth) }
         return "$day в ${at.format(time)}"
     }

@@ -648,7 +648,7 @@ class Journey(
         shot("9-calls")
         tap(hasText("Пропущенные"))
         ui.waitUntil("остались одни пропущенные", LONG) { ui.onAllNodes(hasText("Исходящий", substring = true)).fetchSemanticsNodes().isEmpty() }
-        tap(hasText("Чаты"))
+        tap(chatsTab)
         see("Непрочитанные")
     }
 
@@ -681,7 +681,7 @@ class Journey(
         TestLogin.room(BuildConfig.SERVER, meeting.id, boris.myId, true)
         see("1 из ${meeting.capacity}")
         shot("4-stars")
-        tap(hasText("Переговорная"))
+        tapRow("Переговорная")
         see("Борис Громов")
         see("Чат Комнаты")
         shot("4-room")
@@ -698,21 +698,23 @@ class Journey(
         tap(hasText("Созвездие"))
 
         TestLogin.room(BuildConfig.SERVER, studio.id, boris.myId, true)
-        tap(hasText("2 этаж"))
-        see("Студия")
         see("1 из ${studio.capacity}")
-        tap(hasText("Все этажи"))
         see("1 этаж")
         see("Кухня")
-        see("Студия")
         shot("4-floors")
-        tap(hasContentDescription("Назад"))
-        // Выбранный этаж на месте.
+        // Свёрнутый этаж прячет свои Комнаты и помнится после ухода с экрана.
+        tapRow("1 этаж")
+        ui.waitUntil("этаж свёрнут", LONG) { ui.onAllNodes(hasText("Кухня")).fetchSemanticsNodes().isEmpty() }
+        tap(chatsTab)
+        tap(hasText("Созвездие"))
         see("Студия")
+        ui.onNode(hasText("Кухня")).assertDoesNotExist()
+        tapRow("1 этаж")
+        see("Кухня")
         TestLogin.room(BuildConfig.SERVER, studio.id, boris.myId, false)
 
         runBlocking { boris.stars.setActive(office.id, talk.id) }
-        tap(hasText("общий"))
+        tapRow("общий")
         see("Созвон сегодня в 15:00")
         send("Всем привет из Quazar Next")
         val mine = wait("сообщение в Спутнике") { boris.stars.feed(talk.id).first { f -> f.messages.any { it.text == "Всем привет из Quazar Next" } } }.messages.last()
@@ -739,7 +741,7 @@ class Journey(
         tap(hasText("объявления"))
         see("Здесь пишут только владелец и админы")
         tap(hasContentDescription("Назад"))
-        tap(hasText("Чаты"))
+        tap(chatsTab)
     }
 
     /** В открытом Спутнике: картинка, ветка под чужим сообщением и опрос. */
@@ -1056,7 +1058,7 @@ class Journey(
             TestLogin.moderate(BuildConfig.SERVER, moderator, office.id, room.id, me.myId, what, body)
         }
 
-        tap(hasText("Чаты"))
+        tap(chatsTab)
         sit(meeting)
         see("Борис там")
         shot("4-live-room")
@@ -1113,7 +1115,7 @@ class Journey(
         sit(board)
         tap(hasText("Созвездие"))
         see("1 из ${board.capacity}")
-        tap(hasText("Дирекция"))
+        tapRow("Дирекция")
         tap(hasText("Постучаться"))
         see("Вы постучались в «Дирекция»")
         shot("4-knock")
@@ -1125,9 +1127,9 @@ class Journey(
             moderate(board, "remove")
             wait("нас вывели") { me.rooms.now.first { it == null } }
         } else { tap(hasContentDescription("Выйти из Комнаты")); inside(me, board, false) }
-        see("Все этажи")
+        see("Офис")
         rise(board)
-        tap(hasText("Чаты"))
+        tap(chatsTab)
     }
 
     /** Делает дело, а если оно затянулось, пишет, чем в это время были заняты потоки. */
@@ -1200,6 +1202,16 @@ class Journey(
             if (!sent && System.nanoTime() - tapped > 3_000_000_000) { tap(hasContentDescription(button)); tapped = System.nanoTime() }
             sent
         }
+    }
+
+    /** Вкладка внизу: так же называется и раздел Звезды. */
+    private val chatsTab = hasText("Чаты") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
+
+    /** Строка в «Созвездии» может быть ниже края экрана. */
+    private fun tapRow(text: String) {
+        ui.appears(hasText(text), LONG)
+        ui.onNode(hasText(text)).performScrollTo()
+        tap(hasText(text))
     }
 
     private fun tap(what: SemanticsMatcher, type: String? = null) {

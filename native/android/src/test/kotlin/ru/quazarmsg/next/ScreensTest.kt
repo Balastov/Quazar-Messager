@@ -290,8 +290,8 @@ class ScreensTest {
         override fun joinStar() {}
         override fun invite() {}
         override fun build(room: Boolean) {}
-        override fun floor(floor: Floor) {}
-        override fun allFloors() {}
+        override fun buildOn(floor: Floor) {}
+        override fun fold(what: String) {}
         override fun room(room: Channel) {}
         override fun open(satellite: Channel) {}
         override fun tab(tab: Tab) {}
@@ -310,11 +310,11 @@ class ScreensTest {
         floors = listOf(Floor("f1", "1 этаж"), Floor("f2", "2 этаж"), Floor("f3", "Мансарда")),
     )
     private fun sky() = StarsState(
-        listOf(StarInfo("s1", office.name), StarInfo("s2", "Ночная смена", "gaming")), office, "f1",
+        listOf(StarInfo("s1", office.name), StarInfo("s2", "Ночная смена", "gaming")), office,
         listOf(StarUnread("s1", "t1", 12, 1), StarUnread("s1", "t3", 1), StarUnread("s2", "x", 3)).associateBy { it.channelId }, 2, silent = false, quiet = setOf("t2", "t3"),
     )
     @Test fun stars() = shot("stars") { androidx.compose.runtime.CompositionLocalProvider(LocalMentions provides 1) { StarsScreen(sky(), NoStars) } }
-    @Test fun starsLight() = shot("stars-light", false) { StarsScreen(sky().copy(floor = "f3"), NoStars) }
+    @Test fun starsLight() = shot("stars-light", false) { StarsScreen(sky().copy(folded = setOf("f1", "s1/chats")), NoStars) }
     @Test fun starsEmpty() = shot("stars-empty") { StarsScreen(StarsState(emptyList()), NoStars) }
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun starsSmall() = shot("stars-small") { StarsScreen(sky(), NoStars) }
     private val own = office.copy(myRole = "owner", permissions = listOf("invite", "manage_channels"))
@@ -330,7 +330,7 @@ class ScreensTest {
     @Test fun newRoom() = shot("new-room") { NewPlaceScreen(own, true, NewPlace("Лаборатория", byInvite = true, floor = "f2"), false, "Нет связи с сервером", {}, {}, {}) }
     @Test fun newSatellite() = shot("new-satellite", false) { NewPlaceScreen(own, false, NewPlace("новости", true), false, null, {}, {}, {}) }
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun newRoomSmall() = shot("new-room-small") { NewPlaceScreen(own, true, NewPlace("Лаборатория"), false, null, {}, {}, {}) }
-    @Test fun floors() = shot("floors") { FloorsScreen(office, {}, {}) }
+    @Test fun starsGaming() = shot("stars-gaming") { StarsScreen(sky().copy(star = office.copy(kind = "gaming", floors = emptyList())), NoStars) }
     @Test fun room() = shot("room") { RoomBody(office, office.rooms.first(), 3, Way.Open, {}, {}) }
     @Test fun roomClosed() = shot("room-closed", false) { RoomBody(office, office.rooms.first { it.access == "invite" }, 0, Way.Knock, {}, {}) }
 

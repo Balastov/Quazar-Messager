@@ -176,16 +176,98 @@
   padding: 8px 8px 16px;
 }
 
-.section {
+/* Уровень 1 — разделы Звезды: «Чаты», «Файлы», «Задачи», «Офис». Каждый в своей карточке. */
+.levelCard {
+  display: block;
+  padding: 3px 5px 6px;
+  border: 1px solid var(--qz-border);
+  border-radius: 14px;
+  background: var(--qz-bg-soft);
+}
+
+.levelCard + .levelCard {
+  margin-top: 7px;
+}
+
+.levelHeader {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 14px 8px 6px;
-  font-size: calc(12px * var(--qz-text-scale));
+}
+
+.levelToggle,
+.levelLink {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  color: var(--qz-text);
+  font-family: inherit;
+  font-size: calc(16px * var(--qz-text-scale));
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--qz-text-dim);
+  text-align: left;
+  cursor: pointer;
+}
+
+.levelToggle {
+  flex: 1;
+  padding: 9px 6px 9px 8px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+}
+
+.levelLink {
+  composes: qz-contour from global;
+  width: 100%;
+  padding: 10px 13px;
+}
+
+.levelLink:hover {
+  background: var(--qz-accent-soft);
+}
+
+.levelLinkActive {
+  background: var(--qz-accent-soft);
+  border-color: var(--qz-border-strong);
+}
+
+.levelIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--qz-accent-text);
+}
+
+.levelName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.levelLimit {
+  font-size: calc(13px * var(--qz-text-scale));
+  font-weight: 500;
+  color: var(--qz-text-muted);
+}
+
+.chevron {
+  flex-shrink: 0;
+  color: var(--qz-text-muted);
+  transition: transform 0.15s ease;
+}
+
+.chevronClosed {
+  transform: rotate(-90deg);
+}
+
+.peopleCount {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: calc(12px * var(--qz-text-scale));
+  font-weight: 600;
+  color: var(--qz-success-text);
 }
 
 .sectionAdd {
@@ -203,17 +285,26 @@
   cursor: not-allowed;
 }
 
-/* Этажи Рабочей Звезды в списке комнат. */
-.floor + .floor {
-  margin-top: 4px;
+/* Уровень 2 — этажи внутри «Офиса»: плашка с шапкой, комнаты этажа внутри неё. */
+.floor {
+  margin-top: 6px;
+  border-radius: 11px;
+  background: rgba(var(--qz-accent-rgb), 0.08);
 }
 
 .floorHeader {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 6px 4px 2px 6px;
-  color: var(--qz-text-muted);
+  padding: 3px 5px 3px 7px;
+  border-radius: 11px;
+  background: var(--qz-accent-soft);
+  color: var(--qz-text);
+}
+
+/* Уровень 3 — комнаты этажа. */
+.floorRooms {
+  padding: 3px 2px;
 }
 
 .floorTitle,
@@ -224,8 +315,8 @@
   align-items: center;
   gap: 6px;
   padding: 4px 2px;
-  font-size: calc(13px * var(--qz-text-scale));
-  font-weight: 600;
+  font-size: calc(13.5px * var(--qz-text-scale));
+  font-weight: 700;
   color: inherit;
 }
 
@@ -236,22 +327,6 @@
   cursor: pointer;
   text-align: left;
   font-family: inherit;
-}
-
-.floorToggle:hover {
-  color: var(--qz-text);
-}
-
-.floorChevron {
-  display: inline-block;
-  width: 10px;
-  font-size: calc(15px * var(--qz-text-scale));
-  line-height: 1;
-  transition: transform 0.15s ease;
-}
-
-.floorChevronOpen {
-  transform: rotate(90deg);
 }
 
 .floorName {

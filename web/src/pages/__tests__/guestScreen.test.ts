@@ -21,7 +21,9 @@ const memory = new Map<string, string>();
 vi.stubGlobal("localStorage", { getItem: (key: string) => memory.get(key) ?? null,
   setItem: (key: string, value: string) => void memory.set(key, value) });
 const auth = vi.hoisted(() => ({ token: null as string | null }));
-vi.mock("../../store/auth", () => ({ useAuthStore: (select: (st: { token: string | null }) => unknown) => select(auth) }));
+vi.mock("../../store/auth", () => ({
+  useAuthStore: Object.assign((select: (st: { token: string | null }) => unknown) => select(auth), { getState: () => auth }),
+}));
 const { http } = await import("../../api/client");
 const { useScreenAudio } = await import("../../store/screenAudio");
 const { default: GuestPage } = await import("../GuestPage");

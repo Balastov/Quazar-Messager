@@ -93,7 +93,7 @@ export default function RecapAiDraft({ starId, recordingId, autoApply, replaceWa
     </div>}
     {value.status === "failed" && value.error && <div className={s.error} role="alert">{value.error}</div>}
     {!value.available && value.status === "idle" && <p className={s.hint}>
-      Расшифруйте запись — AI подготовит черновик итогов: решения и поручения с исполнителями.
+      Расшифруйте запись по участникам — AI подготовит черновик итогов: решения и поручения с исполнителями.
     </p>}
     {value.available && !pending && (consent ? <>
       <p className={s.hint}>Текст расшифровки будет отправлен в Cloudflare Workers AI. Cloudflare его не хранит,

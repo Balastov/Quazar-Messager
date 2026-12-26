@@ -48,6 +48,8 @@ interface LayoutState {
   membersWidth: number | null;
   /** Лента сообщений во всю ширину окна (иначе — не шире FEED_MAX, по центру). */
   wideFeed: boolean;
+  /** Люди в Комнате и на Планете всегда карточками, без орбиты. */
+  roomCards: boolean;
   /** Окно быстрого перехода (Ctrl+K). Не персистим. */
   quickSwitchOpen: boolean;
   setChatListWidth: (width: number | null) => void;
@@ -56,6 +58,7 @@ interface LayoutState {
   setChannelsCollapsed: (collapsed: boolean) => void;
   setMembersWidth: (width: number | null) => void;
   setWideFeed: (wide: boolean) => void;
+  setRoomCards: (cards: boolean) => void;
   setQuickSwitchOpen: (open: boolean) => void;
 }
 
@@ -68,6 +71,7 @@ export const useLayoutStore = create<LayoutState>()(
       channelsCollapsed: false,
       membersWidth: null,
       wideFeed: false,
+      roomCards: false,
       quickSwitchOpen: false,
       setChatListWidth: (chatListWidth) => set({ chatListWidth }),
       setChatListCollapsed: (chatListCollapsed) => set({ chatListCollapsed }),
@@ -75,6 +79,7 @@ export const useLayoutStore = create<LayoutState>()(
       setChannelsCollapsed: (channelsCollapsed) => set({ channelsCollapsed }),
       setMembersWidth: (membersWidth) => set({ membersWidth }),
       setWideFeed: (wideFeed) => set({ wideFeed }),
+      setRoomCards: (roomCards) => set({ roomCards }),
       setQuickSwitchOpen: (quickSwitchOpen) => set({ quickSwitchOpen }),
     }),
     {
@@ -86,6 +91,7 @@ export const useLayoutStore = create<LayoutState>()(
         channelsCollapsed: st.channelsCollapsed,
         membersWidth: st.membersWidth,
         wideFeed: st.wideFeed,
+        roomCards: st.roomCards,
       }),
     }
   )

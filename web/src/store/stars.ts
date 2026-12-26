@@ -515,6 +515,9 @@ export const useStarsStore = create<StarsState>((set, get) => {
           return { ...d, members, member_count: members.length };
         });
         break;
+      case "star_limits":
+        patchDetail(starId, (d) => ({ ...d, limits: event.limits, owner_premium: event.owner_premium }));
+        break;
       case "star_permissions":
         void get().refreshStar(starId);
         break;
@@ -921,6 +924,14 @@ export const useStarsStore = create<StarsState>((set, get) => {
     // star_channel_reads — «кто прочитал» (store/starReads), к Звезде не привязано.
     if (event.type.startsWith("star_") && event.type !== "star_channel_reads") {
       handleEvent(event as Exclude<StarEvent, { type: "star_channel_reads" }>);
+    }
+    // Значок Premium у человека — и в списках участников открытых Звёзд.
+    else if (event.type === "user_updated") {
+      const { id, is_premium } = event.user;
+      for (const [starId, detail] of Object.entries(get().details)) {
+        if (!detail.members.some((m) => m.user.id === id && !!m.user.is_premium !== !!is_premium)) continue;
+        patchDetail(starId, (d) => ({ ...d, members: d.members.map((m) => (m.user.id === id ? { ...m, user: { ...m.user, is_premium } } : m)) }));
+      }
     }
     else if (event.type === "my_work_schedule") set({ mySchedule: event.schedule });
   });

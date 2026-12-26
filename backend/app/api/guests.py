@@ -202,6 +202,21 @@ class GuestCameraIn(BaseModel):
     on: bool
 
 
+class GuestQuietIn(BaseModel):
+    identity: str = Field(max_length=120)
+    secret: str = Field(max_length=128)
+    mic_off: bool
+    sound_off: bool
+
+
+def _check_guest(link: StarGuestLink, identity: str, secret: str) -> None:
+    """Запрос из комнаты и правда от этого гостя."""
+    if not identity.startswith(f"{voice.GUEST_PREFIX}{link.id}-") or not hmac.compare_digest(
+        secret, guest_secret(identity)
+    ):
+        raise HTTPException(status_code=403, detail="Войдите в Комнату по ссылке ещё раз")
+
+
 def guest_secret(identity: str) -> str:
     """Подпись identity гостя: хранить ничего не нужно, подделать без ключа сервера нельзя."""
     key = hashlib.sha256(f"quazar-guest:{settings.JWT_SECRET}".encode()).digest()
@@ -308,10 +323,7 @@ async def guest_camera(code: str, body: GuestCameraIn, db: Db):
     """Гость без аккаунта включает или выключает свою камеру — по тем же правилам, что и участники
     (до 9 камер в комнате, не в «Только слушать», модератор может выключить и запретить)."""
     link, star, channel = await _active_link(db, code)
-    if not body.identity.startswith(f"{voice.GUEST_PREFIX}{link.id}-") or not hmac.compare_digest(
-        body.secret, guest_secret(body.identity)
-    ):
-        raise HTTPException(status_code=403, detail="Войдите в Комнату по ссылке ещё раз")
+    _check_guest(link, body.identity, body.secret)
     if not body.on:
         await voice.stop_camera(star.id, channel.id, body.identity)
         return
@@ -329,3 +341,11 @@ async def guest_camera(code: str, body: GuestCameraIn, db: Db):
         raise HTTPException(status_code=503, detail="Голосовой сервер сейчас недоступен") from exc
     if not started:
         raise HTTPException(status_code=409, detail="Сначала войдите в Комнату")
+
+
+@public_router.put("/{code}/quiet", status_code=status.HTTP_204_NO_CONTENT)
+async def guest_quiet(code: str, body: GuestQuietIn, db: Db):
+    """Гость сам выключил или включил микрофон и звук собеседников — это видят участники Звезды."""
+    link, star, channel = await _active_link(db, code)
+    _check_guest(link, body.identity, body.secret)
+    await voice.set_quiet(star.id, channel.id, body.identity, body.mic_off, body.sound_off)

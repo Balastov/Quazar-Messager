@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PremiumBadge from "../premium/PremiumBadge";
-import { starsApi, type StarDetail, type StarMember } from "../../api/stars";
+import { starsApi, type StarDetail, type StarMember, type VoicePresence } from "../../api/stars";
 import { useAuthStore } from "../../store/auth";
 import { useChatStore } from "../../store/chat";
 import { usePresenceStore } from "../../store/presence";
@@ -10,6 +10,7 @@ import { IconBack, IconChat } from "../icons";
 import { groupMembers } from "./members";
 import { apiError, can, outranks, ROLE_LABEL } from "./rules";
 import MessageMenu, { type MenuAction } from "../messages/MessageMenu";
+import QuietMarks from "./QuietMarks";
 import MyTags, { TagChip, memberColor } from "./MyTags";
 import Dialog from "./Dialog";
 import { formatWhen } from "../../chat/when";
@@ -40,10 +41,12 @@ interface Props {
   onClose: () => void;
   /** На телефоне панель на весь экран — со стрелкой «назад». */
   fullscreen?: boolean;
+  /** Узкая колонка: только аватары, имя и статус — в подсказке. */
+  compact?: boolean;
 }
 
 /** Участники Звезды со статусами: кто в сети, кто отошёл, кто где сейчас. */
-export default function MembersPanel({ detail, onClose, fullscreen = false }: Props) {
+export default function MembersPanel({ detail, onClose, fullscreen = false, compact = false }: Props) {
   const myId = useAuthStore((st) => st.user?.id);
   const myPhone = useAuthStore((st) => st.user?.phone);
   const byId = usePresenceStore((st) => st.byId);
@@ -54,7 +57,9 @@ export default function MembersPanel({ detail, onClose, fullscreen = false }: Pr
   const [pseudonymFor, setPseudonymFor] = useState<StarMember | null>(null);
   const [error, setError] = useState<string | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const [query, setQuery] = useState("");
+  const [typed, setQuery] = useState("");
+  // В колонке аватаров поиска не видно — показываем всех.
+  const query = compact ? "" : typed;
   // Кого сервер нашёл по полному номеру (только тех, кто не скрыл номер).
   const [byPhone, setByPhone] = useState<{ phone: string; ids: string[] } | null>(null);
   const phone = phoneQuery(query);
@@ -108,15 +113,18 @@ export default function MembersPanel({ detail, onClose, fullscreen = false }: Pr
 
   // Кто на какой Планете / в какой Комнате прямо сейчас.
   const nouns = placeNouns(detail.kind);
-  const whereIs = useMemo(() => {
+  const { whereIs, voiceOf } = useMemo(() => {
     const names = new Map(detail.channels.map((c) => [c.id, c.name]));
     const at = new Map<string, string>();
+    const voiceOf = new Map<string, VoicePresence>();
     for (const [channelId, people] of Object.entries(detail.voice ?? {})) {
       for (const p of people) {
-        if (!p.hidden) at.set(p.user_id, names.get(channelId) ?? "");
+        if (p.hidden) continue;
+        at.set(p.user_id, names.get(channelId) ?? "");
+        voiceOf.set(p.user_id, p);
       }
     }
-    return at;
+    return { whereIs: at, voiceOf };
   }, [detail.voice, detail.channels]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- minute: «12 мин назад» пересчитывается
@@ -132,21 +140,21 @@ export default function MembersPanel({ detail, onClose, fullscreen = false }: Pr
   const write = (userId: string) => showOpenedChat(() => openDirectChat(userId));
 
   return (
-    <aside className={fullscreen ? s.membersFull : s.membersPanel} aria-label="Участники Звезды">
+    <aside className={fullscreen ? s.membersFull : compact ? `${s.membersPanel} ${s.membersCompact}` : s.membersPanel} aria-label="Участники Звезды">
       <div className={s.membersHeader}>
         {fullscreen && (
           <button type="button" className={s.iconBtn} onClick={onClose} aria-label="Назад">
             <IconBack />
           </button>
         )}
-        <span className={s.membersTitle}>Участники · {detail.member_count}</span>
+        {!compact && <span className={s.membersTitle}>Участники · {detail.member_count}</span>}
         {!fullscreen && (
           <button type="button" className={s.close} onClick={onClose} aria-label="Скрыть участников">
             ✕
           </button>
         )}
       </div>
-      <div className={s.membersSearch}>
+      {!compact && <div className={s.membersSearch}>
         <IconSearch size={16} />
         <input
           type="search"
@@ -161,7 +169,7 @@ export default function MembersPanel({ detail, onClose, fullscreen = false }: Pr
             ✕
           </button>
         )}
-      </div>
+      </div>}
       <div className={s.membersList}>
         {query.trim() && (
           <div className={s.membersSearchHint}>
@@ -177,7 +185,7 @@ export default function MembersPanel({ detail, onClose, fullscreen = false }: Pr
             )}
           </div>
         )}
-        {!query.trim() && <div style={{ padding: "4px 12px 8px" }}>
+        {!compact && !query.trim() && <div style={{ padding: "4px 12px 8px" }}>
           <MyTags detail={detail} />
           {detail.members.find(member => member.user.id === myId) && <button type="button" className={s.secondary}
             onClick={() => setPseudonymFor(detail.members.find(member => member.user.id === myId)!)}>Мой псевдоним</button>}
@@ -185,17 +193,23 @@ export default function MembersPanel({ detail, onClose, fullscreen = false }: Pr
         {error && <div className={s.error} style={{ padding: "0 12px 8px" }}>{error}</div>}
         {groups.map((group) => (
           <section key={group.key} className={s.membersGroup}>
-            <h4 className={s.membersGroupTitle}>
-              {group.title} — {group.rows.length}
+            <h4 className={s.membersGroupTitle} title={compact ? group.title : undefined}>
+              {compact ? group.rows.length : `${group.title} — ${group.rows.length}`}
             </h4>
             {group.rows.map(({ member, status, room, text, isMe }) => {
               const tone = presenceTone(status);
+              const inVoice = voiceOf.get(member.user.id);
               return (
                 <div
                   key={member.user.id}
                   className={`${s.memberRow} ${group.key === "offline" ? s.memberRowOffline : ""}`}
                 >
-                  <ProfileLink userId={member.user.id} starId={detail.id} hint={member.user}>
+                  <ProfileLink userId={member.user.id} starId={detail.id} hint={member.user}
+                    title={compact
+                      ? [displayName(member.user) + (isMe ? " (вы)" : ""), text, room !== undefined && `${nouns.inside} «${room}»`,
+                          (inVoice?.server_muted || inVoice?.mic_off) && "микрофон выключен",
+                          inVoice?.sound_off && "динамики выключены"].filter(Boolean).join(" · ")
+                      : undefined}>
                     <UserAvatar
                       username={displayName(member.user)}
                       avatarUrl={member.user.avatar_url}
@@ -204,13 +218,16 @@ export default function MembersPanel({ detail, onClose, fullscreen = false }: Pr
                       presenceOverride={status}
                     />
                   </ProfileLink>
-                  <div className={s.memberMain}>
+                  {compact && inVoice && <span className={s.quietCorner}><QuietMarks of={inVoice} size={12} /></span>}
+                  {!compact && <div className={s.memberMain}>
                     <span className={s.memberName} style={{ color: memberColor(detail, member.user.id) }}>
                       <ProfileLink userId={member.user.id} starId={detail.id} hint={member.user}>
                         {displayName(member.user)}
                       </ProfileLink>
                       {member.user.is_premium && <PremiumBadge size={13} />}
                       {isMe ? " (вы)" : ""}
+                      {" "}
+                      {inVoice && <QuietMarks of={inVoice} />}
                       {member.role !== "member" && (
                         <>
                           {" "}
@@ -264,9 +281,9 @@ export default function MembersPanel({ detail, onClose, fullscreen = false }: Pr
                         {nouns.inside} «{room}»
                       </span>
                     )}
-                  </div>
+                  </div>}
                   {/* На ПК кнопки всплывают поверх строки и не отнимают ширину у имени и статуса. */}
-                  {!isMe && (
+                  {!compact && !isMe && (
                     <div className={s.memberActions}>
                       {memberActions(member).length > 0 && (
                         <button

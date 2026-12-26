@@ -338,6 +338,10 @@ class ScreensTest {
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun newRoomSmall() = shot("new-room-small") { NewPlaceScreen(own, true, NewPlace("Лаборатория"), false, null, {}, {}, {}) }
     @Test fun starsGaming() = shot("stars-gaming") { StarsScreen(sky().copy(star = office.copy(kind = "gaming", floors = emptyList())), NoStars) }
     @Test fun room() = shot("room") { RoomBody(office, office.rooms.first(), 3, Way.Open, {}, {}) }
+    @Test fun roomQuiet() = shot("room-quiet") {
+        val people = listOf(Occupant(boris.id), Occupant(vera.id, micOff = true), Occupant("g", guestName = "Олег", micOff = true, soundOff = true), Occupant("u-i", "Игорь Петров", silenced = true))
+        RoomBody(office.copy(voice = mapOf("r1" to people)), office.rooms.first(), 3, Way.Open, {}, {})
+    }
     @Test fun roomClosed() = shot("room-closed", false) { RoomBody(office, office.rooms.first { it.access == "invite" }, 0, Way.Knock, {}, {}) }
 
     private fun at(days: Long, hour: Int) = java.time.OffsetDateTime.now().plusDays(days).withHour(hour).withMinute(0).withSecond(0).withNano(0).toString()
@@ -374,10 +378,10 @@ class ScreensTest {
         Box((if (fit == Fit.Whole) Modifier.aspectRatio(16f / 9) else Modifier.fillMaxSize()).background(sunset))
     }
 
-    /** В Переговорной столько людей; говорит Борис, у Веры микрофон выключен. */
+    /** В Переговорной столько людей; говорит Борис, у Веры выключены микрофон и звук. */
     private fun voices(people: Int, loud: Map<String, Float> = mapOf(boris.id to 0.6f), pictures: Set<Picture> = emptySet(), change: Stay.() -> Stay = { this }): @Composable () -> Unit = {
         val names = listOf("Игорь Петров", "Ольга Ким", "Константин Александровский", "Мария Соколова", "Павел Ежов", "Нина Белова", "Глеб Котов", "Анна Лис")
-        val all = listOf(Occupant(boris.id), Occupant(vera.id, silenced = true)) + List(16) { Occupant("p$it", names[it % names.size]) }
+        val all = listOf(Occupant(boris.id), Occupant(vera.id, silenced = true, soundOff = true)) + List(16) { Occupant("p$it", names[it % names.size]) }
         val star = office.copy(voice = mapOf("r1" to all.take(people - 1) + Occupant(me.id)))
         RoomScreen(RoomView(Stay("s1", "r1", "Переговорная", phase = StayPhase.Inside).change(), star, me, setOf(boris.id) + List(16) { "p$it" }, unread = 2, pictures = pictures), MutableStateFlow(loud), NoRoom, ::Picturesque)
     }

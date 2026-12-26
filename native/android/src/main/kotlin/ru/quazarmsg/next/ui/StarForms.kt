@@ -84,7 +84,10 @@ fun NewStarRoute(account: Account, app: CoroutineScope, onBack: () -> Unit, onDo
     var name by rememberSaveable { mutableStateOf("") }
     var work by rememberSaveable { mutableStateOf<Boolean?>(null) }
     // Не узнали пределы — не беда: их всё равно проверит сервер.
-    LaunchedEffect(Unit) { try { limits = account.stars.limits() } catch (_: ApiException) {} }
+    // Premium выдали, пока экран открыт, или связь вернулась (сходили за ним на сайт) — спрашиваем заново.
+    val premium by account.premium.collectAsStateWithLifecycle()
+    val connected by account.connected.collectAsStateWithLifecycle()
+    LaunchedEffect(premium, connected) { try { limits = account.stars.limits() } catch (_: ApiException) {} }
     NewStarScreen(name, work, limits, doing.busy, doing.error, { name = it }, { work = it; doing.error = null }, onBack) { doing.run({ account.stars.create(name, work == true) }) { onDone() } }
 }
 

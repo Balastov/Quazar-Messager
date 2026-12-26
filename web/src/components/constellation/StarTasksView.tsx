@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckSquare2 } from "lucide-react";
+import { CheckSquare2, Clock } from "lucide-react";
 import { starTasksApi, type StarTask, type TaskStatus } from "../../api/starTasks";
 import BitrixTaskStatus from "./BitrixTaskStatus";
 import type { StarDetail } from "../../api/stars";
@@ -8,6 +8,7 @@ import { socket } from "../../ws/socket";
 import { IconBack } from "../icons";
 import { apiError } from "./rules";
 import { useStarDisplayName } from "./StarProfiles";
+import { estimateText, spentText } from "./taskTime";
 import s from "./Constellation.module.css";
 import t from "./StarTasks.module.css";
 
@@ -138,6 +139,12 @@ export default function StarTasksView({ detail, revision, onCreate, onSelect, on
                     <span className={t.metadata}>
                       <span>{person ? nameOf(person.user) : task.assignee_id ? "Бывший участник" : "Без исполнителя"}</span>
                       {task.due_on && <span>{taskDate(task.due_on)}</span>}
+                      {(task.spent_minutes > 0 || task.estimate_hours) && <span className={t.spent} title="Списано и оценка">
+                        <Clock size={13} aria-hidden />
+                        {task.spent_minutes > 0 && spentText(task.spent_minutes)}
+                        {task.spent_minutes > 0 && task.estimate_hours && " из "}
+                        {task.estimate_hours && estimateText(task.estimate_hours)}
+                      </span>}
                       {channel && <span>#{channel.name}</span>}
                     </span>
                   </span>

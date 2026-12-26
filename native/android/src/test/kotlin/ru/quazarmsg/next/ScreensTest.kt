@@ -327,7 +327,7 @@ class ScreensTest {
             Channel("t4", "satellite", "партнёры", sharedFrom = SharedStar("s9", "Орбита")),
         ),
         members = listOf(StarMember(vera, "owner"), StarMember(boris, "moderator"), StarMember(me)),
-        voice = mapOf("r1" to listOf(Occupant(boris.id), Occupant(vera.id), Occupant("g", guestName = "Олег"), Occupant("h", hidden = true), Occupant("u-i", "Игорь Петров")), "r4" to listOf(Occupant(boris.id))),
+        voice = mapOf("r1" to listOf(Occupant(boris.id), Occupant(vera.id, micOff = true), Occupant("guest-1", guestName = "Олег", micOff = true, soundOff = true), Occupant("h", hidden = true), Occupant("u-i", "Игорь Петров", silenced = true)), "r4" to listOf(Occupant(boris.id))),
         floors = listOf(Floor("f1", "1 этаж"), Floor("f2", "2 этаж"), Floor("f3", "Мансарда")),
     )
     private fun sky() = StarsState(

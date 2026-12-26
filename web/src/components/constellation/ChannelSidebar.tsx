@@ -201,8 +201,8 @@ export default function ChannelSidebar({
                   {p.is_host && c.access === "invite" && c.room_kind !== "lobby" && (
                     <span title="Главный в комнате: впускает и зовёт">👑</span>
                   )}
-                  <QuietMarks of={p} size={14} />
                   {p.screen_sharing && <span title="Показывает экран">🖥</span>}
+                  <QuietMarks of={p} size={16} />
                 </div>
               );
             })}

@@ -46,7 +46,7 @@ class RecapDraft(Base):
     recording_id: Mapped[str] = mapped_column(ForeignKey("room_recordings.id", ondelete="CASCADE"), primary_key=True)
     # queued | running | ready | failed
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued", index=True)
-    # speakers — расшифровка по участникам (с именами), mixed — общая по звуку.
+    # speakers — расшифровка по участникам (с именами), mixed — прежняя общая по звуку.
     source: Mapped[str] = mapped_column(String(16), nullable=False)
     requested_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     content: Mapped[dict | None] = mapped_column(JSON)

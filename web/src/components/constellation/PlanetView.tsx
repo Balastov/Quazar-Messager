@@ -39,6 +39,8 @@ import w from "./Work.module.css";
 import { confirmKnock } from "./work";
 import QuietMarks from "./QuietMarks";
 import HandMark from "./HandMark";
+import { RoomPeople, type OrbitPerson } from "./RoomOrbit";
+import o from "./RoomOrbit.module.css";
 import s from "./Constellation.module.css";
 import { usePresence, usePresenceText } from "../../store/presence";
 import { presenceTone } from "../../utils/presence";
@@ -421,6 +423,131 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
     return { text: "на связи", muted: false };
   };
 
+  const peers = [...voice.peers].sort((a, b) =>
+    compareNames(userName(a.userId, a.name), userName(b.userId, b.name)));
+  const peerCard = (peer: VoicePeer) => {
+    const m = member(peer.userId);
+    const state = peerState(peer);
+    const camera = voice.cameras.find((c) => c.userId === peer.userId);
+    const big = !!camera && bigCamera === peer.userId;
+    const speaking = peer.speaking && peer.micOn;
+    const presenceOf = presence.find((p) => p.user_id === peer.userId);
+    // Своя рука — сразу по нажатию, чужая — как показывает сервер.
+    const hand = peer.isLocal ? voice.handUp : !!presenceOf?.hand;
+    return (
+      <div key={peer.userId}
+        className={`${s.voicePeer} ${camera ? s.voicePeerVideo : ""} ${big ? s.voicePeerBig : ""}`}>
+        {camera ? (
+          // Карточка с камерой — видео; нажатие разворачивает его на всю ширину и обратно.
+          <button type="button" className={`${s.peerVideo} ${speaking ? s.peerVideoSpeaking : ""}`}
+            onClick={() => setBigCamera(big ? null : peer.userId)}
+            aria-label={big ? "Свернуть видео" : `Развернуть видео: ${displayName(m?.user) ?? peer.name}`}
+            title={big ? "Свернуть" : "Развернуть"}>
+            <PeerVideo track={camera.track} mirror={camera.isLocal} className={s.peerVideoEl} />
+            {hand && <span className={s.peerVideoHand}><HandMark size={32} /></span>}
+          </button>
+        ) : (
+          <div className={`${s.voiceAvatar} ${speaking ? s.voiceAvatarSpeaking : ""}`}>
+            <ProfileLink userId={m ? peer.userId : null} starId={detail.id} hint={m?.user}>
+              <UserAvatar
+                username={displayName(m?.user) ?? peer.name}
+                avatarUrl={m?.user.avatar_url ?? presenceOf?.avatar_url ?? null}
+                size="lg"
+              />
+            </ProfileLink>
+            {hand && <HandMark size={28} corner />}
+          </div>
+        )}
+        <span className={s.voicePeerName}>
+          <ProfileLink userId={m ? peer.userId : null} starId={detail.id} hint={m?.user}>
+            {displayName(m?.user) ?? peer.name}
+          </ProfileLink>
+          {peer.isLocal ? " (вы)" : ""}
+        </span>
+        <span className={`${s.voicePeerState} ${state.muted ? s.voicePeerMuted : ""}`}>
+          {state.text}
+        </span>
+        {presenceOf?.sound_off && (
+          <span className={`${s.voicePeerState} ${s.voicePeerMuted}`}>динамики выключены</span>
+        )}
+        {badge(peer.userId) && <span className={s.voicePeerState}>{badge(peer.userId)}</span>}
+        {sharing.some((p) => p.user_id === peer.userId) && <span className={s.voicePeerState}>🖥 показывает экран</span>}
+        {!peer.isLocal && <PeerVolume userId={peer.userId} name={displayName(m?.user) ?? peer.name} />}
+        {iAmHost && !peer.isLocal && !peer.userId.startsWith("guest-") && (
+          <button
+            type="button"
+            className={`${s.secondary} ${s.small}`}
+            onClick={() => {
+              const name = displayName(m?.user) ?? peer.name;
+              if (window.confirm(`Сделать ${name} главным ${nouns.inside}? Впускать и звать будет он.`)) {
+                void moderate(() => starsApi.makeHost(detail.id, channel.id, peer.userId));
+              }
+            }}
+          >
+            👑 Сделать главным
+          </button>
+        )}
+        {canModerate(peer.userId) && (
+          <div className={s.row} style={{ justifyContent: "center" }}>
+            {!listenOnly && (
+              <button
+                type="button"
+                className={`${s.secondary} ${s.small}`}
+                onClick={() =>
+                  void moderate(() =>
+                    starsApi.voiceMute(detail.id, channel.id, peer.userId, !serverMuted(peer.userId))
+                  )
+                }
+              >
+                {serverMuted(peer.userId) ? "Вернуть микрофон" : "Выключить микрофон"}
+              </button>
+            )}
+            {!listenOnly && (presenceOf?.camera || presenceOf?.camera_blocked) && (
+              <button
+                type="button"
+                className={`${s.secondary} ${s.small}`}
+                onClick={() =>
+                  void moderate(() =>
+                    starsApi.blockCamera(detail.id, channel.id, peer.userId, !presenceOf?.camera_blocked)
+                  )
+                }
+              >
+                {presenceOf?.camera_blocked ? "Разрешить камеру" : "Выключить камеру"}
+              </button>
+            )}
+            <button
+              type="button"
+              className={`${s.danger} ${s.small}`}
+              onClick={() => {
+                const name = displayName(m?.user) ?? peer.name;
+                if (window.confirm(words.removeConfirm(name))) {
+                  void moderate(() => starsApi.voiceRemove(detail.id, channel.id, peer.userId));
+                }
+              }}
+            >
+              Вывести
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+  // Камеры и показ экрана важнее орбиты: с ними — карточки.
+  const orbit = voice.cameras.length || sharers.length ? null
+    : [...peers.filter((p) => p.isLocal), ...peers.filter((p) => !p.isLocal)].map((peer): OrbitPerson => {
+      const user = member(peer.userId)?.user;
+      const seen = presence.find((p) => p.user_id === peer.userId);
+      const name = displayName(user) ?? peer.name;
+      const state = peerState(peer);
+      return {
+        id: peer.userId, name, me: peer.isLocal, muted: state.muted, deaf: !!seen?.sound_off,
+        face: <UserAvatar username={name} avatarUrl={user?.avatar_url ?? seen?.avatar_url ?? null} size="lg" className={o.avatar} />,
+        // Подробность («выключил модератор») — в карточке: под аватаркой места мало.
+        status: [badge(peer.userId), state.muted ? "без микрофона" : state.text].filter(Boolean).join(" · "),
+        speaking: peer.speaking && peer.micOn, hand: peer.isLocal ? voice.handUp : !!seen?.hand,
+      };
+    });
+
   return withChat(
     <>
       {header}
@@ -482,117 +609,12 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
             miniControls={<RoomControls detail={detail} channel={channel} mini />}
           />
         )}
-        <div className={s.voiceGrid}>
-          {[...voice.peers].sort((a, b) =>
-            compareNames(userName(a.userId, a.name), userName(b.userId, b.name))
-          ).map((peer) => {
-            const m = member(peer.userId);
-            const state = peerState(peer);
-            const camera = voice.cameras.find((c) => c.userId === peer.userId);
-            const big = !!camera && bigCamera === peer.userId;
-            const speaking = peer.speaking && peer.micOn;
-            const presenceOf = presence.find((p) => p.user_id === peer.userId);
-            // Своя рука — сразу по нажатию, чужая — как показывает сервер.
-            const hand = peer.isLocal ? voice.handUp : !!presenceOf?.hand;
-            return (
-              <div key={peer.userId}
-                className={`${s.voicePeer} ${camera ? s.voicePeerVideo : ""} ${big ? s.voicePeerBig : ""}`}>
-                {camera ? (
-                  // Карточка с камерой — видео; нажатие разворачивает его на всю ширину и обратно.
-                  <button type="button" className={`${s.peerVideo} ${speaking ? s.peerVideoSpeaking : ""}`}
-                    onClick={() => setBigCamera(big ? null : peer.userId)}
-                    aria-label={big ? "Свернуть видео" : `Развернуть видео: ${displayName(m?.user) ?? peer.name}`}
-                    title={big ? "Свернуть" : "Развернуть"}>
-                    <PeerVideo track={camera.track} mirror={camera.isLocal} className={s.peerVideoEl} />
-                    {hand && <span className={s.peerVideoHand}><HandMark size={32} /></span>}
-                  </button>
-                ) : (
-                  <div className={`${s.voiceAvatar} ${speaking ? s.voiceAvatarSpeaking : ""}`}>
-                    <ProfileLink userId={m ? peer.userId : null} starId={detail.id} hint={m?.user}>
-                      <UserAvatar
-                        username={displayName(m?.user) ?? peer.name}
-                        avatarUrl={m?.user.avatar_url ?? presenceOf?.avatar_url ?? null}
-                        size="lg"
-                      />
-                    </ProfileLink>
-                    {hand && <HandMark size={28} corner />}
-                  </div>
-                )}
-                <span className={s.voicePeerName}>
-                  <ProfileLink userId={m ? peer.userId : null} starId={detail.id} hint={m?.user}>
-                    {displayName(m?.user) ?? peer.name}
-                  </ProfileLink>
-                  {peer.isLocal ? " (вы)" : ""}
-                </span>
-                <span className={`${s.voicePeerState} ${state.muted ? s.voicePeerMuted : ""}`}>
-                  {state.text}
-                </span>
-                {presenceOf?.sound_off && (
-                  <span className={`${s.voicePeerState} ${s.voicePeerMuted}`}>динамики выключены</span>
-                )}
-                {badge(peer.userId) && <span className={s.voicePeerState}>{badge(peer.userId)}</span>}
-                {sharing.some((p) => p.user_id === peer.userId) && <span className={s.voicePeerState}>🖥 показывает экран</span>}
-                {!peer.isLocal && <PeerVolume userId={peer.userId} name={displayName(m?.user) ?? peer.name} />}
-                {iAmHost && !peer.isLocal && !peer.userId.startsWith("guest-") && (
-                  <button
-                    type="button"
-                    className={`${s.secondary} ${s.small}`}
-                    onClick={() => {
-                      const name = displayName(m?.user) ?? peer.name;
-                      if (window.confirm(`Сделать ${name} главным ${nouns.inside}? Впускать и звать будет он.`)) {
-                        void moderate(() => starsApi.makeHost(detail.id, channel.id, peer.userId));
-                      }
-                    }}
-                  >
-                    👑 Сделать главным
-                  </button>
-                )}
-                {canModerate(peer.userId) && (
-                  <div className={s.row} style={{ justifyContent: "center" }}>
-                    {!listenOnly && (
-                      <button
-                        type="button"
-                        className={`${s.secondary} ${s.small}`}
-                        onClick={() =>
-                          void moderate(() =>
-                            starsApi.voiceMute(detail.id, channel.id, peer.userId, !serverMuted(peer.userId))
-                          )
-                        }
-                      >
-                        {serverMuted(peer.userId) ? "Вернуть микрофон" : "Выключить микрофон"}
-                      </button>
-                    )}
-                    {!listenOnly && (presenceOf?.camera || presenceOf?.camera_blocked) && (
-                      <button
-                        type="button"
-                        className={`${s.secondary} ${s.small}`}
-                        onClick={() =>
-                          void moderate(() =>
-                            starsApi.blockCamera(detail.id, channel.id, peer.userId, !presenceOf?.camera_blocked)
-                          )
-                        }
-                      >
-                        {presenceOf?.camera_blocked ? "Разрешить камеру" : "Выключить камеру"}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className={`${s.danger} ${s.small}`}
-                      onClick={() => {
-                        const name = displayName(m?.user) ?? peer.name;
-                        if (window.confirm(words.removeConfirm(name))) {
-                          void moderate(() => starsApi.voiceRemove(detail.id, channel.id, peer.userId));
-                        }
-                      }}
-                    >
-                      Вывести
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+        <RoomPeople
+          roomId={channel.id}
+          people={orbit}
+          card={(id) => peers.filter((p) => p.userId === id).map(peerCard)}
+          cards={<div className={s.voiceGrid}>{peers.map(peerCard)}</div>}
+        />
         {modError && <div className={s.error}>{modError}</div>}
       </div>
     </>,

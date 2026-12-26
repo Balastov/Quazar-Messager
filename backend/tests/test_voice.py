@@ -164,6 +164,43 @@ class VoiceApiTest(StarsTestBase):
         removed = {c[2] for c in self.lk.calls if c[0] == "remove_participant"}
         self.assertEqual(removed, {self.users["alice"].id, self.users["bob"].id})
 
+    async def test_own_mic_and_sound_off_are_visible_to_all(self):
+        await self.enter("alice")
+        await self.enter("bob")
+        alice = self.users["alice"].id
+
+        async def share(user, mic_off, sound_off):
+            await self.call(voice_api.share_quiet, self.star.id, self.planet.id,
+                            voice_api.VoiceQuiet(mic_off=mic_off, sound_off=sound_off), user=user)
+
+        async def seen():
+            detail = await self.call(api.get_star, self.star.id, user="mod")
+            return {p.user_id: (p.mic_off, p.sound_off) for p in detail.voice[self.planet.id]}
+
+        self.assertEqual(set((await seen()).values()), {(False, False)})
+        self.events.clear()
+        await share("alice", True, True)
+        sent = [e for _, e in self.events if e["type"] == "star_voice"][-1]["participants"]
+        self.assertEqual({p["user_id"]: (p["mic_off"], p["sound_off"]) for p in sent}, await seen())
+        self.assertEqual((await seen())[alice], (True, True))
+        # То же самое ещё раз или не из комнаты — никого не беспокоим.
+        self.events.clear()
+        await share("alice", True, True)
+        await share("mod", True, False)
+        self.assertEqual(self.events, [])
+        # Другая копия backend видит то же.
+        planet = voice._planets.get(self.planet.id)
+        self.assertEqual(voice._load_planet(json.loads(json.dumps(voice._dump_planet(planet)))), planet)
+        await share("alice", True, False)
+        self.assertEqual((await seen())[alice], (True, False))
+        # Вышел и вернулся — с чистого листа.
+        await voice.handle_webhook({"event": "participant_left", "room": {"name": voice.room_name(self.planet.id)},
+                                    "participant": {"identity": alice}})
+        await self.enter("alice")
+        self.assertEqual((await seen())[alice], (False, False))
+        await self.expect_error(404, voice_api.share_quiet, self.star.id, self.planet.id,
+                                voice_api.VoiceQuiet(mic_off=True, sound_off=False), user="carol")
+
     async def test_moderator_mutes_and_removes(self):
         await self.enter("alice")
         await self.enter("admin")

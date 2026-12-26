@@ -9,6 +9,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -197,9 +199,25 @@ class Rooms internal constructor(
                 if (before != room.listenOnly) { voice(ours); film(ours) }
             }
         }
+        ours.scope.launch { tell(starId, channelId) }
         voice(ours)
         hush(ours)
         for (task in ours.tasks) try { task(line) } catch (e: CancellationException) { throw e } catch (_: Exception) { ours.voiceless() }
+    }
+
+    /**
+     * Выключенные микрофон и звук видят и те, кто не в Комнате, а сервер узнаёт о них только от нас.
+     * Говорим, когда он показывает о нас не то, что есть: и после входа, и если он перезапускался.
+     */
+    private suspend fun tell(starId: String, channelId: String) = combine(_now, stars.stars) { stay, all ->
+        val seen = all[starId]?.voice?.get(channelId)?.firstOrNull { it.userId == myId }
+        if (stay?.phase != StayPhase.Inside || seen?.micOff == null) return@combine null
+        Pair(!stay.listenOnly && !stay.speaks, stay.deaf).takeIf { it != (seen.micOff to seen.soundOff) }
+    }.collectLatest { news ->
+        val (micOff, soundOff) = news ?: return@collectLatest
+        // Кнопкой щёлкают туда-сюда, а узнаёт вся Звезда: ждём, пока успокоится.
+        delay(SETTLE_MS)
+        try { api.shareQuiet(starId, channelId, micOff, soundOff) } catch (_: ApiException) {}
     }
 
     fun leave() { scope.launch { close() } }
@@ -408,6 +426,7 @@ class Rooms internal constructor(
         /** Громче не делаем: голос захрипит. Как на сайте. */
         const val LOUDEST = 2f
         private const val VOLUMES = "room-volumes"
+        private const val SETTLE_MS = 400L
         /** Приглашение живёт пять минут (backend/app/core/doors.py). */
         private const val CALLED_MS = 300_000L
         /** Стук живёт две минуты (backend/app/core/doors.py). */

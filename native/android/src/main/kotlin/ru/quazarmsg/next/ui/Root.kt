@@ -75,7 +75,6 @@ private const val PASSKEYS = "passkeys"
 private const val CALLS = "calls"
 private const val DIAL = "dial"
 private const val STARS = "stars"
-private const val FLOORS = "floors"
 /** Комната, в которой мы сейчас. */
 private const val ROOM = "room"
 private const val CHAT = "chat/"
@@ -201,7 +200,7 @@ private fun Home(app: QuazarApp, account: Account) {
                     when {
                         screen == NEW -> NewChatRoute(account, ::pop) { chat -> stack = listOf(CHAT + chat.id) }
                         screen == CALLS -> CallsRoute(account, dial, { push(CHAT + it.id) }, { push(DIAL) }, ::go)
-                        screen == STARS -> StarsRoute(account, entrance, { push(FLOORS) }, { push(NEW_STAR) }, { push(JOIN) }, { push(INVITE + it) }, { star, room -> push((if (room) NEW_ROOM else NEW_SATELLITE) + star) }, { star, channel -> push("$SATELLITES$star/${channel.id}") }, ::go)
+                        screen == STARS -> StarsRoute(account, entrance, { push(NEW_STAR) }, { push(JOIN) }, { push(INVITE + it) }, { star, room -> push((if (room) NEW_ROOM else NEW_SATELLITE) + star) }, { star, channel -> push("$SATELLITES$star/${channel.id}") }, ::go)
                         screen == NEW_STAR -> NewStarRoute(account, app.scope, ::pop) { go(Tab.Stars) }
                         screen.startsWith(JOIN) -> JoinStarRoute(account, screen.removePrefix(JOIN).ifEmpty { null }, app.scope, ::pop) { go(Tab.Stars) }
                         screen.startsWith(INVITE) -> InviteRoute(account, screen.removePrefix(INVITE), app.scope, ::pop) { app.sendAway(context, it) }
@@ -210,7 +209,6 @@ private fun Home(app: QuazarApp, account: Account) {
                             val star = screen.removePrefix(NEW_SATELLITE)
                             NewPlaceRoute(account, star, false, app.scope, ::pop) { made -> pop(); push("$SATELLITES$star/${made.id}") }
                         }
-                        screen == FLOORS -> FloorsRoute(account, entrance, ::pop) { star, channel -> push("$SATELLITES$star/${channel.id}") }
                         screen.startsWith(SATELLITES) -> {
                             // Звезда / Спутник, а у ветки ещё и корень.
                             val path = screen.removePrefix(SATELLITES).split('/')

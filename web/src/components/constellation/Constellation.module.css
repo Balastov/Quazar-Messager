@@ -1469,6 +1469,14 @@
   opacity: 0.8;
 }
 
+/* Человечки доступа к этажу — фирменные зелёные. */
+.floorPeople {
+  display: inline-flex;
+  vertical-align: -2px;
+  color: var(--qz-success-text);
+  opacity: 1;
+}
+
 .mapViewport {
   flex: 1;
   min-height: 0;

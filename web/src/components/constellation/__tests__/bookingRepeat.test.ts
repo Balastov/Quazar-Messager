@@ -110,7 +110,7 @@ describe("BookingDialog — повтор", () => {
 
   it("поздно вечером конец по умолчанию — 23:59 того же дня, бронь уходит", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-26T23:10:00"));
+    vi.setSystemTime(new Date("2026-11-26T23:10:00+03:00"));
     try {
       const book = vi.fn().mockResolvedValue(undefined);
       useStarsStore.setState({ book });
@@ -118,8 +118,8 @@ describe("BookingDialog — повтор", () => {
       act(() => Simulate.submit(host.querySelector("form")!));
       await flush();
       const body = book.mock.calls[0][1];
-      expect(new Date(body.starts_at)).toEqual(new Date("2026-11-26T23:30:00"));
-      expect(new Date(body.ends_at)).toEqual(new Date("2026-11-26T23:59:00"));
+      expect(new Date(body.starts_at)).toEqual(new Date("2026-11-26T23:30:00+03:00"));
+      expect(new Date(body.ends_at)).toEqual(new Date("2026-11-26T23:59:00+03:00"));
     } finally {
       vi.useRealTimers();
     }

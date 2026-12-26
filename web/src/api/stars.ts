@@ -588,15 +588,10 @@ export interface StarRecapRef {
   hidden: boolean;
 }
 
+/** Прежняя общая расшифровка встречи (одним текстом); новые делаются только по участникам. */
 export interface RecordingTranscript {
-  enabled: boolean;
-  status: "idle" | "queued" | "running" | "failed" | "ready";
+  status: "idle" | "failed" | "ready";
   text: string;
-  processed_seconds: number;
-  total_seconds: number;
-  error: string | null;
-  /** Включивший запись или модератор: может расшифровать заново с заменой текста. */
-  can_redo: boolean;
 }
 
 export interface SpeakerTranscript {
@@ -1225,13 +1220,6 @@ export const starsApi = {
   }) => http.put<StarRecording>(`${base(starId)}/recordings/${recordingId}/metadata`, body).then((r) => r.data),
   recordingTranscript: (starId: string, recordingId: string) =>
     http.get<RecordingTranscript>(`${base(starId)}/recordings/${recordingId}/transcription`).then((r) => r.data),
-  transcribeRecording: (starId: string, recordingId: string) =>
-    http.post<RecordingTranscript>(`${base(starId)}/recordings/${recordingId}/transcription`, null,
-      { headers: { "X-Transcription-Consent": "cloudflare" } }).then((r) => r.data),
-  /** Расшифровать заново: прежний текст заменяется новым. */
-  retranscribeRecording: (starId: string, recordingId: string) =>
-    http.post<RecordingTranscript>(`${base(starId)}/recordings/${recordingId}/transcription/redo`, null,
-      { headers: { "X-Transcription-Consent": "cloudflare" } }).then((r) => r.data),
   speakerTranscript: (starId: string, recordingId: string) =>
     http.get<SpeakerTranscript>(`${base(starId)}/recordings/${recordingId}/speaker-transcript`).then((r) => r.data),
   transcribeSpeakers: (starId: string, recordingId: string) =>

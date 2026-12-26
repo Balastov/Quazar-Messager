@@ -36,16 +36,11 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
   const words = roomWords(detail?.kind, planet?.name ?? "");
   const roomName = planet?.name ?? placeNouns(detail?.kind).one;
 
-  const open = () => {
-    useUiStore.getState().setTab("stars");
-    const stars = useStarsStore.getState();
-    void stars.selectStar(starId).then(() => stars.selectChannel(channelId));
-    stars.setMobileChannelOpen(true);
-  };
+  // Открываем саму Комнату/Планету: иначе в Звезде остались бы карта офиса, «Файлы» или «Задачи».
+  const open = () => void useStarsStore.getState().openChannelLink(starId, channelId);
 
   return (
     <div className={floating ? `${s.voiceBar} ${s.voiceBarFloating}` : s.voiceBar}>
-      <IconPlanet className={s.voiceBarIcon} />
       {/* Зелёным — только название комнаты; Звезда и «подключаемся» — в подсказке. */}
       <button
         type="button"
@@ -53,6 +48,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         onClick={open}
         title={`${status === "connected" ? words.here : words.entering}: ${roomName}${detail ? ` · ${detail.name}` : ""}`}
       >
+        <IconPlanet className={s.voiceBarIcon} />
         <span className={status === "connected" ? s.voiceBarTitle : `${s.voiceBarTitle} ${s.voiceBarConnecting}`}>
           {roomName}
         </span>

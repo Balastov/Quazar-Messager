@@ -17,7 +17,7 @@ class TranscriptionUsage(Base):
 
 
 class RecordingTranscript(Base):
-    """Одна общая расшифровка на запись встречи; доступ проверяется по исходному файлу."""
+    """Прежняя общая расшифровка встречи (новые — только по участникам); доступ проверяется по исходному файлу."""
     __tablename__ = "recording_transcripts"
 
     recording_id: Mapped[str] = mapped_column(ForeignKey("room_recordings.id", ondelete="CASCADE"), primary_key=True)

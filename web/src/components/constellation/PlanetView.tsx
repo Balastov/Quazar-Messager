@@ -38,6 +38,7 @@ import s from "./Constellation.module.css";
 import { usePresence, usePresenceText } from "../../store/presence";
 import { presenceTone } from "../../utils/presence";
 import { compareNames, compareUsers, displayName } from "../../utils/profile";
+import { MEMBERS_COLLAPSED, useLayoutStore } from "../../store/layout";
 import NoiseControls from "../NoiseControls";
 
 interface Props {
@@ -91,6 +92,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
   const chatUnread = useStarsStore((st) => st.unread[channel.id]);
   // Ширина чата на компьютере: тянут за левый край; null — по умолчанию из вёрстки.
   const [chatWidth, setChatWidth] = useState<number | null>(savedChatWidth);
+  const rail = useLayoutStore((st) => st.membersWidth === MEMBERS_COLLAPSED) && !!aside && chatOpen;
   const layoutRef = useRef<HTMLDivElement>(null);
   const chatRef = useRef<HTMLElement>(null);
 
@@ -241,7 +243,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
   /** Комната слева, её чат справа (на телефоне — чат вместо комнаты). */
   const withChat = (room: ReactNode, footer?: ReactNode) => (
     <>
-      <div ref={layoutRef} className={`${w.roomLayout} ${chatOpen ? w.roomLayoutChat : ""}`}>
+      <div ref={layoutRef} className={`${w.roomLayout} ${chatOpen ? w.roomLayoutChat : ""} ${rail ? w.roomLayoutRail : ""}`}>
         <div className={w.roomMain}>{room}</div>
         {chatOpen && (
           <aside ref={chatRef} className={w.roomChat} aria-label="Чат"

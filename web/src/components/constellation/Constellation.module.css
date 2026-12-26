@@ -2186,9 +2186,17 @@
 @media (min-width: 768px) {
   .membersColumn {
     display: flex;
-    width: 280px;
+    max-width: 40%;
     flex-shrink: 0;
   }
+}
+
+/* Ширину задаёт MembersDock. */
+.membersDock {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .membersPanel,
@@ -2336,6 +2344,22 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
+}
+
+/* Колонка аватаров. */
+.membersCompact .membersHeader {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.membersCompact .membersGroupTitle {
+  padding: 4px 0;
+  text-align: center;
+}
+
+.membersCompact .memberRow {
+  justify-content: center;
 }
 
 /* Имя, статус и комната переносятся на новые строки, а не обрезаются. */

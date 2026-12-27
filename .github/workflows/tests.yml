@@ -120,3 +120,28 @@ jobs:
         run: npx tsc --noEmit
       - name: Unit tests
         run: npm test
+
+  sso:
+    name: Шлюз входа Б24 (sso)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: sso
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: sso/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Run sso tests
+        env:
+          SSO_TEST_REDIS_URL: redis://127.0.0.1:6379/2
+        run: python -B -m unittest discover -v -s tests

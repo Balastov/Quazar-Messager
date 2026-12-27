@@ -101,7 +101,7 @@ python3 .github/scripts/publish-desktop-updates.py --prune \
   || echo "==> WARN: could not remove old app releases from desktop-updates" >&2
 df -h --output=avail,pcent / | tail -1 | awk '{print "==> System disk: " $1 " free (" $2 " used)"}'
 
-echo "==> Ensuring host nginx routes for media, LiveKit and Telescope uploads..."
+echo "==> Ensuring host nginx routes for media, LiveKit, Telescope uploads and SSO..."
 SITE=/etc/nginx/sites-available/quazar-msg.ru
 if [[ -f "$SITE" ]]; then
   sudo python3 - <<'PY'
@@ -184,6 +184,17 @@ if upload_location not in text:
     anchor = re.search(r"(?m)^[ \t]*location /api/ \{", text)
     if not anchor:
         sys.exit("Can't place the Telescope upload route: nginx /api/ location was not found.")
+    text = text[:anchor.start()] + template[start:end] + "\n\n" + text[anchor.start():]
+
+sso_location = "location /sso/ {"
+if sso_location not in text:
+    # Шлюз входа Б24 → OIDC для Open WebUI (docs/B24-SSO.md).
+    template = Path("deploy/host-nginx/quazar-msg.ru.conf").read_text()
+    start = template.index("    # Шлюз входа Б24")
+    end = template.index("\n    }", start) + len("\n    }")
+    anchor = re.search(r"(?m)^[ \t]*location /api/ \{", text)
+    if not anchor:
+        sys.exit("Can't place the SSO route: nginx /api/ location was not found.")
     text = text[:anchor.start()] + template[start:end] + "\n\n" + text[anchor.start():]
 
 if text != orig:

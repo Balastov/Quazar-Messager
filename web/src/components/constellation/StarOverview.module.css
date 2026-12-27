@@ -100,9 +100,10 @@
 }
 
 .hint {
-  display: flex;
+  display: grid;
+  grid-template: "avatar title buttons" auto "avatar text buttons" auto / auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
+  gap: 4px 14px;
   padding: 16px 18px;
   border: 1px solid rgba(var(--qz-accent-rgb), 0.45);
   border-radius: 18px;
@@ -110,7 +111,7 @@
 }
 
 .hintAvatar {
-  flex-shrink: 0;
+  grid-area: avatar;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -124,25 +125,19 @@
   font-weight: 700;
 }
 
-.hintText {
-  flex: 1;
-  min-width: 0;
-  font-size: calc(14px * var(--qz-text-scale));
-  line-height: 1.5;
-  color: var(--qz-text-muted);
-}
-
-.hintText strong {
-  display: block;
-  margin-bottom: 4px;
+.hintTitle {
+  grid-area: title;
   color: var(--qz-text-strong);
   font-size: calc(17px * var(--qz-text-scale));
   line-height: 1.3;
 }
 
-.hintText p {
+.hintText {
+  grid-area: text;
   margin: 0;
-  text-wrap: balance;
+  font-size: calc(14px * var(--qz-text-scale));
+  line-height: 1.5;
+  color: var(--qz-text-muted);
 }
 
 .hintText b {
@@ -162,6 +157,7 @@
 }
 
 .hintButtons {
+  grid-area: buttons;
   display: flex;
   gap: 8px;
 }
@@ -181,16 +177,8 @@
   }
 
   .hint {
-    flex-wrap: wrap;
-    align-items: flex-start;
-  }
-
-  .hintText {
-    flex-basis: calc(100% - 70px);
-  }
-
-  .hintButtons {
-    width: 100%;
+    grid-template: "avatar title" auto "text text" auto "buttons buttons" auto / auto minmax(0, 1fr);
+    row-gap: 12px;
   }
 
   .hintButtons > * {

@@ -73,13 +73,11 @@ function StarHint({ detail }: { detail: StarDetail }) {
   return (
     <aside className={o.hint} aria-label="Что такое Звезда">
       <span className={o.hintAvatar} aria-hidden><StarAvatar name={detail.name} url={detail.avatar_url} /></span>
-      <div className={o.hintText}>
-        <strong>Это Звезда, <br />общее место вашей команды</strong>
-        <p>
-          {word(<MessageSquare size={14} />, "Чаты")}, {word(<Folder size={14} />, "файлы")},{" "}
-          {word(<ListTodo size={14} />, "задачи")}, {word(<IconPlanet size={14} />, "комнаты")} для работы и отдыха.
-        </p>
-      </div>
+      <strong className={o.hintTitle}>Это Звезда, <br />общее место вашей команды</strong>
+      <p className={o.hintText}>
+        {word(<MessageSquare size={14} />, "Чаты")}, {word(<Folder size={14} />, "Файлы")},{" "}
+        {word(<ListTodo size={14} />, "Задачи")}, {word(<IconPlanet size={14} />, "Комнаты")} <br />для работы и отдыха
+      </p>
       <div className={o.hintButtons}>
         <Button look="go" onClick={() => openHelp("glossary")}>Подробнее</Button>
         <Button look="quiet" onClick={() => useUiStore.getState().setStarHintSeen(true)}>Понятно</Button>

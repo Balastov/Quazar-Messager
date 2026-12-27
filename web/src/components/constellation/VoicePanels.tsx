@@ -348,13 +348,17 @@ export function OverlaySettings() {
             </select>
           </div>
           <div className={settings.sliderHead}>
-            <label htmlFor={opacityId} className={settings.toggleLabel}>Фон</label>
-            <span className={settings.sliderValue}>{opacity}%</span>
+            <label htmlFor={opacityId} className={settings.toggleLabel}>Прозрачность</label>
           </div>
           <input id={opacityId} type="range" min={20} max={100} step={1} value={opacity} className={settings.slider}
-            aria-label="Непрозрачность фона оверлея"
+            aria-label="Прозрачность фона оверлея" aria-valuetext={`плотность ${opacity}%`}
             style={{ "--fill": `${((opacity - 20) / 80) * 100}%` } as React.CSSProperties}
             onChange={(e) => setPrefs({ opacity: Number(e.target.value) })} />
+          {/* Хранится плотность фона: вправо — плотнее. Процента рядом нет: с названием «Прозрачность» он читался бы наоборот. */}
+          <div className={settings.sliderScale} aria-hidden="true">
+            <span>Прозрачно</span>
+            <span>Плотно</span>
+          </div>
         </>
       )}
       <p className={s.hint}>

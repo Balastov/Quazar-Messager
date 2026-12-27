@@ -1141,6 +1141,8 @@ export const starsApi = {
   deleteChannel: (starId: string, channelId: string) =>
     http.delete(`${base(starId)}/channels/${channelId}`),
 
+  /** «Обзор»: последние сообщения Спутников, по одному на Спутник, свежие первыми. */
+  latest: (starId: string) => http.get<StarMessage[]>(`${base(starId)}/latest`).then((r) => r.data),
   messages: (starId: string, channelId: string, beforeId?: string) =>
     http
       .get<StarMessage[]>(`${base(starId)}/channels/${channelId}/messages`, {

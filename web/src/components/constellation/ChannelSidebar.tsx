@@ -1,7 +1,7 @@
 import UnreadBadge from "../chat/UnreadBadge";
 import { openHelp } from "../../help/store";
 import { useState, type ReactNode } from "react";
-import { Building2, ChevronDown, Folder, ListTodo, Map as MapIcon, MessageCircle, Telescope, User } from "lucide-react";
+import { Building2, ChevronDown, Folder, House, ListTodo, Map as MapIcon, MessageSquare, Telescope, User } from "lucide-react";
 import type { ChannelKind, StarChannel, StarDetail } from "../../api/stars";
 import { useDoorsStore } from "../../store/doors";
 import { sortChannels, useStarsStore } from "../../store/stars";
@@ -26,6 +26,9 @@ import { groupByFloor } from "./office";
 interface Props {
   detail: StarDetail;
   activeChannelId: string | null;
+  /** Открыт «Обзор» (Звёзды «Работа»). */
+  overviewActive?: boolean;
+  onOpenOverview?: () => void;
   /** Открыта карта офиса (Звёзды «Работа»). */
   mapActive?: boolean;
   onOpenMap?: () => void;
@@ -67,6 +70,8 @@ export default function ChannelSidebar({
   onAddRoom,
   onEditChannel,
   onOpenSettings,
+  overviewActive = false,
+  onOpenOverview,
   mapActive = false,
   onOpenMap,
   filesActive = false,
@@ -107,8 +112,8 @@ export default function ChannelSidebar({
   const toggleFloor = useUiStore((st) => st.toggleFloor);
   const collapsedSections = useUiStore((st) => st.collapsedStarSections);
   const toggleSection = useUiStore((st) => st.toggleStarSection);
-  // Открыт сам канал, а не карта, «Файлы» или «Задачи»: тогда его строку и подсвечиваем.
-  const isOpenChannel = (c: StarChannel) => c.id === activeChannelId && !mapActive && !filesActive && !tasksActive;
+  // Открыт сам канал, а не «Обзор», карта, «Файлы» или «Задачи»: тогда его строку и подсвечиваем.
+  const isOpenChannel = (c: StarChannel) => c.id === activeChannelId && !overviewActive && !mapActive && !filesActive && !tasksActive;
 
   const row = (c: StarChannel, kind: ChannelKind) => {
     const count = unread[c.id]?.count ?? 0;
@@ -465,7 +470,8 @@ export default function ChannelSidebar({
           </p>
         ) : (
           <>
-            {section("satellite", "Чаты", <MessageCircle size={19} />, { after: aiRows })}
+            {onOpenOverview && link(<House size={19} />, "Обзор", overviewActive, onOpenOverview)}
+            {section("satellite", "Чаты", <MessageSquare size={19} />, { after: aiRows })}
             {link(<Folder size={19} />, "Файлы", filesActive, onOpenFiles, "star-files")}
             {onOpenTasks && link(<ListTodo size={19} />, "Задачи", tasksActive, onOpenTasks)}
           </>

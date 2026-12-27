@@ -293,7 +293,7 @@ export const WORK_TOUR: Tour = {
       text: "Те же комнаты — списком, внутри своих этажей. Человеку без аккаунта можно дать гостевую ссылку в комнату: кнопкой «Пригласить» внутри неё.",
       prepare: () => {
         const detail = activeStar();
-        if (detail) useStarsStore.getState().setView(detail.id, "channel");
+        if (detail) useStarsStore.getState().setView(detail.id, "overview");
         closeChannel();
       },
     },

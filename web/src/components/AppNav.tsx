@@ -19,7 +19,6 @@ import {
   IconCalls,
   IconChat,
   IconConstellation,
-  IconContacts,
   IconSettings,
 } from "./icons";
 import s from "./AppNav.module.css";
@@ -35,7 +34,6 @@ import QuazarMark from "./brand/QuazarMark";
 import ExitButtons, { ExitDialog, type ExitKind } from "./exit/ExitButtons";
 
 const ITEMS: { id: AppTab; label: string; Icon: typeof IconChat }[] = [
-  { id: "contacts", label: "Контакты", Icon: IconContacts },
   { id: "chats", label: "Чаты", Icon: IconChat },
   { id: "stars", label: "Созвездие", Icon: IconConstellation },
   { id: "calls", label: "Звонки", Icon: IconCalls },
@@ -111,9 +109,8 @@ export default function AppNav() {
   const { chats: totalUnread, stars: starsTotal } = unreadTotals(unreadCounts, notifySettings, starUnread, starDetails);
   const counts: Partial<Record<AppTab, number>> = { chats: totalUnread, stars: starsTotal, blackhole: ticketsUnread };
   const labelOf = (id: AppTab, label: string) => (counts[id] ? `${label}, непрочитанных: ${counts[id]}` : undefined);
-  // «Контакты» — только в нижнем меню (телефон): на компьютере людей ищут поиском и «Новым чатом».
   const renderItems = (variant: "side" | "bottom") =>
-    items.filter(({ id }) => variant === "bottom" || id !== "contacts").map(({ id, label, Icon }) => {
+    items.map(({ id, label, Icon }) => {
       const active = tab === id;
       const cls =
         variant === "side"

@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { PhoneIncoming, PhoneMissed, PhoneOutgoing } from "lucide-react";
 import type { CallHistoryItem } from "../api/types";
 import InboxBell from "./InboxBell";
 import { useAuthStore } from "../store/auth";
 import { useChatStore } from "../store/chat";
 import { useCallStore } from "../store/call";
+import { useProfileStore } from "../store/profile";
 import UserAvatar from "./UserAvatar";
 import { IconPhone, IconVideo } from "./icons";
 import s from "./CallsView.module.css";
@@ -65,6 +66,7 @@ export default function CallsView() {
       return {
         chatId: c.id,
         userId: other?.id ?? "",
+        user: other,
         username: displayName(other) ?? "Неизвестный",
         avatar_url: other?.avatar_url ?? null,
       };
@@ -100,6 +102,14 @@ export default function CallsView() {
         onClick={() => { if (chatId && userId) void startVideoCall(chatId, userId); }}><IconVideo size={18} /></button>
     </div>;
   };
+  // Нажатие на человека открывает его карточку: оттуда можно написать.
+  const person = (userId: string | null, name: string, avatar: string | null, detail?: ReactNode) => (
+    <button type="button" className={`${s.person} qz-no-glow`} disabled={!userId} title={`Карточка: ${name}`}
+      onClick={() => { if (userId) useProfileStore.getState().open({ userId, hint: peers.find((p) => p.userId === userId)?.user }); }}>
+      <UserAvatar username={name} avatarUrl={avatar} userId={userId} />
+      <span className={s.meta}><span className={s.name}>{name}</span>{detail}</span>
+    </button>
+  );
   const tabButton = (id: Tab, label: string) => (
     <button type="button" className={tab === id ? `${s.tab} ${s.tabActive}` : s.tab} aria-pressed={tab === id}
       onClick={() => setTab(id)}>{label}</button>
@@ -133,14 +143,11 @@ export default function CallsView() {
                 const Direction = missed ? PhoneMissed : isOut ? PhoneOutgoing : PhoneIncoming;
                 return (
                   <div key={h.id} className={s.item}>
-                    <UserAvatar username={name} avatarUrl={peerAvatar(otherId)} />
-                    <div className={s.meta}>
-                      <div className={s.name}>{name}</div>
-                      <div className={missed ? `${s.detail} ${s.missed}` : s.detail}>
+                    {person(otherId, name, peerAvatar(otherId),
+                      <span className={missed ? `${s.detail} ${s.missed}` : s.detail}>
                         <Direction size={14} role="img" aria-label={isOut ? "Исходящий" : "Входящий"} />
                         <span>{outcome(h, isOut)}</span>
-                      </div>
-                    </div>
+                      </span>)}
                     <time className={s.time} dateTime={h.started_at}>
                       {new Date(h.started_at).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" })}
                     </time>
@@ -158,8 +165,7 @@ export default function CallsView() {
           )}
           {peers.map((p) => (
             <div key={p.chatId} className={s.item}>
-              <UserAvatar username={p.username} avatarUrl={p.avatar_url} userId={p.userId} />
-              <div className={s.meta}><div className={s.name}>{p.username}</div></div>
+              {person(p.userId, p.username, p.avatar_url)}
               {callButtons(p.chatId, p.userId, p.username)}
             </div>
           ))}

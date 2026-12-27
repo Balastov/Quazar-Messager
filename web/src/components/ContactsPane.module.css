@@ -156,33 +156,6 @@
   color: var(--qz-text-dim);
 }
 
-.filters {
-  display: flex;
-  gap: 8px;
-  padding: 0 16px 12px;
-  overflow-x: auto;
-}
-
-.chip,
-.chipActive {
-  flex-shrink: 0;
-  border: 1px solid var(--qz-border);
-  background: rgba(var(--qz-ink), 0.03);
-  color: var(--qz-text-muted);
-  border-radius: var(--qz-radius-pill);
-  padding: 7px 12px;
-  font-size: calc(12px * var(--qz-text-scale));
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.chipActive {
-  color: var(--qz-on-accent);
-  border-color: transparent;
-  background: linear-gradient(135deg, var(--qz-fill-from), var(--qz-fill-to));
-  box-shadow: var(--qz-accent-glow);
-}
-
 .list {
   flex: 1;
   overflow-y: auto;

@@ -13,6 +13,7 @@ vi.mock("../../store/chat", () => ({ useChatStore: (pick: (st: unknown) => unkno
 vi.mock("../../store/call", () => ({ useCallStore: (pick: (st: unknown) => unknown) => pick({ history: mocks.history,
   loadHistory: vi.fn(), startAudioCall: mocks.audio, startVideoCall: mocks.video, phase: "idle" }) }));
 
+const { useProfileStore } = await import("../../store/profile");
 const { default: CallsView } = await import("../CallsView");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -55,4 +56,10 @@ it("offers both an audio and a video call back from the history", async () => {
   await act(async () => history().querySelector<HTMLButtonElement>('button[title="Видеозвонок"]')!.click());
   expect(mocks.audio).toHaveBeenCalledWith("chat", "anna");
   expect(mocks.video).toHaveBeenCalledWith("chat", "anna");
+});
+
+it("opens the person's card from the contacts", async () => {
+  const contacts = host.querySelector('section[aria-label="Контакты"]')!;
+  await act(async () => contacts.querySelector<HTMLButtonElement>('button[title="Карточка: Анна"]')!.click());
+  expect(useProfileStore.getState().target).toMatchObject({ userId: "anna", hint: { username: "anna" } });
 });

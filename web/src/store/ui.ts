@@ -5,7 +5,7 @@ import { DEFAULT_GLASS_TRANSPARENCY } from "../styles/glass";
 /** С какой ширины окна панель собеседника помещается рядом с чатом (PeerPanel.module.css). */
 export const PEER_WIDE_QUERY = "(min-width: 1100px)";
 
-export type AppTab = "contacts" | "chats" | "stars" | "calls" | "settings" | "blackhole";
+export type AppTab = "chats" | "stars" | "calls" | "settings" | "blackhole";
 export type SettingsSection =
   | "profile"
   | "status"
@@ -136,6 +136,11 @@ export const useUiStore = create<UiState>()(
     }),
     {
       name: "quazar-ui",
+      // Раздела «Контакты» больше нет: у кого он был открыт последним, попадёт в чаты.
+      merge: (saved, current) => {
+        const next = { ...current, ...(saved as Partial<UiState>) };
+        return (next.tab as string) === "contacts" ? { ...next, tab: "chats" as const } : next;
+      },
       partialize: (state) => ({
         tab: state.tab,
         peerPanelOpen: state.peerPanelOpen,

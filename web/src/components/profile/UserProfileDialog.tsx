@@ -98,7 +98,7 @@ function UserProfileDialog({ target, onClose }: { target: ProfileTarget; onClose
   const premium = user?.is_premium ?? member?.user.is_premium ?? hint?.is_premium ?? false;
   const isMe = userId === myId;
   const tone = presenceTone(presence);
-  const canWrite = !isMe && !user?.is_official && !(inHisChat && (tab === "chats" || tab === "contacts"));
+  const canWrite = !isMe && !user?.is_official && !(inHisChat && tab === "chats");
   const canCall = !isMe && !user?.is_official;
 
   // Звонок идёт в личном чате; его нет — заводим. Окно звонка общее, переходить в чат не нужно.

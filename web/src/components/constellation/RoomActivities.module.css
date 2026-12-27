@@ -58,7 +58,7 @@
   font-size: calc(12px * var(--qz-text-scale)); font-variant-numeric: tabular-nums; color: var(--qz-online); }
 .smallLabel { display: inline-flex; align-items: center; gap: 6px; font-size: calc(12px * var(--qz-text-scale)); color: var(--qz-text-muted); }
 .smallLabel input, .smallLabel select { max-width: 220px; min-height: 34px; border-radius: 8px;
-  padding: 5px 8px; border: 1px solid var(--qz-border); background: #171323; color: var(--qz-text); }
+  padding: 5px 8px; border: 1px solid var(--qz-border); background: var(--qz-bg-soft); color: var(--qz-text); }
 .smallLabel input[type=number] { width: 65px; }
 .frame { width: 100%; min-width: 0; border: 1px solid var(--qz-glass-border); border-radius: 16px;
   background: var(--qz-glass-bg-strong); overflow: hidden; }

@@ -57,6 +57,8 @@ import DraftNotice from "../messages/DraftNotice";
 import FormatBar, { useFormatBarOpen } from "../messages/FormatBar";
 import { IconSearch } from "../icons";
 import UserAvatar from "../UserAvatar";
+import Ticks from "../Ticks";
+import { messageTime, messageTimeTitle } from "../../chat/messageTime";
 import { IconBack, IconFormat, IconGear, IconPlus, IconSatellite, IconSend, IconSmile } from "../icons";
 import { apiError, can, formatTime, outranks } from "./rules";
 import s from "./Constellation.module.css";
@@ -1075,15 +1077,43 @@ export function SatelliteMessage({
         <StarText text={msg.text} emoji={emoji} linkClassName={s.messageLink} mention={mention} />
       </div>
     );
+  const own = msg.kind !== "bot" && !!myId && msg.sender?.id === myId;
+  // Цветной пузырь — только у своего текста: карточки (файл, опрос, запись) рассчитаны на обычный фон.
+  const isCard = !!((msg.kind === "file" && msg.file) || msg.poll || msg.recording || msg.lfg || msg.recap || starSticker || packSticker);
+  const tinted = own && !isCard;
+  // Время в строке с текстом — только когда под текстом ничего нет.
+  const inline = !isCard && !sticker && !msg.buttons?.length && !msg.link_preview && !msg.reactions?.length;
+  const allRead = !!reads && reads.read >= reads.total;
+  const meta = (
+    <span className={s.messageMeta}>
+      <EditedMark at={msg.edited_at} onOpen={() => setShowEdits(true)} />
+      <time dateTime={msg.created_at} title={messageTimeTitle(msg.created_at)}>
+        {/* В ветке нет плашек с датой, поэтому дата стоит рядом со временем. */}
+        {onOpenThread ? messageTime(msg.created_at, false) : formatTime(msg.created_at)}
+      </time>
+      {reads && reads.total > 0 && (
+        <button
+          type="button"
+          className={allRead ? `${w.readCount} ${w.readAll}` : w.readCount}
+          onClick={onShowReaders}
+          title="Кто прочитал"
+          aria-label={`Прочитали ${reads.read} из ${reads.total}. Кто прочитал`}
+        >
+          <Ticks status={allRead ? "read" : "delivered"} /> {reads.read} из {reads.total}
+        </button>
+      )}
+    </span>
+  );
   return (
     <div
       data-mid={msg.id}
-      className={`${s.message} ${m.menuHost} ${mentionsMe(msg, myId) ? w.mentionedMessage : ""}`}
+      data-own={own || undefined}
+      className={`${s.message} ${own ? s.messageOwn : ""} ${m.menuHost} ${mentionsMe(msg, myId) ? w.mentionedMessage : ""}`}
       {...trigger}
     >
       {msg.kind === "bot" ? (
         <BotAvatar kind={msg.bot_kind} />
-      ) : (
+      ) : !own && (
         <ProfileLink userId={msg.sender?.id} starId={detail.id} hint={msg.sender ?? undefined}>
           <UserAvatar
             username={displayName(msg.sender) ?? "?"}
@@ -1093,56 +1123,55 @@ export function SatelliteMessage({
         </ProfileLink>
       )}
       <div className={s.messageBody}>
-        <div className={s.messageHead}>
-          <span className={s.messageAuthor} style={color ? { color } : undefined}>
-            {msg.kind === "bot" ? (msg.bot_name ?? "Интеграция") : (
-              <ProfileLink userId={msg.sender?.id} starId={detail.id} hint={msg.sender ?? undefined}>
-                {displayName(msg.sender) ?? "Бывший участник"}
-              </ProfileLink>
-            )}
-          </span>
-          {msg.kind !== "bot" && msg.sender?.is_premium && <PremiumBadge size={13} />}
-          {msg.kind === "bot" && <span className={w.botBadge}>{msg.bot_kind === "workflow" ? "сценарий" : "бот"}</span>}
-          {msg.agent_name && (
-            <span className={w.botBadge} title="Написал AI-агент от имени участника">через AI-агента «{msg.agent_name}»</span>
+        <div className={`${s.bubble} ${tinted ? s.bubbleOwn : ""} ${isCard ? s.bubbleCard : ""}`}>
+          {(!own || msg.agent_name) && (
+            <div className={s.messageHead}>
+              {!own && (
+                <span className={s.messageAuthor} style={color ? { color } : undefined}>
+                  {msg.kind === "bot" ? (msg.bot_name ?? "Интеграция") : (
+                    <ProfileLink userId={msg.sender?.id} starId={detail.id} hint={msg.sender ?? undefined}>
+                      {displayName(msg.sender) ?? "Бывший участник"}
+                    </ProfileLink>
+                  )}
+                </span>
+              )}
+              {!own && msg.kind !== "bot" && msg.sender?.is_premium && <PremiumBadge size={13} />}
+              {msg.kind === "bot" && <span className={w.botBadge}>{msg.bot_kind === "workflow" ? "сценарий" : "бот"}</span>}
+              {msg.agent_name && (
+                <span className={w.botBadge} title="Написал AI-агент от имени участника">через AI-агента «{msg.agent_name}»</span>
+              )}
+              {external && (
+                <span className={w.botBadge} title="Участник другой Звезды общего Спутника">
+                  внешний
+                </span>
+              )}
+            </div>
           )}
-          {external && (
-            <span className={w.botBadge} title="Участник другой Звезды общего Спутника">
-              внешний
-            </span>
+          {msg.reply_to && (
+            <div className={s.messageExtra}>
+              <ReplyQuote
+                tone={tinted ? "own" : "other"}
+                author={displayName(msg.reply_to.sender) ?? "Бывший участник"}
+                text={previewText(msg.reply_to.text)}
+                onClick={() => onQuoteClick(msg.reply_to!.id)}
+              />
+            </div>
           )}
-          <span className={s.messageTime}>
-            {formatTime(msg.created_at)} <EditedMark at={msg.edited_at} onOpen={() => setShowEdits(true)} />
-          </span>
-          {reads && reads.total > 0 && (
-            <button
-              type="button"
-              className={w.readCount}
-              onClick={onShowReaders}
-              title="Кто прочитал"
-              aria-label={`Прочитали ${reads.read} из ${reads.total}. Кто прочитал`}
-            >
-              {reads.read >= reads.total ? "✓✓" : "✓"} {reads.read} из {reads.total}
-            </button>
+          {inline ? (
+            <div className={s.messageLine}>
+              {body}
+              {meta}
+            </div>
+          ) : body}
+          {!!msg.buttons?.length && <BotButtons starId={detail.id} message={msg} />}
+          {msg.link_preview && <LinkPreviewCard preview={msg.link_preview} tone={tinted ? "own" : "other"} />}
+          {!!msg.reactions?.length && (
+            <div className={s.messageExtra}>
+              <ReactionChips groups={groupReactions(msg.reactions, myId)} nameOf={nameOf} onToggle={onReact} />
+            </div>
           )}
+          {!inline && meta}
         </div>
-        {msg.reply_to && (
-          <div className={s.messageExtra}>
-            <ReplyQuote
-              author={displayName(msg.reply_to.sender) ?? "Бывший участник"}
-              text={previewText(msg.reply_to.text)}
-              onClick={() => onQuoteClick(msg.reply_to!.id)}
-            />
-          </div>
-        )}
-        {body}
-        {!!msg.buttons?.length && <BotButtons starId={detail.id} message={msg} />}
-        {msg.link_preview && <LinkPreviewCard preview={msg.link_preview} />}
-        {!!msg.reactions?.length && (
-          <div className={s.messageExtra}>
-            <ReactionChips groups={groupReactions(msg.reactions, myId)} nameOf={nameOf} onToggle={onReact} />
-          </div>
-        )}
         {msg.ack_required && (
           <div className={w.ackRow}>
             {msg.sender?.id !== myId && (

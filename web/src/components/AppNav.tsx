@@ -167,7 +167,7 @@ export default function AppNav() {
           title="Обратная связь: предложение, вопрос или ошибка"
           aria-label="Обратная связь"
         >
-          <MessageSquareHeart size={20} />
+          <MessageSquareHeart size={22} />
         </button>
         {user && (
           <div className={s.profile} ref={profileRef}>

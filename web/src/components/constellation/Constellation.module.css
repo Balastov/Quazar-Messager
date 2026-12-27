@@ -419,33 +419,120 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  container: star-feed / inline-size;
 }
 
 .message {
+  position: relative;
+  flex-shrink: 0;
   display: flex;
-  gap: 10px;
-  padding: 6px 8px;
+  gap: 8px;
+  padding: 2px 0;
   border-radius: var(--qz-radius-sm);
 }
 
-.message:hover {
-  background: var(--qz-bg-soft);
+/* Аватар — у имени, а не посередине высокого сообщения. */
+.message > :first-child:not(.messageBody) {
+  align-self: flex-start;
 }
 
 .messageBody {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
 }
+
+/* Свои сообщения — справа и без аватара, как в обычных чатах. */
+.messageOwn .messageBody {
+  align-items: flex-end;
+}
+
+.messageOwn .messageMenuBtn {
+  order: -1;
+}
+
+.bubble {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: min(88%, 560px);
+  padding: 8px 12px;
+  border: 1px solid var(--qz-glass-border);
+  border-radius: 18px;
+  border-bottom-left-radius: 6px;
+  background: var(--qz-glass-sheen), rgba(var(--qz-glass-tint), calc(0.25 + var(--qz-glass-a) * 0.6));
+}
+
+.messageOwn .bubble {
+  border-bottom-left-radius: 18px;
+  border-bottom-right-radius: 6px;
+}
+
+/* Своя карточка — на обычном фоне, а цвета галочек темы подобраны под фиолетовый пузырь. */
+.messageOwn .bubbleCard {
+  --qz-tick: var(--qz-text-muted);
+  --qz-tick-read: var(--qz-success-text);
+}
+
+.messageOwn .bubbleOwn {
+  border-color: transparent;
+  background: var(--qz-outgoing);
+  color: var(--qz-on-outgoing);
+}
+
+.bubbleOwn .messageLink {
+  color: inherit;
+  text-decoration-color: currentColor;
+}
+
+/* Карточкам (файл, опрос, запись встречи) нужна ширина. */
+.bubbleCard {
+  max-width: min(100%, 680px);
+}
+
+/* Короткий текст и время — в одну строку; не помещаются — время уходит под текст, к правому краю. */
+.messageLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 2px 12px;
+}
+
+.messageLine > .messageText {
+  min-width: 0;
+  max-width: 100%;
+  margin-right: auto;
+}
+
+.messageMeta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--qz-text-muted);
+  font-size: calc(11px * var(--qz-text-scale));
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.bubbleOwn .messageMeta {
+  color: rgba(var(--qz-ink), 0.72);
+}
+
 
 .messageHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 2px 8px;
 }
 
 .messageAuthor {
-  font-weight: 700;
-  font-size: calc(14px * var(--qz-text-scale));
+  font-weight: 600;
+  font-size: calc(13px * var(--qz-text-scale));
 }
 
 .messageTime {
@@ -492,6 +579,27 @@
 @media (hover: none) {
   .messageMenuBtn {
     display: none;
+  }
+}
+
+/* Узкий чат (Комната рядом, телефон): пузыри на всю ширину, «⋯» — поверх пузыря и места не занимает. */
+@container star-feed (max-width: 520px) {
+  .bubble {
+    max-width: 100%;
+  }
+
+  .messageMenuBtn {
+    position: absolute;
+    top: 4px;
+    right: 2px;
+    padding: 4px 8px;
+    border-radius: 10px;
+    background: var(--qz-bg);
+  }
+
+  .messageOwn .messageMenuBtn {
+    right: auto;
+    left: 2px;
   }
 }
 

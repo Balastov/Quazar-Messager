@@ -153,13 +153,24 @@
 
 /* «✓ 12 из 40» у своего сообщения в Спутнике — кто прочитал. */
 .readCount {
-  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
   border: none;
   background: transparent;
-  color: var(--qz-text-muted);
-  font-size: calc(11px * var(--qz-text-scale));
+  color: var(--qz-tick);
+  font: inherit;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.readCount > svg {
+  font-size: calc(13px * var(--qz-text-scale));
+}
+
+.readAll {
+  color: var(--qz-tick-read);
 }
 
 .readCount:hover {

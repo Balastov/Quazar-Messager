@@ -189,14 +189,13 @@ export default function ChannelSidebar({
           {kind === "satellite" ? (
             <IconSatellite />
           ) : (
-            <span className={everyone.length ? m.planet : `${m.planet} ${m.planetEmpty}`} style={{ background: planetColor(c.id) }}>
+            <span className={everyone.length ? m.planet : `${m.planet} ${m.planetEmpty}`} style={{ background: planetColor(c.id) }} aria-hidden>
               {c.room_kind === "lobby" ? (
                 <Armchair size={17} aria-hidden />
               ) : (
                 // Временная Планета — зеркальная иконка: видно сразу, что она не постоянная и в лимит не входит.
                 <IconPlanet size={19} className={c.temporary ? s.planetTemporary : undefined} />
               )}
-              {!detailed && inside.some((p) => p.hand) && <HandMark size={18} corner />}
             </span>
           )}
           <span className={m.text}>

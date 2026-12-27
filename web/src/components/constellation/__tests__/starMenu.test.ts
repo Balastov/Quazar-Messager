@@ -49,7 +49,8 @@ describe("левое меню Звезды", () => {
   it("в строке Комнаты видно, кто внутри, а пустая подписана «Никого»", () => {
     show({ room: [person("u0", { hand: true }), person("u1")] });
     expect(row("Переговорная").textContent).toContain("Игорь, Мария");
-    expect(row("Переговорная").querySelector('[aria-label="Рука поднята"]')).not.toBeNull();
+    // Поднятая рука — только в раскрытом списке, в строке её нет.
+    expect(host.querySelector('[aria-label="Рука поднята"]')).toBeNull();
     expect(row("Кабинет").textContent).toContain("Никого");
     expect(row("Кабинет").querySelector('[aria-label="личный кабинет"]')).not.toBeNull();
     expect(host.textContent).toContain("Звезда · 4 участника");
@@ -61,10 +62,11 @@ describe("левое меню Звезды", () => {
     expect(row("Переговорная").textContent).toContain("+2");
   });
 
-  it("открытая Комната раскрыта: полные имена и выключенные микрофоны", () => {
-    show({ room: [person("u0"), person("u1", { mic_off: true })] }, "room");
+  it("открытая Комната раскрыта: полные имена, поднятая рука и выключенные микрофоны", () => {
+    show({ room: [person("u0", { hand: true }), person("u1", { mic_off: true })] }, "room");
     expect(row("Переговорная").textContent).toContain("2 из 10");
     expect(host.textContent).toContain("Мария Соколова");
+    expect(host.querySelector('[aria-label="Рука поднята"]')).not.toBeNull();
     expect(host.querySelector('[aria-label="Микрофон выключен"]')).not.toBeNull();
   });
 });

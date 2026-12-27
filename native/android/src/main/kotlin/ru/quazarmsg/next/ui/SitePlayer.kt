@@ -64,8 +64,7 @@ fun SitePlayer(link: WatchLink, watching: Watching, can: Boolean, volume: Float,
     var attempt by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val page = remember(attempt) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return@remember null
-        Page(context, SitePage.url(link), { browser.openUri(it) }, { broken = it }) { news -> hear(news) }
+        Page.open(context, SitePage.url(link), { browser.openUri(it) }, { broken = it }) { news -> hear(news) }
     }
     if (page == null) return@Box WatchTrouble("Чтобы смотреть ролики с сайтов, обновите «Android System WebView» в магазине приложений")
     DisposableEffect(page) { onDispose { page.close() } }
@@ -78,8 +77,8 @@ fun SitePlayer(link: WatchLink, watching: Watching, can: Boolean, volume: Float,
 
 private const val PATIENCE_MS = 20_000L
 
-@SuppressLint("RequiresFeature") // Проверяет SitePlayer.
-internal class Page(context: Context, address: String, onLink: (String) -> Unit, onBroken: (String) -> Unit, site: String = BuildConfig.SERVER, private val onNews: (SiteNews) -> Unit) {
+@SuppressLint("RequiresFeature") // Проверяет open().
+internal class Page private constructor(context: Context, address: String, onLink: (String) -> Unit, onBroken: (String) -> Unit, site: String, private val onNews: (SiteNews) -> Unit) {
     /** Страница загрузилась и слушает. */
     var met by mutableStateOf(false); private set
     private var awake = true
@@ -121,4 +120,10 @@ internal class Page(context: Context, address: String, onLink: (String) -> Unit,
     fun tell(order: String) { if (!closed) view.evaluateJavascript("window.quazarWatch && window.quazarWatch($order)", null) }
     fun awake(on: Boolean) { awake = on; if (closed) return; if (on) view.onResume() else view.onPause() }
     fun close() { closed = true; view.destroy() }
+
+    companion object {
+        /** null — WebView старше 88-й версии: безопасно разговаривать со страницей он не умеет. */
+        fun open(context: Context, address: String, onLink: (String) -> Unit, onBroken: (String) -> Unit, site: String = BuildConfig.SERVER, onNews: (SiteNews) -> Unit): Page? =
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) Page(context, address, onLink, onBroken, site, onNews) else null
+    }
 }

@@ -2,8 +2,10 @@ package ru.quazarmsg.next
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.webkit.WebViewCompat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import ru.quazarmsg.core.room.SiteNews
@@ -45,8 +47,14 @@ class SitePageTest {
         </script>""")
         val heard = LinkedBlockingQueue<SiteNews>()
         val address = "http://127.0.0.1:${site.localPort}"
-        lateinit var page: Page
-        tools.runOnMainSync { page = Page(tools.targetContext, "$address/", {}, {}, address) { heard += it } }
+        var opened: Page? = null
+        tools.runOnMainSync { opened = Page.open(tools.targetContext, "$address/", {}, {}, address) { heard += it } }
+        val page = opened ?: run {
+            // Старый WebView: вместо падения экран просит его обновить. На новом такого быть не должно.
+            val version = WebViewCompat.getCurrentWebViewPackage(tools.targetContext)!!.versionName!!
+            assertTrue("WebView $version", version.substringBefore('.').toInt() < 88)
+            return
+        }
         assertEquals("undefined", heard.poll(30, TimeUnit.SECONDS)?.title)
         val start = Instant.parse("2026-12-27T10:00:00Z")
         val watching = Watching("s", "r", 1, start, WatchState(1, position = 42.0, at = start))

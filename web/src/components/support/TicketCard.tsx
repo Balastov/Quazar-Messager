@@ -1,6 +1,7 @@
 import ChatImage from "../ChatImage";
 import LinkifiedText from "../LinkifiedText";
-import { KIND_ICON, KIND_LABEL, STATUS_LABEL, type TicketCard as Ticket } from "../../support/ticket";
+import KindIcon from "./KindIcon";
+import { KIND_LABEL, STATUS_LABEL, type TicketCard as Ticket } from "../../support/ticket";
 import s from "./Support.module.css";
 
 export function TicketStatusChip({ status }: { status: Ticket["status"] }) {
@@ -32,7 +33,7 @@ export default function TicketCard({
     <div className={s.card}>
       <div className={s.cardHead}>
         <span className={s.cardKind}>
-          {KIND_ICON[ticket.kind]} {KIND_LABEL[ticket.kind]} · №{ticket.number}
+          <KindIcon kind={ticket.kind} /> {KIND_LABEL[ticket.kind]} · №{ticket.number}
         </span>
         <TicketStatusChip status={ticket.status} />
       </div>

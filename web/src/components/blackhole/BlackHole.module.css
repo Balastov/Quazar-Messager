@@ -4,42 +4,99 @@
 .resetPassword label { display: flex; flex-direction: column; gap: 5px; }
 .resetPassword label:has(input[type="checkbox"]) { flex-direction: row; align-items: center; }
 
-.root {
-  flex: 1;
-  min-height: 0;
-  height: 100%;
-  overflow-y: auto;
-  padding: 24px 28px 40px;
-  box-sizing: border-box;
-  color: var(--qz-text);
-  background: radial-gradient(circle at 85% 0%, rgba(0, 0, 0, 0.55), transparent 60%), var(--qz-glass-backdrop);
-}
-
-.header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.title {
-  margin: 0;
-  font-size: calc(24px * var(--qz-text-scale));
-  font-weight: 800;
-}
-
-.sub,
 .hint {
-  margin: 4px 0 0;
+  margin: 0;
   font-size: calc(13px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }
 
 .stats {
-  margin-top: 18px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
   gap: 10px;
+}
+
+/* Сводка: шесть чисел ровными рядами по три. */
+.numbers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.waiting {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 1023px) {
+  .waiting {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.waitingTile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 10px 14px;
+  border: 1px solid var(--qz-border);
+  border-radius: 12px;
+  background: rgba(var(--qz-ink), 0.04);
+  color: var(--qz-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.waitingIcon {
+  flex-shrink: 0;
+  color: var(--qz-text-muted);
+}
+
+.waitingText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.waitingDot {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--qz-online);
+}
+
+/* Число у раздела в списке: серое — сколько в очереди, зелёное — есть непрочитанное. */
+.count {
+  flex-shrink: 0;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: rgba(var(--qz-ink), 0.12);
+  color: var(--qz-text);
+  font-size: calc(11px * var(--qz-text-scale));
+  font-weight: 700;
+}
+
+.countFresh {
+  background: var(--qz-online-fill);
+  color: #06281c;
+}
+
+.statLink {
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .stat {
@@ -48,7 +105,7 @@
   gap: 2px;
   padding: 12px 14px;
   border: 1px solid var(--qz-border);
-  border-radius: 14px;
+  border-radius: 12px;
   background: rgba(var(--qz-ink), 0.04);
 }
 
@@ -67,16 +124,16 @@
 }
 
 .tabs {
-  margin-top: 20px;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
 .tab {
-  padding: 8px 14px;
+  min-height: 36px;
+  padding: 6px 14px;
   border: 1px solid var(--qz-border);
-  border-radius: 999px;
+  border-radius: 12px;
   background: none;
   color: var(--qz-text-muted);
   font-size: calc(14px * var(--qz-text-scale));
@@ -90,19 +147,15 @@
   font-weight: 600;
 }
 
-/* Есть новое: жалоба, непрочитанное обращение, новость ждёт одобрения — тот же зелёный, что у счётчиков. */
-.tabFresh {
-  border-color: var(--qz-online);
-  background: color-mix(in srgb, var(--qz-online) 16%, transparent);
-  color: var(--qz-text);
-}
-
-.tabFresh.tabOn {
-  background: color-mix(in srgb, var(--qz-online) 26%, transparent);
-}
-
 .body {
-  margin-top: 14px;
+  max-width: 960px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Разделы со своим заголовком: «Фразы Телескопа», «Звуки созвона», группы входов. */
+.body > :where(section) {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -116,8 +169,10 @@
 
 .input,
 .select {
-  padding: 9px 12px;
-  border-radius: 10px;
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border-radius: 12px;
   border: 1px solid var(--qz-border);
   background: var(--qz-glass-inner);
   color: var(--qz-text);
@@ -151,11 +206,33 @@
 }
 
 .serverSetting {
-  display: grid;
-  gap: 10px;
-  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  max-width: 640px;
+  box-sizing: border-box;
+  padding: 16px;
   border: 1px solid var(--qz-border);
   border-radius: 12px;
+  background: rgba(var(--qz-ink), 0.03);
+}
+
+.serverSetting > .btn {
+  align-self: flex-start;
+}
+
+.serverSetting > .name {
+  font-size: calc(15px * var(--qz-text-scale));
+}
+
+/* Переключатель справа, как в «Настройках». */
+.serverSetting .serverSettingSwitch {
+  justify-content: space-between;
+}
+
+.serverSetting .serverSettingSwitch > input + span {
+  order: 2;
 }
 
 .serverSetting > :is(h3, p) { margin: 0; }
@@ -181,6 +258,22 @@
   background: var(--qz-warn);
 }
 
+/* Лицо в строке пользователя: буквы имени и точка «в сети». */
+.face {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.faceDot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 11px;
+  height: 11px;
+  box-sizing: border-box;
+  border: 2px solid var(--qz-bg);
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -191,9 +284,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 12px;
+  min-height: 40px;
+  padding: 6px 12px;
   border: 1px solid var(--qz-border);
-  border-radius: 999px;
+  border-radius: 12px;
   background: var(--qz-bg-soft);
   color: var(--qz-text-muted);
   font-size: calc(13px * var(--qz-text-scale));
@@ -253,10 +347,27 @@
   gap: 6px;
 }
 
+/* Редкие действия с человеком — отдельной строкой под ним, по кнопке «⋯». */
+.more {
+  flex-basis: 100%;
+  justify-content: flex-end;
+  padding-top: 10px;
+  border-top: 1px solid var(--qz-border);
+}
+
+.btn.btnIcon {
+  width: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .btn {
-  padding: 7px 12px;
+  min-height: 36px;
+  padding: 6px 12px;
   border: 1px solid var(--qz-border);
-  border-radius: 999px;
+  border-radius: 12px;
   background: var(--qz-bg-soft);
   color: var(--qz-text);
   font-size: calc(13px * var(--qz-text-scale));
@@ -264,8 +375,6 @@
 }
 
 .btnDanger {
-  border-color: rgba(248, 113, 113, 0.45);
-  background: rgba(248, 113, 113, 0.14);
   color: var(--qz-danger-text);
 }
 
@@ -311,12 +420,6 @@
 .error {
   font-size: calc(13px * var(--qz-text-scale));
   color: var(--qz-danger);
-}
-
-@media (max-width: 767px) {
-  .root {
-    padding: calc(16px + var(--qz-safe-top)) 16px calc(90px + var(--qz-safe-bottom));
-  }
 }
 
 /* --- Обращения --- */
@@ -400,19 +503,18 @@
 
 .msgUser {
   align-self: flex-start;
-  background: var(--qz-outgoing);
-  color: var(--qz-on-outgoing);
+  background: rgba(var(--qz-ink), 0.08);
 }
 
 .msgBot {
   align-self: flex-end;
-  background: rgba(52, 211, 153, 0.14);
-  border: 1px solid rgba(52, 211, 153, 0.3);
+  background: var(--qz-outgoing);
+  color: var(--qz-on-outgoing);
 }
 
 .msgWho {
   font-size: calc(11px * var(--qz-text-scale));
-  color: rgba(var(--qz-ink), 0.7);
+  opacity: 0.75;
 }
 
 .msgText {
@@ -423,6 +525,7 @@
 }
 
 .replyBox {
+  flex: none;
   min-height: 70px;
   resize: vertical;
   font-family: inherit;
@@ -430,7 +533,7 @@
 
 .btnPrimary {
   border-color: transparent;
-  background: linear-gradient(135deg, var(--qz-fill-from), var(--qz-fill-to));
+  background: var(--qz-button-fill);
   color: var(--qz-on-accent);
   font-weight: 600;
 }
@@ -442,10 +545,9 @@
 
 .btnOn:disabled {
   opacity: 1;
-  border-color: var(--qz-online);
-  background: rgba(52, 211, 153, 0.16);
-  color: var(--qz-online);
-  font-weight: 700;
+  border-color: rgba(var(--qz-accent-rgb), 0.5);
+  background: rgba(var(--qz-accent-rgb), 0.22);
+  font-weight: 600;
 }
 
 .statusSwitch {
@@ -541,10 +643,6 @@
   gap: 4px;
 }
 
-.newsChangeTools .btn {
-  padding: 5px 9px;
-}
-
 .counter {
   grid-column: 1;
   font-size: calc(11px * var(--qz-text-scale));
@@ -631,6 +729,13 @@
   align-items: center;
 }
 
+.soundFile {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .soundForm .input {
   flex: 1 1 180px;
   min-width: 0;
@@ -693,9 +798,9 @@
   align-self: flex-end;
   padding: 2px 8px;
   border: none;
-  border-radius: 999px;
+  border-radius: 8px;
   background: transparent;
-  color: rgba(var(--qz-ink), 0.75);
+  color: inherit;
   font: inherit;
   font-size: calc(12px * var(--qz-text-scale));
   cursor: pointer;
@@ -729,4 +834,54 @@
   background: transparent;
   color: inherit;
   cursor: pointer;
+}
+
+/* Телефон: списки выбора и кнопки ровными рядами на всю ширину. */
+@media (max-width: 767px) {
+  .numbers {
+    gap: 8px;
+  }
+
+  .numbers .stat {
+    padding: 10px;
+  }
+
+  .numbers .statLabel {
+    font-size: calc(11px * var(--qz-text-scale));
+  }
+
+  .toolbar > .select,
+  .toolbar > .btn,
+  .toolbar > .chips {
+    flex: 1 1 150px;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .toolbar > .select {
+    padding: 8px 8px;
+    font-size: calc(13px * var(--qz-text-scale));
+  }
+
+  .toolbar > .chips {
+    flex-basis: 100%;
+  }
+
+  .chip {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .row > .actions {
+    flex-basis: 100%;
+  }
+
+  .row > .actions > .btn:not(.btnIcon) {
+    flex: 1 1 auto;
+  }
+
+  .btn,
+  .btn.btnIcon {
+    min-height: 40px;
+  }
 }

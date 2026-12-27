@@ -64,7 +64,7 @@ describe("обращения в «Чёрной дыре»", () => {
   it("дают исправить только свой ответ", async () => {
     expect([...host.querySelectorAll("button")].filter((b) => b.textContent?.includes("Изменить"))).toHaveLength(1);
     vi.mocked(adminApi.editTicketReply).mockResolvedValue(ticket);
-    await act(async () => button("✎ Изменить").click());
+    await act(async () => button("Изменить").click());
     const box = host.querySelector<HTMLTextAreaElement>('[aria-label="Исправить ответ"]')!;
     expect(box.value).toBe(numbered);
     await act(async () => {

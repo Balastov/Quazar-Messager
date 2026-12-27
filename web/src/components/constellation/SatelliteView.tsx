@@ -97,7 +97,7 @@ import { FormDialog } from "./Workflows";
 import { BookmarkDialog, BookmarksBar, ChannelTabs, PinnedList, canAddBookmark, type ChannelTab } from "./ChannelTabs";
 import { stripMarkup } from "../../chat/markdown";
 import ProfileLink from "../profile/ProfileLink";
-import { Bell, BellOff, FileText, Lock, Megaphone, X } from "lucide-react";
+import { Bell, BellOff, ChartColumn, FileText, Gamepad2, Lock, Megaphone, Paperclip, X } from "lucide-react";
 import { canCreateFromMessage } from "./StarTaskDialog";
 
 const EMPTY: StarMessage[] = [];
@@ -903,17 +903,17 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
           reaction={null}
           actions={[
             ...(editing ? [] : [
-              { label: `📎 Файл (до ${maxFileMb(!!useAuthStore.getState().user?.premium?.active)} МБ)`, onClick: () => fileInputRef.current?.click() },
+              { icon: <Paperclip size={18} />, label: `Файл (до ${maxFileMb(!!useAuthStore.getState().user?.premium?.active)} МБ)`, onClick: () => fileInputRef.current?.click() },
               // Опросы и сборы живут внутри одной Звезды — в общем Спутнике их нет. В чате комнаты есть;
               // сбор — только участникам Звезды (посетитель по гостевой ссылке его не создаёт).
               ...(shared
                 ? []
                 : [
-                    { label: "📊 Опрос", onClick: () => setDialog("poll") },
-                    ...(detail.my_role === "visitor" ? [] : [{ label: "🎮 Сбор группы", onClick: () => setDialog("lfg") }]),
+                    { icon: <ChartColumn size={18} />, label: "Опрос", onClick: () => setDialog("poll") },
+                    ...(detail.my_role === "visitor" ? [] : [{ icon: <Gamepad2 size={18} />, label: "Сбор группы", onClick: () => setDialog("lfg") }]),
                   ]),
               // Формы сценариев Звезды: карточка уйдёт в Спутник, указанный в сценарии.
-              ...(room ? [] : forms.map((form) => ({ label: `📝 ${form.name}`, onClick: () => setOpenForm(form) }))),
+              ...(room ? [] : forms.map((form) => ({ icon: <FileText size={18} />, label: form.name, onClick: () => setOpenForm(form) }))),
             ]),
             ...(compactComposer ? [
               { label: formatOpen ? "Скрыть форматирование" : "Форматирование", onClick: toggleFormat },

@@ -23,7 +23,7 @@ function buttonByText(text: string): HTMLButtonElement {
   return el;
 }
 
-const labels = () => [...host.querySelectorAll('[class*="screenLabel"]')].map((el) => el.textContent);
+const labels = () => [...host.querySelectorAll('[class*="screenLabel"]')].map((el) => el.textContent?.trim());
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -61,14 +61,14 @@ describe("two screen shares", () => {
     await act(async () => root.render(createElement(ScreenStages, { screens: two, placeInside: "в Комнате" })));
     expect(buttonByText("Оба рядом").getAttribute("aria-pressed")).toBe("true");
     expect(host.querySelector('[class*="screenPairGrid"]')).not.toBeNull();
-    expect(labels()).toEqual(["🖥 Анна", "🖥 Борис"]);
+    expect(labels()).toEqual(["Анна", "Борис"]);
     // Каждый показ по-прежнему разворачивается на весь экран своей кнопкой.
     expect(host.querySelectorAll('button[aria-label="На весь экран"]').length).toBe(2);
 
-    await act(async () => buttonByText("🖥 Борис").click());
-    expect(labels()).toEqual(["🖥 Борис"]);
+    await act(async () => buttonByText("Борис").click());
+    expect(labels()).toEqual(["Борис"]);
     await act(async () => buttonByText("Оба рядом").click());
-    expect(labels()).toEqual(["🖥 Анна", "🖥 Борис"]);
+    expect(labels()).toEqual(["Анна", "Борис"]);
   });
 
   it("puts the pair on the whole screen together", async () => {
@@ -92,7 +92,7 @@ describe("two screen shares", () => {
     expect(onReturn).toHaveBeenCalledOnce();
     await act(async () => root.render(createElement(ScreenStages, { ...props, detached: null })));
     expect(host.querySelector("video")).toBeNull();
-    expect(host.textContent).toContain("🖥 Анна и 🖥 Борис");
+    expect(host.textContent).toContain("Анна и Борис");
   });
 
   it("fills the separate window with both shares under one mini bar", async () => {
@@ -108,16 +108,16 @@ describe("two screen shares", () => {
     narrow = true;
     await act(async () => root.render(createElement(ScreenStages, { screens: two, placeInside: "в Комнате" })));
     expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Оба рядом")).toBe(false);
-    expect(labels()).toEqual(["🖥 Анна"]);
-    await act(async () => buttonByText("🖥 Борис").click());
-    expect(labels()).toEqual(["🖥 Борис"]);
+    expect(labels()).toEqual(["Анна"]);
+    await act(async () => buttonByText("Борис").click());
+    expect(labels()).toEqual(["Борис"]);
   });
 
   it("falls back to the remaining share when the opened one ends", async () => {
     await act(async () => root.render(createElement(ScreenStages, { screens: two, placeInside: "в Комнате" })));
-    await act(async () => buttonByText("🖥 Борис").click());
+    await act(async () => buttonByText("Борис").click());
     await act(async () => root.render(createElement(ScreenStages, { screens: [two[0]], placeInside: "в Комнате" })));
-    expect(labels()).toEqual(["🖥 Анна"]);
+    expect(labels()).toEqual(["Анна"]);
     expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Оба рядом")).toBe(false);
   });
 
@@ -127,7 +127,7 @@ describe("two screen shares", () => {
       screens: [screen("me", "Я", { isMine: true, onStop: stop }), two[1]], placeInside: "в Комнате",
     })));
     expect(host.textContent).toContain("Вы показываете экран");
-    expect(buttonByText("🖥 Ваш экран")).toBeTruthy();
+    expect(buttonByText("Ваш экран")).toBeTruthy();
     await act(async () => buttonByText("Остановить показ").click());
     expect(stop).toHaveBeenCalled();
   });

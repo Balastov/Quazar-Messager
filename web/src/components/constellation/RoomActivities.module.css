@@ -1,13 +1,15 @@
 .activities { display: flex; flex-direction: column; gap: 12px; width: 100%; min-width: 0; }
-.tabs, .tools, .focusActions, .playerControls, .queueHeader { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tabs, .tools, .playerControls, .queueHeader { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tabs { padding: 4px 0; }
+.tabs > .focusCompact { margin-left: auto; }
 .button, .activeButton, .primary, .danger {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: 34px; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--qz-border);
   background: var(--qz-bg-soft); color: var(--qz-text); font: inherit; font-size: calc(12px * var(--qz-text-scale)); cursor: pointer;
 }
 .button:hover { border-color: var(--qz-border-strong); background: rgba(var(--qz-accent-rgb), .12); }
-.activeButton, .primary { background: rgba(52, 211, 153, .14); color: var(--qz-online); border-color: rgba(52, 211, 153, .45); }
+/* Выбранная вкладка — как выделение в меню; зелёным остаётся живое: таймер фокуса, кто говорит. */
+.activeButton, .primary { background: rgba(var(--qz-accent-rgb), .22); color: var(--qz-text-strong); border-color: rgba(var(--qz-accent-rgb), .5); font-weight: 600; }
 .danger { background: rgba(248, 113, 113, .1); color: var(--qz-danger); border-color: rgba(248, 113, 113, .3); }
 .button:disabled, .activeButton:disabled, .primary:disabled, .danger:disabled { opacity: .45; cursor: not-allowed; }
 .button:focus-visible, .activeButton:focus-visible, .primary:focus-visible, .danger:focus-visible {
@@ -15,47 +17,52 @@
 }
 .hint { font-size: calc(12px * var(--qz-text-scale)); line-height: 1.45; color: var(--qz-text-muted); margin: 0; }
 .error { color: var(--qz-danger); font-size: calc(13px * var(--qz-text-scale)); line-height: 1.5; margin: 4px 0; overflow-wrap: anywhere; }
-.focus { min-width: 0; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(52, 211, 153, .23); background: rgba(52, 211, 153, .05); }
+.focus { min-width: 0; padding: 2px 0 4px; container-type: inline-size; }
 .focusHead { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .focusHead > svg { flex-shrink: 0; color: var(--qz-online); }
 /* Не уже самого длинного слова: в узкой панели (открыт чат комнаты) кнопки переносятся, а не наезжают на «Фокус». */
 .focusTitle { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: min-content; }
 .focusTitle strong { font-size: calc(13px * var(--qz-text-scale)); }
 .countdown { flex-shrink: 0; font-size: calc(20px * var(--qz-text-scale)); line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--qz-online); }
-.focusActions { padding-top: 8px; }
 .countdownPaused { opacity: .45; }
-/* Кнопки плеера в «Орбите фокуса»: фиолетово-серые, «Завершить» — красная. */
+/* Кнопки плеера в «Орбите фокуса»: фиолетово-серые. */
 .playerButton { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 34px; height: 34px;
   padding: 0; border-radius: 50%; border: 1px solid rgba(var(--qz-accent-rgb), .32); background: rgba(var(--qz-accent-2-rgb), .12);
   color: var(--qz-violet-text); cursor: pointer; transition: border-color .15s ease, background .15s ease, box-shadow .15s ease; }
 .playerButton:hover:not(:disabled) { border-color: rgba(var(--qz-accent-rgb), .6); background: rgba(var(--qz-accent-2-rgb), .22);
   box-shadow: 0 0 10px rgba(var(--qz-accent-rgb), .25); }
-.playerStop { border-color: rgba(248, 113, 113, .4); background: rgba(248, 113, 113, .08); color: var(--qz-danger); }
-.playerStop:hover:not(:disabled) { border-color: rgba(248, 113, 113, .7); background: rgba(248, 113, 113, .16);
-  box-shadow: 0 0 10px rgba(248, 113, 113, .25); }
 .playerButton:disabled { opacity: .45; cursor: not-allowed; }
 .playerButton:focus-visible { outline: 2px solid var(--qz-accent); outline-offset: 2px; }
-/* Цикл «работа — перерыв»: круглая зелёная стрелка, приглушённая — когда выключен. */
-.loop, .loopOn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px;
-  border-radius: 50%; cursor: pointer; transition: background .15s ease, color .15s ease, box-shadow .15s ease; }
-.loop { border: 1px solid var(--qz-border); background: var(--qz-bg-soft); color: var(--qz-text-muted); }
-.loopOn { border: 1px solid rgba(52, 211, 153, .55); background: rgba(52, 211, 153, .16); color: var(--qz-online);
-  box-shadow: 0 0 10px rgba(52, 211, 153, .25); }
-.loop:hover, .loopOn:hover { background: rgba(52, 211, 153, .24); color: var(--qz-online); }
-.loop:disabled, .loopOn:disabled { opacity: .45; cursor: not-allowed; }
-.loop:focus-visible, .loopOn:focus-visible { outline: 2px solid var(--qz-online); outline-offset: 2px; }
-/* «Фокус заново»: зелёный контур и значок, без зелёной заливки. */
-.restart { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; flex-shrink: 0;
-  border-radius: 50%; cursor: pointer; border: 1px solid rgba(52, 211, 153, .55); background: var(--qz-bg-soft);
-  color: var(--qz-online); transition: box-shadow .15s ease, border-color .15s ease; }
-.restart:hover:not(:disabled) { border-color: var(--qz-online); box-shadow: 0 0 10px rgba(52, 211, 153, .25); }
-.restart:disabled { opacity: .45; cursor: not-allowed; }
-.restart:focus-visible { outline: 2px solid var(--qz-online); outline-offset: 2px; }
+/* «Орбита фокуса»: ряды равных колонок, у каждой кнопки значок и подпись. */
+.focusRow { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; }
+.focusKey { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  min-width: 0; min-height: 44px; padding: 7px 4px; border-radius: 10px; border: 1px solid var(--qz-border);
+  background: var(--qz-bg-soft); color: var(--qz-text); font: inherit; font-size: calc(12px * var(--qz-text-scale)); line-height: 1.2; cursor: pointer; }
+.focusKey > svg { flex-shrink: 0; color: var(--qz-accent-text); }
+.focusKey > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.focusKey:hover:not(:disabled) { border-color: rgba(var(--qz-accent-rgb), .5); background: rgba(var(--qz-accent-rgb), .16); }
+.focusKey:disabled { opacity: .45; cursor: not-allowed; }
+.focusKey:focus-visible { outline: 2px solid var(--qz-accent); outline-offset: 2px; }
+.focusKeyPicked, .focusKeyStart { border-color: rgba(var(--qz-accent-rgb), .5); background: rgba(var(--qz-accent-rgb), .22);
+  color: var(--qz-text-strong); font-weight: 600; }
+/* Повтор включён — это живое состояние, поэтому зелёный. */
+.focusKeyOn { border-color: rgba(52, 211, 153, .45); }
+.focusKeyOn > svg { color: var(--qz-online); }
+.focusKeyStop > svg { color: var(--qz-danger); }
+/* Узкая панель: подписи целиком, без многоточий. */
+@container (max-width: 400px) {
+  .focusRow { gap: 6px; }
+  .focusKey { padding: 7px 1px; font-size: calc(11px * var(--qz-text-scale)); }
+}
+.focusField { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
+  font-size: calc(12px * var(--qz-text-scale)); color: var(--qz-text-muted); }
+.focusField input { flex: 1; width: 0; min-width: 48px; min-height: 40px; box-sizing: border-box; padding: 5px 8px;
+  border-radius: 10px; border: 1px solid var(--qz-border); background: var(--qz-bg-soft); color: var(--qz-text); font: inherit; }
 .focusCompact { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 4px 0;
   font-size: calc(12px * var(--qz-text-scale)); font-variant-numeric: tabular-nums; color: var(--qz-online); }
 .smallLabel { display: inline-flex; align-items: center; gap: 6px; font-size: calc(12px * var(--qz-text-scale)); color: var(--qz-text-muted); }
 .smallLabel input, .smallLabel select { max-width: 220px; min-height: 34px; border-radius: 8px;
-  padding: 5px 8px; border: 1px solid var(--qz-border); background: #171323; color: var(--qz-text); }
+  padding: 5px 8px; border: 1px solid var(--qz-border); background: var(--qz-bg-soft); color: var(--qz-text); }
 .smallLabel input[type=number] { width: 65px; }
 .frame { width: 100%; min-width: 0; border: 1px solid var(--qz-glass-border); border-radius: 16px;
   background: var(--qz-glass-bg-strong); overflow: hidden; }

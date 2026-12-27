@@ -5,8 +5,9 @@ import type { ScreenPointer } from "../../api/roomActivities";
 import { containedVideo, pointerColor } from "./roomActivityMath";
 import a from "./RoomActivities.module.css";
 import s from "./Constellation.module.css";
+import Mark from "./Mark";
 import { useBackButton } from "../../platform/backButton";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, Maximize, Monitor } from "lucide-react";
 import { attachScreen } from "../../voice/attachScreen";
 import { useVoiceStore } from "../../store/voice";
 import ScreenMiniBar from "./ScreenMiniBar";
@@ -154,7 +155,7 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
     return (
       <div className={s.screenStage}>
         <div className={s.screenMine}>
-          <span className={s.screenMineIcon}>🖥</span>
+          <span className={s.screenMineIcon}><Monitor size={32} aria-hidden /></span>
           <span className={s.screenMineTitle}>Вы показываете экран</span>
           <span className={s.hint}>
             Все {placeInside} видят его. Звук вкладки тоже слышен, если вы его включили.
@@ -206,7 +207,7 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
       aria-label={expanded ? "Демонстрация экрана" : undefined}
     >
       {!barCollapsed && !fullscreen && <div className={s.screenBar}>
-        <span className={s.screenLabel}>🖥 {sharerName}</span>
+        <span className={s.screenLabel}><Mark icon={Monitor} size={15} /> {sharerName}</span>
         {actions}
         {track && !nested && (
           <button
@@ -216,7 +217,7 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
             aria-label="На весь экран"
             title={onDetach ? "На весь экран — в отдельном окне" : "На весь экран"}
           >
-            ⛶
+            <Maximize size={16} aria-hidden />
           </button>
         )}
         <button type="button" className={s.screenBarToggle} onClick={() => collapseBar(true)}
@@ -226,7 +227,7 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
       </div>}
       <div ref={mediaRef} className={s.screenMedia}>
         {barCollapsed && !fullscreen && <button type="button" className={`${s.screenBarToggle} ${s.screenBarRestore}`}
-          onClick={() => collapseBar(false)} aria-label="Показать панель показа" title={`🖥 ${sharerName} — показать панель`}>
+          onClick={() => collapseBar(false)} aria-label="Показать панель показа" title={`${sharerName} — показать панель`}>
           ▾ Панель
         </button>}
         {!viewing ? (

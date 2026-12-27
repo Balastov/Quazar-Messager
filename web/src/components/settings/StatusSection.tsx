@@ -36,11 +36,24 @@ export default function StatusSection() {
 
       <section className={s.card}>
         <h3 className={s.sectionTitle}>Когда я «в сети» и «отошёл»</h3>
-        <p className={s.hint}>
-          🟢 в сети — вы работаете с Quazar или вы в звонке, на Планете, в Комнате. 🟡 отошёл(ла) —
-          на компьютере долго не трогали мышь и клавиатуру, на телефоне приложение свёрнуто или
-          экран погас. 🔴 на встрече или не беспокоить — вы поставили сами. Иначе — «был(а) …».
-        </p>
+        <ul className={s.legend}>
+          <li>
+            <span className={`${s.legendDot} ${s.legendOnline}`} aria-hidden />
+            <span><b>В сети</b> — вы работаете с Quazar или вы в звонке, на Планете, в Комнате.</span>
+          </li>
+          <li>
+            <span className={`${s.legendDot} ${s.legendAway}`} aria-hidden />
+            <span>
+              <b>Отошёл(ла)</b> — на компьютере долго не трогали мышь и клавиатуру, на телефоне приложение
+              свёрнуто или экран погас.
+            </span>
+          </li>
+          <li>
+            <span className={`${s.legendDot} ${s.legendBusy}`} aria-hidden />
+            <span><b>На встрече</b> или <b>не беспокоить</b> — вы поставили сами.</span>
+          </li>
+        </ul>
+        <p className={s.hint}>В остальное время собеседники видят «был(а) …».</p>
         <label className={s.selectRow}>
           <span className={s.toggleLabel}>Считать, что я отошёл, через</span>
           <select className={s.select} value={idleMinutes} onChange={(e) => setIdleMinutes(Number(e.target.value))}>

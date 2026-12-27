@@ -25,7 +25,6 @@ import SecuritySection from "./settings/SecuritySection";
 import AboutSection from "./settings/AboutSection";
 import LearningSection from "./settings/LearningSection";
 import AgentsSection from "./settings/AgentsSection";
-import base from "./SettingsView.module.css";
 import s from "./settings/Settings.module.css";
 import { usePhoneLayout } from "../navigation/usePhoneLayout";
 
@@ -131,15 +130,17 @@ export default function SettingsView() {
 
   if (phone && !section) {
     return (
-      <div className={base.root} ref={rootRef}>
-        <div className={s.phoneList}>
-          <div className={s.phoneTitleRow}>
-            <h2 className={base.title}>Настройки</h2>
-            <InboxBell variant="floating" />
+      <div className={s.page}>
+        <header className={s.bar}>
+          <h2 className={s.title}>Настройки</h2>
+          <InboxBell variant="floating" />
+        </header>
+        <div className={s.scroll} ref={rootRef}>
+          <div className={s.phoneList}>
+            {exitRow}
+            <KeyWarning />
+            {nav}
           </div>
-          {exitRow}
-          <KeyWarning />
-          {nav}
         </div>
       </div>
     );
@@ -148,47 +149,47 @@ export default function SettingsView() {
   const info = sectionInfo(section)!;
   const Content = CONTENT[info.id];
   const content = (
-    <div className={s.content}>
-      {phone ? (
-        <div className={s.phoneHeader}>
+    <div className={s.page}>
+      <header className={s.bar}>
+        {phone && (
           <button
             type="button"
             className={s.back}
             aria-label="Назад к разделам настроек"
             onClick={() => setSection(null)}
           >
-            <ChevronLeft size={20} aria-hidden /> Назад
+            <ChevronLeft size={24} aria-hidden />
           </button>
-          <h2 className={base.title}>{info.title}</h2>
+        )}
+        <h2 className={s.title}>{info.title}</h2>
+      </header>
+      <div className={s.scroll} ref={rootRef}>
+        <div className={s.content} data-settings-page>
+          {/* В «Шифровании» о ключе говорит своя карточка. */}
+          {info.id !== "security" && <KeyWarning />}
+          <Content key={info.id} />
         </div>
-      ) : (
-        <h2 className={base.title}>{info.title}</h2>
-      )}
-      {/* В «Шифровании» о ключе говорит своя карточка. */}
-      {info.id !== "security" && <KeyWarning />}
-      <Content key={info.id} />
+      </div>
     </div>
   );
 
   if (phone) {
     return (
       <SwipeBack className={s.swipe} screenId={info.id} onBack={() => setSection(null)}>
-        <div className={base.root} ref={rootRef}>
-          {content}
-        </div>
+        {content}
       </SwipeBack>
     );
   }
 
   return (
-    <div className={base.root} ref={rootRef}>
-      <div className={s.layout}>
-        <aside className={s.side}>
-          <h2 className={base.title}>Настройки</h2>
-          {nav}
-        </aside>
-        {content}
-      </div>
+    <div className={s.layout}>
+      <aside className={s.side}>
+        <header className={s.bar}>
+          <h2 className={s.title}>Настройки</h2>
+        </header>
+        <div className={s.sideScroll}>{nav}</div>
+      </aside>
+      {content}
     </div>
   );
 }

@@ -119,10 +119,11 @@
 
 .save,
 .clearBtn {
-  border: none;
-  border-radius: 999px;
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: 12px;
   padding: 8px 16px;
-  font-size: calc(13px * var(--qz-text-scale));
+  font-size: calc(14px * var(--qz-text-scale));
   font-weight: 600;
   cursor: pointer;
 }

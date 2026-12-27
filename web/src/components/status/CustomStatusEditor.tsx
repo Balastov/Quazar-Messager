@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Smile } from "lucide-react";
 import { setMyCustomStatus } from "../../store/presence";
 import { useAuthStore } from "../../store/auth";
 import { useCustomStatus } from "../../store/presence";
@@ -109,7 +110,7 @@ export default function CustomStatusEditor({ onDone }: { onDone?: () => void }) 
     <div className={s.editor}>
       <div className={s.inputRow}>
         <span className={s.preview} aria-hidden>
-          {Selected ? <Selected size={18} /> : "🙂"}
+          {Selected ? <Selected size={18} /> : <Smile size={18} />}
         </span>
         <input
           className={s.input}

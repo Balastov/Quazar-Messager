@@ -50,6 +50,9 @@ interface UiState {
   collapsedFloorIds: string[];
   /** Свёрнутые разделы Звёзд: «<id Звезды>:satellite» или «<id Звезды>:planet». */
   collapsedStarSections: string[];
+  /** Подсказку «Это Звезда» на «Обзоре» уже прочитали («Понятно»). */
+  starHintSeen: boolean;
+  setStarHintSeen: (seen: boolean) => void;
   /** Окно «Обратная связь» (не персистим). */
   feedbackOpen: boolean;
   /** Открытый раздел настроек; null — список разделов (на телефоне). */
@@ -92,6 +95,7 @@ export const useUiStore = create<UiState>()(
       starMembersOpen: false,
       collapsedFloorIds: [],
       collapsedStarSections: [],
+      starHintSeen: false,
       feedbackOpen: false,
       settingsSection: null,
 
@@ -121,6 +125,7 @@ export const useUiStore = create<UiState>()(
             ? s.collapsedFloorIds.filter((id) => id !== floorId)
             : [...s.collapsedFloorIds, floorId],
         })),
+      setStarHintSeen: (starHintSeen) => set({ starHintSeen }),
       toggleStarSection: (key) =>
         set((s) => ({
           collapsedStarSections: s.collapsedStarSections.includes(key)
@@ -143,6 +148,7 @@ export const useUiStore = create<UiState>()(
         starMembersOpen: state.starMembersOpen,
         collapsedFloorIds: state.collapsedFloorIds,
         collapsedStarSections: state.collapsedStarSections,
+        starHintSeen: state.starHintSeen,
         settingsSection: state.settingsSection,
       }),
     }

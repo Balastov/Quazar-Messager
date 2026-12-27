@@ -1,0 +1,54 @@
+.button {
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 8px 18px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font: inherit;
+  font-size: calc(14px * var(--qz-text-scale));
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primary {
+  background: var(--qz-button-fill);
+  color: var(--qz-on-accent);
+}
+
+.secondary {
+  background: var(--qz-bg-soft);
+  border-color: var(--qz-border);
+  color: var(--qz-text);
+}
+
+.quiet {
+  background: transparent;
+  color: var(--qz-text);
+}
+
+.go {
+  background: var(--qz-online-fill);
+  /* Тёмный текст читается на зелёном в любой теме. */
+  color: #06281c;
+}
+
+.primary:hover:not(:disabled),
+.go:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.secondary:hover:not(:disabled),
+.quiet:hover:not(:disabled) {
+  background: var(--qz-accent-soft);
+}
+
+.button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 767px) {
+  .button {
+    min-height: 44px;
+  }
+}

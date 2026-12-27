@@ -164,6 +164,34 @@ class StarsApiTest(StarsTestBase):
 
     # --- Сообщения Спутников ---
 
+    async def test_new_star_starts_with_main_chat(self):
+        for kind in ("work", "gaming"):
+            star = await self.make_star(kind)
+            self.assertEqual([c.name for c in star.channels if c.kind == "satellite"], ["главный"])
+
+    async def test_latest_message_of_every_satellite(self):
+        star = await self.star_with_roles()
+        main = next(c for c in star.channels if c.kind == "satellite")
+        planet = next(c for c in star.channels if c.kind == "planet")
+        news = await self.call(api.create_channel, star.id, CreateChannel(kind="satellite", name="новости"), user="owner")
+        await self.call(api.create_channel, star.id, CreateChannel(kind="satellite", name="пустой"), user="owner")
+
+        async def say(channel, text, **extra):
+            return await self.call(api.send_message, star.id, channel.id, SendStarMessage(text=text, **extra), user="alice")
+
+        await say(main, "старое")
+        root = await say(main, "свежее")
+        await say(news, "новость")
+        # Ответ в ветке и чат Планеты в «Обзор» не попадают.
+        await say(main, "в ветке", thread_id=root.id)
+        await say(planet, "в комнате")
+
+        latest = await self.call(api.latest_messages, star.id, user="bob", limit=5)
+        self.assertEqual([m.text for m in latest], ["новость", "свежее"])
+        self.assertEqual(latest[0].sender.username, "alice")
+        self.assertEqual(len(await self.call(api.latest_messages, star.id, user="bob", limit=1)), 1)
+        await self.expect_error(404, api.latest_messages, star.id, user="carol", limit=5)
+
     async def test_messages_and_deletion_rights(self):
         star = await self.star_with_roles()
         satellite = next(c for c in star.channels if c.kind == "satellite")

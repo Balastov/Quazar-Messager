@@ -781,8 +781,6 @@
   --qz-warn-text: #ead49c;
   --qz-incoming: #141416;
   --qz-outgoing: #242230;
-  /* Пузырь сам почти чёрный — тёмных галочек на нём не видно. */
-  --qz-tick: rgba(255, 255, 255, 0.6);
   --qz-legacy-bg: #000000;
   --qz-legacy-surface: #0c0c0e;
   --qz-legacy-surface-2: #161618;
@@ -843,6 +841,7 @@
   --qz-tick-read: #6dffb0;
   --qz-outgoing-shadow: 0 8px 24px rgba(124, 58, 237, 0.28);
   --qz-on-outgoing: #fff;
+  --qz-tick: #fff;
   --qz-button-fill: var(--qz-outgoing);
   --qz-own-play-bg: #fff;
   --qz-own-play-fg: #7c3aed;

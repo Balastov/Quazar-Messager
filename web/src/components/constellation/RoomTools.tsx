@@ -65,10 +65,10 @@ export default function RoomTools({ detail, channel, focus, focusNote, docked = 
   const Chevron = open === docked ? ChevronDown : ChevronUp;
   return <section className={docked ? `${s.panel} ${s.docked}` : s.panel} aria-label="Инструменты комнаты">
     <div className={s.header}>
-      {current && <button type="button" className={s.back} onClick={() => setPicked(null)} aria-label="Назад к инструментам">
+      {current && <button type="button" className={`${s.back} qz-no-glow`} onClick={() => setPicked(null)} aria-label="Назад к инструментам">
         <ChevronLeft size={18} aria-hidden />
       </button>}
-      <button type="button" className={s.bar} aria-expanded={open} aria-controls={contentId} onClick={toggle}
+      <button type="button" className={`${s.bar} qz-no-glow`} aria-expanded={open} aria-controls={contentId} onClick={toggle}
         title={open ? "Свернуть инструменты" : "Развернуть инструменты"}>
         {!current && <LayoutGrid size={18} className={s.barIcon} aria-hidden />}
         <strong className={s.title}>{current?.title ?? "Инструменты"}</strong>
@@ -79,7 +79,7 @@ export default function RoomTools({ detail, channel, focus, focusNote, docked = 
     <div id={contentId} className={s.body} hidden={!open}>
       <div className={s.menu} hidden={!!current}>
         {tools.map(({ id, icon: Icon, title, note }) => (
-          <button key={id} type="button" className={s.tool} onClick={() => setPicked(id)}>
+          <button key={id} type="button" className={`${s.tool} qz-no-glow`} onClick={() => setPicked(id)}>
             <span className={s.toolIcon}><Icon size={18} aria-hidden /></span>
             <span className={s.toolText}><strong>{title}</strong><span>{note}</span></span>
             <ChevronRight size={16} className={s.chevron} aria-hidden />

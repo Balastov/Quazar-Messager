@@ -97,7 +97,7 @@
   background: rgba(var(--qz-ink), 0.06);
 }
 
-.tool:hover { background: rgba(var(--qz-accent-rgb), 0.24); }
+.tool:hover { background: rgba(var(--qz-accent-rgb), 0.2); }
 
 .toolIcon { flex-shrink: 0; display: inline-flex; }
 

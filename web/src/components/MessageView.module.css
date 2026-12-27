@@ -369,14 +369,12 @@
   white-space: nowrap;
 }
 
-/* Одна галочка — отправлено, две — доставлено, две зелёные — прочитано. */
+/* Сами галочки рисует Ticks.tsx: по контуру — не прочитано, залитые — прочитано. */
 .statusSent,
 .statusDelivered,
 .statusRead {
   font-size: calc(13px * var(--qz-text-scale));
   line-height: 1;
-  font-weight: 700;
-  letter-spacing: -1px;
 }
 
 .statusSent,

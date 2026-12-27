@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import PremiumBadge from "./premium/PremiumBadge";
 import { isUnreadable, openRevisionPayloads, SAVED_CHAT_TITLE, useChatStore } from "../store/chat";
 import { useAuthStore } from "../store/auth";
@@ -41,6 +41,7 @@ import { useComposerDraft } from "../chat/useComposerDraft";
 import DraftNotice from "./messages/DraftNotice";
 import FormatBar, { useFormatBarOpen } from "./messages/FormatBar";
 import Sticker from "./Sticker";
+import Ticks from "./Ticks";
 import StickerPicker from "./StickerPicker";
 import { messagePreview, useStickersStore } from "../store/stickers";
 import { stickerFileUrl, type StickerInfo } from "../api/stickers";
@@ -746,10 +747,7 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
     if (activeChatId && !editing && value.trim()) sendChatTyping(activeChatId);
   };
 
-  const statusIcon = (status: string) => {
-    if (status === "read" || status === "delivered") return "✓✓";
-    return "✓";
-  };
+  const statusIcon = (status: string) => <Ticks status={status} />;
 
   const statusClass = (status: string) => {
     if (status === "read") return s.statusRead;
@@ -1377,7 +1375,7 @@ interface ChatMessageProps {
   authorPremium?: boolean;
   stickersLoaded: boolean;
   stickerOf: (pack: string, id: string) => StickerInfo | undefined;
-  statusIcon: (status: string) => string;
+  statusIcon: (status: string) => ReactNode;
   statusClass: (status: string) => string;
   onOpenMenu: (x: number, y: number) => void;
   /** Alt+клик по сообщению — ответить на него (нет — отвечать здесь нельзя). */

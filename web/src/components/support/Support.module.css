@@ -261,13 +261,12 @@
   border: none;
   border-radius: 12px;
   background: transparent;
-  color: var(--qz-text-muted);
+  color: var(--qz-success-text);
   cursor: pointer;
-  transition: color 0.15s, background 0.15s;
+  transition: background 0.15s;
 }
 
 .navButton:hover {
-  color: var(--qz-text-strong);
   background: var(--qz-bg-soft);
 }
 

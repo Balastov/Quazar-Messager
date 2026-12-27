@@ -5,10 +5,10 @@
 }
 .downloadButton svg, .navButton svg { flex-shrink: 0; }
 /* В левом меню — одним значком, как «Обратная связь»: большая плашка закрывала пункты меню в невысоком окне. */
-.navButton { position: relative; flex-shrink: 0; width: 40px; height: 40px; padding: 0; border: none; border-radius: 12px; background: transparent; color: var(--qz-text-muted); }
+.navButton { position: relative; flex-shrink: 0; width: 40px; height: 40px; padding: 0; border: none; border-radius: 12px; background: transparent; color: var(--qz-success-text); }
 .navButton > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .downloadButton:hover { background: rgba(52, 211, 153, .2); border-color: var(--qz-online); }
-.navButton:hover { background: var(--qz-bg-soft); color: var(--qz-text-strong); }
+.navButton:hover { background: var(--qz-bg-soft); }
 .offer {
   position: fixed; right: 16px; bottom: calc(16px + var(--qz-safe-bottom)); z-index: 100;
   width: min(350px, calc(100vw - 32px)); padding: 18px; border: 1px solid rgba(52, 211, 153, .45); border-radius: 16px;

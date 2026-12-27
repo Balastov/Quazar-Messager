@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { StarChannel, StarDetail } from "../../api/stars";
 import { useStarsStore } from "../../store/stars";
+import { X } from "lucide-react";
 import SatelliteView from "./SatelliteView";
 import { placeNouns } from "./words";
 import s from "./Constellation.module.css";
@@ -39,10 +40,10 @@ export default function RoomChat({ detail, channel, inside, onClose, onOpenRecap
     <div className={w.satelliteRoot}>
       <div className={s.channelHeader}>
         <div className={s.channelTitle}>
-          <span className={s.channelTitleName}>💬 Чат</span>
+          <span className={s.channelTitleName}>Чат</span>
         </div>
         <button type="button" className={s.iconBtn} onClick={onClose} aria-label="Скрыть чат" title="Скрыть чат">
-          ✕
+          <X size={18} />
         </button>
       </div>
       <div className={s.empty}>

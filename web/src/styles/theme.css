@@ -267,3 +267,12 @@ textarea {
   color: var(--qz-text);
   border: 1px solid var(--qz-border-strong);
 }
+
+/* Подсказка в однострочном поле не переносится: иначе в узком чате от неё оставалось одно слово. */
+textarea[rows="1"]:placeholder-shown {
+  overflow: hidden;
+  white-space: nowrap;
+  /* Многоточие в textarea не работает — не поместившийся конец мягко гаснет. */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}

@@ -32,6 +32,7 @@
 
 .tabActive {
   color: var(--qz-text);
+  font-weight: 600;
 }
 
 .tabActive::after {
@@ -52,9 +53,12 @@
 .addBookmark {
   margin-left: auto;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 5px 10px;
   border: none;
-  border-radius: 8px;
+  border-radius: 10px;
   background: transparent;
   color: var(--qz-text-muted);
   font: inherit;

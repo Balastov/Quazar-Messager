@@ -1457,6 +1457,35 @@ function ChatMessage({
     </div>
   );
 
+  const plain = !(ticket || album || voice || file || stickerRef || unavailable);
+  // Время в строке с текстом — только когда под текстом ничего нет.
+  const inline = plain && !msg.link_preview && groups.length === 0;
+  const meta = (
+    <span className={s.meta}>
+      {msg.expires_at && (
+        <span className={c.expiry} title={`Исчезнет через ${timeLeft(msg.expires_at)}`} aria-label="Исчезающее">
+          ⏱
+        </span>
+      )}
+      <EditedMark at={msg.edited_at} onOpen={onShowEdits} />
+      <time dateTime={msg.created_at} title={messageTimeTitle(msg.created_at)}>
+        {messageTime(msg.created_at, withDate)}
+      </time>
+      {queued ? (
+        queued.item.state === "failed"
+          ? <span className={s.queuedFailed} aria-label="Не отправлено" title="Не отправлено">!</span>
+          : <span className={s.statusSent} aria-label="Ждёт отправки" title="Отправится, когда появится связь">🕓</span>
+      ) : isOwn && (
+        onShowReaders ? <button type="button" className={`${s.readStatusButton} ${statusClass(msg.status)}`} onClick={onShowReaders}
+          aria-label="Кто прочитал сообщение" title="Кто прочитал">
+          {statusIcon(msg.status)}
+        </button> : <span className={statusClass(msg.status)} aria-label={msg.status}>
+          {statusIcon(msg.status)}
+        </span>
+      )}
+    </span>
+  );
+
   return (
     <div data-mid={msg.id} className={`${bubbleClass} ${m.menuHost}`} {...trigger}>
       {showAuthor && !isOwn && (
@@ -1502,35 +1531,18 @@ function ChatMessage({
       ) : (
         unavailable ? (
           <span className={s.textMuted}>{msg.payload}</span>
+        ) : inline ? (
+          <div className={s.line}>
+            {richText(msg.payload)}
+            {meta}
+          </div>
         ) : (
           richText(msg.payload)
         )
       )}
       {msg.link_preview && !unavailable && <LinkPreviewCard preview={msg.link_preview} tone={isOwn ? "own" : "other"} />}
       <ReactionChips groups={groups} nameOf={nameOf} onToggle={onReact} />
-      <span className={s.meta}>
-        {msg.expires_at && (
-          <span className={c.expiry} title={`Исчезнет через ${timeLeft(msg.expires_at)}`} aria-label="Исчезающее">
-            ⏱
-          </span>
-        )}
-        <EditedMark at={msg.edited_at} onOpen={onShowEdits} />
-        <time dateTime={msg.created_at} title={messageTimeTitle(msg.created_at)}>
-          {messageTime(msg.created_at, withDate)}
-        </time>
-        {queued ? (
-          queued.item.state === "failed"
-            ? <span className={s.queuedFailed} aria-label="Не отправлено" title="Не отправлено">!</span>
-            : <span className={s.statusSent} aria-label="Ждёт отправки" title="Отправится, когда появится связь">🕓</span>
-        ) : isOwn && (
-          onShowReaders ? <button type="button" className={`${s.readStatusButton} ${statusClass(msg.status)}`} onClick={onShowReaders}
-            aria-label="Кто прочитал сообщение" title="Кто прочитал">
-            {statusIcon(msg.status)}
-          </button> : <span className={statusClass(msg.status)} aria-label={msg.status}>
-            {statusIcon(msg.status)}
-          </span>
-        )}
-      </span>
+      {!inline && meta}
       {queued && (queued.item.state === "failed" ? (
         <div className={s.queuedNote}>
           <span>Не отправлено{queued.item.error ? `: ${queued.item.error}` : ""}</span>

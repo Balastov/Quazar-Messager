@@ -1,4 +1,4 @@
-/* Зелёный колокольчик: кнопка в левом меню (компьютер) или в правом верхнем углу (телефон). */
+/* Колокольчик (зелёный только счётчик): кнопка в левом меню (компьютер) или в правом верхнем углу (телефон). */
 
 .side,
 .floating {
@@ -6,23 +6,22 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(52, 211, 153, 0.35);
-  background: rgba(52, 211, 153, 0.12);
-  color: var(--qz-online);
+  border: none;
+  background: rgba(var(--qz-ink), 0.07);
+  color: var(--qz-text);
   cursor: pointer;
-  transition: background 0.15s ease, box-shadow 0.15s ease;
+  transition: background 0.15s ease;
 }
 
 .side:hover,
 .floating:hover {
-  background: rgba(52, 211, 153, 0.22);
-  box-shadow: 0 0 14px rgba(52, 211, 153, 0.35);
+  background: rgba(var(--qz-accent-rgb), 0.2);
 }
 
 .side {
   width: 44px;
-  height: 44px;
-  border-radius: 14px;
+  height: 40px;
+  border-radius: 12px;
 }
 
 .floating {
@@ -54,7 +53,6 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 0 12px rgba(52, 211, 153, 0.45);
 }
 
 .panel {

@@ -1,32 +1,17 @@
 /* Общее для сообщений чатов и Спутников: меню, цитаты, реакции, полоса ответа/правки. */
 
+/* Дата или время посреди ленты — тихая плашка: зелёный оставлен живому и непрочитанному. */
 .timeDivider {
-  display: flex;
-  align-items: center;
+  align-self: center;
   flex: 0 0 auto;
-  gap: 8px;
-  padding-block: 8px;
-  color: var(--qz-success-text);
+  margin-block: 6px;
+  padding: 2px 12px;
+  border-radius: 12px;
+  background: rgba(var(--qz-glass-tint), 0.6);
+  color: var(--qz-text-muted);
   font-size: calc(12px * var(--qz-text-scale));
-  font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
-}
-
-.timeDivider::before,
-.timeDivider::after {
-  content: "";
-  height: 1px;
-  background: var(--qz-logo-jet);
-  opacity: 0.6;
-}
-
-.timeDivider::before {
-  width: 14px;
-}
-
-.timeDivider::after {
-  flex: 1;
 }
 
 /* --- Меню сообщения (в body, поверх стеклянных панелей) --- */

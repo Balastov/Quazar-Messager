@@ -7,19 +7,21 @@ interface Props {
   onNotice?: (text: string) => void;
   /** Метка для обучения (подсветка кнопки). */
   tour?: string;
+  /** Короче, где мало места; полное название остаётся в подсказке. */
+  label?: string;
 }
 
 /** «Пригласить друзей»: на телефоне — SMS с текстом и ссылкой, на компьютере — поделиться или скопировать. */
-export default function InviteFriendsButton({ className, onNotice, tour }: Props) {
+export default function InviteFriendsButton({ className, onNotice, tour, label = "Пригласить друзей" }: Props) {
   const content = (
     <>
       <IconStarInvite size={16} />
-      <span>Пригласить друзей</span>
+      <span>{label}</span>
     </>
   );
   if (canOpenSms()) {
     return (
-      <a className={className} href={smsHref()} data-tour={tour} title="Пригласить друзей">
+      <a className={className} href={smsHref()} data-tour={tour} title="Пригласить друзей" aria-label="Пригласить друзей">
         {content}
       </a>
     );
@@ -30,6 +32,7 @@ export default function InviteFriendsButton({ className, onNotice, tour }: Props
       className={className}
       data-tour={tour}
       title="Пригласить друзей"
+      aria-label="Пригласить друзей"
       onClick={async () => {
         const result = await shareInvite();
         if (result === "copied") onNotice?.("Приглашение скопировано — отправьте его другу");

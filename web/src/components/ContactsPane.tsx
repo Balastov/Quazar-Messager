@@ -24,8 +24,8 @@ import {
   pickPhoneFromDeviceContacts,
 } from "../utils/contactsPicker";
 import UserAvatar from "./UserAvatar";
-import { IconAddressBook, IconNewChat, IconSearch } from "./icons";
-import { PanelLeftClose, PanelLeftOpen, Pin, Plus } from "lucide-react";
+import { IconAddressBook, IconSearch } from "./icons";
+import { PanelLeftClose, PanelLeftOpen, Pin, Plus, SquarePen } from "lucide-react";
 import s from "./ContactsPane.module.css";
 import { messagePreview, useStickersStore } from "../store/stickers";
 import { useContactsStore } from "../store/contacts";
@@ -364,33 +364,33 @@ export default function ContactsPane({ collapsed = false, onToggleCollapsed }: P
   return (
     <div className={collapsed ? `${s.root} ${s.collapsed}` : s.root}>
       <div className={s.header}>
-        {onToggleCollapsed && collapsed && (
-          <button
-            type="button"
-            className={s.collapseBtn}
-            onClick={onToggleCollapsed}
-            title={collapsed ? "Развернуть список (Ctrl+\\)" : "Свернуть список (Ctrl+\\)"}
-            aria-label={collapsed ? "Развернуть список чатов" : "Свернуть список чатов"}
-            aria-expanded={!collapsed}
-          >
-            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
-          </button>
-        )}
         <h2 className={s.title}>{peopleTab ? "Контакты" : "Чаты"}</h2>
         <div className={s.headerActions}>
+          {!collapsed && <InviteFriendsButton className={s.inviteBtn} onNotice={setPickerHint} tour="invite" label="Пригласить" />}
           {!peopleTab && !phone && (
             <button
               type="button"
-              className={s.newChatBtn}
+              className={s.headerBtn}
               data-tour="new-chat"
               onClick={() => setNewChatOpen(true)}
               title="Новый чат"
               aria-label="Новый чат"
             >
-              <IconNewChat size={20} />
+              <SquarePen size={18} />
             </button>
           )}
-          {!collapsed && <InviteFriendsButton className={s.inviteBtn} onNotice={setPickerHint} tour="invite" />}
+          {onToggleCollapsed && (
+            <button
+              type="button"
+              className={s.headerBtn}
+              onClick={onToggleCollapsed}
+              title={collapsed ? "Развернуть список (Ctrl+\\)" : "Свернуть список (Ctrl+\\)"}
+              aria-label={collapsed ? "Развернуть список чатов" : "Свернуть список чатов"}
+              aria-expanded={!collapsed}
+            >
+              {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+            </button>
+          )}
           {!collapsed && <InboxBell variant="floating" />}
         </div>
       </div>
@@ -427,18 +427,6 @@ export default function ContactsPane({ collapsed = false, onToggleCollapsed }: P
         >
           <IconAddressBook />
         </button>}
-        {onToggleCollapsed && (
-          <button
-            type="button"
-            className={`${s.collapseBtn} ${s.collapseInline}`}
-            onClick={onToggleCollapsed}
-            title={collapsed ? "Развернуть список (Ctrl+\\)" : "Свернуть список (Ctrl+\\)"}
-            aria-label={collapsed ? "Развернуть список чатов" : "Свернуть список чатов"}
-            aria-expanded={!collapsed}
-          >
-            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
-          </button>
-        )}
       </div>}
       {pickerHint && <div className={s.pickerHint}>{pickerHint}</div>}
 

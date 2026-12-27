@@ -261,14 +261,14 @@
   border: none;
   border-radius: 12px;
   background: transparent;
-  color: var(--qz-online);
+  color: var(--qz-text-muted);
   cursor: pointer;
   transition: color 0.15s, background 0.15s;
 }
 
 .navButton:hover {
-  color: var(--qz-online);
-  background: rgba(52, 211, 153, 0.12);
+  color: var(--qz-text-strong);
+  background: var(--qz-bg-soft);
 }
 
 /* --- Пометка в чате поддержки --- */

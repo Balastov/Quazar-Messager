@@ -23,6 +23,7 @@ import QuietMarks from "./QuietMarks";
 import HandMark from "./HandMark";
 import Button from "../ui/Button";
 import { planetColor } from "./orbitLayout";
+import { avatarColors } from "../../utils/avatarColor";
 import { plural } from "./repeat";
 import s from "./Constellation.module.css";
 import m from "./StarMenu.module.css";
@@ -72,7 +73,7 @@ function PeopleCount({ count }: { count: number }) {
 /** Лицо в строке Комнаты: фото или буквы; говорящий — в зелёном кольце. */
 function Face({ name, url, talking }: { name: string; url: string | null; talking: boolean }) {
   return (
-    <span className={talking ? `${m.face} ${m.faceTalking}` : m.face} title={name}
+    <span className={talking ? `${m.face} ${m.faceTalking}` : m.face} style={url ? undefined : { background: avatarColors(name) }} title={name}
       role="img" aria-label={talking ? `${name} говорит` : name}>
       {url ? <img src={url} alt="" loading="lazy" /> : initials(name)}
     </span>

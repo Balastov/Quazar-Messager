@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Hand } from "lucide-react";
+import { Hand, Headphones } from "lucide-react";
 import { useAuthStore } from "../../store/auth";
 import { useStarsStore } from "../../store/stars";
 import { useUiStore } from "../../store/ui";
@@ -64,7 +64,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
       <div className={s.voiceBarActions}>
         {listenOnly ? (
           <span className={s.voiceBarListen} title={`${placeNouns(detail?.kind).one} «Только слушать»: микрофон не используется`}>
-            🎧
+            <Headphones size={18} aria-hidden />
           </span>
         ) : (
           <button

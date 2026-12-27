@@ -357,7 +357,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
         </>
       )}
       {toolsAt && <MessageMenu at={toolsAt} reaction={null} actions={[
-        ...(!editing && !uploading ? [{ label: `📎 Файл (до ${maxFileMb(!!useAuthStore.getState().user?.premium?.active)} МБ)`, onClick: () => fileRef.current?.click() }] : []),
+        ...(!editing && !uploading ? [{ icon: <Paperclip size={18} />, label: `Файл (до ${maxFileMb(!!useAuthStore.getState().user?.premium?.active)} МБ)`, onClick: () => fileRef.current?.click() }] : []),
         { label: formatOpen ? "Скрыть форматирование" : "Форматирование", onClick: toggleFormat },
       ]} onClose={() => setToolsAt(null)} />}
       {menu && (

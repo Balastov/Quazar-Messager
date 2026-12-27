@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CalendarDays, Link, Repeat } from "lucide-react";
 import { IconAgenda, IconCross, IconPencil } from "../icons";
 import { createPortal } from "react-dom";
 import axios from "axios";
@@ -22,6 +23,7 @@ import Dialog from "./Dialog";
 import { apiError } from "./rules";
 import { BOOKING_REMIND, describeRemind, type Remind } from "./remind";
 import RemindPicker from "./RemindPicker";
+import Mark from "./Mark";
 import { bookingRange, currentBooking, DOOR_SIGNS, doorSign, hhmm, upcomingBookings, useBookings } from "./work";
 import {
   describeRepeat,
@@ -215,9 +217,9 @@ function RoomBookings({ detail, channel }: { detail: StarDetail; channel: StarCh
         <span className={w.sectionTitle} style={{ flex: 1 }}>
           {current ? `Занято до ${hhmm(current.ends_at)}` : "Брони"}
         </span>
-        <button type="button" className={`${s.secondary} ${s.small}`} onClick={() => openCalendar(channel.id)}
+        <button type="button" className={s.iconBtn} onClick={() => openCalendar(channel.id)}
           aria-label="Календарь броней" title="Календарь броней">
-          📅
+          <CalendarDays size={18} aria-hidden />
         </button>
         <button type="button" className={`${s.secondary} ${s.small}`} onClick={() => setOpen(true)}>
           Забронировать
@@ -240,8 +242,8 @@ function RoomBookings({ detail, channel }: { detail: StarDetail; channel: StarCh
                 `бронь: ${nameOf(b.created_by)}`,
               ].filter(Boolean).join(" · ")}
             >
-              {b.repeat && <span className={w.repeatMark} aria-label="Повторяется">🔁 </span>}
-              {b.record && <span className={w.repeatMark} aria-label="Будет записана">🔴 </span>}
+              {b.repeat && <span className={w.repeatMark} role="img" aria-label="Повторяется"><Mark icon={Repeat} size={12} /> </span>}
+              {b.record && <span className={w.repeatMark} role="img" aria-label="Будет записана"><span className={s.recordingDot} /> </span>}
               {b.title}
               {invited ? " · вас позвали" : ""}
             </span>
@@ -387,7 +389,7 @@ export function CancelSeriesDialog({ booking, onClose }: { booking: StarBooking;
       <div className={g.form}>
         {booking.repeat && (
           <p className={s.hint}>
-            🔁 {capitalize(describeRepeat(booking.repeat, mskWall(booking.starts_at)))}. Эта встреча — {bookingRange(booking)}.
+            <Mark icon={Repeat} /> {capitalize(describeRepeat(booking.repeat, mskWall(booking.starts_at)))}. Эта встреча — {bookingRange(booking)}.
           </p>
         )}
         <div className={w.repeatEnd} role="radiogroup" aria-label="Что отменить">
@@ -696,7 +698,7 @@ export function BookingDialog({
         </label>}
         {editing?.repeat && !dayLocked && (
           <p className={s.hint}>
-            🔁 Встреча серии ({describeRepeat(editing.repeat, mskWall(editing.starts_at))}). Повтор не меняется — чтобы
+            <Mark icon={Repeat} /> Встреча серии ({describeRepeat(editing.repeat, mskWall(editing.starts_at))}). Повтор не меняется — чтобы
             поменять его, отмените серию и создайте заново.
           </p>
         )}
@@ -797,7 +799,7 @@ export function BookingDialog({
               </label>
             </div>
             <span className={w.repeatSummary}>
-              🔁 {capitalize(describeRepeat(rule, first))}, {from}–{to}
+              <Mark icon={Repeat} /> {capitalize(describeRepeat(rule, first))}, {from}–{to}
             </span>
           </div>
         )}
@@ -957,7 +959,7 @@ function GuestLinks({ detail, channel }: { detail: StarDetail; channel: StarChan
           Гости
         </span>
         <button type="button" className={`${s.secondary} ${s.small}`} onClick={() => setOpen((o) => !o)}>
-          🔗 Позвать гостя
+          <Mark icon={Link} size={15} /> Позвать гостя
         </button>
       </div>
       {open && (

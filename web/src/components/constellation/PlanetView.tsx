@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import HelpButton from "../../help/HelpButton";
 import { openHelp } from "../../help/store";
-import { CalendarDays, FileText, Hand, MessageCircle, MoreVertical } from "lucide-react";
+import { Armchair, CalendarDays, CircleDot, CircleHelp, Crown, DoorOpen, EyeOff, FileText, Hand, Headphones, KeyRound, Lock, MessageCircle, Monitor, MoreVertical, Music2, Pause, Settings, Square, Ticket, Volume2 } from "lucide-react";
 import { usePhoneLayout } from "../../navigation/usePhoneLayout";
 import MessageMenu, { type MenuAction } from "../messages/MessageMenu";
 import { starsApi, type StarChannel, type StarDetail } from "../../api/stars";
@@ -38,6 +38,7 @@ import { canRecordMeetings } from "../../voice/meetingRecorder";
 import w from "./Work.module.css";
 import { confirmKnock } from "./work";
 import QuietMarks from "./QuietMarks";
+import Mark from "./Mark";
 import HandMark from "./HandMark";
 import { RoomPeople, type OrbitPerson } from "./RoomOrbit";
 import o from "./RoomOrbit.module.css";
@@ -125,9 +126,9 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
   /** «главный» в комнате по приглашениям, «хозяин» — в своём кабинете. */
   const badge = (userId: string) =>
     door.kind === "invite" && userId === door.hostId
-      ? "👑 главный"
+      ? "главный"
       : personal && userId === channel.cabinet_owner_id
-        ? "🔑 хозяин кабинета"
+        ? "хозяин кабинета"
         : null;
   const serverMuted = (userId: string) =>
     presence.find((p) => p.user_id === userId)?.server_muted ?? false;
@@ -150,16 +151,16 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
   };
 
   const moreActions: MenuAction[] = [
-    ...(calendarAvailable ? [{ label: calendarOpen ? "🪐 Вернуться в Комнату" : "📅 Календарь броней", onClick: toggleCalendar }] : []),
-    ...(detail.kind === "work" ? [{ label: "❔ Справка: что есть в комнате", onClick: () => openHelp("in-room") }] : []),
-    ...(recapAvailable && !chatOpen ? [{ label: "📄 Подвести итоги", onClick: () => setRecapsOpen(true) }] : []),
-    ...(can(detail, "manage_channels") ? [{ label: `⚙️ Изменить ${nouns.acc}`, onClick: onEdit }] : []),
+    ...(calendarAvailable ? [{ icon: <CalendarDays size={18} />, label: calendarOpen ? "Вернуться в Комнату" : "Календарь броней", onClick: toggleCalendar }] : []),
+    ...(detail.kind === "work" ? [{ icon: <CircleHelp size={18} />, label: "Справка: что есть в комнате", onClick: () => openHelp("in-room") }] : []),
+    ...(recapAvailable && !chatOpen ? [{ icon: <FileText size={18} />, label: "Подвести итоги", onClick: () => setRecapsOpen(true) }] : []),
+    ...(can(detail, "manage_channels") ? [{ icon: <Settings size={18} />, label: `Изменить ${nouns.acc}`, onClick: onEdit }] : []),
   ];
 
   const chatButton = chatAvailable && !chatOpen && (
     <button
       type="button"
-      className={`${s.iconBtn} ${s.toolBtn} ${w.roomChatToggle}`}
+      className={`${s.iconBtn} ${w.roomChatToggle}`}
       onClick={() => setChatOpen(true)}
       aria-label="Открыть чат"
       title="Чат"
@@ -181,17 +182,17 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
         <span className={s.channelTitleName}>{channel.name}</span>
         <span className={s.channelTitleSub}>
           {personal
-            ? `🔑 кабинет ${cabinetOwnerName} · `
+            ? <><Mark icon={KeyRound} size={12} /> {`кабинет ${cabinetOwnerName} · `}</>
             : door.kind === "gathering"
-              ? "🔒 для участников сбора · "
+              ? <><Mark icon={Lock} size={12} /> для участников сбора · </>
               : closed
-                ? "🔒 по приглашениям · "
+                ? <><Mark icon={Lock} size={12} /> по приглашениям · </>
                 : `${nouns.one} · `}
-          {listenOnly ? "🎧 только слушать · " : ""}
+          {listenOnly ? <><Mark icon={Headphones} size={12} /> только слушать · </> : null}
           {presence.some((p) => p.recording)
-            ? presence.some((p) => p.recording && p.recording_paused_at) ? "⏸ запись на паузе · " : "🔴 идёт запись · "
-            : ""}
-          {room ? `${room} · ` : ""}
+            ? presence.some((p) => p.recording && p.recording_paused_at) ? <><Mark icon={Pause} size={12} /> запись на паузе · </> : <><span className={s.recordingDot} aria-hidden /> идёт запись · </>
+            : null}
+          {room && room !== channel.name ? `${room} · ` : ""}
           {presence.length} из {capacity}
           {activeSince(detail, channel.id) && (
             <>
@@ -205,7 +206,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
         <>
           {chatButton}
           {moreActions.length > 0 && (
-            <button type="button" className={`${s.iconBtn} ${s.toolBtn}`} aria-label="Ещё" title="Ещё"
+            <button type="button" className={s.iconBtn} aria-label="Ещё" title="Ещё"
               aria-haspopup="menu" onClick={(e) => setMoreAt({ x: e.clientX, y: e.clientY })}>
               <MoreVertical size={18} />
             </button>
@@ -214,12 +215,12 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
         </>
       ) : (
         <div className={w.roomHeaderTools}>
-          {calendarAvailable && <button type="button" className={`${s.iconBtn} ${s.toolBtn}`} onClick={toggleCalendar}
+          {calendarAvailable && <button type="button" className={s.iconBtn} onClick={toggleCalendar}
             aria-pressed={calendarOpen} aria-label="Календарь броней" title={calendarOpen ? "Вернуться в Комнату" : "Календарь броней"}>
             <CalendarDays size={17} />
           </button>}
-          {detail.kind === "work" && <HelpButton article="in-room" className={`${s.iconBtn} ${s.toolBtn}`} label="Справка: что есть в комнате" />}
-          {recapAvailable && !chatOpen && <button type="button" className={`${s.iconBtn} ${s.toolBtn}`}
+          {detail.kind === "work" && <HelpButton article="in-room" className={s.iconBtn} label="Справка: что есть в комнате" />}
+          {recapAvailable && !chatOpen && <button type="button" className={s.iconBtn}
             onClick={() => setRecapsOpen(true)} aria-label="Подвести итоги" title="Подвести итоги">
             <FileText size={17} />
           </button>}
@@ -227,7 +228,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
           {can(detail, "manage_channels") && (
             <button
               type="button"
-              className={`${s.iconBtn} ${s.toolBtn}`}
+              className={s.iconBtn}
               onClick={onEdit}
               aria-label={`Изменить ${nouns.acc}`}
               title={`Изменить ${nouns.acc}`}
@@ -290,7 +291,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
               `Пока никого · до ${capacity} человек`
             )}
           </div>
-          {hiddenPeople > 0 && <p className={s.hint}>🙈 {HIDDEN_PEOPLE_HINT}.</p>}
+          {hiddenPeople > 0 && <p className={s.hint}><Mark icon={EyeOff} /> {HIDDEN_PEOPLE_HINT}.</p>}
           {sortedPresence.length > 0 && (
             <div className={s.list} style={{ width: "100%" }}>
               {sortedPresence.map((p) => {
@@ -314,14 +315,14 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
                         {p.hand && <><HandMark size={18} />{" "}</>}
                         <QuietMarks of={p} />
                       </span>
-                      {p.visitor && <span className={s.listSub}>🎟 гость по ссылке</span>}
-                      {badge(p.user_id) && <span className={s.listSub}>{badge(p.user_id)}</span>}
+                      {p.visitor && <span className={s.listSub}><Mark icon={Ticket} size={12} /> гость по ссылке</span>}
+                      {badge(p.user_id) && <span className={s.listSub}>{personal ? <Mark icon={KeyRound} size={12} /> : <Mark icon={Crown} size={12} />} {badge(p.user_id)}</span>}
                       {p.server_muted && (
                         <span className={`${s.listSub} ${s.voicePeerMuted}`}>
                           микрофон выключил модератор
                         </span>
                       )}
-                      {p.screen_sharing && <span className={s.listSub}>🖥 показывает экран</span>}
+                      {p.screen_sharing && <span className={s.listSub}><Mark icon={Monitor} size={12} /> показывает экран</span>}
                     </div>
                   </div>
                 );
@@ -333,46 +334,46 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
           {inCall && <p className={s.hint}>Сначала завершите личный звонок.</p>}
           {listenOnly && (
             <p className={s.hint}>
-              🎧 Только слушать: микрофон здесь не включается — браузер его даже не запросит.
+              <Mark icon={Headphones} /> Только слушать: микрофон здесь не включается — браузер его даже не запросит.
               Показывать экран можно.
             </p>
           )}
           {personal && channel.cabinet_owner_id !== myId && (
             <p className={s.hint}>
-              🔑 Личный кабинет {cabinetOwnerName}: постучитесь — впустить может хозяин кабинета,
+              <Mark icon={KeyRound} /> Личный кабинет {cabinetOwnerName}: постучитесь — впустить может хозяин кабинета,
               админ или владелец Звезды. Или попросите кого-то из них позвать вас.
             </p>
           )}
           {door.kind === "gathering" && mustKnock && (
             <p className={s.hint}>
-              🔒 Без стука сюда входят только записавшиеся на сбор и его организаторы. Постучитесь —
+              <Mark icon={Lock} /> Без стука сюда входят только записавшиеся на сбор и его организаторы. Постучитесь —
               организатор впустит вас, отправит в зал ожидания или откажет. Или попросите позвать вас.
             </p>
           )}
           {door.kind === "invite" && mustKnock && (
             <p className={s.hint}>
-              🔒 {nouns.one} по приглашениям, внутри уже есть люди: постучитесь — главный{" "}
+              <Mark icon={Lock} /> {nouns.one} по приглашениям, внутри уже есть люди: постучитесь — главный{" "}
               {nouns.inside} впустит вас, отправит в зал ожидания или откажет. Или попросите
               позвать вас.
             </p>
           )}
           {door.kind === "invite" && !mustKnock && presence.length === 0 && detail.my_role !== "visitor" && (
             <p className={s.hint}>
-              🔒 {nouns.one} по приглашениям. Сейчас пусто — заходите, и вы станете в ней главным:
+              <Mark icon={Lock} /> {nouns.one} по приглашениям. Сейчас пусто — заходите, и вы станете в ней главным:
               будете впускать тех, кто стучится, и звать людей.
             </p>
           )}
           {pass && (
             <p className={s.hint}>
-              🎟 Вас пригласили гостевой ссылкой: входите без стука, пока она действует — до {pass}.
+              <Mark icon={Ticket} /> Вас пригласили гостевой ссылкой: входите без стука, пока она действует — до {pass}.
             </p>
           )}
           {mustKnock && myKnockHere ? (
             <>
               <div className={s.hint}>
                 {myKnockHere.status === "pending"
-                  ? "✊ Вы постучались — ждём ответа…"
-                  : "🛋 Вы в зале ожидания — вас впустят, когда смогут"}
+                  ? <><Mark icon={DoorOpen} /> Вы постучались — ждём ответа…</>
+                  : <><Mark icon={Armchair} /> Вы в зале ожидания — вас впустят, когда смогут</>}
               </div>
               <button type="button" className={s.secondary} onClick={() => void doors.cancelKnock()}>
                 {myKnockHere.status === "pending" ? "Отменить стук" : "Больше не ждать"}
@@ -387,7 +388,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
                 if (confirmKnock(channel)) void doors.knock(detail.id, channel.id, channel.name);
               }}
             >
-              {full ? words.full : "✊ Постучаться"}
+              {full ? words.full : "Постучаться"}
             </button>
           ) : (
             <button
@@ -471,7 +472,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
           <span className={`${s.voicePeerState} ${s.voicePeerMuted}`}>динамики выключены</span>
         )}
         {badge(peer.userId) && <span className={s.voicePeerState}>{badge(peer.userId)}</span>}
-        {sharing.some((p) => p.user_id === peer.userId) && <span className={s.voicePeerState}>🖥 показывает экран</span>}
+        {sharing.some((p) => p.user_id === peer.userId) && <span className={s.voicePeerState}><Mark icon={Monitor} size={12} /> показывает экран</span>}
         {!peer.isLocal && <PeerVolume userId={peer.userId} name={displayName(m?.user) ?? peer.name} />}
         {iAmHost && !peer.isLocal && !peer.userId.startsWith("guest-") && (
           <button
@@ -484,7 +485,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
               }
             }}
           >
-            👑 Сделать главным
+            <Mark icon={Crown} /> Сделать главным
           </button>
         )}
         {canModerate(peer.userId) && (
@@ -556,7 +557,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
         {statusText && <div className={s.voiceStatus}>{statusText}</div>}
         {voice.needsAudioUnlock && (
           <button type="button" className={s.primary} onClick={() => void voice.unlockAudio()}>
-            🔊 Нажмите, чтобы слышать собеседников
+            <Mark icon={Volume2} size={18} /> Нажмите, чтобы слышать собеседников
           </button>
         )}
         {voice.micUnavailable && voice.micError && (
@@ -576,7 +577,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
               <div key={k.knock.id} className={s.listItem}>
                 <div className={s.listMain}>
                   <span className={s.listTitle}>
-                    {k.knock.status === "pending" ? "✊ Стучится" : "🛋 Ждёт в зале ожидания"}:{" "}
+                    {k.knock.status === "pending" ? <><Mark icon={DoorOpen} size={16} /> Стучится</> : <><Mark icon={Armchair} size={16} /> Ждёт в зале ожидания</>}:{" "}
                     {k.user_name}
                   </span>
                 </div>
@@ -607,14 +608,15 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
             sharers={sharers}
             controls={<RoomControls detail={detail} channel={channel} />}
             miniControls={<RoomControls detail={detail} channel={channel} mini />}
-          />
+          >
+            <RoomPeople
+              roomId={channel.id}
+              people={orbit}
+              card={(id) => peers.filter((p) => p.userId === id).map(peerCard)}
+              cards={<div className={s.voiceGrid}>{peers.map(peerCard)}</div>}
+            />
+          </RoomActivities>
         )}
-        <RoomPeople
-          roomId={channel.id}
-          people={orbit}
-          card={(id) => peers.filter((p) => p.userId === id).map(peerCard)}
-          cards={<div className={s.voiceGrid}>{peers.map(peerCard)}</div>}
-        />
         {modError && <div className={s.error}>{modError}</div>}
       </div>
     </>,
@@ -725,7 +727,7 @@ export function RoomControls({ detail, channel, mini = false }: { detail: StarDe
         {voice.listenOnly ? (
           <>
             <span className={s.listenOnlyBadge} title={`Микрофон ${nouns.inside} не используется`}>
-              🎧 Только слушать
+              <Mark icon={Headphones} size={16} /> Только слушать
             </span>
             {deafenButton}
           </>
@@ -812,7 +814,7 @@ export function RoomControls({ detail, channel, mini = false }: { detail: StarDe
         />}
         {!mini && detail.soundboard !== false && !visitor && (
           <ControlButton
-            icon={<span aria-hidden>🎵</span>}
+            icon={<Music2 />}
             label="Звуковая панель"
             disabled={voice.status !== "connected"}
             onClick={() => setSoundsOpen(true)}
@@ -832,7 +834,7 @@ export function RoomControls({ detail, channel, mini = false }: { detail: StarDe
         {!mini && recorderHere && !myRecordingHere && recorderHere.user_id !== myId && !visitor &&
           roleRank(detail.my_role) >= roleRank("moderator") && (
             <ControlButton
-              icon={<span aria-hidden>⏹</span>}
+              icon={<Square fill="currentColor" />}
               tone="off"
               label={`Остановить запись — её ведёт ${presenceName(detail, recorderHere)}`}
               onClick={() => {
@@ -856,7 +858,7 @@ export function RoomControls({ detail, channel, mini = false }: { detail: StarDe
         )}
         {mini ? null : myRecordingHere ? (
           <ControlButton
-            icon={<span aria-hidden>⏹</span>}
+            icon={<Square fill="currentColor" />}
             tone="off"
             label="Остановить запись — она появится в чате комнаты"
             pressed
@@ -867,7 +869,7 @@ export function RoomControls({ detail, channel, mini = false }: { detail: StarDe
           canRecord &&
           !recorderHere && (
             <ControlButton
-              icon={<span aria-hidden>⏺</span>}
+              icon={<CircleDot />}
               label={recording.starting ? "Включаем запись…" : "Записать встречу"}
               disabled={recording.starting || recording.stopping || voice.status !== "connected"}
               onClick={() => setRecordDialogOpen(true)}
@@ -907,7 +909,7 @@ export function RoomControls({ detail, channel, mini = false }: { detail: StarDe
             <li>Записывается звук всех участников и показ экрана, отдельно — только звук.</li>
             <li>Если включена расшифровка по участникам, сервер также сохранит отдельные дорожки микрофонов.</li>
             <li>Пишет ваш браузер: не закрывайте вкладку, пока идёт запись.</li>
-            <li>Запись можно поставить на паузу ⏸ — на паузе ничего не записывается.</li>
+            <li>Запись можно поставить на паузу — на паузе ничего не записывается.</li>
             <li>Запись появится в чате комнаты, её увидят те, кто может войти в комнату. Хранится 90 дней.</li>
           </ul>
           <div className={s.dialogActions}>

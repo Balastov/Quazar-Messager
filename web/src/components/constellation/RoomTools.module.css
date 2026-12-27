@@ -17,7 +17,6 @@
 }
 
 .title { font-size: calc(12px * var(--qz-text-scale)); font-weight: 600; color: var(--qz-text-muted); }
-.summary { min-width: 0; }
 
 .toggle {
   display: inline-flex;
@@ -40,7 +39,7 @@
 
 .body {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: 8px;
   /* Блоки в одном ряду — одной высоты: верх и низ совпадают, содержимое прижато к верху. */
   align-items: stretch;
@@ -51,5 +50,4 @@
 
 @media (max-width: 600px) {
   .header { gap: 2px 8px; }
-  .summary { order: 2; flex-basis: 100%; }
 }

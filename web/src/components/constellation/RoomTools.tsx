@@ -10,8 +10,8 @@ function readCollapsed(key: string): boolean {
 }
 
 /** Сворачивание не размонтирует формы и не прерывает общий таймер. */
-export default function RoomTools({ detail, channel, children, summary }: {
-  detail: StarDetail; channel: StarChannel; children?: ReactNode; summary?: ReactNode;
+export default function RoomTools({ detail, channel, children }: {
+  detail: StarDetail; channel: StarChannel; children?: ReactNode;
 }) {
   const myId = useAuthStore((st) => st.user?.id);
   const preferenceKey = `quazar-room-tools-collapsed:${myId ?? "anonymous"}`;
@@ -31,7 +31,6 @@ export default function RoomTools({ detail, channel, children, summary }: {
   return <section className={s.panel} aria-label={title}>
     <div className={s.header}>
       <strong className={s.title}>{title}</strong>
-      {collapsed && summary && <div className={s.summary}>{summary}</div>}
       <button type="button" className={s.toggle} aria-expanded={!collapsed} aria-controls={contentId} onClick={toggle}>
         {collapsed ? "Развернуть" : "Свернуть"}<span aria-hidden>{collapsed ? "⌄" : "⌃"}</span>
       </button>

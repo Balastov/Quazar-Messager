@@ -204,11 +204,9 @@ button.ackCount:hover {
 
 .sectionTitle {
   margin: 0;
-  font-size: calc(12px * var(--qz-text-scale));
+  font-size: calc(13px * var(--qz-text-scale));
   font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--qz-text-dim);
+  color: var(--qz-text-muted);
 }
 
 /* --- Рабочее время --- */

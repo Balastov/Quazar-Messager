@@ -100,6 +100,17 @@
   gap: 16px;
 }
 
+.menuIcon {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.menuIcon > svg {
+  flex-shrink: 0;
+  color: var(--qz-text-muted);
+}
+
 .menuHint {
   font-size: calc(12px * var(--qz-text-scale));
   color: var(--qz-text-dim);

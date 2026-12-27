@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { REACTIONS } from "../../chat/reactions";
 import s from "./Messages.module.css";
@@ -7,6 +7,8 @@ import { usePhoneLayout } from "../../navigation/usePhoneLayout";
 
 export interface MenuAction {
   label: string;
+  /** Линейный значок слева; в одном меню — у всех пунктов или ни у одного. */
+  icon?: ReactNode;
   onClick: () => void;
   danger?: boolean;
   /** Подсказка справа, например быстрый способ: «Alt+клик». */
@@ -88,7 +90,7 @@ export default function MessageMenu({ at, reaction, actions, onClose, preview }:
       className={a.danger ? s.menuItemDanger : s.menuItem}
       onClick={() => run(a.onClick)}
     >
-      {a.label}
+      {a.icon ? <span className={s.menuIcon}>{a.icon}{a.label}</span> : a.label}
       {a.hint && !sheet && <span className={s.menuHint}>{a.hint}</span>}
     </button>
   );

@@ -1,13 +1,15 @@
 .activities { display: flex; flex-direction: column; gap: 12px; width: 100%; min-width: 0; }
 .tabs, .tools, .focusActions, .playerControls, .queueHeader { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tabs { padding: 4px 0; }
+.tabs > .focusCompact { margin-left: auto; }
 .button, .activeButton, .primary, .danger {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: 34px; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--qz-border);
   background: var(--qz-bg-soft); color: var(--qz-text); font: inherit; font-size: calc(12px * var(--qz-text-scale)); cursor: pointer;
 }
 .button:hover { border-color: var(--qz-border-strong); background: rgba(var(--qz-accent-rgb), .12); }
-.activeButton, .primary { background: rgba(52, 211, 153, .14); color: var(--qz-online); border-color: rgba(52, 211, 153, .45); }
+/* Выбранная вкладка — как выделение в меню; зелёным остаётся живое: таймер фокуса, кто говорит. */
+.activeButton, .primary { background: rgba(var(--qz-accent-rgb), .22); color: var(--qz-text-strong); border-color: rgba(var(--qz-accent-rgb), .5); font-weight: 600; }
 .danger { background: rgba(248, 113, 113, .1); color: var(--qz-danger); border-color: rgba(248, 113, 113, .3); }
 .button:disabled, .activeButton:disabled, .primary:disabled, .danger:disabled { opacity: .45; cursor: not-allowed; }
 .button:focus-visible, .activeButton:focus-visible, .primary:focus-visible, .danger:focus-visible {
@@ -21,6 +23,7 @@
 /* Не уже самого длинного слова: в узкой панели (открыт чат комнаты) кнопки переносятся, а не наезжают на «Фокус». */
 .focusTitle { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: min-content; }
 .focusTitle strong { font-size: calc(13px * var(--qz-text-scale)); }
+.focusHead > .primary { margin-left: auto; }
 .countdown { flex-shrink: 0; font-size: calc(20px * var(--qz-text-scale)); line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--qz-online); }
 .focusActions { padding-top: 8px; }
 .countdownPaused { opacity: .45; }

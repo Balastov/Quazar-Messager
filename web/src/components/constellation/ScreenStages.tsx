@@ -1,9 +1,11 @@
+import { Maximize, Monitor } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ScreenPointer } from "../../api/roomActivities";
 import { useVoiceStore, type VoiceScreen } from "../../store/voice";
 import ScreenStage, { type WindowedStage } from "./ScreenStage";
 import ScreenMiniBar from "./ScreenMiniBar";
 import s from "./Constellation.module.css";
+import Mark from "./Mark";
 
 /** Один показ экрана в комнате: чей, его видео и что с ним можно делать. */
 export interface StageScreen {
@@ -82,13 +84,13 @@ export default function ScreenStages({ screens, placeInside, controls, miniContr
   const away = (name: string) => (
     <div className={s.screenAway} role="status">
       <strong>Показ открыт в отдельном окне</strong>
-      <span className={s.hint}>{name}</span>
+      <span className={s.hint}><Mark icon={Monitor} /> {name}</span>
       <button type="button" className={s.secondary} onClick={onReturn}>Вернуть сюда</button>
     </div>
   );
 
   /** nested — внутри развёрнутой пары: окно и мини-форма у неё общие. */
-  const stage = (sc: StageScreen, nested = false) => detached === sc.userId ? <div key={sc.userId}>{away(`🖥 ${sc.name}`)}</div> : (
+  const stage = (sc: StageScreen, nested = false) => detached === sc.userId ? <div key={sc.userId}>{away(sc.name)}</div> : (
     <ScreenStage
       key={sc.userId}
       sharerName={sc.name}
@@ -114,7 +116,7 @@ export default function ScreenStages({ screens, placeInside, controls, miniContr
 
   if (screens.length < 2) return screens[0] ? stage(screens[0]) : null;
 
-  if (detached === null) return <div className={s.screenStage}>{away(screens.map((sc) => `🖥 ${sc.isMine ? "Ваш экран" : sc.name}`).join(" и "))}</div>;
+  if (detached === null) return <div className={s.screenStage}>{away(screens.map((sc) => (sc.isMine ? "Ваш экран" : sc.name)).join(" и "))}</div>;
 
   const switcher = (withBoth: boolean) => (
     <div className={s.screenSwitch} role="group" aria-label="Какой показ смотреть">
@@ -129,7 +131,7 @@ export default function ScreenStages({ screens, placeInside, controls, miniContr
         return (
           <button key={sc.userId} type="button" className={active ? s.screenSwitchActive : s.screenSwitchButton}
             aria-pressed={active} onClick={() => setFocus(sc.userId)}>
-            🖥 {sc.isMine ? "Ваш экран" : sc.name}
+            <Mark icon={Monitor} /> {sc.isMine ? "Ваш экран" : sc.name}
           </button>
         );
       })}
@@ -185,7 +187,7 @@ export default function ScreenStages({ screens, placeInside, controls, miniContr
         {canFullscreen && (
           <button type="button" className={`${s.secondary} ${s.small}`} onClick={toggleFull}
             aria-label="Оба показа на весь экран" title="Оба показа на весь экран">
-            ⛶ Оба на весь экран
+            <Mark icon={Maximize} /> Оба на весь экран
           </button>
         )}
       </div>

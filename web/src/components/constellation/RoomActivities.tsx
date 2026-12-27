@@ -16,10 +16,12 @@ import RoomVideo from "./RoomVideo";
 import ActivityFrame from "./ActivityFrame";
 import s from "./RoomActivities.module.css";
 
-export default function RoomActivities({ detail, channel, sharers, controls, miniControls }: {
+export default function RoomActivities({ detail, channel, sharers, controls, miniControls, children }: {
   detail: StarDetail; channel: StarChannel; sharers: RoomSharer[]; controls: ReactNode;
   /** Кнопки разговора для мини-формы поверх показа. */
   miniControls: ReactNode;
+  /** Люди в Комнате: сразу под вкладками, инструменты — ниже. */
+  children?: ReactNode;
 }) {
   const sharerId = sharers[0]?.userId ?? null;
   const sharerKey = sharers.map((sharer) => sharer.userId).join(",");
@@ -64,16 +66,14 @@ export default function RoomActivities({ detail, channel, sharers, controls, min
   const fullscreenControls = <>{controls}{focus && <FocusOrbit detail={detail} channel={channel} room={room} readOnly={readOnly} compact />}</>;
   return (
     <div className={s.activities}>
-      <RoomTools detail={detail} channel={channel}
-        summary={focus && <FocusOrbit detail={detail} channel={channel} room={room} readOnly compact />}>
-        {focus && <FocusOrbit detail={detail} channel={channel} room={room} readOnly={readOnly} />}
-      </RoomTools>
       <div className={s.tabs} role="group" aria-label="Активности комнаты">
         {([ [null, "Участники"], ["screen", "Экран"], ["board", "Доска"], ["video", "Видео"] ] as const)
           .filter(([id]) => !visitor || id === null || id === "screen").map(([id, label]) =>
           <button key={id ?? "people"} type="button" className={view === id ? s.activeButton : s.button}
             aria-pressed={view === id} onClick={() => setView(id)}>{label}{id === "screen" && sharers.length > 1 ? " · идут 2 показа" : id === "screen" && sharerId ? " · идёт показ"
               : id === "video" && room?.video?.playing ? " · смотрим" : ""}</button>)}
+        {/* Идущий таймер виден сразу: сам блок фокуса — в инструментах под участниками. */}
+        {focus && <FocusOrbit detail={detail} channel={channel} room={room} readOnly={readOnly} compact />}
       </div>
       {error && <div role="alert" className={s.error}>{error}
         <button type="button" className={s.button} onClick={() => void load(detail.id, channel.id).then(() => setError(null))
@@ -97,6 +97,10 @@ export default function RoomActivities({ detail, channel, sharers, controls, min
       {view === "video" && room?.ready && <ActivityFrame title="Совместный просмотр" controls={fullscreenControls}>
         <RoomVideo key={channel.id} detail={detail} channel={channel} room={room} readOnly={readOnly} />
       </ActivityFrame>}
+      {children}
+      <RoomTools detail={detail} channel={channel}>
+        {focus && <FocusOrbit detail={detail} channel={channel} room={room} readOnly={readOnly} />}
+      </RoomTools>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import type { CallMedia, IceServer } from "../api/types";
-import { captureScreen } from "./screenCapture";
+import { captureScreen, SCREEN_AUDIO_BITRATE } from "./screenCapture";
 import { getMicrophone, getPreferredInput } from "./devices";
 import {
   isNoiseSuppressionSupported,
@@ -282,17 +282,29 @@ export class CallPeer {
     // Аудиозвонок: пустой видеоканал, чтобы потом включить камеру или экран без пересогласования.
     if (!this.videoTransceiver()) pc.addTransceiver("video", { direction: "sendrecv" });
     this.screenAudioSender ??= pc.addTransceiver("audio", { direction: "sendrecv" });
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
+    await this.describeSelf(pc, await pc.createOffer());
     return pc.localDescription!.toJSON();
+  }
+
+  /** Своё описание: звук экрана принимаем в стерео. Браузер не принял правку — остаётся его собственное. */
+  private async describeSelf(pc: RTCPeerConnection, own: RTCSessionDescriptionInit): Promise<void> {
+    const sdp = withScreenMusic(own.sdp ?? "");
+    if (sdp !== own.sdp) {
+      try {
+        await pc.setLocalDescription({ type: own.type, sdp });
+        return;
+      } catch (err) {
+        console.warn("screen audio stereo rejected", err);
+      }
+    }
+    await pc.setLocalDescription(own);
   }
 
   /** Пересобрать ICE-маршрут после смены сети (новый offer тем же каналом сигналинга). */
   async restartIce(): Promise<RTCSessionDescriptionInit | null> {
     const pc = this.pc;
     if (!pc || pc.signalingState === "closed") return null;
-    const offer = await pc.createOffer({ iceRestart: true });
-    await pc.setLocalDescription(offer);
+    await this.describeSelf(pc, await pc.createOffer({ iceRestart: true }));
     return pc.localDescription!.toJSON();
   }
 
@@ -303,7 +315,7 @@ export class CallPeer {
   async handleRemoteOffer(sdp: RTCSessionDescriptionInit): Promise<RTCSessionDescriptionInit> {
     const pc = await this.ensurePeer();
     this.remoteScreenAudioMid = screenAudioMid(sdp.sdp ?? "");
-    await pc.setRemoteDescription(sdp);
+    await pc.setRemoteDescription({ type: sdp.type, sdp: withScreenMusic(sdp.sdp ?? "") });
     this.remoteSet = true;
     await this.flushIce();
     // Видеоканал из offer, в который нам пока нечего слать, — разрешаем и отправку.
@@ -311,15 +323,14 @@ export class CallPeer {
     if (video && video.direction === "recvonly") video.direction = "sendrecv";
     this.screenAudioSender = this.remoteScreenAudioMid ? pc.getTransceivers().find((track) => track.mid === this.remoteScreenAudioMid) ?? null : null;
     if (this.screenAudioSender && this.screenAudioSender.direction === "recvonly") this.screenAudioSender.direction = "sendrecv";
-    const answer = await pc.createAnswer();
-    await pc.setLocalDescription(answer);
+    await this.describeSelf(pc, await pc.createAnswer());
     return pc.localDescription!.toJSON();
   }
 
   async handleRemoteAnswer(sdp: RTCSessionDescriptionInit): Promise<void> {
     const pc = await this.ensurePeer();
     this.remoteScreenAudioMid = screenAudioMid(sdp.sdp ?? "");
-    await pc.setRemoteDescription(sdp);
+    await pc.setRemoteDescription({ type: sdp.type, sdp: withScreenMusic(sdp.sdp ?? "") });
     this.remoteSet = true;
     await this.flushIce();
   }
@@ -524,4 +535,21 @@ export class CallPeer {
 export function screenAudioMid(sdp: string): string | null {
   const audio = sdp.split(/(?=^m=)/m).filter((section) => section.startsWith("m=audio "));
   return audio[1]?.match(/^a=mid:([^\r\n]+)/m)?.[1] ?? null;
+}
+
+/**
+ * Звук демонстрации (вторая аудиосекция) — стерео и с битрейтом для музыки. Без этого браузер кодирует его
+ * как голос: моно, 32 кбит/с, без верхних частот. Микрофон не трогаем.
+ */
+export function withScreenMusic(sdp: string): string {
+  let audio = 0;
+  return sdp.split(/(?=^m=)/m).map((section) => {
+    if (!section.startsWith("m=audio ") || ++audio !== 2) return section;
+    const opus = section.match(/^a=rtpmap:(\d+) opus\//im)?.[1];
+    if (!opus) return section;
+    return section.replace(new RegExp(`^(a=fmtp:${opus} )([^\\r\\n]*)`, "m"), (_line, head: string, params: string) => {
+      const kept = params.split(";").filter((param) => !/^\s*(stereo|sprop-stereo|maxaveragebitrate)=/.test(param));
+      return head + [...kept, "stereo=1", "sprop-stereo=1", `maxaveragebitrate=${SCREEN_AUDIO_BITRATE}`].join(";");
+    });
+  }).join("");
 }

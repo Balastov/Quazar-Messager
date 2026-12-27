@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureScreen, screenAudioConstraints } from "../screenCapture";
-import { CallPeer, screenAudioMid } from "../peer";
+import { CallPeer, screenAudioMid, withScreenMusic } from "../peer";
 
 class Track extends EventTarget {
   enabled = true;
@@ -196,6 +196,9 @@ describe("separate audio in 1:1 calls", () => {
   });
 });
 
+const system = { restrictOwnAudio: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 };
+const fallback = { echoCancellation: true, noiseSuppression: false, autoGainControl: false };
+
 describe("звук трансляции без голосов из Квазара", () => {
   const nav = (supported: Record<string, boolean>, userAgent: string, platform?: string) =>
     ({ userAgent, userAgentData: platform ? { platform } : undefined, mediaDevices: { getSupportedConstraints: () => supported } }) as unknown as Navigator;
@@ -203,14 +206,14 @@ describe("звук трансляции без голосов из Квазар�
   const electron = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Quazar/2.13.0 Chrome/142.0 Electron/45.2.1 Safari/537.36";
 
   it("asks the browser / desktop to cut Quazar's own playback out of system audio (Windows, macOS)", () => {
-    expect(screenAudioConstraints(nav({ restrictOwnAudio: true }, win, "Windows"))).toEqual({ restrictOwnAudio: true });
-    expect(screenAudioConstraints(nav({ restrictOwnAudio: true }, electron, "macOS"))).toEqual({ restrictOwnAudio: true });
+    expect(screenAudioConstraints(nav({ restrictOwnAudio: true }, win, "Windows"))).toEqual(system);
+    expect(screenAudioConstraints(nav({ restrictOwnAudio: true }, electron, "macOS"))).toEqual(system);
   });
 
   it("falls back to echo cancellation where that is not possible (old browser, Linux)", () => {
-    expect(screenAudioConstraints(nav({}, win, "Windows"))).toEqual({ echoCancellation: true });
-    expect(screenAudioConstraints(nav({ restrictOwnAudio: true }, "Mozilla/5.0 (X11; Linux x86_64) Chrome/142.0", "Linux"))).toEqual({ echoCancellation: true });
-    expect(screenAudioConstraints(nav({ restrictOwnAudio: true }, "Mozilla/5.0 (X11; Linux x86_64) Chrome/142.0"))).toEqual({ echoCancellation: true });
+    expect(screenAudioConstraints(nav({}, win, "Windows"))).toEqual(fallback);
+    expect(screenAudioConstraints(nav({ restrictOwnAudio: true }, "Mozilla/5.0 (X11; Linux x86_64) Chrome/142.0", "Linux"))).toEqual(fallback);
+    expect(screenAudioConstraints(nav({ restrictOwnAudio: true }, "Mozilla/5.0 (X11; Linux x86_64) Chrome/142.0"))).toEqual(fallback);
   });
 
   it("never asks for audio when sound sharing is off", async () => {
@@ -218,6 +221,25 @@ describe("звук трансляции без голосов из Квазар�
     await captureScreen(false);
     expect(display).toHaveBeenLastCalledWith(expect.objectContaining({ audio: false }));
     await captureScreen(true);
-    expect(display).toHaveBeenLastCalledWith(expect.objectContaining({ audio: { restrictOwnAudio: true } }));
+    expect(display).toHaveBeenLastCalledWith(expect.objectContaining({ audio: system }));
+  });
+});
+
+describe("звук трансляции в звонке 1:1 — музыка, а не голос", () => {
+  const audio = (mid: number, fmtp: string) =>
+    `m=audio 9 UDP/TLS/RTP/SAVPF 111 63\r\na=mid:${mid}\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 ${fmtp}\r\na=rtpmap:63 red/48000/2\r\na=fmtp:63 111/111\r\n`;
+  const voice = "minptime=10;useinbandfec=1";
+  const music = `${voice};stereo=1;sprop-stereo=1;maxaveragebitrate=128000`;
+
+  it("raises only the second audio section and leaves the microphone alone", () => {
+    const sdp = "v=0\r\n" + audio(0, voice) + "m=video 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:1\r\n" + audio(2, voice);
+    const out = withScreenMusic(sdp);
+    expect(out).toBe(sdp.replace(audio(2, voice), audio(2, music)));
+    expect(withScreenMusic(out)).toBe(out);
+  });
+
+  it("does not touch calls without a separate screen sound channel", () => {
+    const sdp = "v=0\r\n" + audio(0, voice);
+    expect(withScreenMusic(sdp)).toBe(sdp);
   });
 });

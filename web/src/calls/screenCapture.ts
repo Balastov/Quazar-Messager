@@ -16,6 +16,9 @@ type CaptureOptions = DisplayMediaStreamOptions & {
 
 export const NO_SCREEN_AUDIO = "Браузер не передал звук выбранного источника. Если в окне выбора есть пункт передачи звука, включите его; либо выберите другой источник, например вкладку браузера.";
 
+/** Качество звука трансляции, бит/с: музыка и фильмы, а не голос. То же в Комнатах и на Планетах. */
+export const SCREEN_AUDIO_BITRATE = 128_000;
+
 type ScreenAudioConstraints = MediaTrackConstraints & { restrictOwnAudio?: boolean };
 
 /** Linux: restrictOwnAudio браузер «поддерживает», но системный звук там без него — не работает. */
@@ -29,11 +32,18 @@ function isLinux(nav: Navigator): boolean {
  * Звук трансляции без звука самого Квазара: иначе в системный звук попадают голоса собеседников
  * из комнаты или звонка, и они слышат сами себя. restrictOwnAudio — Chrome 141+ и десктоп (Electron 45)
  * на Windows и macOS: из системного звука вырезается всё, что играет сам Квазар. Где его нет (Linux,
- * старые браузеры) — эхоподавление на звуке трансляции: оно вычищает то, что Квазар сам воспроизводит.
+ * старые браузеры) — эхоподавление на звуке трансляции: оно вычищает то, что Квазар сам воспроизводит,
+ * но звук при этом моно.
+ *
+ * Обработку для микрофона выключаем явно: по умолчанию Chrome включает её и здесь, и фильм или музыка
+ * звучат как «экранка» — моно, тише, с подавлением «шума» и прыгающей громкостью.
  */
 export function screenAudioConstraints(nav: Navigator = navigator): ScreenAudioConstraints {
   const supported = (nav.mediaDevices?.getSupportedConstraints?.() as Record<string, boolean> | undefined) ?? {};
-  return supported.restrictOwnAudio && !isLinux(nav) ? { restrictOwnAudio: true } : { echoCancellation: true };
+  const plain = { noiseSuppression: false, autoGainControl: false };
+  return supported.restrictOwnAudio && !isLinux(nav)
+    ? { ...plain, restrictOwnAudio: true, echoCancellation: false, channelCount: 2 }
+    : { ...plain, echoCancellation: true };
 }
 
 /** Только звук выбранного источника — микрофон вместо него никогда не запрашиваем. */

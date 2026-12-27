@@ -1,13 +1,18 @@
 import { create } from "zustand";
 
 const KEY = "quazar-screen-audio";
+/**
+ * 2 — «Поделиться звуком» включено по умолчанию (27.12.2026). До этого по умолчанию было «Нет», и оно
+ * записывалось вместе с любой другой настройкой, поэтому старое «Нет» — не выбор человека: один раз включаем всем.
+ */
+const VERSION = 2;
 interface Preferences { shareAudio: boolean; enabled: boolean; volume: number }
-const defaults: Preferences = { shareAudio: false, enabled: true, volume: 1 };
+const defaults: Preferences = { shareAudio: true, enabled: true, volume: 1 };
 
 function load(): Preferences {
   try {
     const value = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-    return { shareAudio: typeof value.shareAudio === "boolean" ? value.shareAudio : defaults.shareAudio,
+    return { shareAudio: value.version === VERSION && typeof value.shareAudio === "boolean" ? value.shareAudio : defaults.shareAudio,
       enabled: typeof value.enabled === "boolean" ? value.enabled : defaults.enabled,
       volume: typeof value.volume === "number" && Number.isFinite(value.volume) ? Math.max(0, Math.min(1, value.volume)) : 1 };
   } catch { return defaults; }
@@ -27,7 +32,7 @@ interface ScreenAudioState extends Preferences {
 export const useScreenAudio = create<ScreenAudioState>((set) => {
   const update = (patch: Partial<Preferences>) => set((state) => {
     const next = { shareAudio: state.shareAudio, enabled: state.enabled, volume: state.volume, ...patch };
-    try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* Настройка действует и без хранилища. */ }
+    try { localStorage.setItem(KEY, JSON.stringify({ ...next, version: VERSION })); } catch { /* Настройка действует и без хранилища. */ }
     return next;
   });
   return { ...load(), bySharer: {}, setShareAudio: (shareAudio) => update({ shareAudio }),

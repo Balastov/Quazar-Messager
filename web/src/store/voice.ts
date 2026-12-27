@@ -57,7 +57,7 @@ import { startConnectionLostTone } from "../notifications/sound";
 import { SpeakingMonitor } from "../voice/speaking";
 import { socket } from "../ws/socket";
 import { hotkey, isTyping, loadVoiceKeys, saveVoiceKeys, type VoiceKeyPrefs } from "../voice/keys";
-import { captureScreen, NO_SCREEN_AUDIO, screenQuality, type ScreenMode } from "../calls/screenCapture";
+import { captureScreen, NO_SCREEN_AUDIO, SCREEN_AUDIO_BITRATE, screenQuality, type ScreenMode } from "../calls/screenCapture";
 import { useScreenAudio, screenAudioVolume } from "./screenAudio";
 import { setPresenting } from "../notifications/presenting";
 import { MIC_BACK, MIC_LOST, micNeedsSwitch, serial } from "../calls/micWatch";
@@ -1141,7 +1141,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
           await r.localParticipant.publishTrack(track, {
             source: track.kind === "audio" ? lk.Track.Source.ScreenShareAudio : lk.Track.Source.ScreenShare,
             dtx: track.kind !== "audio",
-            ...(track.kind === "audio" ? { audioPreset: { maxBitrate: 128000 }, forceStereo: true } : {}),
+            ...(track.kind === "audio" ? { audioPreset: { maxBitrate: SCREEN_AUDIO_BITRATE }, forceStereo: true } : {}),
             screenShareEncoding:
               mode === "ultra"
                 ? { maxBitrate: screenQuality("ultra").maxBitrate, maxFramerate: screenQuality("ultra").fps }

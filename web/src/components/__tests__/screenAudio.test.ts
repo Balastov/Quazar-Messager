@@ -4,8 +4,9 @@ import { Simulate } from "react-dom/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const memory = new Map<string, string>();
-vi.stubGlobal("localStorage", { getItem: (key: string) => memory.get(key) ?? null,
-  setItem: (key: string, value: string) => void memory.set(key, value), removeItem: (key: string) => void memory.delete(key) });
+const storage = { getItem: (key: string) => memory.get(key) ?? null,
+  setItem: (key: string, value: string) => void memory.set(key, value), removeItem: (key: string) => void memory.delete(key) };
+vi.stubGlobal("localStorage", storage);
 const { useScreenAudio } = await import("../../store/screenAudio");
 const { default: ScreenAudioControls } = await import("../ScreenAudioControls");
 const { default: ScreenShareDialog } = await import("../ScreenShareDialog");
@@ -38,6 +39,21 @@ describe("screen audio settings", () => {
     expect(useScreenAudio.getState()).toMatchObject({ enabled: true, volume: 0.37 });
     expect(volume.value).toBe("37");
     expect(JSON.parse(memory.get("quazar-screen-audio")!)).toMatchObject({ enabled: true, volume: 0.37 });
+  });
+
+  it("shares sound by default, turns it on once for old settings and then keeps the choice", async () => {
+    vi.stubGlobal("localStorage", storage);
+    const reload = async (saved?: object) => {
+      if (saved) memory.set("quazar-screen-audio", JSON.stringify(saved)); else memory.delete("quazar-screen-audio");
+      vi.resetModules();
+      return (await import("../../store/screenAudio")).useScreenAudio;
+    };
+    expect((await reload()).getState()).toMatchObject({ shareAudio: true, enabled: true });
+    // Старое «Нет» могло записаться само; выключенный у себя звук и громкость — выбор человека.
+    const store = await reload({ shareAudio: false, enabled: false, volume: 0.4 });
+    expect(store.getState()).toMatchObject({ shareAudio: true, enabled: false, volume: 0.4 });
+    store.getState().setShareAudio(false);
+    expect((await reload(JSON.parse(memory.get("quazar-screen-audio")!))).getState().shareAudio).toBe(false);
   });
 
   it("passes the explicit sharing choice directly from the start button", async () => {

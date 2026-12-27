@@ -270,7 +270,7 @@ it("hides password settings for confirmed users and requests a fresh proof befor
   expect(host.textContent).not.toContain("Изменить пароль");
   expect(host.textContent).not.toContain("Задать пароль");
   expect(host.querySelector('input[type="password"]')).toBeNull();
-  await act(async () => button("Привязать Яндекс ID").click());
+  await act(async () => button("Привязать").click());
   expect(button("Привязать Яндекс ID").disabled).toBe(true);
   await act(async () => button("Подтвердить телефон звонком").click());
   expect(phoneVerificationApi.start).toHaveBeenCalledWith(phone, "reauth");

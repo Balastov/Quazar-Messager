@@ -338,6 +338,16 @@
 
 .pillCorner {
   position: absolute;
-  left: 8px;
-  bottom: 8px;
+  top: 8px;
+  right: 8px;
+}
+
+/* Телефон: плитка узкая, рядом с «Привет!» значок не помещается — он под перепиской. */
+@media (max-width: 480px) {
+  .pillCorner {
+    top: auto;
+    right: auto;
+    bottom: 8px;
+    left: 8px;
+  }
 }

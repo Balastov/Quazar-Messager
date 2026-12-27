@@ -1,43 +1,3 @@
-.root {
-  flex: 1;
-  min-width: 0;
-  overflow-y: auto;
-  padding: calc(12px + var(--qz-safe-top)) 16px calc(88px + var(--qz-safe-bottom));
-  background: var(--qz-glass-bg);
-  backdrop-filter: var(--qz-glass-filter);
-  -webkit-backdrop-filter: var(--qz-glass-filter);
-  box-shadow: var(--qz-glass-shine);
-}
-
-/* Низ настроек не прячется под плашкой «Вы на Планете». */
-:global(html[data-voicebar]) .root {
-  padding-bottom: calc(160px + var(--qz-safe-bottom));
-}
-
-@media (min-width: 768px) {
-  .root {
-    padding: 24px 28px 28px;
-  }
-
-  :global(html[data-voicebar]) .root {
-    padding-bottom: 92px;
-  }
-}
-
-.inner {
-  max-width: 520px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.title {
-  margin: 0;
-  font-size: calc(22px * var(--qz-text-scale));
-  font-weight: 700;
-}
-
 /* Шапка карточки отдельным блоком — с теми же отступами, что внутри карточки. */
 .cardHead {
   display: flex;
@@ -75,7 +35,7 @@
 
 .sectionTitle {
   margin: 0;
-  font-size: calc(14px * var(--qz-text-scale));
+  font-size: calc(15px * var(--qz-text-scale));
   font-weight: 600;
 }
 
@@ -84,6 +44,49 @@
   font-size: calc(12px * var(--qz-text-scale));
   line-height: 1.45;
   color: var(--qz-text-muted);
+}
+
+/* Что значат точки у аватарки: по строке на цвет. */
+.legend {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: calc(13px * var(--qz-text-scale));
+  line-height: 1.45;
+  color: var(--qz-text-muted);
+}
+
+.legend li {
+  display: flex;
+  gap: 10px;
+}
+
+.legend b {
+  font-weight: 600;
+  color: var(--qz-text);
+}
+
+.legendDot {
+  width: 10px;
+  height: 10px;
+  margin-top: 0.3em;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+
+.legendOnline {
+  background: var(--qz-online);
+}
+
+.legendAway {
+  background: var(--qz-warn);
+}
+
+.legendBusy {
+  background: var(--qz-danger);
 }
 
 .rowBtns {
@@ -95,24 +98,26 @@
 .primary,
 .secondary,
 .danger {
-  border: none;
+  /* Размеры те же, что у ui/Button. */
+  min-height: 40px;
+  border: 1px solid transparent;
   border-radius: 12px;
-  padding: 10px 14px;
-  font-size: calc(13px * var(--qz-text-scale));
+  padding: 8px 16px;
+  font: inherit;
+  font-size: calc(14px * var(--qz-text-scale));
   font-weight: 600;
   cursor: pointer;
 }
 
 .primary {
-  background: linear-gradient(135deg, var(--qz-fill-from), var(--qz-fill-to));
+  background: var(--qz-button-fill);
   color: var(--qz-on-accent);
-  box-shadow: var(--qz-accent-glow);
 }
 
 .secondary {
   background: rgba(var(--qz-ink), 0.06);
   color: var(--qz-text);
-  border: 1px solid var(--qz-border);
+  border-color: var(--qz-border);
 }
 
 .danger {
@@ -168,8 +173,7 @@
 
 /* Включённый переключатель — фирменным зелёным. */
 .toggle input:checked + .toggleUi {
-  background: linear-gradient(135deg, var(--qz-online-fill), rgba(var(--qz-online-fill-rgb), 0.72));
-  box-shadow: 0 0 12px rgba(var(--qz-online-rgb), 0.35);
+  background: var(--qz-online-fill);
 }
 
 .toggle input:checked + .toggleUi::after {
@@ -178,6 +182,15 @@
 
 .toggle input:disabled + .toggleUi {
   opacity: 0.4;
+}
+
+/* В разделах настроек переключатель справа, в одной колонке со списками выбора. */
+:global([data-settings-page]) .toggle {
+  justify-content: space-between;
+}
+
+:global([data-settings-page]) .toggle .toggleUi {
+  order: 2;
 }
 
 .toggleLabel {
@@ -268,7 +281,7 @@
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.55);
   background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.95), rgba(var(--qz-success-pale-rgb), 0.85) 60%, rgba(var(--qz-online-rgb), 0.8));
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), 0 0 16px rgba(var(--qz-online-rgb), 0.5);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
 .slider::-moz-range-thumb {
@@ -277,7 +290,7 @@
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.55);
   background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.95), rgba(var(--qz-success-pale-rgb), 0.85) 60%, rgba(var(--qz-online-rgb), 0.8));
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), 0 0 16px rgba(var(--qz-online-rgb), 0.5);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
 .slider:focus-visible {
@@ -296,7 +309,8 @@
 
 
 .soundBtn {
-  padding: 7px 11px;
+  min-height: 34px;
+  padding: 6px 11px;
   font-size: calc(12px * var(--qz-text-scale));
   font-weight: 500;
 }
@@ -310,7 +324,7 @@
 
 .select {
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: 12px;
   border: 1px solid var(--qz-border);
   background: var(--qz-glass-inner);
   color: var(--qz-text);
@@ -322,7 +336,6 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-top: 18px;
 }
 
 .wallpaperPreview {
@@ -421,7 +434,6 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
-  margin: 10px 0 2px;
   padding: 4px;
   border: 1px solid var(--qz-border);
   border-radius: 14px;
@@ -447,9 +459,8 @@
 
 .modeOptionActive,
 .modeOptionActive:hover {
-  background: linear-gradient(135deg, var(--qz-fill-from), var(--qz-fill-to));
-  color: var(--qz-on-accent);
-  box-shadow: var(--qz-accent-glow);
+  background: rgba(var(--qz-accent-rgb), 0.24);
+  color: var(--qz-text-strong);
 }
 
 .themeBranch {
@@ -484,6 +495,17 @@
   margin: 10px 0 4px;
 }
 
+@media (max-width: 480px) {
+  .themeGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* «Как в системе» длиннее соседей: ей больше места, чтобы не переносилась. */
+  .modeRow {
+    grid-template-columns: 1fr 1fr 1.45fr;
+  }
+}
+
 .themeOption {
   display: flex;
   flex-direction: column;
@@ -506,7 +528,7 @@
 .themeOptionActive,
 .themeOptionActive:hover {
   border-color: var(--qz-accent);
-  box-shadow: 0 0 0 1px var(--qz-accent), var(--qz-accent-glow);
+  box-shadow: 0 0 0 1px var(--qz-accent);
 }
 
 .themePreview {
@@ -520,6 +542,12 @@
   overflow: hidden;
 }
 
+@media (max-width: 480px) {
+  .themePreview {
+    height: 98px;
+  }
+}
+
 .themeBubbleIn,
 .themeBubbleOut {
   max-width: 85%;
@@ -531,6 +559,10 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.themeBubbleIn {
+  align-self: flex-start;
 }
 
 .themeBubbleOut {

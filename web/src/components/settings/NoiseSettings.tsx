@@ -233,7 +233,7 @@ function Compare({ disabled, gateDb }: { disabled: boolean; gateDb: number | nul
 
   return (
     <div className={n.tool}>
-      <p className={s.toggleLabel}>Сравнить на слух</p>
+      <p className={s.sectionTitle}>Сравнить на слух</p>
       <p className={s.hint}>
         Запишем {RECORD_MS / 1000} секунд сразу через обе нейросети. Говорите и одновременно печатайте или
         нажимайте кнопки геймпада, потом послушайте, что услышат собеседники. Запись остаётся на этом устройстве.

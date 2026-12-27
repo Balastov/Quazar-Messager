@@ -11,16 +11,15 @@
   color: var(--qz-text);
 }
 
-/* Капсула на две половины; бегунок переезжает к выбранной. */
+/* Две половины; бегунок переезжает к выбранной. */
 .track {
   position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
   padding: 4px;
-  border-radius: var(--qz-radius-pill);
-  background: rgba(var(--qz-glass-tint), 0.55);
+  border-radius: 14px;
+  background: rgba(var(--qz-ink), 0.03);
   border: 1px solid var(--qz-border);
-  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
 /* Ничего не выбрано — мягко пульсирующая рамка: выбор обязателен. */
@@ -31,7 +30,7 @@
 @keyframes ask {
   50% {
     border-color: var(--qz-border-strong);
-    box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.35), 0 0 0 3px var(--qz-accent-soft);
+    box-shadow: 0 0 0 3px var(--qz-accent-soft);
   }
 }
 
@@ -41,9 +40,8 @@
   bottom: 4px;
   left: 4px;
   width: calc(50% - 4px);
-  border-radius: var(--qz-radius-pill);
-  background: linear-gradient(135deg, var(--qz-fill-from) 0%, var(--qz-fill-mid) 45%, var(--qz-fill-to) 100%);
-  box-shadow: var(--qz-accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  border-radius: 10px;
+  background: rgba(var(--qz-accent-rgb), 0.24);
   opacity: 0;
   transform: scale(0.85);
   transition:
@@ -61,9 +59,6 @@
 .track[data-value="no"] .thumb {
   opacity: 1;
   transform: translateX(100%);
-  /* «Нет» — приватность: холоднее, сине-фиолетовый. */
-  background: linear-gradient(135deg, #818cf8 0%, #6366f1 50%, #4338ca 100%);
-  box-shadow: 0 0 24px rgba(99, 102, 241, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
 .option {
@@ -75,7 +70,7 @@
   gap: 8px;
   min-height: 44px;
   border: none;
-  border-radius: var(--qz-radius-pill);
+  border-radius: 10px;
   background: none;
   color: var(--qz-text-muted);
   font: inherit;

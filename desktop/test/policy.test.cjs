@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const os = require('node:os');
-const { ALLOWED_PERMISSIONS, APP_URL, requestTarget, isAppUrl, externalUrl, allowedNotification, authUrl, authReturn, updateUrl, openLinkTarget } = require('../src/policy.cjs');
+const { ALLOWED_PERMISSIONS, CSP, framePermission, APP_URL, requestTarget, isAppUrl, externalUrl, allowedNotification, authUrl, authReturn, updateUrl, openLinkTarget } = require('../src/policy.cjs');
 const { createProtocolHandler } = require('../src/protocol.cjs');
 
 test('navigation and IPC origins cannot be confused with another host or protocol', () => {
@@ -90,6 +90,15 @@ test('the app window gets the permissions its features need, and nothing risky',
   // «Точнее определять, что я отошёл»: без idle-detection Electron молча отказывает — окна «Разрешить?» нет.
   for (const permission of ['media', 'notifications', 'display-capture', 'idle-detection']) assert.ok(ALLOWED_PERMISSIONS.has(permission), permission);
   for (const permission of ['geolocation', 'clipboard-read', 'openExternal', 'midiSysex', 'fileSystem']) assert.equal(ALLOWED_PERMISSIONS.has(permission), false, permission);
+});
+
+test('the shared video player is the only frame, and it may only go full screen', () => {
+  assert.match(CSP, /frame-src https:\/\/quazar-msg\.ru\/watch\.html;/);
+  const frame = { isMainFrame: false, requestingUrl: 'https://www.youtube.com/embed/x' };
+  assert.equal(framePermission('fullscreen', frame), true);
+  for (const permission of ['media', 'notifications', 'display-capture', 'geolocation']) assert.equal(framePermission(permission, frame), false, permission);
+  assert.equal(framePermission('fullscreen', { ...frame, isMainFrame: true }), false);
+  assert.equal(framePermission('fullscreen', { isMainFrame: false, requestingUrl: 'http://example.com/' }), false);
 });
 
 test('links from the site open only shared Quazar pages inside the app', () => {

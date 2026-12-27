@@ -26,7 +26,9 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.input.TextFieldValue
@@ -89,9 +91,14 @@ import ru.quazarmsg.core.room.DoorKind
 import ru.quazarmsg.core.room.MyKnock
 import ru.quazarmsg.core.room.OpenDoor
 import ru.quazarmsg.core.room.Picture
+import ru.quazarmsg.core.room.SiteNews
 import ru.quazarmsg.core.room.Stay
 import ru.quazarmsg.core.room.StayPhase
 import ru.quazarmsg.core.room.Visitor
+import ru.quazarmsg.core.room.WatchItem
+import ru.quazarmsg.core.room.WatchLink
+import ru.quazarmsg.core.room.WatchState
+import ru.quazarmsg.core.room.Watching
 import ru.quazarmsg.core.star.Booking
 import ru.quazarmsg.core.star.Channel
 import ru.quazarmsg.core.star.Floor
@@ -505,6 +512,7 @@ class ScreensTest {
         override fun chat() {}
         override fun calendar() {}
         override fun callIn() {}
+        override fun watch() {}
         override fun person(userId: String) {}
         override fun leave() {}
         override fun minimize() {}
@@ -516,13 +524,16 @@ class ScreensTest {
     }
 
     /** В Переговорной столько людей; говорит Борис, у Веры выключены микрофон и звук. */
-    private fun voices(people: Int, loud: Map<String, Float> = mapOf(boris.id to 0.6f), pictures: Set<Picture> = emptySet(), hands: Set<String> = emptySet(), change: Stay.() -> Stay = { this }): @Composable () -> Unit = {
+    private fun voices(people: Int, loud: Map<String, Float> = mapOf(boris.id to 0.6f), pictures: Set<Picture> = emptySet(), hands: Set<String> = emptySet(), watching: Watching? = null, change: Stay.() -> Stay = { this }): @Composable () -> Unit = {
         val names = listOf("Игорь Петров", "Ольга Ким", "Константин Александровский", "Мария Соколова", "Павел Ежов", "Нина Белова", "Глеб Котов", "Анна Лис")
         val all = listOf(Occupant(boris.id), Occupant(vera.id, silenced = true, soundOff = true)) + List(16) { Occupant("p$it", names[it % names.size]) }
         val star = office.copy(voice = mapOf("r1" to (all.take(people - 1) + Occupant(me.id)).map { it.copy(hand = it.userId in hands) }))
-        RoomScreen(RoomView(Stay("s1", "r1", "Переговорная", phase = StayPhase.Inside).change(), star, me, setOf(boris.id) + List(16) { "p$it" }, unread = 2, pictures = pictures), MutableStateFlow(loud), NoRoom, ::Picturesque)
+        RoomScreen(RoomView(Stay("s1", "r1", "Переговорная", phase = StayPhase.Inside).change(), star, me, setOf(boris.id) + List(16) { "p$it" }, unread = 2, pictures = pictures, watching = watching), MutableStateFlow(loud), NoRoom, ::Picturesque)
     }
     @Test fun roomVoices() = shot("room-voices", content = voices(4))
+    @Test fun roomWatch() = shot("room-watch", content = voices(4, watching = films))
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun roomWatchSmall() = shot("room-watch-small", content = voices(4, watching = films.copy(video = films.video!!.copy(playing = true))))
+    @Test @Config(qualifiers = "+w800dp-h360dp-land") fun roomWatchWide() = shot("room-watch-wide", content = voices(5, watching = films))
     @Test fun roomHands() = shot("room-hands", content = voices(4, hands = setOf(vera.id, me.id)) { copy(hand = true) })
     @Test fun roomHandsCameras() = shot("room-hands-cameras", content = voices(4, pictures = setOf(Picture(me.id), Picture(boris.id)), hands = setOf(vera.id, boris.id)) { copy(camera = true) })
     @Test fun roomAlone() = shot("room-alone", content = voices(1) { copy(phase = StayPhase.Entering) })
@@ -532,6 +543,60 @@ class ScreensTest {
     @Test fun roomCameras() = shot("room-cameras", content = voices(4, pictures = setOf(mine, Picture(boris.id))) { copy(camera = true) })
     @Test fun roomPair() = shot("room-pair", content = voices(2, pictures = setOf(mine, Picture(boris.id))) { copy(camera = true) })
     @Test fun roomCamerasMany() = shot("room-cameras-many", content = voices(9, pictures = List(5) { Picture("p$it") }.toSet()))
+    private fun film(id: String, name: String, provider: String?, length: Double?) = WatchItem(id, name, duration = length, addedBy = me.id, link = provider?.let { WatchLink(it, "x", "https://example.com") })
+    private val films = Watching("s1", "r1", 3, kotlin.time.Instant.parse("2026-12-27T10:00:00Z"),
+        WatchState(3, boris.id, "v1", false, 754.0, 2710.0, kotlin.time.Instant.parse("2026-12-27T10:00:00Z"), true),
+        listOf(film("v1", "Как устроен квазар: лекция для тех, кто пропустил первую", "youtube", 2710.0), film("v2", "Планёрка по продажам, запись", "rutube", 3605.0),
+            film("v3", "Обучение: новая касса", "vk", null), film("v4", "ролик-с-дачи.mp4", null, 45.0)))
+    private object NoWatch : WatchActs {
+        override fun play(on: Boolean) {}
+        override fun seek(position: Double) {}
+        override fun next() {}
+        override fun select(item: WatchItem) {}
+        override fun share(on: Boolean) {}
+        override fun draft(text: String) {}
+        override fun add() {}
+        override fun remove(item: WatchItem) {}
+        override fun volume(level: Float) {}
+        override fun mute(on: Boolean) {}
+        override fun back() {}
+    }
+    private fun watch(watching: Watching? = films, change: WatchView.() -> WatchView = { this }): @Composable () -> Unit = {
+        WatchScreen(WatchView(watching, me.id, can = true, leads = true, leader = "Борис", speaks = true).change(), NoWatch) { _, modifier -> Box(modifier.background(Brush.linearGradient(listOf(Color(0xFFE08A5B), Color(0xFF3B2A6B))))) }
+    }
+    @Test fun watchTogether() = shot("watch", content = watch())
+    @Test fun watchTogetherEmpty() = shot("watch-empty", content = watch(films.copy(video = null, videos = emptyList())) { copy(draft = "https://rutube.ru/video/…") })
+    @Test fun watchTogetherViewer() = shot("watch-viewer", content = watch(films.copy(video = films.video!!.copy(shared = false))) { copy(can = false, leads = false, speaks = false, news = SiteNews("status", silent = true)) })
+    @Test @Config(qualifiers = "+w800dp-h360dp-land") fun watchTogetherWide() = shot("watch-wide", content = watch())
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun watchTogetherSmall() = shot("watch-small", content = watch())
+    @Test fun watchTogetherPresses() {
+        val done = mutableListOf<String>()
+        compose.setContent { QuazarTheme(true) { WatchScreen(WatchView(films, me.id, can = true, leads = true, leader = null, speaks = true), object : WatchActs by NoWatch {
+            override fun play(on: Boolean) { done += "play $on" }
+            override fun next() { done += "next" }
+            override fun select(item: WatchItem) { done += "select ${item.id}" }
+            override fun remove(item: WatchItem) { done += "remove ${item.id}" }
+            override fun share(on: Boolean) { done += "share $on" }
+        }) { _, modifier -> Box(modifier) } } }
+        compose.onNodeWithContentDescription("Смотреть вместе").performClick()
+        compose.onNodeWithContentDescription("Следующий ролик").performClick()
+        compose.onNodeWithText("Управлять могут все").performClick()
+        compose.onNodeWithTag("queue").performScrollToNode(hasText("Обучение: новая касса"))
+        compose.onNodeWithContentDescription("Убрать из очереди: Планёрка по продажам, запись").performClick()
+        compose.onNodeWithText("Обучение: новая касса").performClick()
+        assertEquals(listOf("play true", "next", "share false", "remove v2", "select v3"), done)
+    }
+    /** Обе стороны разговора со страницей плеера — web/src/watch/protocol.ts. */
+    @Test fun sitePage() {
+        assertEquals("/watch.html#rutube/abc%3Akey", SitePage.url(WatchLink("rutube", "abc:key", "")).removePrefix(BuildConfig.SERVER))
+        val order = Json.parseToJsonElement(SitePage.order(films, true, 0f, kotlin.time.Instant.parse("2026-12-27T10:00:05Z").toEpochMilliseconds())).jsonObject
+        assertEquals("watch", order.getValue("quazar").jsonPrimitive.content)
+        assertEquals("true", order.getValue("muted").jsonPrimitive.content)
+        assertEquals("754.0", order.getValue("target").jsonObject.getValue("position").jsonPrimitive.content)
+        assertEquals(SiteNews("user", action = "seek", position = 12.0), SiteNews.read("""{"quazar":"watch","type":"user","action":"seek","position":12}"""))
+        assertEquals(SiteNews("status", ready = true, title = "Кино"), SiteNews.read("""{"quazar":"watch","type":"status","ready":true,"title":"Кино","duration":null,"tap":false,"silent":false,"error":null}"""))
+        assertNull(SiteNews.read("не то"))
+    }
     @Test fun roomScreen() = shot("room-screen", content = voices(5, pictures = setOf(Picture(boris.id, screen = true), Picture(vera.id))))
     @Test @Config(qualifiers = "+w800dp-h360dp-land") fun roomScreenWide() = shot("room-screen-wide", content = voices(5, pictures = setOf(Picture(boris.id, screen = true))))
     @Test fun roomDeaf() = shot("room-deaf", content = voices(3) { copy(deaf = true, phase = StayPhase.Lost) })

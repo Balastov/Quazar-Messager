@@ -2,8 +2,12 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
-const csp =
-  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https: wss: http://localhost:* ws://localhost:*; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'";
+/** CSP у страниц своя, в <meta>: у index.html и у watch.html (плеер «Совместного просмотра») они разные. */
+const headers = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "Content-Security-Policy": "frame-ancestors 'self'",
+};
 
 /**
  * Список файлов сборки для офлайн-оболочки: service worker (public/sw.js) докачивает их в кэш,
@@ -30,12 +34,7 @@ export default defineConfig({
   plugins: [react(), shellAssets()],
   server: {
     port: 3000,
-    headers: {
-      "X-Content-Type-Options": "nosniff",
-      "Referrer-Policy": "no-referrer",
-      "X-Frame-Options": "DENY",
-      "Content-Security-Policy": csp,
-    },
+    headers,
     proxy: {
       "/api": {
         target: "http://localhost:8000",
@@ -55,13 +54,9 @@ export default defineConfig({
     },
   },
   preview: {
-    headers: {
-      "X-Content-Type-Options": "nosniff",
-      "Referrer-Policy": "no-referrer",
-      "X-Frame-Options": "DENY",
-      "Content-Security-Policy": csp,
-    },
+    headers,
   },
+  build: { rollupOptions: { input: ["index.html", "watch.html"] } },
   test: {
     environment: "happy-dom",
     include: ["src/**/*.test.ts"],

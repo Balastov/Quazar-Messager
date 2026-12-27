@@ -3,7 +3,8 @@ const APP_URL = 'quazar-app://app';
 const SERVER_ORIGIN = 'https://quazar-msg.ru';
 const UPDATE_URL = `${SERVER_ORIGIN}/desktop-updates/`;
 function updateUrl(platform, arch) { return `${UPDATE_URL}${platform === 'darwin' ? 'mac' : 'win'}-${arch}/`; }
-const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https: data: blob:; media-src 'self' blob:; connect-src 'self' https: wss:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
+// watch.html — плеер «Совместного просмотра»; чужие сайты открываются только внутри неё, по её собственной CSP.
+const CSP = `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https: data: blob:; media-src 'self' blob:; connect-src 'self' https: wss:; worker-src 'self' blob:; frame-src ${SERVER_ORIGIN}/watch.html; frame-ancestors 'none'; base-uri 'self'; object-src 'none'`;
 
 function isAppUrl(value) {
   try { const u = new URL(value); return u.protocol === 'quazar-app:' && u.hostname === 'app' && !u.port && !u.username && !u.password; }
@@ -101,4 +102,8 @@ function openLinkTarget(value) {
 // Разрешения, которые окно Quazar получает без вопросов (у Electron нет своих окон «Разрешить?»).
 // idle-detection — «Точнее определять, что я отошёл» (простой компьютера и блокировка экрана).
 const ALLOWED_PERMISSIONS = new Set(['media', 'notifications', 'clipboard-sanitized-write', 'fullscreen', 'display-capture', 'speaker-selection', 'idle-detection']);
-module.exports = { ALLOWED_PERMISSIONS, APP_URL, SERVER_ORIGIN, UPDATE_URL, updateUrl, CSP, isAppUrl, trustedMainFrame, externalUrl, requestTarget, allowedNotification, authUrl, authReturn, isUpdateLaunch, openLinkTarget };
+// Плеер «Совместного просмотра» — кадр внутри окна: ему можно только развернуться на весь экран.
+function framePermission(permission, details) {
+  return permission === 'fullscreen' && details?.isMainFrame === false && /^https:\/\//.test(details.requestingUrl ?? '');
+}
+module.exports = { ALLOWED_PERMISSIONS, framePermission, APP_URL, SERVER_ORIGIN, UPDATE_URL, updateUrl, CSP, isAppUrl, trustedMainFrame, externalUrl, requestTarget, allowedNotification, authUrl, authReturn, isUpdateLaunch, openLinkTarget };

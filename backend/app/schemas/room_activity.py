@@ -47,6 +47,16 @@ class VideoAction(BaseModel):
     shared_controls: bool = False
 
 
+class VideoLinkBody(BaseModel):
+    url: str = Field(min_length=4, max_length=2048)
+
+
+class VideoMetaBody(BaseModel):
+    """Что узнал плеер о ролике по ссылке; записываем только то, чего ещё не знали."""
+    title: str | None = Field(default=None, max_length=300)
+    duration: float | None = Field(default=None, gt=0, le=86400, allow_inf_nan=False)
+
+
 class PointersBody(BaseModel):
     enabled: bool
 

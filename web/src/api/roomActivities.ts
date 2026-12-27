@@ -1,4 +1,5 @@
 import { http } from "./client";
+import type { Provider } from "../watch/players";
 
 export type BoardColor = "green" | "purple" | "amber" | "pink" | "blue" | "white";
 export interface BoardPoint { x: number; y: number }
@@ -27,8 +28,12 @@ export interface FocusState {
   /** По кругу: после перерыва снова работа. Нет поля — сеанс до цикла, заканчивается после перерыва. */
   loop?: boolean;
 }
+/** Ролик на другом сайте: titled — название уже настоящее, а не имя сайта. */
+export interface RoomVideoLink { provider: Provider; ref: string; url: string; titled: boolean }
 export interface RoomVideo {
   id: string; name: string; mime: string; size: number; uploader_id: string | null; duration?: number | null;
+  /** null или нет поля — загруженный файл. */
+  link?: RoomVideoLink | null;
 }
 export interface VideoState {
   version: number;
@@ -92,6 +97,12 @@ export const roomActivitiesApi = {
       onUploadProgress: (e) => onProgress(e.total ? e.loaded / e.total : 0),
     }).then((r) => r.data);
   },
+  addLink: (starId: string, channelId: string, url: string) =>
+    http.post<RoomSnapshot>(`${base(starId, channelId)}/links`, { url }).then((r) => r.data),
+  linkMeta: (starId: string, channelId: string, id: string, meta: { title?: string; duration?: number }) =>
+    http.put<RoomSnapshot>(`${base(starId, channelId)}/links/${id}/meta`, meta).then((r) => r.data),
+  deleteLink: (starId: string, channelId: string, id: string) =>
+    http.delete<RoomSnapshot>(`${base(starId, channelId)}/links/${id}`).then((r) => r.data),
   deleteVideo: (starId: string, channelId: string, id: string) =>
     http.delete<RoomSnapshot>(`${base(starId, channelId)}/videos/${id}`).then((r) => r.data),
   videoBlob: (starId: string, channelId: string, id: string, signal: AbortSignal) =>

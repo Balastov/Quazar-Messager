@@ -119,14 +119,12 @@ export default function AppNav() {
             : s.item
           : active
             ? s.bottomItemActive
-            : id === "stars"
-              ? `${s.bottomItem} ${s.bottomCenter}`
-              : s.bottomItem;
+            : s.bottomItem;
       return (
         <button
           key={id}
           type="button"
-          className={cls}
+          className={variant === "bottom" && id === "stars" ? `${cls} ${s.bottomCenter}` : cls}
           data-tour={`nav-${id}`}
           onClick={() => setTab(id)}
           aria-label={labelOf(id, label)}

@@ -280,7 +280,7 @@ enum class Tab(val title: String, val icon: ImageVector) { Chats("Чаты", Ico
 /** Сколько раз упомянули в Звёздах. Остальное непрочитанное видно в самом «Созвездии»: в общих Спутниках его слишком много для значка. */
 val LocalMentions = compositionLocalOf { 0 }
 
-/** Нижнее меню. Здесь только готовые разделы. «Созвездие» — точно в центре и чуть заметнее остальных: справа от него один пункт, он занимает место двух. */
+/** Нижнее меню. Здесь только готовые разделы. «Созвездие» — точно в центре и в тонком кружке: справа от него один пункт, он занимает место двух. */
 @Composable
 fun BottomMenu(now: Tab, unread: Int, onTab: (Tab) -> Unit) = Column(Modifier.background(colors.surface)) {
     Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
@@ -294,8 +294,9 @@ fun BottomMenu(now: Tab, unread: Int, onTab: (Tab) -> Unit) = Column(Modifier.ba
                 Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.size(60.dp, 32.dp)) {
-                    Box(Modifier.fillMaxSize().background(if (chosen) colors.selected else if (center) colors.accentText.copy(alpha = 0.1f) else Color.Transparent, CircleShape), Alignment.Center) {
-                        Icon(tab.icon, null, Modifier.size(23.dp), if (chosen) colors.onSelected else if (center) colors.accentText else colors.muted)
+                    Box(Modifier.fillMaxSize().background(if (chosen) colors.selected else Color.Transparent, CircleShape), Alignment.Center) {
+                        if (center && !chosen) Box(Modifier.size(32.dp).background(colors.accent.copy(alpha = 0.16f), CircleShape).border(1.dp, colors.accent.copy(alpha = 0.55f), CircleShape))
+                        Icon(tab.icon, null, Modifier.size(if (center) 20.dp else 23.dp), if (chosen) colors.onSelected else if (center) colors.accentText else colors.muted)
                     }
                     val count = when (tab) { Tab.Chats -> unread; Tab.Stars -> LocalMentions.current; else -> 0 }
                     if (count > 0) Counter(count, Modifier.align(Alignment.TopEnd).offset((-5).dp, (-3).dp), small = true)

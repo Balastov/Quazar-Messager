@@ -237,24 +237,30 @@
   display: flex;
 }
 
-/* «Созвездие» в центре: едва заметная фиолетовая подложка и свой цвет значка, без свечения. */
-.bottomCenter {
+/* «Созвездие» в центре: значок в тонком фиолетовом кружке, без свечения. Кружок не занимает места,
+   поэтому подпись стоит на одной линии с остальными. */
+.bottom > .bottomCenter {
   flex: 0 0 auto;
   padding-inline: 8px;
-  color: var(--qz-text);
-  background: rgba(var(--qz-accent-rgb), 0.1);
 }
 
-.bottomCenter .iconWrap { color: var(--qz-accent-text); }
+.bottomCenter .iconWrap { transform: translateY(-3px); }
 
-.bottom > .bottomItemActive {
-  flex: 0 0 auto;
-  padding-inline: 8px;
+.bottomCenter:not(.bottomItemActive) { color: var(--qz-text); }
+.bottomCenter:not(.bottomItemActive) .iconWrap { color: var(--qz-accent-text); }
+
+.bottomCenter:not(.bottomItemActive) .iconWrap::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  box-sizing: border-box;
+  border: 1px solid rgba(var(--qz-accent-rgb), 0.55);
+  border-radius: 50%;
+  background: rgba(var(--qz-accent-rgb), 0.16);
 }
 
 @media (max-width: 380px) {
-  .bottom > .bottomCenter,
-  .bottom > .bottomItemActive { padding-inline: 4px; }
+  .bottom > .bottomCenter { padding-inline: 4px; }
 }
 
 .bottomItemActive {

@@ -189,7 +189,7 @@ export default function PeerPanel({ overlay = false, onClose }: Props = {}) {
         <NotifyDialog
           scope="chat"
           targetId={chat.id}
-          title={`Уведомления: ${peer.username}`}
+          place={`чате с ${peer.username}`}
           inherited={CHAT_DEFAULT}
           onClose={() => setNotifyOpen(false)}
         />

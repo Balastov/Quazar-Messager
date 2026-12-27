@@ -648,7 +648,7 @@ class Journey(
         shot("9-calls")
         tap(hasText("Пропущенные"))
         ui.waitUntil("остались одни пропущенные", LONG) { ui.onAllNodes(hasText("Исходящий", substring = true)).fetchSemanticsNodes().isEmpty() }
-        tap(hasText("Чаты"))
+        tap(chatsTab)
         see("Непрочитанные")
     }
 
@@ -677,11 +677,12 @@ class Journey(
         see("Квазар Офис")
         see("4 участника")
         see("0 из ${meeting.capacity}")
+        tasks(boris, office)
 
         TestLogin.room(BuildConfig.SERVER, meeting.id, boris.myId, true)
         see("1 из ${meeting.capacity}")
         shot("4-stars")
-        tap(hasText("Переговорная"))
+        tapRow("Переговорная")
         see("Борис Громов")
         see("Чат Комнаты")
         shot("4-room")
@@ -698,21 +699,23 @@ class Journey(
         tap(hasText("Созвездие"))
 
         TestLogin.room(BuildConfig.SERVER, studio.id, boris.myId, true)
-        tap(hasText("2 этаж"))
-        see("Студия")
         see("1 из ${studio.capacity}")
-        tap(hasText("Все этажи"))
         see("1 этаж")
         see("Кухня")
-        see("Студия")
         shot("4-floors")
-        tap(hasContentDescription("Назад"))
-        // Выбранный этаж на месте.
+        // Свёрнутый этаж прячет свои Комнаты и помнится после ухода с экрана.
+        tapRow("1 этаж")
+        ui.waitUntil("этаж свёрнут", LONG) { ui.onAllNodes(hasText("Кухня")).fetchSemanticsNodes().isEmpty() }
+        tap(chatsTab)
+        tap(hasText("Созвездие"))
         see("Студия")
+        ui.onNode(hasText("Кухня")).assertDoesNotExist()
+        tapRow("1 этаж")
+        see("Кухня")
         TestLogin.room(BuildConfig.SERVER, studio.id, boris.myId, false)
 
         runBlocking { boris.stars.setActive(office.id, talk.id) }
-        tap(hasText("общий"))
+        tapRow("общий")
         see("Созвон сегодня в 15:00")
         send("Всем привет из Quazar Next")
         val mine = wait("сообщение в Спутнике") { boris.stars.feed(talk.id).first { f -> f.messages.any { it.text == "Всем привет из Quazar Next" } } }.messages.last()
@@ -739,10 +742,62 @@ class Journey(
         tap(hasText("объявления"))
         see("Здесь пишут только владелец и админы")
         tap(hasContentDescription("Назад"))
-        tap(hasText("Чаты"))
+        tap(chatsTab)
     }
 
     /** В открытом Спутнике: картинка, ветка под чужим сообщением и опрос. */
+    /** Раздел «Задачи»: списать время, увидеть чужое, убрать своё. */
+    private fun tasks(boris: Account, office: Star) {
+        tapRow("Задачи")
+        tapRow("Подготовить презентацию")
+        see("Списано 0 мин")
+        val task = wait("задача у собеседника") { boris.stars.tasks(office.id, false) }.items.first { it.title == "Подготовить презентацию" }
+        ui.onNode(hasText("Минуты") and hasSetTextAction()).performScrollTo().performTextInput("45")
+        ui.onNode(hasText("Что сделано") and hasSetTextAction()).performScrollTo().performTextInput("Нашли картинки")
+        noKeyboard(hide = true)
+        tapRow("Списать")
+        see("Списано 45 мин")
+        wait("запись у собеседника") { boris.stars.taskTime(office.id, task.id) }.single().let { check(it.minutes == 45 && it.comment == "Нашли картинки") { "Списалось не то: $it" } }
+        wait("Борис списал") { boris.stars.logTime(task, java.util.UUID.randomUUID().toString(), 60, "Проверка") }
+        see("Списано 1 ч 45 мин")
+        shot("4-task")
+        ui.onNode(hasContentDescription("Удалить запись")).performScrollTo().performClick()
+        tapRow("Удалить")
+        see("Списано 1 ч")
+        ui.waitUntil("запись убрана", LONG) { ui.onAllNodes(hasText("Нашли картинки")).fetchSemanticsNodes().isEmpty() }
+        tap(hasContentDescription("Назад"))
+        see("Назначены мне")
+
+        // Своя задача: создать, поручить Борису, переименовать.
+        tap(hasContentDescription("Новая задача"))
+        ui.onNode(hasText("Название") and hasSetTextAction()).performTextInput("Заказать пиццу")
+        noKeyboard(hide = true)
+        tapRow("Без исполнителя")
+        tapRow("Борис Громов")
+        ui.onNode(hasText("Часы") and hasSetTextAction()).performScrollTo().performTextInput("2")
+        noKeyboard(hide = true)
+        // Календарь открывается на сегодняшнем дне.
+        tapRow("Без срока")
+        tap(hasText("Выбрать"))
+        ui.appears(hasContentDescription("Убрать срок"), LONG)
+        tap(hasText("Создать задачу"))
+        see("Списано 0 мин")
+        val pizza = wait("задача у Бориса") { boris.stars.tasks(office.id, true) }.items.single()
+        check(pizza.title == "Заказать пиццу" && pizza.assigneeId == boris.myId && pizza.estimateHours == 2 && pizza.dueOn == java.time.LocalDate.now().toString()) { "Создалось не то: $pizza" }
+        tap(hasContentDescription("Изменить задачу"))
+        see("Борис Громов")
+        ui.onNode(hasText("Название") and hasSetTextAction()).performTextReplacement("Заказать две пиццы")
+        noKeyboard(hide = true)
+        tap(hasText("Сохранить"))
+        see("Списано 0 мин")
+        see("Заказать две пиццы")
+        wait("правка у Бориса") { boris.stars.task(office.id, pizza.id) }.let { check(it == pizza.copy(title = "Заказать две пиццы")) { "Изменилось лишнее: $it" } }
+        tap(hasContentDescription("Назад"))
+        see("Назначены мне")
+        tap(hasContentDescription("Назад"))
+        see("Квазар Офис")
+    }
+
     private fun satellite(boris: Account, office: Star, talk: Channel) {
         val feed = boris.stars.feed(talk.id)
         val picture = PhotoFile(photo(), "image/jpeg", 480, 360)
@@ -832,6 +887,7 @@ class Journey(
         tap(hasContentDescription("О чём уведомлять"))
         see("Как во всей Звезде")
         shot("4-notices")
+        tap(hasText("Настроить точнее"))
         tap(hasText("Только упоминания"))
         wait("настройка сохранилась") { me.noticeRules.all.first { it?.get(NoticeScope.Channel to talk.id)?.level == NoticeLevel.MentionsOnly } }
         ui.waitUntil("настройка закрылась", LONG) { ui.onAllNodes(hasText("Как во всей Звезде")).fetchSemanticsNodes().isEmpty() }
@@ -1056,7 +1112,7 @@ class Journey(
             TestLogin.moderate(BuildConfig.SERVER, moderator, office.id, room.id, me.myId, what, body)
         }
 
-        tap(hasText("Чаты"))
+        tap(chatsTab)
         sit(meeting)
         see("Борис там")
         shot("4-live-room")
@@ -1113,7 +1169,7 @@ class Journey(
         sit(board)
         tap(hasText("Созвездие"))
         see("1 из ${board.capacity}")
-        tap(hasText("Дирекция"))
+        tapRow("Дирекция")
         tap(hasText("Постучаться"))
         see("Вы постучались в «Дирекция»")
         shot("4-knock")
@@ -1125,9 +1181,9 @@ class Journey(
             moderate(board, "remove")
             wait("нас вывели") { me.rooms.now.first { it == null } }
         } else { tap(hasContentDescription("Выйти из Комнаты")); inside(me, board, false) }
-        see("Все этажи")
+        see("Офис")
         rise(board)
-        tap(hasText("Чаты"))
+        tap(chatsTab)
     }
 
     /** Делает дело, а если оно затянулось, пишет, чем в это время были заняты потоки. */
@@ -1200,6 +1256,16 @@ class Journey(
             if (!sent && System.nanoTime() - tapped > 3_000_000_000) { tap(hasContentDescription(button)); tapped = System.nanoTime() }
             sent
         }
+    }
+
+    /** Вкладка внизу: так же называется и раздел Звезды. */
+    private val chatsTab = hasText("Чаты") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
+
+    /** Строка в «Созвездии» может быть ниже края экрана. */
+    private fun tapRow(text: String) {
+        ui.appears(hasText(text), LONG)
+        ui.onNode(hasText(text)).performScrollTo()
+        tap(hasText(text))
     }
 
     private fun tap(what: SemanticsMatcher, type: String? = null) {

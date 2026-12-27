@@ -28,7 +28,7 @@ class FakeWindow {
   destroy() { this.destroyed = true; }
 }
 const SECOND = { id: 2779098405, label: 'DELL U2720Q', size: { width: 2560, height: 1440 }, workArea: { x: 1440, y: 0, width: 2560, height: 1400 } };
-function setup({ focused = false, platform = 'darwin' } = {}) {
+function setup({ focused = false, screenWindow = null, platform = 'darwin' } = {}) {
   FakeWindow.created = [];
   const main = { focused, isDestroyed: () => false, isVisible: () => true, isMinimized: () => false, isFocused: () => main.focused };
   const keys = new Map();
@@ -39,7 +39,7 @@ function setup({ focused = false, platform = 'darwin' } = {}) {
   const screen = { displays: [primary, SECOND], getPrimaryDisplay: () => primary, getAllDisplays: () => screen.displays, on: (name, fn) => { screenEvents[name] = fn; },
     getDisplayMatching: bounds => screen.displays.find(d => bounds.x >= d.workArea.x && bounds.x < d.workArea.x + d.workArea.width) ?? primary };
   const overlay = new Overlay({ BrowserWindow: FakeWindow, screen, globalShortcut,
-    getMain: () => main, onHotkey: action => hotkeys.push(action), onKeys: list => taken.push(list), platform,
+    getMain: () => main, getScreenWindow: () => screenWindow, onHotkey: action => hotkeys.push(action), onKeys: list => taken.push(list), platform,
     onAction: value => actions.push(value), onMoved: value => moved.push(value), onPlacing: on => placing.push(on),
     setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimer: () => {} });
   return { overlay, main, keys, hotkeys, taken, screen, screenEvents, globalShortcut, actions, moved, placing, timers };
@@ -52,7 +52,8 @@ test('sanitizes renderer state: bounded strings, booleans and peer count', () =>
   assert.equal(out.peers.length, MAX_PEERS);
   assert.equal(out.peers[0].name.length, 60);
   assert.ok(!out.peers[0].name.includes('\n'));
-  assert.deepEqual({ ...out.peers[0], name: '' }, { name: '', speaking: false, micOn: false, isLocal: false, deafened: false, sharing: false });
+  assert.deepEqual({ ...out.peers[0], name: '' }, { name: '', speaking: false, micOn: false, isLocal: false, deafened: false, sharing: false, hand: false });
+  assert.equal(sanitizeOverlay({ room: '', peers: [{ name: 'Анна', hand: true }] }).peers[0].hand, true);
   assert.deepEqual({ corner: out.corner, room: out.room, more: out.more, enabled: out.enabled, extra: out.extra }, { corner: 'top-left', room: '', more: 0, enabled: true, extra: undefined });
 });
 
@@ -96,6 +97,20 @@ test('hidden while the Quazar window is in front, when turned off and after leav
   assert.equal(win.visible, false);
   overlay.update(room()); assert.equal(win.visible, true);
   overlay.update(null); assert.equal(win.visible, false);
+});
+
+test('the screen window in front: no room panel over the picture and no global keys, alerts stay', () => {
+  const viewer = { focused: true, isDestroyed: () => false, isVisible: () => true, isMinimized: () => false, isFocused: () => viewer.focused };
+  const { overlay, keys } = setup({ screenWindow: viewer, platform: 'win32' });
+  overlay.update(room());
+  assert.equal(FakeWindow.created.length, 0);
+  assert.equal(keys.size, 0);
+  overlay.update(room({ toasts: [{ id: 'knock:1', kind: 'knock', title: 'Боб стучится' }] }));
+  assert.equal(FakeWindow.created[0].visible, true);
+  assert.equal(overlay.view().room, null);
+  viewer.focused = false; overlay.refresh();
+  assert.equal(overlay.view().room, 'Переговорная');
+  assert.equal(keys.size, 2);
 });
 
 test('Ctrl+Shift+M / Ctrl+Shift+D are global only while in a room and Quazar is not in front', () => {

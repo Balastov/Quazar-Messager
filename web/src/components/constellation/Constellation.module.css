@@ -154,20 +154,20 @@
   border-color: var(--qz-border-strong);
 }
 
-/* Инструменты комнаты (справка, итоги, чат, настройки): заметнее обычных — мягкая подложка акцента. */
+/* Инструменты комнаты (справка, итоги, чат, настройки): заметнее обычных — зелёные. */
 .toolBtn {
-  color: var(--qz-accent-text);
-  background: var(--qz-accent-soft);
-  border-color: rgba(var(--qz-accent-rgb), 0.38);
+  color: var(--qz-success-text);
+  background: rgba(var(--qz-online-rgb), 0.16);
+  border-color: rgba(var(--qz-online-rgb), 0.45);
   font-weight: 700;
   font-size: calc(16px * var(--qz-text-scale));
   transition: background 0.15s, border-color 0.15s;
 }
 
 .toolBtn:hover {
-  color: var(--qz-accent-text);
-  background: rgba(var(--qz-accent-rgb), 0.26);
-  border-color: rgba(var(--qz-accent-rgb), 0.6);
+  color: var(--qz-success-text);
+  background: rgba(var(--qz-online-rgb), 0.28);
+  border-color: rgba(var(--qz-online-rgb), 0.7);
 }
 
 .channels {
@@ -176,16 +176,98 @@
   padding: 8px 8px 16px;
 }
 
-.section {
+/* Уровень 1 — разделы Звезды: «Чаты», «Файлы», «Задачи», «Офис». Каждый в своей карточке. */
+.levelCard {
+  display: block;
+  padding: 3px 5px 6px;
+  border: 1px solid var(--qz-border);
+  border-radius: 14px;
+  background: var(--qz-bg-soft);
+}
+
+.levelCard + .levelCard {
+  margin-top: 7px;
+}
+
+.levelHeader {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 14px 8px 6px;
-  font-size: calc(12px * var(--qz-text-scale));
+}
+
+.levelToggle,
+.levelLink {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  color: var(--qz-text);
+  font-family: inherit;
+  font-size: calc(16px * var(--qz-text-scale));
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--qz-text-dim);
+  text-align: left;
+  cursor: pointer;
+}
+
+.levelToggle {
+  flex: 1;
+  padding: 9px 6px 9px 8px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+}
+
+.levelLink {
+  composes: qz-contour from global;
+  width: 100%;
+  padding: 10px 13px;
+}
+
+.levelLink:hover {
+  background: var(--qz-accent-soft);
+}
+
+.levelLinkActive {
+  background: var(--qz-accent-soft);
+  border-color: var(--qz-border-strong);
+}
+
+.levelIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--qz-accent-text);
+}
+
+.levelName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.levelLimit {
+  font-size: calc(13px * var(--qz-text-scale));
+  font-weight: 500;
+  color: var(--qz-text-muted);
+}
+
+.chevron {
+  flex-shrink: 0;
+  color: var(--qz-text-muted);
+  transition: transform 0.15s ease;
+}
+
+.chevronClosed {
+  transform: rotate(-90deg);
+}
+
+.peopleCount {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: calc(12px * var(--qz-text-scale));
+  font-weight: 600;
+  color: var(--qz-success-text);
 }
 
 .sectionAdd {
@@ -203,17 +285,26 @@
   cursor: not-allowed;
 }
 
-/* Этажи Рабочей Звезды в списке комнат. */
-.floor + .floor {
-  margin-top: 4px;
+/* Уровень 2 — этажи внутри «Офиса»: плашка с шапкой, комнаты этажа внутри неё. */
+.floor {
+  margin-top: 6px;
+  border-radius: 11px;
+  background: rgba(var(--qz-accent-rgb), 0.08);
 }
 
 .floorHeader {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 6px 4px 2px 6px;
-  color: var(--qz-text-muted);
+  padding: 3px 5px 3px 7px;
+  border-radius: 11px;
+  background: var(--qz-accent-soft);
+  color: var(--qz-text);
+}
+
+/* Уровень 3 — комнаты этажа. */
+.floorRooms {
+  padding: 3px 2px;
 }
 
 .floorTitle,
@@ -224,8 +315,8 @@
   align-items: center;
   gap: 6px;
   padding: 4px 2px;
-  font-size: calc(13px * var(--qz-text-scale));
-  font-weight: 600;
+  font-size: calc(13.5px * var(--qz-text-scale));
+  font-weight: 700;
   color: inherit;
 }
 
@@ -236,22 +327,6 @@
   cursor: pointer;
   text-align: left;
   font-family: inherit;
-}
-
-.floorToggle:hover {
-  color: var(--qz-text);
-}
-
-.floorChevron {
-  display: inline-block;
-  width: 10px;
-  font-size: calc(15px * var(--qz-text-scale));
-  line-height: 1;
-  transition: transform 0.15s ease;
-}
-
-.floorChevronOpen {
-  transform: rotate(90deg);
 }
 
 .floorName {
@@ -885,10 +960,38 @@
   font-weight: 700;
 }
 
-.kindText {
+.kindsIntro {
+  margin: 8px 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kindsIntro h3 {
+  margin: 0;
+  font-size: calc(15px * var(--qz-text-scale));
+  font-weight: 600;
+}
+
+.kindPoints {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
   font-size: calc(13px * var(--qz-text-scale));
-  line-height: 1.4;
+  line-height: 1.35;
   color: var(--qz-text-muted);
+}
+
+.kindPoints > span {
+  position: relative;
+  padding-left: 18px;
+}
+
+.kindPoints > span::before {
+  content: "✓";
+  position: absolute;
+  left: 0;
+  color: var(--qz-online);
 }
 
 .tabs {
@@ -1069,6 +1172,13 @@
   cursor: zoom-out;
 }
 
+.peerVideoHand {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+}
+
 .peerVideoSpeaking {
   border-color: var(--qz-online);
   box-shadow: 0 0 16px rgba(52, 211, 153, 0.5);
@@ -1093,6 +1203,7 @@
 }
 
 .voiceAvatar {
+  position: relative;
   /* flex, а не блок: фото (inline) иначе садится на базовую линию, под ним остаётся место под «хвосты»
      букв — рамка говорящего становится выше, чем шире (эллипс снизу), и плитка съезжает вниз. */
   display: flex;
@@ -1257,6 +1368,57 @@
   box-shadow: var(--qz-glass-shine);
 }
 
+/* Те же кнопки в мини-форме поверх показа: фон и рамка — у самой формы. */
+.miniControls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.miniHands {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: calc(13px * var(--qz-text-scale));
+  white-space: nowrap;
+}
+
+.miniHands > span:last-of-type {
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.miniControls .ctrl {
+  width: 44px;
+  height: 44px;
+}
+
+@media (max-width: 680px) {
+  .miniControls {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .miniHands {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}
+
+.miniControls .leaveBtn {
+  margin-left: 0;
+  min-height: 44px;
+}
+
+.miniControls .recordingNotice {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 0;
+  right: 0;
+}
+
 .voiceToggle,
 .voiceToggleOff {
   background: rgba(248, 113, 113, 0.16);
@@ -1267,7 +1429,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 0 0 6px 36px;
+  padding: 0 12px 6px 36px;
 }
 
 .presenceRow {
@@ -1299,6 +1461,25 @@
   box-shadow:
     0 0 0 2px var(--qz-online),
     0 0 10px rgba(52, 211, 153, 0.55);
+}
+
+/* Выключенные микрофон и динамики у человека в комнате. */
+.quietMarks {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  vertical-align: -2px;
+  color: var(--qz-danger);
+}
+
+.quietMarks > span {
+  display: inline-flex;
+}
+
+/* В списке комнат — столбиком у правого края: видно с одного взгляда, не читая имён. */
+.presenceRow .quietMarks {
+  margin-left: auto;
 }
 
 .presenceName {
@@ -1347,7 +1528,10 @@
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  /* Нажимается вся плашка вокруг кнопок, а не только строка с названием. */
+  align-self: stretch;
   border: none;
   background: none;
   color: var(--qz-text);
@@ -1464,6 +1648,14 @@
   padding: 0 2px;
   font-size: calc(12px * var(--qz-text-scale));
   opacity: 0.8;
+}
+
+/* Человечки доступа к этажу — фирменные зелёные. */
+.floorPeople {
+  display: inline-flex;
+  vertical-align: -2px;
+  color: var(--qz-success-text);
+  opacity: 1;
 }
 
 .mapViewport {
@@ -1802,6 +1994,9 @@
 }
 
 .screenPairFull {
+  position: relative;
+  height: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1827,10 +2022,22 @@
   max-height: none;
 }
 
-.screenPairControls {
-  flex-shrink: 0;
-  max-height: 40%;
-  overflow-y: auto;
+/* Показ открыт в отдельном окне — на его месте в Комнате. */
+.screenAway {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px 16px;
+  text-align: center;
+  border-radius: var(--qz-radius);
+  border: 1px solid var(--qz-glass-border);
+  background: var(--qz-glass-inner);
+}
+
+.screenAway button {
+  margin-top: 8px;
 }
 
 .screenFrame {
@@ -1875,14 +2082,6 @@
 .screenFrameFull .screenMedia {
   flex: 1;
   height: auto;
-}
-
-.screenControls {
-  flex-shrink: 0;
-  width: 100%;
-  max-height: 45%;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 .screenVideo {
@@ -2120,6 +2319,22 @@
   box-shadow: var(--qz-glass-shine), 0 0 18px rgba(248, 113, 113, 0.45);
 }
 
+/* Рука поднята: ярко-жёлтый, как отметка у аватарки. */
+.ctrlHand,
+.ctrlHand:hover:not(:disabled),
+.handActive,
+.handActive:hover:not(:disabled) {
+  color: #1a1500;
+  border-color: #ffd400;
+  background: #ffd400;
+}
+
+.ctrlHand,
+.ctrlHand:hover:not(:disabled),
+.ctrlHand:focus-visible {
+  box-shadow: 0 0 18px rgba(255, 212, 0, 0.6);
+}
+
 .leaveBtn {
   margin-left: 6px;
   min-height: 48px;
@@ -2175,9 +2390,17 @@
 @media (min-width: 768px) {
   .membersColumn {
     display: flex;
-    width: 280px;
+    max-width: 40%;
     flex-shrink: 0;
   }
+}
+
+/* Ширину задаёт MembersDock. */
+.membersDock {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .membersPanel,
@@ -2325,6 +2548,22 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
+}
+
+/* Колонка аватаров. */
+.membersCompact .membersHeader {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.membersCompact .membersGroupTitle {
+  padding: 4px 0;
+  text-align: center;
+}
+
+.membersCompact .memberRow {
+  justify-content: center;
 }
 
 /* Имя, статус и комната переносятся на новые строки, а не обрезаются. */

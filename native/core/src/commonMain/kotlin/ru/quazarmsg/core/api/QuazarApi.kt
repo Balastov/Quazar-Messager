@@ -38,17 +38,29 @@ import ru.quazarmsg.core.chat.NoticeRule
 import ru.quazarmsg.core.chat.NoticeScope
 import ru.quazarmsg.core.room.Knock
 import ru.quazarmsg.core.room.RoomTicket
+import ru.quazarmsg.core.room.Watching
 import ru.quazarmsg.core.star.Channel
 import ru.quazarmsg.core.star.InvitePreview
+import ru.quazarmsg.core.star.Booking
+import ru.quazarmsg.core.star.Gathering
+import ru.quazarmsg.core.star.GatheringStep
 import ru.quazarmsg.core.star.Poll
+import ru.quazarmsg.core.star.SeriesScope
+import ru.quazarmsg.core.star.Rewrite
 import ru.quazarmsg.core.star.RoomKind
 import ru.quazarmsg.core.star.Star
+import ru.quazarmsg.core.star.StargazerExchange
 import ru.quazarmsg.core.star.StarFile
 import ru.quazarmsg.core.star.StarInfo
 import ru.quazarmsg.core.star.StarInvite
 import ru.quazarmsg.core.star.StarLimits
 import ru.quazarmsg.core.star.StarMessage
+import ru.quazarmsg.core.star.StarTask
+import ru.quazarmsg.core.star.StarTasks
 import ru.quazarmsg.core.star.StarUnread
+import ru.quazarmsg.core.star.TaskDraft
+import ru.quazarmsg.core.star.TaskTime
+import kotlin.time.Instant
 
 val QuazarJson = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
 
@@ -234,6 +246,30 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun vote(starId: String, pollId: String, options: List<Int>): Poll =
         decode(call(HttpMethod.Put, "/stars/${seg(starId)}/polls/${seg(pollId)}/vote", json { put("options", JsonArray(options.map(::JsonPrimitive))) }))
     suspend fun closePoll(starId: String, pollId: String) { call(HttpMethod.Post, "/stars/${seg(starId)}/polls/${seg(pollId)}/close") }
+    suspend fun gathering(starId: String, id: String, step: GatheringStep): Gathering =
+        decode(call(HttpMethod.Post, "/stars/${seg(starId)}/lfg/${seg(id)}/${step.wire}"))
+    suspend fun remindGathering(starId: String, id: String, remind: List<Int>?): Gathering =
+        decode(call(HttpMethod.Put, "/stars/${seg(starId)}/lfg/${seg(id)}/remind", json { put("remind", minutes(remind)) }))
+    /** Брони всех Комнат Звезды; без дат — с этой минуты и на неделю вперёд. */
+    suspend fun bookings(starId: String, from: Instant? = null, to: Instant? = null) =
+        get<List<Booking>>("/stars/${seg(starId)}/bookings") { if (from != null) parameter("from", from.toString()); if (to != null) parameter("to", to.toString()) }
+    suspend fun book(starId: String, channelId: String, title: String, from: Instant, to: Instant, attendees: List<String>, record: Boolean): Booking =
+        decode(call(HttpMethod.Post, "${channel(starId, channelId)}/bookings", booking(title, from, to, attendees, record)))
+    /** Напоминания не присылаем: сервер оставит прежние. */
+    suspend fun rebook(starId: String, id: String, title: String, from: Instant, to: Instant, attendees: List<String>, record: Boolean, scope: SeriesScope): Booking =
+        decode(call(HttpMethod.Put, "/stars/${seg(starId)}/bookings/${seg(id)}", booking(title, from, to, attendees, record)) { parameter("scope", scope.wire) })
+    suspend fun cancelBooking(starId: String, id: String, scope: SeriesScope) { call(HttpMethod.Delete, "/stars/${seg(starId)}/bookings/${seg(id)}") { parameter("scope", scope.wire) } }
+    private fun booking(title: String, from: Instant, to: Instant, attendees: List<String>, record: Boolean) = json {
+        put("title", title); put("starts_at", from.toString()); put("ends_at", to.toString())
+        put("attendees", JsonArray(attendees.map(::JsonPrimitive))); put("record", record)
+    }
+    /** Сервер ждёт бронь целиком; меняются только напоминания. */
+    suspend fun remindBooking(starId: String, booking: Booking, remind: List<Int>?, scope: SeriesScope): Booking =
+        decode(call(HttpMethod.Put, "/stars/${seg(starId)}/bookings/${seg(booking.id)}", json {
+            put("title", booking.title); put("starts_at", booking.startsAt); put("ends_at", booking.endsAt)
+            put("attendees", JsonArray(booking.attendees.map(::JsonPrimitive))); put("remind", minutes(remind))
+        }) { parameter("scope", scope.wire) })
+    private fun minutes(all: List<Int>?) = all?.let { JsonArray(it.map(::JsonPrimitive)) } ?: JsonNull
     suspend fun uploadStarFile(starId: String, channelId: String, name: String, mime: String, bytes: ByteArray): StarFile =
         decode(call(HttpMethod.Post, "${channel(starId, channelId)}/files", bytes, timeoutMs = TRANSFER_MS) { parameter("name", name); if (mime.isNotEmpty()) headers[HttpHeaders.ContentType] = mime })
     /** Размеры и обложка своего видео, пока оно не отправлено. */
@@ -258,12 +294,57 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
             if (before != null) parameter("before", before)
         }
     suspend fun starFile(starId: String, fileId: String): ByteArray = call(HttpMethod.Get, "/stars/${seg(starId)}/files/${seg(fileId)}", timeoutMs = TRANSFER_MS).readRawBytes()
+
+    // --- Звездочёт ---
+
+    private fun stargazer(starId: String, tail: String = "") = "/stars/${seg(starId)}/stargazer$tail"
+    suspend fun stargazerHistory(starId: String) = get<List<StargazerExchange>>(stargazer(starId, "/history"))
+    suspend fun clearStargazer(starId: String) { call(HttpMethod.Delete, stargazer(starId, "/history")) }
+    /** tz — пояс телефона: «вчера» считается в нём. Ответ пишет языковая модель, это бывает долго. */
+    suspend fun askStargazer(starId: String, question: String, tz: String) { slowly(stargazer(starId), json { put("question", question); put("tz", tz) }) }
+    suspend fun rewriteStargazer(starId: String, id: String, how: Rewrite, tz: String) { slowly(stargazer(starId, "/${seg(id)}/regenerate"), json { put("mode", how.mode); put("tz", tz) }) }
+    private suspend fun slowly(path: String, body: JsonObject) = call(HttpMethod.Post, path, body) { timeout { requestTimeoutMillis = ANSWER_MS; socketTimeoutMillis = ANSWER_MS } }
+
+    // --- задачи Звезды ---
+
+    suspend fun tasks(starId: String, mine: Boolean, after: StarTask?) = get<StarTasks>("/stars/${seg(starId)}/tasks") {
+        parameter("mine", mine)
+        if (after != null) { parameter("before", after.createdAt); parameter("before_id", after.id) }
+    }
+    suspend fun task(starId: String, id: String) = get<StarTask>(task(starId, id, ""))
+    /** requestId — метка запроса: повтор с той же меткой второй задачи не создаст. */
+    suspend fun createTask(starId: String, requestId: String, draft: TaskDraft) = post<StarTask>("/stars/${seg(starId)}/tasks") {
+        put("request_id", requestId); put("title", draft.title); put("assignee_id", draft.assigneeId); put("due_on", draft.dueOn)
+        put("estimate_hours", draft.estimateHours); put("channel_id", draft.channelId)
+    }
+    /** Только то, что изменили: остальное тем временем мог поменять кто-то другой. */
+    suspend fun editTask(before: StarTask, draft: TaskDraft): StarTask = decode(call(HttpMethod.Patch, task(before.starId, before.id, ""), json {
+        if (draft.title != before.title) put("title", draft.title)
+        if (draft.assigneeId != before.assigneeId) put("assignee_id", draft.assigneeId)
+        if (draft.dueOn != before.dueOn) put("due_on", draft.dueOn)
+        if (draft.estimateHours != before.estimateHours) put("estimate_hours", draft.estimateHours)
+    }))
+    suspend fun setTaskStatus(starId: String, id: String, status: String): StarTask = decode(call(HttpMethod.Patch, task(starId, id, ""), json { put("status", status) }))
+    /** hours — null, чтобы убрать оценку. */
+    suspend fun setTaskEstimate(starId: String, id: String, hours: Int?): StarTask = decode(call(HttpMethod.Patch, task(starId, id, ""), json { put("estimate_hours", hours) }))
+    suspend fun taskTime(starId: String, id: String) = get<List<TaskTime>>(task(starId, id, "/time"))
+    /** requestId — метка запроса: повтор с той же меткой второй раз не спишет. */
+    suspend fun logTaskTime(starId: String, id: String, requestId: String, minutes: Int, comment: String) =
+        post<TaskTime>(task(starId, id, "/time")) { put("request_id", requestId); put("minutes", minutes); put("comment", comment) }
+    suspend fun deleteTaskTime(starId: String, id: String, entryId: String) { call(HttpMethod.Delete, task(starId, id, "/time/${seg(entryId)}")) }
+    private fun task(starId: String, id: String, rest: String) = "/stars/${seg(starId)}/tasks/${seg(id)}$rest"
+
+    // --- Комнаты ---
+
     suspend fun joinRoom(starId: String, channelId: String) = post<RoomTicket>("${planet(starId, channelId)}/join") {}
     /** Место для камеры: их в Комнате не больше девяти. */
     suspend fun startCamera(starId: String, channelId: String) { call(HttpMethod.Post, "${planet(starId, channelId)}/camera") }
     suspend fun stopCamera(starId: String, channelId: String) { call(HttpMethod.Delete, "${planet(starId, channelId)}/camera") }
     suspend fun callIn(starId: String, channelId: String, userId: String) { call(HttpMethod.Post, "${planet(starId, channelId)}/invite", json { put("user_id", userId) }) }
     suspend fun makeHost(starId: String, channelId: String, userId: String) { call(HttpMethod.Post, "${planet(starId, channelId)}/host", json { put("user_id", userId) }) }
+    /** Наши микрофон и звук выключены или включены: это видят в списках участников. */
+    suspend fun shareQuiet(starId: String, channelId: String, micOff: Boolean, soundOff: Boolean) { call(HttpMethod.Put, "${planet(starId, channelId)}/voice/quiet", json { put("mic_off", micOff); put("sound_off", soundOff) }) }
+    suspend fun raiseHand(starId: String, channelId: String, up: Boolean) { call(HttpMethod.Put, "${planet(starId, channelId)}/voice/hand", json { put("up", up) }) }
     suspend fun silence(starId: String, channelId: String, userId: String, on: Boolean) { call(HttpMethod.Post, "${planet(starId, channelId)}/voice/${seg(userId)}/mute", json { put("muted", on) }) }
     suspend fun blockCamera(starId: String, channelId: String, userId: String, on: Boolean) { call(HttpMethod.Post, "${planet(starId, channelId)}/voice/${seg(userId)}/camera", json { put("blocked", on) }) }
     suspend fun stopScreenOf(starId: String, channelId: String, userId: String) { call(HttpMethod.Post, "${planet(starId, channelId)}/voice/${seg(userId)}/screen/stop") }
@@ -273,6 +354,24 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun cancelKnock(starId: String, id: String) { call(HttpMethod.Delete, "/stars/${seg(starId)}/knocks/${seg(id)}") }
     suspend fun answerKnock(starId: String, id: String, action: String) { call(HttpMethod.Post, "/stars/${seg(starId)}/knocks/${seg(id)}/answer", json { put("action", action) }) }
     suspend fun blocks() = get<List<Block>>("/users/me/blocks/details")
+    // --- совместный просмотр ---
+
+    private fun watch(starId: String, channelId: String, tail: String = "") = "${planet(starId, channelId)}/activities$tail"
+    suspend fun watching(starId: String, channelId: String) = get<Watching>(watch(starId, channelId))
+    /** version — какое состояние мы видели: устаревшую команду сервер отклонит с кодом 409. */
+    suspend fun watch(starId: String, channelId: String, action: String, version: Int, itemId: String?, position: Double?, duration: Double?, shared: Boolean?) =
+        post<Watching>(watch(starId, channelId, "/video")) {
+            put("action", action); put("version", version)
+            itemId?.let { put("file_id", it) }; position?.let { put("position", it) }; duration?.let { put("duration", it) }; shared?.let { put("shared_controls", it) }
+        }
+    suspend fun addWatchLink(starId: String, channelId: String, url: String) = post<Watching>(watch(starId, channelId, "/links")) { put("url", url) }
+    suspend fun describeWatchLink(starId: String, channelId: String, id: String, title: String?, duration: Double?): Watching =
+        decode(call(HttpMethod.Put, watch(starId, channelId, "/links/${seg(id)}/meta"), json { title?.let { put("title", it) }; duration?.let { put("duration", it) } }))
+    suspend fun removeWatchLink(starId: String, channelId: String, id: String): Watching = decode(call(HttpMethod.Delete, watch(starId, channelId, "/links/${seg(id)}")))
+    suspend fun removeWatchFile(starId: String, channelId: String, id: String): Watching = decode(call(HttpMethod.Delete, watch(starId, channelId, "/videos/${seg(id)}")))
+    suspend fun watchFile(starId: String, channelId: String, id: String): ByteArray =
+        call(HttpMethod.Get, watch(starId, channelId, "/videos/${seg(id)}"), timeoutMs = TRANSFER_MS).readRawBytes()
+
     private fun planet(starId: String, channelId: String) = "/stars/${seg(starId)}/planets/${seg(channelId)}"
     private fun channel(starId: String, channelId: String) = "/stars/${seg(starId)}/channels/${seg(channelId)}"
 
@@ -357,6 +456,8 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
             status == 401 && detail.text() == null -> "Вход больше не действует. Войдите ещё раз"
             detail.text() != null -> detail.text()!!
             detail is JsonArray -> detail.firstNotNullOfOrNull { ((it as? JsonObject)?.get("msg")).text() }?.removePrefix("Value error, ") ?: "Проверьте введённые данные"
+            // Занятые дни серии броней приходят списком, а рядом — объяснение.
+            detail is JsonObject && detail["message"].text() != null -> detail["message"].text()!!
             status == 429 -> "Слишком много попыток. Подождите немного"
             status >= 500 -> "Сервер Quazar временно не отвечает"
             else -> "Не получилось выполнить запрос ($status)"
@@ -367,5 +468,5 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
 
     private fun seg(value: String) = value.encodeURLPathPart()
 
-    private companion object { const val TRANSFER_MS = 10 * 60_000L }
+    private companion object { const val TRANSFER_MS = 10 * 60_000L; const val ANSWER_MS = 3 * 60_000L }
 }

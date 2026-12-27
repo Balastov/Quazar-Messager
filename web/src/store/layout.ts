@@ -18,6 +18,12 @@ export const CHANNELS_MIN = 200;
 export const CHANNELS_MAX = 440;
 export const CHANNELS_DEFAULT = 260;
 
+/** «Участники» Звезды: тянут за левый край. Уже MEMBERS_MIN — сразу колонка аватаров. */
+export const MEMBERS_COLLAPSED = 72;
+export const MEMBERS_MIN = 200;
+export const MEMBERS_MAX = 480;
+export const MEMBERS_DEFAULT = 280;
+
 /** Сколько оставить самому чату или каналу справа от списка. */
 export const CONTENT_MIN = 360;
 
@@ -38,15 +44,21 @@ interface LayoutState {
   chatListCollapsed: boolean;
   channelsWidth: number | null;
   channelsCollapsed: boolean;
+  /** null — по умолчанию, MEMBERS_COLLAPSED — только аватары. */
+  membersWidth: number | null;
   /** Лента сообщений во всю ширину окна (иначе — не шире FEED_MAX, по центру). */
   wideFeed: boolean;
+  /** Люди в Комнате и на Планете всегда карточками, без орбиты. */
+  roomCards: boolean;
   /** Окно быстрого перехода (Ctrl+K). Не персистим. */
   quickSwitchOpen: boolean;
   setChatListWidth: (width: number | null) => void;
   setChatListCollapsed: (collapsed: boolean) => void;
   setChannelsWidth: (width: number | null) => void;
   setChannelsCollapsed: (collapsed: boolean) => void;
+  setMembersWidth: (width: number | null) => void;
   setWideFeed: (wide: boolean) => void;
+  setRoomCards: (cards: boolean) => void;
   setQuickSwitchOpen: (open: boolean) => void;
 }
 
@@ -57,13 +69,17 @@ export const useLayoutStore = create<LayoutState>()(
       chatListCollapsed: false,
       channelsWidth: null,
       channelsCollapsed: false,
+      membersWidth: null,
       wideFeed: false,
+      roomCards: false,
       quickSwitchOpen: false,
       setChatListWidth: (chatListWidth) => set({ chatListWidth }),
       setChatListCollapsed: (chatListCollapsed) => set({ chatListCollapsed }),
       setChannelsWidth: (channelsWidth) => set({ channelsWidth }),
       setChannelsCollapsed: (channelsCollapsed) => set({ channelsCollapsed }),
+      setMembersWidth: (membersWidth) => set({ membersWidth }),
       setWideFeed: (wideFeed) => set({ wideFeed }),
+      setRoomCards: (roomCards) => set({ roomCards }),
       setQuickSwitchOpen: (quickSwitchOpen) => set({ quickSwitchOpen }),
     }),
     {
@@ -73,7 +89,9 @@ export const useLayoutStore = create<LayoutState>()(
         chatListCollapsed: st.chatListCollapsed,
         channelsWidth: st.channelsWidth,
         channelsCollapsed: st.channelsCollapsed,
+        membersWidth: st.membersWidth,
         wideFeed: st.wideFeed,
+        roomCards: st.roomCards,
       }),
     }
   )

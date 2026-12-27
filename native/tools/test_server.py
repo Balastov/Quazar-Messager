@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -100,6 +101,7 @@ async def star(db, people):
     from app.core import floors
     from app.core import stars as rules
     from app.models.star import Star, StarChannel, StarMember, StarMessage
+    from app.models.star_task import StarTask
 
     office = Star(name="Квазар Офис", kind="work", owner_id=people["galya"].id, role_permissions=rules.stored_role_permissions(None))
     db.add(office)
@@ -118,6 +120,7 @@ async def star(db, people):
     await db.flush()
     await floors.place_room(db, studio, second)
     db.add(StarMessage(star_id=office.id, channel_id=talk.id, sender_id=people["galya"].id, text="Созвон сегодня в **15:00**", kind="text"))
+    db.add(StarTask(id=str(uuid4()), star_id=office.id, title="Подготовить презентацию", created_by=people["galya"].id, assignee_id=people["fedor"].id, status="open", estimate_hours=20))
 
 
 def fake_yandex():

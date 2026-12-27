@@ -3,6 +3,7 @@ import { desktop } from "../../platform/desktop";
 import { useUiStore } from "../../store/ui";
 import ConnectionDiagnostics from "../ConnectionDiagnostics";
 import DesktopDownloadButton from "../DesktopDownloadButton";
+import { PhoneAppCodes, phoneQrUseful } from "../PhoneApps";
 import s from "../SettingsView.module.css";
 
 export default function AboutSection() {
@@ -16,6 +17,11 @@ export default function AboutSection() {
         </p>
         <DesktopDownloadButton />
       </section>
+      {phoneQrUseful() && <section className={s.card}>
+        <h3 className={s.sectionTitle}>Quazar на телефон</h3>
+        <p className={s.hint}>Наведите камеру телефона на код для своей системы.</p>
+        <PhoneAppCodes />
+      </section>}
       <section className={s.card}>
         <h3 className={s.sectionTitle}>Проверка связи</h3>
         <p className={s.hint}>

@@ -12,6 +12,7 @@ vi.mock("../../../ws/socket", () => ({ socket: { on: () => () => {}, onStatus: (
 vi.mock("../../../api/roomActivities", () => ({ roomActivitiesApi: {
   get: vi.fn(), putItem: vi.fn(), deleteItem: vi.fn(), clearBoard: vi.fn(), pointers: vi.fn(), focus: vi.fn(),
   video: vi.fn(), uploadVideo: vi.fn(), deleteVideo: vi.fn(), videoBlob: vi.fn(),
+  addLink: vi.fn(), linkMeta: vi.fn(), deleteLink: vi.fn(),
 } }));
 
 const { emptyRoom, mergeRoomSnapshot, useRoomActivities } = await import("../../../store/roomActivities");
@@ -111,10 +112,10 @@ describe("room activities interface", () => {
       ends_at: new Date(Date.now() + 1500000).toISOString() } };
     vi.mocked(roomActivitiesApi.focus).mockResolvedValue(next);
     await act(async () => root.render(createElement(Focus)));
-    await act(async () => button("Начать").click());
+    await act(async () => button("25 / 5").click());
     // Цикл «работа — перерыв» включён по умолчанию.
     expect(host.querySelector('[aria-label="Цикл работы и перерыва включён"]')?.getAttribute("aria-pressed")).toBe("true");
-    await act(async () => button("Запустить для комнаты").click());
+    await act(async () => button("Начать").click());
     expect(roomActivitiesApi.focus).toHaveBeenCalledWith("star", "room", "start", 0, 25, 5, true);
     expect(host.textContent).toContain("Фокус");
     // Ни автора, ни «общий таймер комнаты · по кругу» — только фаза и время.
@@ -134,13 +135,30 @@ describe("room activities interface", () => {
     expect(host.querySelector('[role="timer"]')?.getAttribute("aria-label")).toMatch(/^На паузе/);
   });
 
+  it("starts right away from «Начать», also after a session whose controls were left open", async () => {
+    const session = (phase: "work" | "done", version: number) => ({ ...state(), revision: version, focus: {
+      owner_id: "me", version, phase, running: phase === "work", work_seconds: 1500, break_seconds: 300,
+      remaining_seconds: phase === "work" ? 1500 : 0,
+      ends_at: phase === "work" ? new Date(Date.now() + 1500000).toISOString() : null } });
+    await act(async () => root.render(createElement(Focus)));
+    vi.mocked(roomActivitiesApi.focus).mockResolvedValue(session("work", 1));
+    await act(async () => button("Начать").click());
+    expect(roomActivitiesApi.focus).toHaveBeenLastCalledWith("star", "room", "start", 0, 25, 5, true);
+    vi.mocked(roomActivitiesApi.focus).mockResolvedValue(session("done", 2));
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Завершить"]')!.click());
+    vi.mocked(roomActivitiesApi.focus).mockResolvedValue(session("work", 3));
+    await act(async () => button("Начать").click());
+    expect(roomActivitiesApi.focus).toHaveBeenLastCalledWith("star", "room", "start", 2, 25, 5, true);
+    expect(host.querySelector('button[aria-label="Завершить"]')).not.toBeNull();
+  });
+
   it("starts a single round when the loop button is switched off", async () => {
     vi.mocked(roomActivitiesApi.focus).mockResolvedValue({ ...state(), revision: 1 });
     await act(async () => root.render(createElement(Focus)));
-    await act(async () => button("Начать").click());
+    await act(async () => button("25 / 5").click());
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Цикл работы и перерыва включён"]')!.click());
     expect(host.querySelector('[aria-label="Цикл работы и перерыва выключен"]')?.getAttribute("aria-pressed")).toBe("false");
-    await act(async () => button("Запустить для комнаты").click());
+    await act(async () => button("Начать").click());
     expect(roomActivitiesApi.focus).toHaveBeenCalledWith("star", "room", "start", 0, 25, 5, false);
   });
 
@@ -179,6 +197,56 @@ describe("room activities interface", () => {
     await act(async () => { volume.value = "12"; Simulate.change(volume); });
     expect(host.querySelector("video")?.volume).toBe(0.12);
     expect(roomActivitiesApi.video).not.toHaveBeenCalled();
+  });
+
+  it("plays links on their own page, passes the common position on and shares what a person does in the player", async () => {
+    const link = { provider: "rutube" as const, ref: "a".repeat(32), url: `https://rutube.ru/video/${"a".repeat(32)}/`, titled: false };
+    setRoom({ ...state(), revision: 1, videos: [{ id: "v", name: "Rutube", mime: "", size: 0, uploader_id: "alice", duration: null, link }],
+      video: { owner_id: "alice", version: 7, file_id: "v", playing: true, position: 40,
+        updated_at: new Date().toISOString(), shared_controls: true } });
+    vi.mocked(roomActivitiesApi.linkMeta).mockResolvedValue(state());
+    vi.mocked(roomActivitiesApi.video).mockResolvedValue(state());
+    vi.mocked(roomActivitiesApi.deleteLink).mockResolvedValue(state());
+    await act(async () => root.render(createElement(Video)));
+    const frame = host.querySelector("iframe")!;
+    expect(new URL(frame.src).pathname).toBe("/watch.html");
+    expect(roomActivitiesApi.videoBlob).not.toHaveBeenCalled();
+    const posted = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+    const say = (data: object) => act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { data: { quazar: "watch", ...data }, source: frame.contentWindow as Window }));
+    });
+    await say({ type: "hello" });
+    const sent = posted.mock.lastCall![0] as { can: boolean; target: { version: number; playing: boolean; position: number } };
+    expect(sent.can).toBe(true);
+    expect(sent.target).toMatchObject({ version: 7, playing: true });
+    expect(sent.target.position).toBeCloseTo(40, 0);
+    // Название и длительность сервер узнаёт от плеера — один раз.
+    const known = { type: "status", ready: true, title: "Кино", duration: 100, tap: false, silent: false, error: null };
+    await say(known); await say({ ...known, tap: true });
+    expect(roomActivitiesApi.linkMeta).toHaveBeenCalledTimes(1);
+    expect(roomActivitiesApi.linkMeta).toHaveBeenCalledWith("star", "room", "v", { title: "Кино", duration: 100 });
+    expect(host.textContent).toContain("нажмите на само видео");
+    await say({ type: "user", action: "pause", position: 55 });
+    expect(roomActivitiesApi.video).toHaveBeenLastCalledWith("star", "room", { action: "pause", version: 7, position: 55, duration: 100 });
+    // Чужое окно плеером не притворится.
+    window.dispatchEvent(new MessageEvent("message", { data: { quazar: "watch", type: "ended" }, source: window }));
+    expect(roomActivitiesApi.video).toHaveBeenCalledTimes(1);
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Убрать Rutube"]')!.click());
+    expect(roomActivitiesApi.deleteLink).toHaveBeenCalledWith("star", "room", "v");
+  });
+
+  it("adds a link and keeps it in the field when the server refuses", async () => {
+    setRoom(state());
+    vi.mocked(roomActivitiesApi.addLink).mockRejectedValueOnce(new Error("нет")).mockResolvedValueOnce(state());
+    await act(async () => root.render(createElement(Video)));
+    const field = host.querySelector<HTMLInputElement>('[aria-label="Ссылка на видео"]')!;
+    await act(async () => { field.value = " https://youtu.be/dQw4w9WgXcQ "; Simulate.change(field); });
+    await act(async () => Simulate.submit(field.form!));
+    expect(field.value).toContain("youtu.be");
+    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+    await act(async () => Simulate.submit(field.form!));
+    expect(roomActivitiesApi.addLink).toHaveBeenLastCalledWith("star", "room", "https://youtu.be/dQw4w9WgXcQ");
+    expect(field.value).toBe("");
   });
 
   it("retains the conversation controls in an expanded board/video stage", async () => {

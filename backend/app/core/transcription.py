@@ -101,28 +101,12 @@ async def reserve_usage(db: AsyncSession, user_id: str, seconds: int, user_minut
 # иначе они могли бы просочиться в расшифровку и итоги встречи.
 PUNCTUATION_PROMPT = "Так, ну что ж, начнём. Да, понятно, хорошо. А как именно, расскажете?"
 
-# Абзацы расшифровки встречи: новый — после паузы, но не дробим короткие реплики;
-# длинный монолог режем на конце предложения, совсем длинный — где придётся.
-PARAGRAPH_PAUSE = 1.5
-PARAGRAPH_LONG_PAUSE = 5.0
-PARAGRAPH_MIN_SECONDS = 8.0
-PARAGRAPH_SOFT_SECONDS = 45.0
-PARAGRAPH_MAX_SECONDS = 90.0
-SENTENCE_END = (".", "!", "?", "…")
-
 
 @dataclass(frozen=True)
 class SpeechSegment:
     start: float
     end: float
     text: str
-
-
-@dataclass(frozen=True)
-class SpeechText:
-    text: str
-    # None — провайдер не вернул пригодных таймкодов, остаётся только сплошной текст.
-    segments: list[SpeechSegment] | None
 
 
 async def _recognize(data: bytes, *, timed: bool, transport: httpx.AsyncBaseTransport | None) -> dict:
@@ -160,16 +144,6 @@ async def transcribe(data: bytes, *, transport: httpx.AsyncBaseTransport | None 
     return _without_prompt((await _recognize(data, timed=False, transport=transport))["text"])
 
 
-async def transcribe_timed(data: bytes, *, transport: httpx.AsyncBaseTransport | None = None) -> SpeechText:
-    """Как transcribe (с VAD), но ещё и фразы с таймкодами, если провайдер их вернул."""
-    result = await _recognize(data, timed=False, transport=transport)
-    try:
-        segments = _segments(result)
-    except (KeyError, TypeError, ValueError, OverflowError):
-        segments = None
-    return SpeechText(_without_prompt(result["text"]), segments)
-
-
 async def transcribe_segments(
     data: bytes, *, transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[SpeechSegment]:
@@ -180,25 +154,3 @@ async def transcribe_segments(
         return _segments(result)
     except (KeyError, TypeError, ValueError, OverflowError):
         raise HTTPException(502, "Cloudflare вернул расшифровку без корректных таймкодов") from None
-
-
-def paragraphs(segments: list[SpeechSegment]) -> list[tuple[float, str]]:
-    """Фразы → абзацы (начало абзаца в секундах, текст) по паузам между фразами."""
-    result: list[tuple[float, list[str]]] = []
-    first = last = 0.0
-    for segment in segments:
-        if result:
-            gap, length = segment.start - last, last - first
-            ended = result[-1][1][-1].endswith(SENTENCE_END)
-            if (gap >= PARAGRAPH_LONG_PAUSE
-                    or (gap >= PARAGRAPH_PAUSE and length >= PARAGRAPH_MIN_SECONDS)
-                    or (ended and length >= PARAGRAPH_SOFT_SECONDS)
-                    or length >= PARAGRAPH_MAX_SECONDS):
-                result.append((segment.start, []))
-                first = segment.start
-        else:
-            result.append((segment.start, []))
-            first = segment.start
-        result[-1][1].append(segment.text)
-        last = max(last, segment.end)
-    return [(start, " ".join(texts)) for start, texts in result]

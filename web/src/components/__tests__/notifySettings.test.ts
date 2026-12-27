@@ -14,9 +14,13 @@ beforeEach(() => {
 afterEach(async () => {await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals();});
 
 it.each(["chat", "star", "channel"] as const)("offers all five modes for %s and persists the selected filter", async scope => {
-  await act(async () => root.render(createElement(NotifyDialog, {scope, targetId: "target", title: "Уведомления", inherited: "all", onClose: vi.fn()})));
+  await act(async () => root.render(createElement(NotifyDialog, {scope, targetId: "target", place: "«Тест»", inherited: "all", onClose: vi.fn()})));
   const dialog = document.querySelector('[role="dialog"]')!;
-  for (const label of ["Все сообщения", "Только упоминания", "Только ответы мне", "Упоминания и ответы мне", "Ничего"]) {
+  // Сразу видны три режима, ещё два — под «Настроить точнее».
+  expect(dialog.textContent).not.toContain("Только ответы мне");
+  const exact = [...dialog.querySelectorAll("button")].find(button => button.textContent?.includes("Настроить точнее"))!;
+  await act(async () => exact.click());
+  for (const label of ["Обо всём", "Только важное", "Не отвлекать", "Только упоминания", "Только ответы мне"]) {
     expect(dialog.textContent).toContain(label);
   }
   const replies = [...dialog.querySelectorAll("button")].find(button => button.textContent?.includes("Только ответы мне"))!;

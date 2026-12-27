@@ -9,7 +9,7 @@ val keystore = System.getenv("ANDROID_KEYSTORE_FILE")
 // QUAZAR_REPLACES=1 — сборка, которая встаёт поверх прежнего приложения. Без неё — Quazar Next рядом с ним.
 val replaces = System.getenv("QUAZAR_REPLACES") == "1"
 // Сервер по номеру решает, что умеет клиент (backend/app/core/fcm.py): у нативного — четвёрка.
-val version = System.getenv("QUAZAR_VERSION") ?: "4.0.0"
+val version = System.getenv("QUAZAR_VERSION") ?: "4.1.0"
 
 android {
     namespace = "ru.quazarmsg.next"
@@ -96,6 +96,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.compose)
     implementation(libs.androidx.lifecycle.viewmodel)
     implementation(libs.androidx.browser)
+    implementation(libs.androidx.webkit)
     implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)

@@ -20,6 +20,8 @@ import { useAuthStore } from "../../store/auth";
 import { useStarsStore } from "../../store/stars";
 import Dialog from "./Dialog";
 import { apiError } from "./rules";
+import { BOOKING_REMIND, describeRemind, type Remind } from "./remind";
+import RemindPicker from "./RemindPicker";
 import { bookingRange, currentBooking, DOOR_SIGNS, doorSign, hhmm, upcomingBookings, useBookings } from "./work";
 import {
   describeRepeat,
@@ -37,6 +39,7 @@ import w from "./Work.module.css";
 import { displayName } from "../../utils/profile";
 import { AGENDA_PLACEHOLDER, AgendaDialog, AgendaText, agendaProgress } from "./AgendaView";
 import { agendaRights, meetingInRoom } from "./agenda";
+import { MSK_ZONE, mskDay, mskWall, useRoomCalendar } from "./calendar";
 import ComposerInput, { type ComposerHandle } from "../messages/ComposerInput";
 import FormatBar from "../messages/FormatBar";
 import a from "./Agenda.module.css";
@@ -120,7 +123,7 @@ function DoorSignBlock({ detail, channel }: { detail: StarDetail; channel: StarC
         {sign ? (
           <span className={`${w.doorSign} ${SIGN_CLASS[sign.kind] ?? ""}`}>
             {sign.icon} {sign.text}
-            {channel.door_sign_until ? ` · до ${hhmm(channel.door_sign_until)}` : ""}
+            {channel.door_sign_until ? ` · до ${localTime(new Date(channel.door_sign_until))}` : ""}
           </span>
         ) : (
           <span className={s.hint}>Табличка на двери не висит</span>
@@ -192,6 +195,7 @@ function DoorSignBlock({ detail, channel }: { detail: StarDetail; channel: StarC
 function RoomBookings({ detail, channel }: { detail: StarDetail; channel: StarChannel }) {
   const myId = useAuthStore((st) => st.user?.id);
   const cancelBooking = useStarsStore((st) => st.cancelBooking);
+  const openCalendar = useRoomCalendar((st) => st.open);
   const { bookings, now } = useBookings(detail);
   const [open, setOpen] = useState(false);
   const [cancelling, setCancelling] = useState<StarBooking | null>(null);
@@ -211,8 +215,12 @@ function RoomBookings({ detail, channel }: { detail: StarDetail; channel: StarCh
         <span className={w.sectionTitle} style={{ flex: 1 }}>
           {current ? `Занято до ${hhmm(current.ends_at)}` : "Брони"}
         </span>
+        <button type="button" className={`${s.secondary} ${s.small}`} onClick={() => openCalendar(channel.id)}
+          aria-label="Календарь броней" title="Календарь броней">
+          📅
+        </button>
         <button type="button" className={`${s.secondary} ${s.small}`} onClick={() => setOpen(true)}>
-          📅 Забронировать
+          Забронировать
         </button>
       </div>
       {list.length === 0 && <span className={s.hint}>На неделю вперёд свободно</span>}
@@ -226,8 +234,9 @@ function RoomBookings({ detail, channel }: { detail: StarDetail; channel: StarCh
               className={w.bookingTitle}
               title={[
                 b.title,
-                b.repeat ? `повтор: ${describeRepeat(b.repeat, new Date(b.starts_at))}` : "",
+                b.repeat ? `повтор: ${describeRepeat(b.repeat, mskWall(b.starts_at))}` : "",
                 b.record ? "встреча будет записана" : "",
+                b.remind ? `напоминания: ${describeRemind(b.remind, BOOKING_REMIND)}` : "",
                 `бронь: ${nameOf(b.created_by)}`,
               ].filter(Boolean).join(" · ")}
             >
@@ -378,7 +387,7 @@ export function CancelSeriesDialog({ booking, onClose }: { booking: StarBooking;
       <div className={g.form}>
         {booking.repeat && (
           <p className={s.hint}>
-            🔁 {capitalize(describeRepeat(booking.repeat, new Date(booking.starts_at)))}. Эта встреча — {bookingRange(booking)}.
+            🔁 {capitalize(describeRepeat(booking.repeat, mskWall(booking.starts_at)))}. Эта встреча — {bookingRange(booking)}.
           </p>
         )}
         <div className={w.repeatEnd} role="radiogroup" aria-label="Что отменить">
@@ -416,9 +425,9 @@ function localTime(d: Date): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** Ближайшие полчаса: 14:10 → 14:30. */
+/** Ближайшие полчаса по Москве: 14:10 → 14:30. */
 function nextSlot(): Date {
-  const d = new Date();
+  const d = mskWall(Date.now());
   d.setSeconds(0, 0);
   d.setMinutes(d.getMinutes() < 30 ? 30 : 60);
   return d;
@@ -458,25 +467,29 @@ export function BookingDialog({
   channel,
   onClose,
   editing,
+  preset: wanted,
 }: {
   detail: StarDetail;
   channel: StarChannel;
   onClose: () => void;
   editing?: StarBooking;
+  /** Время и тема, выбранные в календаре. */
+  preset?: { from: Date; to: Date; title?: string };
 }) {
   const myId = useAuthStore((st) => st.user?.id);
   const book = useStarsStore((st) => st.book);
   const updateBooking = useStarsStore((st) => st.updateBooking);
-  const [start] = useState(() => (editing ? new Date(editing.starts_at) : nextSlot()));
+  const [start] = useState(() => (editing ? mskWall(editing.starts_at) : wanted ? mskWall(wanted.from) : nextSlot()));
   const [date, setDate] = useState(localDate(start));
   const [from, setFrom] = useState(localTime(start));
-  const [to, setTo] = useState(localTime(editing ? new Date(editing.ends_at) : defaultEnd(start)));
-  const [title, setTitle] = useState(editing?.title ?? "");
+  const [to, setTo] = useState(localTime(editing ? mskWall(editing.ends_at) : wanted ? mskWall(wanted.to) : defaultEnd(start)));
+  const [title, setTitle] = useState(editing?.title ?? wanted?.title ?? "");
   const [agenda, setAgenda] = useState("");
   const agendaInput = useRef<ComposerHandle | null>(null);
   const [attendees, setAttendees] = useState<Set<string>>(new Set(editing?.attendees ?? []));
   // «Записывать встречу»: новая бронь — с записью, у старых брони (до автозаписи) — без.
   const [record, setRecord] = useState(editing ? !!editing.record : true);
+  const [remind, setRemind] = useState<Remind>(editing?.remind ?? null);
   const [scope, setScope] = useState<CancelScope>("one");
   // У нескольких встреч серии меняется время, а день у каждой остаётся свой.
   const dayLocked = !!editing?.series_id && scope !== "one";
@@ -543,8 +556,8 @@ export function BookingDialog({
     });
 
   const submit = async (skipBusy = false) => {
-    const startsAt = new Date(`${date}T${from}`);
-    const endsAt = new Date(`${date}T${to}`);
+    const startsAt = new Date(`${date}T${from}:00+03:00`);
+    const endsAt = new Date(`${date}T${to}:00+03:00`);
     if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime())) {
       setError("Укажите дату и время");
       return;
@@ -570,6 +583,7 @@ export function BookingDialog({
             ends_at: endsAt.toISOString(),
             attendees: [...attendees],
             record,
+            remind,
           },
           editing.series_id ? scope : "one"
         );
@@ -589,9 +603,10 @@ export function BookingDialog({
         ends_at: endsAt.toISOString(),
         attendees: [...attendees],
         record,
+        remind,
         ...(agenda.trim() ? { agenda } : {}),
         ...(rule
-          ? { repeat: rule, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, skip_busy: skipBusy }
+          ? { repeat: rule, tz: MSK_ZONE, skip_busy: skipBusy }
           : {}),
       });
       onClose();
@@ -646,7 +661,7 @@ export function BookingDialog({
             className={s.input}
             type="date"
             value={date}
-            min={localDate(new Date())}
+            min={mskDay(Date.now())}
             disabled={dayLocked}
             style={dayLocked ? { opacity: 0.55, cursor: "not-allowed" } : undefined}
             onChange={(e) => setDate(e.target.value)}
@@ -663,6 +678,7 @@ export function BookingDialog({
             <input className={s.input} type="time" value={to} onChange={(e) => setTo(e.target.value)} />
           </label>
         </div>
+        <span className={s.hint}>Время московское</span>
         {!editing && <label className={s.label}>
           Повторять
           <select
@@ -680,7 +696,7 @@ export function BookingDialog({
         </label>}
         {editing?.repeat && !dayLocked && (
           <p className={s.hint}>
-            🔁 Встреча серии ({describeRepeat(editing.repeat, new Date(editing.starts_at))}). Повтор не меняется — чтобы
+            🔁 Встреча серии ({describeRepeat(editing.repeat, mskWall(editing.starts_at))}). Повтор не меняется — чтобы
             поменять его, отмените серию и создайте заново.
           </p>
         )}
@@ -830,6 +846,7 @@ export function BookingDialog({
             ))}
           </div>
         </div>
+        <RemindPicker value={remind} usual={BOOKING_REMIND} startsAt={first.getTime()} onChange={setRemind} />
         <label className={g.check}>
           <input type="checkbox" checked={record} onChange={(e) => setRecord(e.target.checked)} />
           Записывать встречу
@@ -842,7 +859,7 @@ export function BookingDialog({
           </p>
         )}
         <p className={s.hint}>
-          За 10 минут всем придёт напоминание, а на время встречи статус станет «на встрече» (кроме
+          Напоминания придут всем участникам, а на время встречи статус станет «на встрече» (кроме
           тех, кто сам поставил «не беспокоить»). До 8 часов, не дальше чем на 60 дней вперёд.
           {rule && " Повторяющиеся встречи бронируются на 60 дней вперёд, следующие — сами по мере приближения."}
         </p>

@@ -6,6 +6,8 @@ import { useOfficeFloorStore } from "../../store/officeFloor";
 import UserAvatar from "../UserAvatar";
 import Dialog from "./Dialog";
 import { lfgFloor, needsFloorPeople, organizerCandidates } from "./lfgOrganizers";
+import { LFG_REMIND, type Remind } from "./remind";
+import RemindPicker from "./RemindPicker";
 import { apiError } from "./rules";
 import { useStarDisplayName } from "./StarProfiles";
 import s from "./Constellation.module.css";
@@ -29,6 +31,7 @@ export default function LfgDialog({ detail, channelId, roomFloorId = null, onClo
     d.setMinutes(0, 0, 0);
     return toLocalInput(d);
   });
+  const [remind, setRemind] = useState<Remind>(null);
   const currentFloor = useOfficeFloorStore((st) => st.byStar[detail.id]);
   const [floorId, setFloorId] = useState(() => lfgFloor(detail.floors, roomFloorId ?? currentFloor)?.id ?? null);
   const [byOther, setByOther] = useState(false);
@@ -76,6 +79,7 @@ export default function LfgDialog({ detail, channelId, roomFloorId = null, onClo
         title: title.trim(),
         slots,
         starts_at: timed ? new Date(startsAt).toISOString() : null,
+        remind: timed ? remind : null,
         admin_ids: byOther ? admins : [],
         ...(isWork ? { floor_id: floorId } : {}),
       });
@@ -110,6 +114,7 @@ export default function LfgDialog({ detail, channelId, roomFloorId = null, onClo
         {timed && (
           <input type="datetime-local" className={s.input} style={{ colorScheme: "dark" }} value={startsAt} min={toLocalInput(new Date())} onChange={(e) => setStartsAt(e.target.value)} />
         )}
+        {timed && <RemindPicker value={remind} usual={LFG_REMIND} startsAt={Date.parse(startsAt)} onChange={setRemind} />}
         {isWork && detail.floors.length > 1 && (
           <label className={s.label}>
             Этаж

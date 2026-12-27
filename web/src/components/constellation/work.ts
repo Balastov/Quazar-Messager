@@ -4,6 +4,7 @@ import type { DoorSignKind, StarBooking, StarChannel, StarDetail } from "../../a
 import { useAuthStore } from "../../store/auth";
 import { useStarsStore } from "../../store/stars";
 import { memberWorkState } from "../../chat/workhours";
+import { MSK_ZONE, mskDay } from "./calendar";
 
 const NO_BOOKINGS: StarBooking[] = [];
 
@@ -45,15 +46,15 @@ export function upcomingBookings(bookings: StarBooking[], channelId: string, now
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
 }
 
+/** Время броней — московское, как в календаре. */
 export function hhmm(iso: string): string {
-  return new Date(iso).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleTimeString("ru-RU", { timeZone: MSK_ZONE, hour: "2-digit", minute: "2-digit" });
 }
 
 /** «сегодня 14:00–15:00», «28 окт. 10:00–11:30». */
 export function bookingRange(b: StarBooking, now = new Date()): string {
-  const start = new Date(b.starts_at);
-  const sameDay = start.toDateString() === now.toDateString();
-  const day = sameDay ? "сегодня" : start.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+  const sameDay = mskDay(b.starts_at) === mskDay(now);
+  const day = sameDay ? "сегодня" : new Date(b.starts_at).toLocaleDateString("ru-RU", { timeZone: MSK_ZONE, day: "numeric", month: "short" });
   return `${day} ${hhmm(b.starts_at)}–${hhmm(b.ends_at)}`;
 }
 

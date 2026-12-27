@@ -8,7 +8,7 @@ import { useOfficeFloorStore } from "../../store/officeFloor";
 import { useDoorsStore } from "../../store/doors";
 import { useStarsStore } from "../../store/stars";
 import { useVoiceStore } from "../../store/voice";
-import { IconBack } from "../icons";
+import { IconBack, IconContacts } from "../icons";
 import {
   fitCell,
   fits,
@@ -26,7 +26,7 @@ import s from "./Constellation.module.css";
 import w from "./Work.module.css";
 import { currentBooking, doorSign, hhmm, useBookings } from "./work";
 import { compareNames, displayName } from "../../utils/profile";
-import { CreateFloorDialog, FloorAccessDialog } from "./FloorDialog";
+import { CreateFloorDialog, FloorAccessDialog, RenameFloorDialog } from "./FloorDialog";
 
 interface Props {
   detail: StarDetail;
@@ -56,7 +56,6 @@ const COMPACT_CELL = 20;
 export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: Props) {
   const myId = useAuthStore((st) => st.user?.id);
   const voice = useVoiceStore();
-  const renameFloor = useStarsStore((st) => st.renameFloor);
   const deleteFloor = useStarsStore((st) => st.deleteFloor);
   const saveLayout = useStarsStore((st) => st.saveLayout);
   const refreshStar = useStarsStore((st) => st.refreshStar);
@@ -100,7 +99,7 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
-  const [floorDialog, setFloorDialog] = useState<"create" | "access" | null>(null);
+  const [floorDialog, setFloorDialog] = useState<"create" | "access" | "rename" | null>(null);
 
   const canEdit = can(detail, "edit_map");
   const canAddRooms = can(detail, "manage_channels");
@@ -227,18 +226,6 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
     void useDoorsStore.getState().enterRoom(detail, c);
   };
 
-
-  const editFloorName = async () => {
-    if (!floor) return;
-    const name = window.prompt("Новое название этажа", floor.name)?.trim();
-    if (!name || name === floor.name) return;
-    try {
-      await renameFloor(floor.id, name);
-    } catch (err) {
-      setError(apiError(err));
-    }
-  };
-
   const removeFloor = async () => {
     if (!floor) return;
     if (!window.confirm(`Удалить «${floor.name}»? Его Комнаты переедут на другой этаж.`)) return;
@@ -292,7 +279,7 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
                   <span
                     role="button"
                     tabIndex={0}
-                    className={s.floorTabTool}
+                    className={`${s.floorTabTool} ${s.floorPeople}`}
                     title="Кому доступен этаж"
                     aria-label="Кому доступен этаж"
                     onClick={(e) => {
@@ -300,16 +287,17 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
                       setFloorDialog("access");
                     }}
                   >
-                    👥
+                    <IconContacts size={15} />
                   </span>
                   <span
                     role="button"
                     tabIndex={0}
                     className={s.floorTabTool}
                     title="Переименовать этаж"
+                    aria-label="Переименовать этаж"
                     onClick={(e) => {
                       e.stopPropagation();
-                      void editFloorName();
+                      setFloorDialog("rename");
                     }}
                   >
                     ✎
@@ -511,7 +499,10 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
           )}
           {canEdit && !editing && floor && (
             <button type="button" className={s.secondary} onClick={() => setFloorDialog("access")}>
-              👥 Доступ к этажу
+              <span className={s.floorPeople}>
+                <IconContacts size={15} />
+              </span>{" "}
+              Доступ к этажу
             </button>
           )}
           {canAddRooms && floor && !editing && (
@@ -579,6 +570,9 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
           <FloorAccessDialog detail={detail} floor={floor} onClose={() => setFloorDialog(null)} />,
           document.body
         )}
+      {floorDialog === "rename" &&
+        floor &&
+        createPortal(<RenameFloorDialog floor={floor} onClose={() => setFloorDialog(null)} />, document.body)}
     </div>
   );
 }

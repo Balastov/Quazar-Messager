@@ -1,0 +1,9 @@
+.mark { width: 96px; }
+.panel { display: flex; flex-direction: column; gap: 14px; text-align: left; }
+.text { margin: 0; font-size: calc(14px * var(--qz-text-scale)); line-height: 1.5; color: var(--qz-text); }
+.download { display: block; box-sizing: border-box; text-align: center; text-decoration: none; }
+.steps { margin: 0; padding-left: 20px; font-size: calc(13px * var(--qz-text-scale)); line-height: 1.5; color: var(--qz-text-muted); }
+.steps li + li { margin-top: 6px; }
+.steps li { overflow-wrap: anywhere; }
+.links { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--qz-border); font-size: calc(13px * var(--qz-text-scale)); }
+.links a { color: var(--qz-violet-text); }

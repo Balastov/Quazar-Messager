@@ -79,6 +79,7 @@ import ru.quazarmsg.core.call.Call
 import ru.quazarmsg.core.call.CallPhase
 import ru.quazarmsg.core.call.Lost
 import ru.quazarmsg.core.call.Voices
+import ru.quazarmsg.core.room.Rooms
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -111,7 +112,7 @@ private val REPLIES = listOf(
 )
 
 internal val EndRed = Color(0xFFDC2F4B)
-internal const val SPEAKS = 0.06f
+internal const val SPEAKS = Rooms.SPEAKS
 
 /**
  * Личный звонок — «Двойная звезда»: собеседник и вы на общей орбите, у говорящего вспыхивает зелёная корона.

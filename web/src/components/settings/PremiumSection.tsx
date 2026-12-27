@@ -5,6 +5,7 @@ import { useAuthStore } from "../../store/auth";
 import BuyPremiumDialog from "../premium/BuyPremiumDialog";
 import PremiumBadge from "../premium/PremiumBadge";
 import PremiumStatus from "../premium/PremiumStatus";
+import { usePremiumKey } from "../premium/trial";
 import p from "../premium/Premium.module.css";
 import { useSettingsRun } from "./useSettingsRun";
 import s from "../SettingsView.module.css";
@@ -33,10 +34,15 @@ export default function PremiumSection() {
   const [buying, setBuying] = useState(false);
   const { busy, run, setStatus, setError, feedback } = useSettingsRun();
 
+  const premiumKey = usePremiumKey();
   const load = useCallback(() => {
     premiumApi.get().then(setInfo).catch(() => setError("Не удалось загрузить Quazar Premium"));
   }, [setError]);
-  useEffect(load, [load]);
+  // Premium выдали, пока раздел открыт, — показываем сразу, окно оплаты больше не нужно.
+  useEffect(() => {
+    setBuying(false);
+    load();
+  }, [load, premiumKey]);
 
   const startTrial = () =>
     void run(async () => {

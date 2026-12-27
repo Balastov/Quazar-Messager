@@ -83,6 +83,27 @@ describe("two screen shares", () => {
     expect(target.querySelectorAll('[class*="screenLabel"]').length).toBe(2);
   });
 
+  it("leaves a card in the room while a share is in its own window", async () => {
+    const onReturn = vi.fn();
+    const props = { screens: two, placeInside: "в Комнате", onReturn };
+    await act(async () => root.render(createElement(ScreenStages, { ...props, detached: "bob" })));
+    expect(host.querySelectorAll("video")).toHaveLength(1);
+    await act(async () => buttonByText("Вернуть сюда").click());
+    expect(onReturn).toHaveBeenCalledOnce();
+    await act(async () => root.render(createElement(ScreenStages, { ...props, detached: null })));
+    expect(host.querySelector("video")).toBeNull();
+    expect(host.textContent).toContain("🖥 Анна и 🖥 Борис");
+  });
+
+  it("fills the separate window with both shares under one mini bar", async () => {
+    await act(async () => root.render(createElement(ScreenStages, {
+      screens: two, placeInside: "в Комнате", windowed: { onExit: vi.fn(), actions: null },
+    })));
+    expect(host.querySelectorAll("video")).toHaveLength(2);
+    expect(host.querySelectorAll('[aria-label="Кнопки созвона поверх показа"]')).toHaveLength(1);
+    expect(host.querySelector('button[aria-label="На весь экран"]')).toBeNull();
+  });
+
   it("shows one at a time with a switcher on a phone", async () => {
     narrow = true;
     await act(async () => root.render(createElement(ScreenStages, { screens: two, placeInside: "в Комнате" })));

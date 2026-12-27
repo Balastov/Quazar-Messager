@@ -34,6 +34,7 @@ import WallpaperHost from "../components/WallpaperHost";
 import CallOverlay from "../components/CallOverlay";
 import ConstellationView from "../components/constellation/ConstellationView";
 import VoiceBarHost from "../components/constellation/VoiceBar";
+import ScreenWindowHost from "../components/constellation/ScreenWindowHost";
 import DoorToasts from "../components/constellation/DoorToasts";
 import { useDoorsStore } from "../store/doors";
 import { useInboxStore } from "../store/inbox";
@@ -61,6 +62,8 @@ import PhoneVisibilityGate from "../components/profile/PhoneVisibilityGate";
 import PhoneVerificationPrompt from "../components/profile/PhoneVerificationPrompt";
 import ReturnToPlace from "../components/constellation/ReturnToPlace";
 import { trackLastPlace } from "../store/lastPlace";
+import { trackQuiet } from "../voice/shareQuiet";
+import { trackHands } from "../voice/hands";
 import { useAuthStore } from "../store/auth";
 import FeedbackDialog from "../components/support/FeedbackDialog";
 import SwipeBack from "../navigation/SwipeBack";
@@ -84,6 +87,10 @@ export default function MessengerPage() {
   const userId = useAuthStore((st) => st.user?.id);
   // Где человек был, когда закрыл приложение, — чтобы при следующем входе предложить вернуться (ReturnToPlace).
   useEffect(() => (userId ? trackLastPlace(userId) : undefined), [userId]);
+  // Выключил микрофон или динамики в комнате — это видят в списках участников.
+  useEffect(() => (userId ? trackQuiet(userId) : undefined), [userId]);
+  // Поднятые руки: моя — серверу, чужие — звуком.
+  useEffect(() => (userId ? trackHands(userId) : undefined), [userId]);
   // Раздел «Чёрная дыра» запомнился, а роли уже нет — открываем чаты.
   // «Контакты» есть только на телефоне; окно расширили — переходим в чаты.
   const tab = (storedTab === "blackhole" && isSuper === false) || (storedTab === "contacts" && !phone) ? "chats" : storedTab;
@@ -432,6 +439,7 @@ export default function MessengerPage() {
       <ReturnToPlace />
       <ContactsPrompt />
       <VoiceBarHost />
+      <ScreenWindowHost />
       <DoorToasts />
       <CallOverlay />
       <WallpaperHost />

@@ -103,3 +103,18 @@ it("offers no purchase for forever Premium", async () => {
   expect(host.textContent).toContain("без ограничения");
   expect(button("Купить")).toBeUndefined();
 });
+
+it("closes the lock dialog and carries on once Premium is granted from outside", async () => {
+  vi.mocked(premiumApi.get).mockResolvedValue(free);
+  const { default: PremiumLockDialog } = await import("../PremiumLockDialog");
+  const onClose = vi.fn(), onUpgraded = vi.fn();
+  const show = () => act(async () => root.render(createElement(PremiumLockDialog, { title: "Тема", text: "", onClose, onUpgraded: () => onUpgraded() })));
+  await show();
+  expect(onUpgraded).not.toHaveBeenCalled();
+  Object.assign(auth.user, { premium: { active: true, kind: "gift", forever: true, until: null } });
+  await show();
+  await show();
+  expect(onUpgraded).toHaveBeenCalledOnce();
+  expect(onClose).not.toHaveBeenCalled();
+  Object.assign(auth.user, { premium: undefined });
+});

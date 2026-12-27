@@ -40,6 +40,8 @@ data class Channel(
     val announcement: Boolean = false,
     @SerialName("floor_id") val floorId: String? = null,
     @SerialName("shared_from") val sharedFrom: SharedStar? = null,
+    /** Звёзды, которым открыт этот Спутник. */
+    @SerialName("shared_with") val sharedWith: List<SharedStar> = emptyList(),
     /** Говорить здесь нельзя: только слушать. */
     @SerialName("listen_only") val listenOnly: Boolean = false,
     @SerialName("cabinet_owner_id") val cabinetOwnerId: String? = null,
@@ -68,7 +70,15 @@ data class Occupant(
     @SerialName("is_host") val host: Boolean = false,
     /** Камера включена. */
     val camera: Boolean = false,
+    /** Микрофон выключен самим человеком. null — сервер прежней версии и об этом не знает. */
+    @SerialName("mic_off") val micOff: Boolean? = null,
+    /** Человек выключил звук и никого не слышит. */
+    @SerialName("sound_off") val soundOff: Boolean = false,
+    /** Просит слова. null — сервер прежней версии и об этом не знает. */
+    val hand: Boolean? = null,
 ) {
+    /** Микрофон выключен — самим человеком или модератором. */
+    val mute get() = silenced || micOff == true
     /** Пришёл по ссылке, без аккаунта. */
     val isGuest get() = userId.startsWith("guest-")
 }
@@ -87,10 +97,14 @@ data class Star(
     @SerialName("room_passes") val passes: Map<String, String> = emptyMap(),
     @SerialName("rules_text") val rules: String? = null,
     @SerialName("rules_accepted") val rulesAccepted: Boolean = true,
+    /** Можно спрашивать Звездочёта: решает сервер. */
+    @SerialName("stargazer_enabled") val stargazer: Boolean = false,
 ) {
     val isWork get() = kind == "work"
     val rooms get() = channels.filter { it.isRoom }
     val satellites get() = channels.filterNot { it.isRoom }
+    /** Спутники, к которым можно привязать задачу: только внутренние. */
+    val taskSatellites get() = satellites.filter { it.sharedFrom == null && it.sharedWith.isEmpty() }
     val isAdmin get() = myRole == "owner" || myRole == "admin"
     val canInvite get() = "invite" in permissions
     val canBuild get() = "manage_channels" in permissions
@@ -117,6 +131,9 @@ data class StarLimits(
     /** Звёзды «Работа» — с Quazar Premium и в пробном месяце. */
     @SerialName("can_create_work") val work: Boolean = true,
     @SerialName("max_star_members") val members: Int = 0,
+    /** Сколько Спутников и Планет в игровой Звезде; 0 — без ограничения. */
+    @SerialName("gaming_max_satellites") val satellites: Int = 3,
+    @SerialName("gaming_max_planets") val planets: Int = 5,
 ) {
     val reached get() = most != null && owned >= most
 }
@@ -209,7 +226,7 @@ data class StarMessage(
     @SerialName("link_preview") val link: LinkPreview? = null,
     @SerialName("bot_name") val botName: String? = null,
     val poll: Poll? = null,
-    val lfg: Titled? = null,
+    val lfg: Gathering? = null,
     val recording: Titled? = null,
     @SerialName("thread_id") val threadId: String? = null,
     @SerialName("thread_count") val threadCount: Int = 0,
@@ -239,9 +256,9 @@ data class StarMessage(
                     VideoMeta(v.w, v.h, v.dur, if (v.thumb) ImageRef(file.id, thumbKey(starId), "image/jpeg", v.w, v.h) else null)
                 }), text,
             )
-            // Сам опрос лента рисует отдельно, а это — для цитат.
+            // Сам опрос и сбор лента рисует отдельно, а это — для цитат.
             kind == "poll" && poll != null -> "📊 ${poll.question}"
-            kind == "lfg" -> "🎮 Сбор: ${lfg?.title.orEmpty()}\n$later"
+            kind == "lfg" -> "🎮 Сбор: ${lfg?.title.orEmpty()}"
             kind == "recording" -> "🎙 Запись встречи ${recording?.title.orEmpty()}".trimEnd() + "\n$later"
             else -> text
         }
@@ -268,6 +285,6 @@ data class StarFeed(
 /** ids — прочитанные Спутники, чаты Комнат и ветки (по корню). С others наоборот: прочитаны все Спутники, кроме этих. */
 data class StarRead(val ids: Set<String>, val others: Boolean = false)
 
-/** Что человек смотрел последним: Звезда и этаж в каждой из них. */
+/** Что человек смотрел последним: Звезда и этаж, на котором строили, в каждой из них. folded — свёрнутые этажи и разделы. */
 @Serializable
-data class StarPlace(val star: String? = null, val floors: Map<String, String> = emptyMap())
+data class StarPlace(val star: String? = null, val floors: Map<String, String> = emptyMap(), val folded: Set<String> = emptySet())

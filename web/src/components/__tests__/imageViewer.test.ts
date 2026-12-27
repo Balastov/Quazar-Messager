@@ -23,6 +23,9 @@ const viewer = () => document.querySelector('[role="dialog"]') as HTMLElement;
 const counter = () => viewer().getAttribute("aria-label");
 const shown = () => (viewer().querySelector("img") as HTMLImageElement | null)?.getAttribute("src");
 
+const button = (label: string) => viewer().querySelector(`[aria-label="${label}"]`) as HTMLElement;
+const percent = () => button("Показать целиком").textContent;
+
 function touch(type: string, x: number, y = 100) {
   const event = new Event(type, { bubbles: true, cancelable: true });
   const list = type === "touchend" ? [] : [{ clientX: x, clientY: y }];
@@ -104,5 +107,47 @@ describe("ImageViewer", () => {
     });
     expect(bubbleTouch).not.toHaveBeenCalled();
     expect(bubbleMenu).not.toHaveBeenCalled();
+  });
+
+  it("shows a single photo without the album counter and arrows", async () => {
+    await render({ count: 1, start: 0 });
+    expect(counter()).toBe("Картинка");
+    expect(viewer().textContent).not.toContain("1 / 1");
+    expect(document.querySelector('[aria-label="Следующее фото"]')).toBeNull();
+  });
+
+  it("zooms by buttons, keys and wheel, and goes back to the whole photo", async () => {
+    await render({ count: 2, start: 0 });
+    await act(async () => button("Увеличить").click());
+    expect(percent()).toBe("150%");
+    await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "+" })));
+    expect(percent()).toBe("225%");
+    await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "0" })));
+    expect(percent()).toBe("100%");
+    const wheel = new WheelEvent("wheel", { deltaY: -100, bubbles: true, cancelable: true });
+    await act(async () => viewer().dispatchEvent(wheel));
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(percent()).toBe("122%");
+    await act(async () => button("Следующее фото").click()); // соседнее открывается целиком
+    expect(percent()).toBe("100%");
+  });
+
+  it("a double click on the photo zooms, a single one closes", async () => {
+    const onClose = vi.fn();
+    await render({ count: 1, start: 0, onClose });
+    const photo = () => viewer().querySelector("img") as HTMLElement;
+    await act(async () => {
+      photo().click();
+      photo().click();
+    });
+    expect(percent()).toBe("250%");
+    await act(async () => photo().click()); // увеличенное одним нажатием не закрывается
+    await act(async () => new Promise((r) => setTimeout(r, 350)));
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => button("Показать целиком").click());
+    await act(async () => photo().click());
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => new Promise((r) => setTimeout(r, 350)));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });

@@ -10,6 +10,7 @@ const { APP_URL, SERVER_ORIGIN, trustedMainFrame } = require('../src/policy.cjs'
 const { createProtocolHandler } = require('../src/protocol.cjs');
 const { waitForMainWindow } = require('../src/startup-window.cjs');
 const { Overlay } = require('../src/overlay.cjs');
+const { ScreenWindow, isScreenWindow } = require('../src/screen-window.cjs');
 const version = require('../package.json').version;
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'quazar-smoke-'));
 app.setPath('userData', profile);
@@ -112,6 +113,29 @@ app.whenReady().then(async () => {
   assert.equal(persisted.keyWorks, true);
   assert.equal(persisted.extractable, false);
   server.close();
+  // Показ экрана в отдельном окне: страница рисует в нём сама, видео идёт, моста и Node там нет, главное окно не трогаем.
+  const screenWindow = new ScreenWindow({ screen, fs, file: path.join(profile, 'screen-window.json'), getMain: () => win });
+  let child = null;
+  win.webContents.setWindowOpenHandler(details => isScreenWindow(details) ? { action: 'allow', overrideBrowserWindowOptions: screenWindow.options() } : { action: 'deny' });
+  win.webContents.on('did-create-window', created => { child = created; screenWindow.attach(created); });
+  const shown = await win.webContents.executeJavaScript(`(async () => {
+    const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 180;
+    const paint = canvas.getContext('2d'); let n = 0;
+    const timer = setInterval(() => { paint.fillStyle = n++ % 2 ? '#0a0' : '#0f0'; paint.fillRect(0, 0, 320, 180); }, 50);
+    const view = window.open('about:blank', 'quazar-screen', 'popup');
+    const video = view.document.createElement('video'); video.muted = true; video.srcObject = canvas.captureStream(20);
+    view.document.body.append(video); await video.play();
+    for (let i = 0; i < 60 && !video.videoWidth; i++) await new Promise(resolve => setTimeout(resolve, 50));
+    clearInterval(timer);
+    return { width: video.videoWidth, origin: view.origin, bridge: typeof view.quazarDesktop, node: typeof view.require, link: window.open('https://example.com/') };
+  })()`, true);
+  assert.deepEqual(shown, { width: 320, origin: APP_URL, bridge: 'undefined', node: 'undefined', link: null });
+  for (let i = 0; i < 60 && !child.isFullScreen(); i++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(child.isFullScreen(), true);
+  assert.equal(win.isFullScreen(), false);
+  const gone = new Promise(resolve => child.once('closed', resolve));
+  screenWindow.destroy(); await gone;
+  assert.equal(screenWindow.open, false);
   // Оверлей: окно ровно по панели в каждом состоянии, ушедшая строка «Запись» не остаётся на экране.
   const overlay = new Overlay({ BrowserWindow, screen, globalShortcut, getMain: () => null, onHotkey: () => {} });
   const base = { globalKeys: false, room: 'Комната', peers: [{ name: 'Анна', micOn: true, isLocal: true }, { name: 'Боб', speaking: true, micOn: false }] };

@@ -4,10 +4,10 @@ import { Simulate } from "react-dom/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { StarDetail, StarFloor } from "../../../api/stars";
 
-const state = vi.hoisted(() => ({ stars: { createFloor: vi.fn() } }));
+const state = vi.hoisted(() => ({ stars: { createFloor: vi.fn(), renameFloor: vi.fn() } }));
 vi.mock("../../../store/stars", () => ({ useStarsStore: (selector: (value: typeof state.stars) => unknown) => selector(state.stars) }));
 const { starsApi } = await import("../../../api/stars");
-const { CreateFloorDialog, FloorAccessDialog } = await import("../FloorDialog");
+const { CreateFloorDialog, FloorAccessDialog, RenameFloorDialog } = await import("../FloorDialog");
 
 const member = (id: string, role: string) => ({ user: { id, username: id, display_name: id }, role, joined_at: "", tag_ids: [] });
 const detail = {
@@ -88,4 +88,33 @@ it("lists floors in Star settings, edits access inline and creates a floor there
   await act(async () => Simulate.click(button("+ Этаж")));
   expect((host.querySelector("input:not([type])") as HTMLInputElement).value).toBe("3 этаж");
   expect(button("Создать этаж").disabled).toBe(true);
+});
+
+it("renames a floor in its own dialog, without window.prompt", async () => {
+  const prompt = vi.fn();
+  vi.stubGlobal("prompt", prompt);
+  state.stars.renameFloor.mockResolvedValue(undefined);
+  const onClose = vi.fn();
+  await act(async () => root.render(createElement(RenameFloorDialog, { floor, onClose })));
+  const input = host.querySelector("input") as HTMLInputElement;
+  expect(input.value).toBe("Бухгалтерия");
+  input.value = "  Финансы ";
+  await act(async () => Simulate.change(input));
+  await act(async () => Simulate.submit(host.querySelector("form")!));
+  expect(state.stars.renameFloor).toHaveBeenCalledWith("f2", "Финансы");
+  expect(onClose).toHaveBeenCalled();
+  expect(prompt).not.toHaveBeenCalled();
+});
+
+it("keeps the rename dialog open when saving fails", async () => {
+  state.stars.renameFloor.mockRejectedValue(new Error("boom"));
+  const onClose = vi.fn();
+  await act(async () => root.render(createElement(RenameFloorDialog, { floor, onClose })));
+  const input = host.querySelector("input") as HTMLInputElement;
+  input.value = "Финансы";
+  await act(async () => Simulate.change(input));
+  await act(async () => Simulate.submit(host.querySelector("form")!));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(host.querySelector("input")!.value).toBe("Финансы");
+  expect(button("Сохранить").disabled).toBe(false);
 });

@@ -48,6 +48,8 @@ interface UiState {
   starMembersOpen: boolean;
   /** Свёрнутые этажи в списке комнат Рабочих Звёзд. */
   collapsedFloorIds: string[];
+  /** Свёрнутые разделы Звёзд: «<id Звезды>:satellite» или «<id Звезды>:planet». */
+  collapsedStarSections: string[];
   /** Окно «Обратная связь» (не персистим). */
   feedbackOpen: boolean;
   /** Открытый раздел настроек; null — список разделов (на телефоне). */
@@ -70,6 +72,7 @@ interface UiState {
   setIdleMinutes: (minutes: number) => void;
   setStarMembersOpen: (open: boolean) => void;
   toggleFloor: (floorId: string) => void;
+  toggleStarSection: (key: string) => void;
 }
 
 export const useUiStore = create<UiState>()(
@@ -88,6 +91,7 @@ export const useUiStore = create<UiState>()(
       idleMinutes: 5,
       starMembersOpen: false,
       collapsedFloorIds: [],
+      collapsedStarSections: [],
       feedbackOpen: false,
       settingsSection: null,
 
@@ -117,6 +121,12 @@ export const useUiStore = create<UiState>()(
             ? s.collapsedFloorIds.filter((id) => id !== floorId)
             : [...s.collapsedFloorIds, floorId],
         })),
+      toggleStarSection: (key) =>
+        set((s) => ({
+          collapsedStarSections: s.collapsedStarSections.includes(key)
+            ? s.collapsedStarSections.filter((k) => k !== key)
+            : [...s.collapsedStarSections, key],
+        })),
 
     }),
     {
@@ -132,6 +142,7 @@ export const useUiStore = create<UiState>()(
         idleMinutes: state.idleMinutes,
         starMembersOpen: state.starMembersOpen,
         collapsedFloorIds: state.collapsedFloorIds,
+        collapsedStarSections: state.collapsedStarSections,
         settingsSection: state.settingsSection,
       }),
     }

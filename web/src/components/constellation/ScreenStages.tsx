@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ScreenPointer } from "../../api/roomActivities";
-import type { VoiceScreen } from "../../store/voice";
-import ScreenStage from "./ScreenStage";
+import { useVoiceStore, type VoiceScreen } from "../../store/voice";
+import ScreenStage, { type WindowedStage } from "./ScreenStage";
+import ScreenMiniBar from "./ScreenMiniBar";
 import s from "./Constellation.module.css";
 
 /** Один показ экрана в комнате: чей, его видео и что с ним можно делать. */
@@ -25,6 +26,17 @@ interface Props {
   placeInside: string;
   /** Панель разговора — внутри полноэкранного просмотра. */
   controls?: ReactNode;
+  /** Кнопки разговора для мини-формы поверх полноэкранного показа. */
+  miniControls?: ReactNode;
+  /** Сколько людей в комнате. */
+  people?: number;
+  /** Десктоп: открыть показ (null — оба) в отдельном окне. */
+  onDetach?: (sharerId: string | null) => boolean;
+  /** Что сейчас в отдельном окне: чей показ, null — оба, undefined — ничего. */
+  detached?: string | null;
+  onReturn?: () => void;
+  /** Мы сами — в отдельном окне. */
+  windowed?: WindowedStage;
   pointers?: (ScreenPointer & { expires: number })[];
 }
 
@@ -48,8 +60,9 @@ function useNarrow(): boolean {
  * экран поделён пополам; любой можно открыть крупно или развернуть на весь экран, а можно
  * развернуть на весь экран оба сразу. На телефоне — по одному, с переключателем.
  */
-export default function ScreenStages({ screens, placeInside, controls, pointers = [] }: Props) {
-  const narrow = useNarrow();
+export default function ScreenStages({ screens, placeInside, controls, miniControls, people, onDetach, detached, onReturn, windowed, pointers = [] }: Props) {
+  const narrow = useNarrow() && !windowed;
+  const micOn = useVoiceStore((st) => (st.status === "idle" ? undefined : st.micOn));
   // null — оба рядом (на телефоне — первый).
   const [focus, setFocus] = useState<string | null>(null);
   const pairRef = useRef<HTMLDivElement>(null);
@@ -66,7 +79,16 @@ export default function ScreenStages({ screens, placeInside, controls, pointers 
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
 
-  const stage = (sc: StageScreen) => (
+  const away = (name: string) => (
+    <div className={s.screenAway} role="status">
+      <strong>Показ открыт в отдельном окне</strong>
+      <span className={s.hint}>{name}</span>
+      <button type="button" className={s.secondary} onClick={onReturn}>Вернуть сюда</button>
+    </div>
+  );
+
+  /** nested — внутри развёрнутой пары: окно и мини-форма у неё общие. */
+  const stage = (sc: StageScreen, nested = false) => detached === sc.userId ? <div key={sc.userId}>{away(`🖥 ${sc.name}`)}</div> : (
     <ScreenStage
       key={sc.userId}
       sharerName={sc.name}
@@ -77,6 +99,11 @@ export default function ScreenStages({ screens, placeInside, controls, pointers 
       onToggleView={sc.onToggleView}
       onStop={sc.onStop}
       controls={controls}
+      miniControls={miniControls}
+      people={people}
+      windowed={nested ? undefined : windowed}
+      nested={nested}
+      onDetach={onDetach && !sc.isMine ? () => onDetach(sc.userId) : undefined}
       audioControls={sc.audioControls}
       pointersEnabled={sc.pointersEnabled}
       pointers={pointers}
@@ -86,6 +113,8 @@ export default function ScreenStages({ screens, placeInside, controls, pointers 
   );
 
   if (screens.length < 2) return screens[0] ? stage(screens[0]) : null;
+
+  if (detached === null) return <div className={s.screenStage}>{away(screens.map((sc) => `🖥 ${sc.isMine ? "Ваш экран" : sc.name}`).join(" и "))}</div>;
 
   const switcher = (withBoth: boolean) => (
     <div className={s.screenSwitch} role="group" aria-label="Какой показ смотреть">
@@ -129,9 +158,25 @@ export default function ScreenStages({ screens, placeInside, controls, pointers 
 
   const canFullscreen = typeof document !== "undefined" && !!document.documentElement.requestFullscreen;
   const toggleFull = () => {
+    if (windowed) { windowed.onExit(); return; }
     if (document.fullscreenElement === pairRef.current) void document.exitFullscreen().catch(() => {});
-    else void pairRef.current?.requestFullscreen().catch(() => {});
+    else if (!onDetach?.(null)) void pairRef.current?.requestFullscreen().catch(() => {});
   };
+
+  const full = pairFull || !!windowed;
+  const pair = (
+    <div ref={pairRef} className={`${s.screenPair} ${full ? s.screenPairFull : ""}`}>
+      <div className={s.screenPairGrid}>{screens.map((sc) => stage(sc, full))}</div>
+      {full && (
+        <ScreenMiniBar name="Два показа" micOn={micOn} hint={people ? `${people} ${placeInside}` : ""}
+          exitLabel={windowed ? "Вернуть показ в Quazar" : "Выйти из полноэкранного режима"} onExit={toggleFull}
+          more={windowed?.actions || (miniControls && controls) ? <>{windowed?.actions}{miniControls && controls}</> : undefined}>
+          {miniControls ?? controls}
+        </ScreenMiniBar>
+      )}
+    </div>
+  );
+  if (windowed) return pair;
 
   return (
     <div className={s.screenStage}>
@@ -144,17 +189,7 @@ export default function ScreenStages({ screens, placeInside, controls, pointers 
           </button>
         )}
       </div>
-      <div ref={pairRef} className={`${s.screenPair} ${pairFull ? s.screenPairFull : ""}`}>
-        <div className={s.screenPairGrid}>{screens.map(stage)}</div>
-        {pairFull && (
-          <div className={s.screenPairControls}>
-            <button type="button" className={`${s.secondary} ${s.small}`} onClick={toggleFull}>
-              ↙ Выйти из полноэкранного режима
-            </button>
-            {controls}
-          </div>
-        )}
-      </div>
+      {pair}
     </div>
   );
 }

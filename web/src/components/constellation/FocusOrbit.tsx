@@ -16,7 +16,9 @@ export default function FocusOrbit({ detail, channel, room, readOnly, compact = 
   const myId = useAuthStore((st) => st.user?.id);
   const action = useRoomActivities((st) => st.focus);
   const [now, setNow] = useState(Date.now);
-  const [open, setOpen] = useState(false);
+  // Выбор времени до старта и управление идущим сеансом раскрываются отдельно.
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
   const [work, setWork] = useState(25);
   const [rest, setRest] = useState(5);
   // Цикл «работа — перерыв» по кругу: по умолчанию включён.
@@ -37,10 +39,18 @@ export default function FocusOrbit({ detail, channel, room, readOnly, compact = 
   const owner = displayName(detail.members.find((m) => m.user.id === focus?.owner_id)?.user) ?? "Ведущий";
   const run = async (kind: FocusAction, loop = loopSetting) => {
     setBusy(true); setError(null);
-    try { await action(detail.id, channel.id, kind, work, rest, loop); }
-    catch (err) { setError(apiError(err, "Не удалось изменить таймер")); }
+    try { await action(detail.id, channel.id, kind, work, rest, loop); return true; }
+    catch (err) { setError(apiError(err, "Не удалось изменить таймер")); return false; }
     finally { setBusy(false); }
   };
+  const validTime = Number.isInteger(work) && Number.isInteger(rest) && work >= 1 && work <= 180 && rest >= 1 && rest <= 60;
+  const start = async () => {
+    if (!(await run("start"))) return;
+    setSettingsOpen(false);
+    // Пауза и «Завершить» — сразу под рукой у того, кто запустил.
+    setManageOpen(true);
+  };
+  const open = active ? manageOpen : settingsOpen;
   const seconds = focus ? remaining(focus, serverNow) : 0;
   // До старта — выбор для нового сеанса, во время сеанса — его настройка (меняет тот, кто управляет).
   const looping = active ? !!focus.loop : loopSetting;
@@ -97,9 +107,15 @@ export default function FocusOrbit({ detail, channel, room, readOnly, compact = 
           aria-label={focus.running ? `Осталось ${clock(seconds)}` : `На паузе, осталось ${clock(seconds)}`}>{clock(seconds)}</span>}
         {restartButton}
         {(active || open) && loopButton}
-        <button type="button" className={s.button} onClick={() => setOpen(!open)} aria-expanded={open}>
-          {active ? "Управление" : "Начать"}
-        </button>
+        {active ? <button type="button" className={s.button} onClick={() => setManageOpen(!open)} aria-expanded={open}>
+          Управление
+        </button> : <>
+          <button type="button" className={s.button} onClick={() => setSettingsOpen(!open)} aria-expanded={open}
+            title="Сменить время" aria-label={`Сменить время: фокус ${work} мин, перерыв ${rest} мин`}>{work} / {rest}</button>
+          <button type="button" className={s.primary} disabled={busy || readOnly || !validTime}
+            title={validTime ? "Запустить таймер для всей комнаты" : "Фокус — от 1 до 180 минут, перерыв — от 1 до 60"}
+            onClick={() => void start()}>Начать</button>
+        </>}
       </div>
       {open && <div className={s.focusActions}>
         {!active ? <>
@@ -109,8 +125,6 @@ export default function FocusOrbit({ detail, channel, room, readOnly, compact = 
             onChange={(e) => setWork(Number(e.target.value))} /></label>
           <label className={s.smallLabel}>Перерыв, мин <input type="number" min={1} max={60} value={rest}
             onChange={(e) => setRest(Number(e.target.value))} /></label>
-          <button type="button" className={s.primary} disabled={busy || readOnly || !Number.isInteger(work) || !Number.isInteger(rest) || work < 1 || work > 180 || rest < 1 || rest > 60}
-            onClick={() => void run("start")}>Запустить для комнаты</button>
         </> : <>
           {pauseButton}
           {focus.phase === "work" && <button type="button" className={s.playerButton} disabled={busy || !canControl}

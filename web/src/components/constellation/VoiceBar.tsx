@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { Hand } from "lucide-react";
 import { useAuthStore } from "../../store/auth";
 import { useStarsStore } from "../../store/stars";
 import { useUiStore } from "../../store/ui";
@@ -6,6 +7,7 @@ import { useVoiceStore } from "../../store/voice";
 import { IconPlanet, IconScreenStop, IconStarMic, IconStarHeadphones, IconStarHeadphonesOff, IconStarMicOff } from "../icons";
 import { placeNouns, roomWords } from "./words";
 import { RecordingClock, RecordingAlertHost } from "./RecordingAlert";
+import { useRoomCalendar } from "./calendar";
 import { presenceName } from "./rules";
 import s from "./Constellation.module.css";
 
@@ -24,6 +26,8 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
   const retryMic = useVoiceStore((st) => st.retryMic);
   const leave = useVoiceStore((st) => st.leave);
   const sharingScreen = useVoiceStore((st) => st.sharingScreen);
+  const handUp = useVoiceStore((st) => st.handUp);
+  const setHand = useVoiceStore((st) => st.setHand);
   const stopScreenShare = useVoiceStore((st) => st.stopScreenShare);
   const detail = useStarsStore((st) => (starId ? st.details[starId] : undefined));
   const myId = useAuthStore((st) => st.user?.id);
@@ -36,16 +40,14 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
   const words = roomWords(detail?.kind, planet?.name ?? "");
   const roomName = planet?.name ?? placeNouns(detail?.kind).one;
 
+  // Открываем саму Комнату/Планету: иначе в Звезде остались бы карта офиса, «Файлы» или «Задачи».
   const open = () => {
-    useUiStore.getState().setTab("stars");
-    const stars = useStarsStore.getState();
-    void stars.selectStar(starId).then(() => stars.selectChannel(channelId));
-    stars.setMobileChannelOpen(true);
+    useRoomCalendar.getState().close();
+    void useStarsStore.getState().openChannelLink(starId, channelId);
   };
 
   return (
     <div className={floating ? `${s.voiceBar} ${s.voiceBarFloating}` : s.voiceBar}>
-      <IconPlanet className={s.voiceBarIcon} />
       {/* Зелёным — только название комнаты; Звезда и «подключаемся» — в подсказке. */}
       <button
         type="button"
@@ -53,6 +55,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         onClick={open}
         title={`${status === "connected" ? words.here : words.entering}: ${roomName}${detail ? ` · ${detail.name}` : ""}`}
       >
+        <IconPlanet className={s.voiceBarIcon} />
         <span className={status === "connected" ? s.voiceBarTitle : `${s.voiceBarTitle} ${s.voiceBarConnecting}`}>
           {roomName}
         </span>
@@ -86,6 +89,17 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         >
           {deafened ? <IconStarHeadphonesOff size={18} /> : <IconStarHeadphones size={18} />}
         </button>
+        {handUp && (
+          <button
+            type="button"
+            className={`${s.secondary} ${s.voiceBarBtn} ${s.handActive}`}
+            onClick={() => setHand(false)}
+            aria-label="Опустить руку"
+            title="Вы подняли руку — опустить"
+          >
+            <Hand size={18} />
+          </button>
+        )}
         {sharingScreen && (
           <button
             type="button"

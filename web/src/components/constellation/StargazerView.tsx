@@ -10,7 +10,7 @@ import { IconSovietStar } from "../icons";
 import MeetingRecapDialog from "./MeetingRecapDialog";
 import StargazerCards, { type CardActions } from "./StargazerCards";
 import {
-  STARGAZER_EXAMPLES, deviceTimeZone, formatMoment, mergeHistory, pendingLabel, type StargazerExchange,
+  deviceTimeZone, formatMoment, mergeHistory, pendingLabel, seesVisits, stargazerExamples, type StargazerExchange,
 } from "./stargazer";
 import { telescopeLeaf } from "./TelescopeMessage";
 import v from "./StargazerView.module.css";
@@ -196,11 +196,11 @@ export default function StargazerView({ detail, onBack }: { detail: StarDetail; 
               <span className={v.heroMark} aria-hidden><IconSovietStar size={34} /></span>
               <h3>Спросите о жизни Звезды</h3>
               <p>
-                Кто заходил в комнаты, какие встречи записали и что на них решили, кто присоединился —
-                Звездочёт найдёт в чатах, расшифровках и итогах встреч.
+                {seesVisits(detail.my_role) ? "Кто заходил в комнаты, какие" : "Какие"} встречи записали и что на них
+                решили, кто присоединился — Звездочёт найдёт в чатах, расшифровках и итогах встреч.
               </p>
               <ul className={v.examples}>
-                {STARGAZER_EXAMPLES.map((example) => (
+                {stargazerExamples(detail.my_role).map((example) => (
                   <li key={example}>
                     <button type="button" onClick={() => void ask(example)} disabled={pending}>
                       <MessageSquareText size={14} aria-hidden /> {example}
@@ -263,7 +263,7 @@ export default function StargazerView({ detail, onBack }: { detail: StarDetail; 
       <form className={v.composer} onSubmit={submit}>
         <label htmlFor="stargazer-question" className={v.srOnly}>Вопрос по Звезде</label>
         <textarea id="stargazer-question" ref={input} value={question} maxLength={1500} rows={1}
-          className={v.composerInput} placeholder="Например: кто вчера был в переговорной?"
+          className={v.composerInput} placeholder={seesVisits(detail.my_role) ? "Например: кто вчера был в переговорной?" : "Например: что решили на последней встрече?"}
           onChange={(event) => setQuestion(event.target.value)} onKeyDown={onKeyDown} />
         <div className={v.composerRow}>
           <span className={v.privacy}>Ответ видите только вы. Вопрос и найденные данные уходят облачной модели.</span>

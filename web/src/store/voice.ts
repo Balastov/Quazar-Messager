@@ -57,7 +57,7 @@ import { startConnectionLostTone } from "../notifications/sound";
 import { SpeakingMonitor } from "../voice/speaking";
 import { socket } from "../ws/socket";
 import { hotkey, isTyping, loadVoiceKeys, saveVoiceKeys, type VoiceKeyPrefs } from "../voice/keys";
-import { captureScreen, NO_SCREEN_AUDIO, screenQuality, type ScreenMode } from "../calls/screenCapture";
+import { captureScreen, NO_SCREEN_AUDIO, SCREEN_AUDIO_BITRATE, screenQuality, type ScreenMode } from "../calls/screenCapture";
 import { useScreenAudio, screenAudioVolume } from "./screenAudio";
 import { setPresenting } from "../notifications/presenting";
 import { MIC_BACK, MIC_LOST, micNeedsSwitch, serial } from "../calls/micWatch";
@@ -128,6 +128,8 @@ interface VoiceState {
   volumes: PeerVolumes;
   /** Звук собеседников выключен (и мой микрофон тоже, как в Discord). */
   deafened: boolean;
+  /** Моя рука поднята (серверу о ней говорит voice/hands.ts). */
+  handUp: boolean;
   /** Рация и её клавиша (настройки устройства). */
   keys: VoiceKeyPrefs;
   /** Рация: клавиша сейчас зажата — говорю. */
@@ -155,6 +157,7 @@ interface VoiceState {
   startScreenShare: (mode?: ScreenMode, shareAudio?: boolean) => Promise<void>;
   setScreenAudioSharing: (enabled: boolean) => Promise<void>;
   toggleDeafen: () => Promise<void>;
+  setHand: (up: boolean) => void;
   setVoiceKeys: (prefs: VoiceKeyPrefs) => Promise<void>;
   stopScreenShare: () => Promise<void>;
   setScreenVisible: (userId: string, visible: boolean) => void;
@@ -641,6 +644,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       noiseActive: false,
       needsAudioUnlock: false,
       deafened: false,
+      handUp: false,
       pttActive: false,
       ...(notice ? { notice } : {}),
     });
@@ -912,6 +916,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
     noiseActive: false,
     volumes: loadPeerVolumes(),
     deafened: false,
+    handUp: false,
     keys: loadVoiceKeys(),
     pttActive: false,
     needsAudioUnlock: false,
@@ -1136,7 +1141,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
           await r.localParticipant.publishTrack(track, {
             source: track.kind === "audio" ? lk.Track.Source.ScreenShareAudio : lk.Track.Source.ScreenShare,
             dtx: track.kind !== "audio",
-            ...(track.kind === "audio" ? { audioPreset: { maxBitrate: 128000 }, forceStereo: true } : {}),
+            ...(track.kind === "audio" ? { audioPreset: { maxBitrate: SCREEN_AUDIO_BITRATE }, forceStereo: true } : {}),
             screenShareEncoding:
               mode === "ultra"
                 ? { maxBitrate: screenQuality("ultra").maxBitrate, maxFramerate: screenQuality("ultra").fps }
@@ -1290,6 +1295,13 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       }
       await sound;
       syncPeers();
+    },
+
+    setHand: (up) => {
+      if (get().handUp === up || (up && get().status !== "connected")) return;
+      // Себе — сразу на нажатие, остальным — когда узнают от сервера.
+      if (up) void playStarSound("hand");
+      set({ handUp: up });
     },
 
     setVoiceKeys: async (keys) => {

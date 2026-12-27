@@ -582,6 +582,7 @@ async def grant_premium(user_id: str, body: PremiumGrantBody, me: Super, db: Db)
     if user.is_official:
         raise HTTPException(status_code=400, detail="Служебным аккаунтам Premium не нужен")
     await premium.grant(db, user, body.months, me)
+    await premium.announce(db, user)
     return _user_out(user)
 
 
@@ -589,6 +590,7 @@ async def grant_premium(user_id: str, body: PremiumGrantBody, me: Super, db: Db)
 async def revoke_premium(user_id: str, me: Super, db: Db):
     user = await _target(db, user_id)
     await premium.revoke(db, user, me)
+    await premium.announce(db, user)
     return _user_out(user)
 
 
@@ -599,6 +601,8 @@ async def grant_superuser(user_id: str, me: Super, db: Db):
         raise HTTPException(status_code=400, detail="Сначала разблокируйте пользователя")
     user.is_superuser = True
     await db.commit()
+    # У суперпользователя Premium бессрочный.
+    await premium.announce(db, user)
     return _user_out(user)
 
 
@@ -615,6 +619,7 @@ async def revoke_superuser(user_id: str, me: Super, db: Db):
             raise HTTPException(status_code=400, detail="Это последний владелец ресурса — роль снять нельзя")
     user.is_superuser = False
     await db.commit()
+    await premium.announce(db, user)
     return _user_out(user)
 
 

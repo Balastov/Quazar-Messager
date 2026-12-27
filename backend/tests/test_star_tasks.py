@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
+from pydantic import ValidationError
+
 from app.api import inbox, star_shares, star_tasks as tasks, stars
 from app.core.scheduler import fire_due_task_reminders
 from app.schemas.star import SendStarMessage
@@ -89,3 +91,34 @@ class StarTasksTest(StarsTestBase):
         self.assertEqual((await self.call(tasks.list_my_tasks, user="bob")).items, [])
         page = await self.call(tasks.list_my_tasks, user="bob", include_done=True)
         self.assertEqual([item.id for item in page.items], [later.id])
+
+    async def test_estimate_and_time_log_are_visible_to_all_and_written_only_for_oneself(self):
+        task = await self.call(tasks.create_task, self.star.id, tasks.CreateTask(
+            title="Отчёт", assignee_id=self.bob, estimate_hours=12), user="alice")
+        self.assertEqual((task.estimate_hours, task.spent_minutes), (12, 0))
+        where = (self.star.id, task.id)
+        changed = await self.call(tasks.update_task, *where, tasks.UpdateTask(estimate_hours=20), user="bob")
+        self.assertEqual(changed.estimate_hours, 20)
+
+        first = tasks.LogTime(request_id=uuid4(), minutes=90, comment=" Собрал данные ")
+        entry = await self.call(tasks.log_time, *where, first, user="bob")
+        retry = await self.call(tasks.log_time, *where, first, user="bob")
+        self.assertEqual((retry.id, entry.user_id, entry.comment), (entry.id, self.bob, "Собрал данные"))
+        await self.expect_error(409, tasks.log_time, *where, first, user="mod")
+        await self.call(tasks.log_time, *where, tasks.LogTime(minutes=15, comment="Проверка"), user="mod")
+        log = await self.call(tasks.list_time, *where, user="alice")
+        self.assertEqual([(i.user_id, i.minutes) for i in log], [(self.users["mod"].id, 15), (self.bob, 90)])
+        page = await self.call(tasks.list_tasks, self.star.id, user="alice")
+        self.assertEqual([(i.estimate_hours, i.spent_minutes) for i in page.items], [(20, 105)])
+
+        await self.expect_error(403, tasks.delete_time, *where, entry.id, user="alice")
+        await self.expect_error(404, tasks.list_time, *where, user="carol")
+        await self.call(tasks.delete_time, *where, entry.id, user="bob")
+        self.assertEqual((await self.call(tasks.get_task, *where, user="bob")).spent_minutes, 15)
+        cleared = await self.call(tasks.update_task, *where, tasks.UpdateTask(estimate_hours=None), user="alice")
+        self.assertIsNone(cleared.estimate_hours)
+
+    def test_time_needs_a_comment_and_a_positive_duration(self):
+        for bad in ({"minutes": 0, "comment": "Да"}, {"minutes": 6000, "comment": "Да"}, {"minutes": 5, "comment": "  "}):
+            with self.assertRaises(ValidationError):
+                tasks.LogTime(**bad)

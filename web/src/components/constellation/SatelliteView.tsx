@@ -929,7 +929,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
         <NotifyDialog
           scope="channel"
           targetId={channel.id}
-          title={room ? `Уведомления: чат «${channel.name}»` : `Уведомления: #${channel.name}`}
+          place={room ? `чате «${channel.name}»` : `Спутнике «${channel.name}»`}
           inherited={inheritedLevel}
           inheritLabel={room
             ? `По умолчанию (${levelSummary(inheritedLevel, notifySettings[settingKey("star", detail.id)]).toLowerCase()})`

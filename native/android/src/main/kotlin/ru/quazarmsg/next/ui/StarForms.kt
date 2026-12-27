@@ -56,7 +56,7 @@ import ru.quazarmsg.core.star.StarInvite
 import ru.quazarmsg.core.star.StarLimits
 
 /** Одно дело за раз. Запрос доводим до конца, даже если экран закрыли; then зовём, только если человек ещё здесь. */
-private class Doing(private val app: CoroutineScope, private val screen: CoroutineScope) {
+internal class Doing(private val app: CoroutineScope, private val screen: CoroutineScope) {
     var busy by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null)
 
@@ -75,7 +75,7 @@ private class Doing(private val app: CoroutineScope, private val screen: Corouti
 }
 
 @Composable
-private fun rememberDoing(app: CoroutineScope): Doing { val screen = rememberCoroutineScope(); return remember { Doing(app, screen) } }
+internal fun rememberDoing(app: CoroutineScope): Doing { val screen = rememberCoroutineScope(); return remember { Doing(app, screen) } }
 
 @Composable
 fun NewStarRoute(account: Account, app: CoroutineScope, onBack: () -> Unit, onDone: () -> Unit) {
@@ -84,7 +84,10 @@ fun NewStarRoute(account: Account, app: CoroutineScope, onBack: () -> Unit, onDo
     var name by rememberSaveable { mutableStateOf("") }
     var work by rememberSaveable { mutableStateOf<Boolean?>(null) }
     // Не узнали пределы — не беда: их всё равно проверит сервер.
-    LaunchedEffect(Unit) { try { limits = account.stars.limits() } catch (_: ApiException) {} }
+    // Premium выдали, пока экран открыт, или связь вернулась (сходили за ним на сайт) — спрашиваем заново.
+    val premium by account.premium.collectAsStateWithLifecycle()
+    val connected by account.connected.collectAsStateWithLifecycle()
+    LaunchedEffect(premium, connected) { try { limits = account.stars.limits() } catch (_: ApiException) {} }
     NewStarScreen(name, work, limits, doing.busy, doing.error, { name = it }, { work = it; doing.error = null }, onBack) { doing.run({ account.stars.create(name, work == true) }) { onDone() } }
 }
 
@@ -101,25 +104,34 @@ fun NewStarScreen(
             return@FormScreen
         }
         Field(name, { onName(it.take(64)) }, "Название", keyboard = SENTENCES)
+        Text("Для чего вам Звезда?", fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+        Hint("Переписка, голос, камера, показ экрана и файлы есть в любой. Разница в том, как всё устроено:")
+        val most = limits ?: StarLimits()
         Column(Modifier.selectableGroup(), Arrangement.spacedBy(10.dp)) {
-            Kind("Работа", "Комнаты для разговоров на этажах офиса и сколько угодно Спутников.${if (limits?.work == false) " Нужен Quazar Premium." else ""}", work == true) { onWork(true) }
-            Kind("Игры", "Несколько Планет для голоса и Спутников для переписки.", work == false) { onWork(false) }
+            Kind("Игры", listOf(
+                "Для друзей и сообществ", "Голосовые Планеты простым списком", "Временные Планеты на один вечер",
+                if (most.satellites > 0 && most.planets > 0) "До ${most.satellites} Спутников и ${most.planets} Планет" else "Спутников и Планет без ограничений",
+            ), work == false) { onWork(false) }
+            Kind("Работа", listOfNotNull(
+                "Для команды и компании", "Карта офиса: этажи и Комнаты", "Брони, запись встреч, задачи", "Спутников и Комнат без ограничений",
+                "Нужен Quazar Premium".takeIf { limits?.work == false },
+            ), work == true) { onWork(true) }
         }
         if (locked) Hint("Звёзды «Работа» создаются с Quazar Premium, в пробном месяце тоже. Подключить его можно на сайте quazar-msg.ru.")
-        else Hint("Тип Звезды потом не сменить.")
+        else Hint("Выбирайте сразу: сменить тип потом нельзя.")
         if (limits != null) Hint("${limits.most?.let { "Создано ${limits.owned} из $it. " }.orEmpty()}В одной Звезде до ${limits.members} ${plural(limits.members, "участника", "участников", "участников")}.")
     }
 }
 
 @Composable
-private fun Kind(title: String, text: String, chosen: Boolean, onClick: () -> Unit) {
+private fun Kind(title: String, points: List<String>, chosen: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(if (chosen) colors.selected else colors.surface).border(1.dp, if (chosen) colors.accent else colors.line, shape)
             .selectable(chosen, role = Role.RadioButton, onClick = onClick).padding(16.dp), Arrangement.spacedBy(4.dp),
     ) {
         Text(title, color = if (chosen) colors.onSelected else colors.text, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
-        Text(text, color = if (chosen) colors.onSelected else colors.muted, fontSize = 14.sp, lineHeight = 19.sp)
+        points.forEach { Text("•  $it", color = if (chosen) colors.onSelected else colors.muted, fontSize = 14.sp, lineHeight = 19.sp) }
     }
 }
 
@@ -269,14 +281,14 @@ private val RoomKind.label get() = when (this) {
     RoomKind.Custom -> "Другое"
 }
 
-private val SENTENCES = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
+internal val SENTENCES = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
 
 @Composable
-private fun Label(text: String) = Text(text, Modifier.padding(top = 6.dp), colors.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+internal fun Label(text: String) = Text(text, Modifier.padding(top = 6.dp), colors.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
 
 /** Поля сверху, кнопка внизу над клавиатурой. */
 @Composable
-private fun FormScreen(title: String, onBack: () -> Unit, button: String, ready: Boolean, busy: Boolean, error: String?, onDone: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize().imePadding()) {
+internal fun FormScreen(title: String, onBack: () -> Unit, button: String, ready: Boolean, busy: Boolean, error: String?, onDone: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize().imePadding()) {
     TopBar(onBack, { Title(title) })
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), content = content)
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {

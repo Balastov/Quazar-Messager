@@ -27,6 +27,8 @@ class StarTask(Base):
     title: Mapped[str] = mapped_column(String(160), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="open")
     due_on: Mapped[date | None] = mapped_column(Date)
+    # Оценка в часах; дни (по 8 часов) — только способ её показать и ввести.
+    estimate_hours: Mapped[int | None] = mapped_column(Integer)
     remind_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
     bitrix_status: Mapped[str | None] = mapped_column(String(16))
@@ -34,3 +36,20 @@ class StarTask(Base):
     bitrix_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     bitrix_url: Mapped[str | None] = mapped_column(String(512))
     bitrix_error: Mapped[str | None] = mapped_column(Text)
+
+
+class StarTaskTime(Base):
+    """Списанное на задачу время. Записи ушедших остаются: по ним строится отчёт."""
+
+    __tablename__ = "star_task_time"
+    __table_args__ = (
+        CheckConstraint("minutes > 0", name="ck_star_task_time_minutes"),
+        Index("ix_star_task_time_task", "task_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    task_id: Mapped[str] = mapped_column(ForeignKey("star_tasks.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+    comment: Mapped[str] = mapped_column(String(500), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)

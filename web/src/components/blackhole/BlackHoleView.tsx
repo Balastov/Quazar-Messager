@@ -9,6 +9,7 @@ import { apiError } from "../constellation/rules";
 import Tickets from "./Tickets";
 import PremiumBadge from "../premium/PremiumBadge";
 import PremiumGrantDialog, { premiumLabel } from "./PremiumGrantDialog";
+import BlockUserDialog from "./BlockUserDialog";
 import News from "./News";
 import ServerSettings from "./ServerSettings";
 import TelescopePhrases from "./TelescopePhrases";
@@ -126,6 +127,7 @@ function Users({ onChange }: { onChange: () => void }) {
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [premiumFor, setPremiumFor] = useState<AdminUser | null>(null);
+  const [blockFor, setBlockFor] = useState<AdminUser | null>(null);
   const [logFor, setLogFor] = useState<AdminUser | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -267,10 +269,7 @@ function Users({ onChange }: { onChange: () => void }) {
                     <button
                       type="button"
                       className={`${s.btn} ${s.btnDanger}`}
-                      onClick={() => {
-                        const reason = window.prompt(`Заблокировать @${u.username} на всём ресурсе? Причина (видна только владельцам ресурса):`, "");
-                        if (reason !== null) void act(() => adminApi.block(u.id, reason));
-                      }}
+                      onClick={() => setBlockFor(u)}
                     >
                       Заблокировать
                     </button>
@@ -305,6 +304,17 @@ function Users({ onChange }: { onChange: () => void }) {
         ))}
         {users && shown.length === 0 && <p className={s.empty}>Никого не нашлось</p>}
         {logFor && <AuthLogDialog user={logFor} onClose={() => setLogFor(null)} />}
+        {blockFor && (
+          <BlockUserDialog
+            user={blockFor}
+            onClose={() => setBlockFor(null)}
+            onDone={(next) => {
+              setBlockFor(null);
+              setUsers((list) => list?.map((item) => (item.id === next.id ? next : item)) ?? list);
+              onChange();
+            }}
+          />
+        )}
         {premiumFor && (
           <PremiumGrantDialog
             user={premiumFor}

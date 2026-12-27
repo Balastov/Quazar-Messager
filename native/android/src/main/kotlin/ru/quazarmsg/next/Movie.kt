@@ -36,7 +36,14 @@ data class MovieState(
 )
 
 /** Одно открытое видео. Играет из памяти: расшифрованное на диск не попадает. Всё — на главном потоке. */
-class Movie(context: Context, private val scope: CoroutineScope, val file: FileRef, load: suspend () -> ByteArray) {
+class Movie(
+    context: Context, private val scope: CoroutineScope, val file: FileRef,
+    /**
+     * Заиграть, как только будут готовы и видео, и экран: подключать картинку к уже идущему видео
+     * плеер умеет плохо, может и встать. Если экран скрыли раньше — само не заиграет.
+     */
+    private var autoplay: Boolean = true, load: suspend () -> ByteArray,
+) {
     private val _state = MutableStateFlow(MovieState(total = file.video?.dur ?: 0.0))
     val state: StateFlow<MovieState> = _state
     private var player: MediaPlayer? = null
@@ -45,11 +52,11 @@ class Movie(context: Context, private val scope: CoroutineScope, val file: FileR
     private val audio = context.getSystemService(AudioManager::class.java)
     private val sound = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build()
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(sound).setOnAudioFocusChangeListener { if (it < 0) pause() }.build()
-    /**
-     * Заиграть, как только будут готовы и видео, и экран: подключать картинку к уже идущему видео
-     * плеер умеет плохо, может и встать. Если экран скрыли раньше — само не заиграет.
-     */
-    private var autoplay = true
+    /** Есть куда показывать. */
+    val shown get() = surface != null
+    /** Громкость самого видео, 0…1. */
+    var volume = 1f
+        set(value) { field = value; player?.setVolume(value, value) }
 
     private val opening = scope.launch(Dispatchers.Main) {
         try {
@@ -62,6 +69,7 @@ class Movie(context: Context, private val scope: CoroutineScope, val file: FileR
             catch (e: CancellationException) { throw e } catch (_: Exception) { throw IOException(UNSUPPORTED) }
             if (fresh.videoWidth <= 0) throw IOException(UNSUPPORTED)
             fresh.setSurface(surface)
+            fresh.setVolume(volume, volume)
             _state.update { it.copy(ready = true, total = fresh.duration.coerceAtLeast(0) / 1000.0, width = fresh.videoWidth, height = fresh.videoHeight) }
             if (autoplay && surface != null) play()
         } catch (e: CancellationException) { throw e }

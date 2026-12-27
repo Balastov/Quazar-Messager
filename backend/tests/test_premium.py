@@ -5,9 +5,11 @@ from unittest import mock
 from fastapi import HTTPException
 from sqlalchemy import delete, select
 
+from app.api import admin as admin_api
 from app.api import premium as premium_api
 from app.api import stars as api
 from app.core import news, premium
+from app.models.chat import Chat, ChatMember
 from app.models.news import NewsNotice
 from app.models.premium import PremiumGrant
 from app.models.user import User
@@ -206,3 +208,44 @@ class PremiumTest(StarsTestBase):
             limits = await api.get_limits(current_user=alice, db=db)
         self.assertEqual(star.kind, "work")
         self.assertTrue(limits.can_create_work)
+
+    async def direct_chat(self, *names):
+        async with self.Session() as db:
+            chat = Chat(type="direct")
+            db.add(chat)
+            await db.flush()
+            db.add_all([ChatMember(chat_id=chat.id, user_id=self.users[n].id) for n in names])
+            await db.commit()
+
+    def sent(self, name, kind):
+        return [e for uid, e in self.events if uid == self.users[name].id and e["type"] == kind]
+
+    async def test_premium_reaches_open_apps_without_signing_in_again(self):
+        star = await self.make_star(user="alice")
+        await self.join(star.id, "bob", inviter="alice")
+        await self.direct_chat("alice", "carol")
+        alice, owner = self.users["alice"].id, self.users["owner"]
+        self.events.clear()
+        async with self.Session() as db:
+            await admin_api.grant_premium(alice, admin_api.PremiumGrantBody(months=1), me=owner, db=db)
+        mine = self.sent("alice", "user_updated")[-1]["user"]
+        self.assertEqual((mine["premium"]["active"], mine["premium"]["kind"]), (True, "gift"))
+        # Собеседнику — только значок, без срока и номера.
+        theirs = self.sent("carol", "user_updated")[-1]["user"]
+        self.assertTrue(theirs["is_premium"])
+        self.assertNotIn("premium", theirs)
+        # Лимиты Звезды выросли у всех её участников.
+        for name in ("alice", "bob"):
+            event = self.sent(name, "star_limits")[-1]
+            self.assertEqual((event["star_id"], event["owner_premium"], event["limits"]["star_members"]), (star.id, True, 200))
+
+        self.events.clear()
+        async with self.Session() as db:
+            await admin_api.revoke_premium(alice, me=owner, db=db)
+        self.assertFalse(self.sent("alice", "user_updated")[-1]["user"]["premium"]["active"])
+        self.assertEqual(self.sent("bob", "star_limits")[-1]["limits"]["star_members"], 50)
+
+        # Пробный месяц — тоже сразу на всех устройствах.
+        self.events.clear()
+        await self.trial("alice")
+        self.assertEqual(self.sent("alice", "user_updated")[-1]["user"]["premium"]["kind"], "trial")

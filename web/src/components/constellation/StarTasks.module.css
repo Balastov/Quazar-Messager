@@ -141,3 +141,142 @@
 .bitrixStatus[data-state="failed"] .bitrixDot {
   background: var(--qz-danger);
 }
+
+.pair, .part {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pair input {
+  width: 54px;
+  min-width: 0;
+  text-align: center;
+}
+
+.time {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--qz-border);
+  border-radius: var(--qz-radius-sm);
+  background: var(--qz-bg-soft);
+}
+
+.time > * {
+  min-width: 0;
+}
+
+.timeHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  color: var(--qz-text);
+  font-size: calc(14px * var(--qz-text-scale));
+}
+
+.timeHead span {
+  color: var(--qz-text-muted);
+}
+
+.timeHead span[data-over] {
+  color: var(--qz-warn);
+}
+
+.bar {
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--qz-border);
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--qz-online-fill);
+}
+
+.bar[data-over] span {
+  background: var(--qz-warn);
+}
+
+.log {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.log > input {
+  flex: 1 1 170px;
+  width: auto;
+  min-width: 0;
+}
+
+.entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.entries li {
+  display: grid;
+  gap: 2px;
+}
+
+.entryHead {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: var(--qz-text-muted);
+  font-size: calc(12px * var(--qz-text-scale));
+}
+
+.entryHead strong {
+  color: var(--qz-text);
+  overflow-wrap: anywhere;
+}
+
+.entryHead b {
+  margin-left: auto;
+  color: var(--qz-online);
+  white-space: nowrap;
+}
+
+.entryText {
+  color: var(--qz-text);
+  font-size: calc(13px * var(--qz-text-scale));
+  overflow-wrap: anywhere;
+}
+
+.remove {
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: var(--qz-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.remove[data-sure] {
+  color: var(--qz-danger);
+}
+
+.spent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.estimate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}

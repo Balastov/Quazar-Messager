@@ -160,7 +160,7 @@ async def generate(transcript: str, members: list[tuple[StarMember, User]], meet
 # --- Очередь ----------------------------------------------------------------------------------
 
 async def transcript_of(db: AsyncSession, recording_id: str) -> tuple[str, str] | None:
-    """Лучшая готовая расшифровка: по участникам, иначе общая. (источник, текст) или None."""
+    """Лучшая готовая расшифровка: по участникам, иначе прежняя общая. (источник, текст) или None."""
     tracks = await db.get(RecordingTracks, recording_id)
     if tracks and tracks.status == "ready":
         try:

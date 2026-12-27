@@ -53,11 +53,10 @@ class Settings(BaseSettings):
     # Файл-метка в корне MEDIA_ROOT (пусто — не проверять). Без неё файлы не принимаются:
     # значит, диск с медиа не подключён.
     MEDIA_MARKER: str = ""
-    # Звездочёт включается только для конкретной Звезды и явно выбранного провайдера.
     TELESCOPE_STAR_ID: str = ""
     TELESCOPE_CONFIG_PATH: str = ""
+    # Звездочёт открыт всем участникам этой рабочей Звезды (кроме посетителей), если выбран провайдер.
     STARGAZER_STAR_ID: str = ""
-    STARGAZER_USER_IDS: str = ""
     STARGAZER_PROVIDER: str = ""
     STARGAZER_OPENAI_API_KEY: str = ""
     STARGAZER_OPENAI_MODEL: str = ""

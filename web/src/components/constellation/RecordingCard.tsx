@@ -140,6 +140,7 @@ export default function RecordingCard({ message, detail }: { message: StarMessag
             )}
           </div>
           <div className={r.hint}>Хранится {keptUntil(rec.started_at)}</div>
+          {/* Прежние общие тексты: новые расшифровки — только по участникам. */}
           {rec.audio && <RecordingTranscript key={`${message.star_id}:${rec.id}`}
             starId={message.star_id} recordingId={rec.id} />}
           {rec.has_speaker_tracks && <SpeakerTranscript key={`speakers:${message.star_id}:${rec.id}`}

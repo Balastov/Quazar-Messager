@@ -1,4 +1,4 @@
-/* Ручка на правом крае левой панели: шире самой линии, чтобы легко попасть мышью. */
+/* Ручка на правом крае левой панели (.left — на левом крае правой): шире самой линии, чтобы легко попасть мышью. */
 .resizer {
   position: absolute;
   top: 0;
@@ -8,6 +8,11 @@
   z-index: 6;
   cursor: col-resize;
   touch-action: none;
+}
+
+.resizer.left {
+  right: auto;
+  left: -5px;
 }
 
 .resizer::after {

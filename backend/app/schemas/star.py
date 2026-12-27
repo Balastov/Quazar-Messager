@@ -328,6 +328,11 @@ class VoiceParticipantOut(BaseModel):
     user_id: str
     joined_at: datetime
     server_muted: bool
+    # Сам выключил микрофон; sound_off — выключил звук собеседников и никого не слышит.
+    mic_off: bool = False
+    sound_off: bool = False
+    # Поднял руку: просит слова.
+    hand: bool = False
     screen_sharing: bool = False
     # Ведёт запись встречи — все в комнате видят «Идёт запись» и сколько она уже идёт.
     recording: bool = False
@@ -429,6 +434,8 @@ class LfgOut(BaseModel):
     # Назначенные организаторы (автор — тоже организатор, в список не входит).
     admins: list[str] = []
     floor_id: str | None = None
+    # Свой набор напоминаний, минуты до начала; null — как обычно (app/core/event_reminders.py).
+    remind: list[int] | None = None
 
 
 class StarVideoOut(BaseModel):

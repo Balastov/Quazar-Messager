@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,11 +49,24 @@ import kotlin.time.Instant
 
 /** Подписи те же, что на сайте (web/src/notifications/levels.ts). */
 val NoticeLevel.label get() = when (this) {
-    NoticeLevel.All -> "Все сообщения"
+    NoticeLevel.All -> "Обо всём"
     NoticeLevel.MentionsOnly -> "Только упоминания"
     NoticeLevel.Replies -> "Только ответы мне"
-    NoticeLevel.Mentions -> "Упоминания и ответы мне"
-    NoticeLevel.None -> "Ничего"
+    NoticeLevel.Mentions -> "Только важное"
+    NoticeLevel.None -> "Не отвлекать"
+}
+
+/** Три основных режима; остальные два — под «Настроить точнее». */
+private val MAIN = listOf(NoticeLevel.All, NoticeLevel.Mentions, NoticeLevel.None)
+private val EXACT = listOf(NoticeLevel.MentionsOnly, NoticeLevel.Replies)
+
+/** rooms — «Комнат» или «Планет», если настройка для всей Звезды. */
+private fun NoticeLevel.hint(rooms: String?) = when (this) {
+    NoticeLevel.All -> if (rooms != null) "Каждое сообщение в Спутниках. В чатах $rooms — только упоминания и ответы вам" else "Каждое новое сообщение"
+    NoticeLevel.Mentions -> "Когда вас упомянули, написали @все или ответили вам"
+    NoticeLevel.None -> "Без уведомлений и звука. Непрочитанные посмотрите, когда будет удобно"
+    NoticeLevel.MentionsOnly -> "Когда вас зовут по имени или пишут @все"
+    NoticeLevel.Replies -> "Когда отвечают на ваше сообщение или в вашей ветке"
 }
 
 private val QUIET = listOf("На 1 час" to 1.hours, "На 8 часов" to 8.hours, "На сутки" to 1.days, "На неделю" to 7.days)
@@ -75,7 +89,7 @@ fun NoticeSheet(account: Account, star: Star, channel: Channel?, onClose: () -> 
     val known = rules
     if (known == null) Hint("Настройки появятся, когда будет связь", Modifier.navigationBarsPadding().padding(24.dp))
     else NoticeBody(
-        if (channel == null) star.name else channel.name, known[kind to id], channel?.let { known.inherited(star.id, it.isRoom) }, channel?.isRoom == true, error,
+        if (channel == null) star.name else channel.name, known[kind to id], channel?.let { known.inherited(star.id, it.isRoom) }, channel?.isRoom == true, if (star.isWork) "Комнат" else "Планет", error,
         // Тишину, которая ещё идёт, выбор уровня не прерывает.
         { level -> save(level, null, known[kind to id]?.takeIf { it.muted() }?.mutedUntil?.let(Instant::parse)) },
         { quiet -> save(known[kind to id]?.level, quiet) },
@@ -84,20 +98,24 @@ fun NoticeSheet(account: Account, star: Star, channel: Channel?, onClose: () -> 
 
 /** inherited — что будет без своей настройки; null — это сама Звезда, выше ничего нет. */
 @Composable
-fun NoticeBody(name: String, rule: NoticeRule?, inherited: NoticeLevel?, room: Boolean, error: String?, onLevel: (NoticeLevel?) -> Unit, onQuiet: (Duration?) -> Unit) =
+fun NoticeBody(name: String, rule: NoticeRule?, inherited: NoticeLevel?, room: Boolean, rooms: String, error: String?, onLevel: (NoticeLevel?) -> Unit, onQuiet: (Duration?) -> Unit) =
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
-        Text("О чём уведомлять", Modifier.padding(horizontal = 24.dp), fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
-        Hint("$name. Настройка общая для всех ваших устройств.", Modifier.padding(horizontal = 24.dp).padding(top = 2.dp, bottom = 8.dp))
+        Text("Как часто вас отвлекать?", Modifier.padding(horizontal = 24.dp), fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
+        Hint("Настройка для сообщений в «$name», общая для всех ваших устройств. Видите и меняете её только вы.", Modifier.padding(horizontal = 24.dp).padding(top = 2.dp, bottom = 8.dp))
         val muted = rule?.muted() == true
+        val current = rule?.level ?: NoticeLevel.All.takeIf { inherited == null }
+        var exact by rememberSaveable { mutableStateOf(current in EXACT) }
         Column(Modifier.selectableGroup()) {
             if (inherited != null) Choice(if (room) "По умолчанию" else "Как во всей Звезде", inherited.label, rule?.level == null) { onLevel(null) }
-            NoticeLevel.entries.forEach { level -> Choice(level.label, null, (rule?.level ?: NoticeLevel.All.takeIf { inherited == null }) == level) { onLevel(level) } }
+            (if (exact) MAIN + EXACT else MAIN).forEach { level -> Choice(level.label, level.hint(rooms.takeIf { inherited == null }), current == level) { onLevel(level) } }
         }
-        Subtitle("Тишина на время", Modifier.padding(horizontal = 8.dp))
+        if (!exact) LinkButton("Настроить точнее", { exact = true }, Modifier.padding(horizontal = 12.dp))
+        Subtitle("Нужна тишина на время?", Modifier.padding(horizontal = 8.dp))
         if (muted) Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Text("Включатся ${Dates.ahead(rule.mutedUntil!!)}", Modifier.weight(1f), fontSize = 16.sp)
             LinkButton("Включить сейчас", { onQuiet(null) })
         } else Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) { QUIET.forEach { (label, time) -> LinkButton(label, { onQuiet(time) }) } }
+        if (inherited == null) Hint("Стук в дверь и приглашения от этого выбора не зависят. Для отдельного Спутника можно выбрать своё: колокольчик в его шапке.", Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         if (error != null) Hint(error, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = colors.danger)
     }
 

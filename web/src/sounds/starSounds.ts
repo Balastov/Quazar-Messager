@@ -4,7 +4,7 @@
  *
  * «Орбита»: вход — две стеклянные ноты вверх с эхом, выход — те же ноты вниз; кто-то вошёл или
  * вышел — то же, но выше, короче, тише и с более коротким эхом; стук — «деревянная дверь»,
- * тук-тук-тук; приглашение — «орбита-фанфара»; запись — «красный пинг» вверх и вниз.
+ * тук-тук-тук; поднятая рука — две одинаковые ноты и третья выше: «можно мне?»; приглашение — «орбита-фанфара»; запись — «красный пинг» вверх и вниз.
  */
 import { getCtx } from "../notifications/sound";
 import { useUiStore } from "../store/ui";
@@ -21,6 +21,8 @@ export type StarSoundEvent =
   | "peerLeave"
   /** Стучатся (просят впустить) — слышат те, кто впускает. */
   | "knock"
+  /** Кто-то в комнате (или я) поднял руку. */
+  | "hand"
   /** Меня зовут: в Звезду или на Планету / в Комнату. */
   | "invite"
   /** В комнате включили запись встречи. */
@@ -163,6 +165,14 @@ const softKnock: Synth = (ctx, out, t) => {
   knockWood(ctx, out, t + 0.34, 0.165);
 };
 
+/** Подняли руку: D5, D5 и вопросительная G5 — мягко, почти без эха, чтобы не перебивать говорящего. */
+const handUp: Synth = (ctx, out, t) => {
+  const fx = orbitEcho(ctx, out, 0.16, 0.16);
+  softNote(ctx, fx, t, 587.33, 0.14, 0.09);
+  softNote(ctx, fx, t + 0.12, 587.33, 0.14, 0.09);
+  softNote(ctx, fx, t + 0.24, 783.99, 0.17, 0.28);
+};
+
 /** Приглашение (в Звезду, на Планету, в Комнату): «орбита-фанфара» — до-ми-соль-до стеклом с эхом. */
 const stationChime: Synth = (ctx, out, t) => {
   const fx = orbitEcho(ctx, out, 0.2, 0.3);
@@ -198,6 +208,7 @@ const SOUNDS: Record<StarSoundEvent, Synth> = {
   peerJoin: peerIn,
   peerLeave: peerOut,
   knock: softKnock,
+  hand: handUp,
   invite: stationChime,
   recordOn: recordBeeps,
   recordOff: recordEndBeeps,

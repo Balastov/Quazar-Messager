@@ -13,7 +13,7 @@ from sqlalchemy import text
 from app.core.avatars import avatars_dir
 from app.core.backgrounds import backgrounds_dir
 from app.core.star_assets import stars_media_dir
-from app.core import ai_providers, attachments, cluster, bitrix_tasks, migrations, news, recap_drafts, recording_tracks, recording_transcription, scheduler, support, telescope, voice
+from app.core import ai_providers, attachments, cluster, bitrix_tasks, migrations, news, recap_drafts, recording_tracks, scheduler, support, telescope, voice
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, engine
 from app.models import Attachment, Call, PushSubscription, Star  # noqa: F401
@@ -143,7 +143,6 @@ async def lifespan(app: FastAPI):
             "attachments_sweep": attachments.sweep_forever(AsyncSessionLocal),
             # Отложенные сообщения, напоминания, исчезающие сообщения — раз в 5 секунд.
             "scheduler": scheduler.run_forever(AsyncSessionLocal),
-            "recording_transcription": recording_transcription.run_forever(AsyncSessionLocal),
             "recording_tracks": recording_tracks.run_forever(AsyncSessionLocal),
             "recap_drafts": recap_drafts.run_forever(AsyncSessionLocal),
             "bitrix_tasks": bitrix_tasks.run_forever(AsyncSessionLocal),

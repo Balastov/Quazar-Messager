@@ -161,6 +161,51 @@ describe("screen sharing fullscreen controls", () => {
   });
 });
 
+describe("mini bar over the full-screen picture", () => {
+  const onExit = vi.fn();
+  const windowed = { onExit, actions: createElement("button", { type: "button" }, "На другой монитор") };
+  beforeEach(() => {
+    onExit.mockClear();
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => void store.set(key, value) });
+  });
+  const mini = createElement("button", { type: "button", "aria-label": "Микрофон в форме" });
+
+  it("opens the desktop window instead of full screen, falls back when it does not open", async () => {
+    const { props } = fixture();
+    const onDetach = vi.fn(() => true);
+    await act(async () => root.render(createElement(ScreenStage, { ...props, onDetach })));
+    const frame = host.querySelector("video")!.parentElement!.parentElement!;
+    const request = vi.fn(async () => {});
+    Object.defineProperty(frame, "requestFullscreen", { configurable: true, value: request });
+    await act(async () => button("На весь экран").click());
+    expect(onDetach).toHaveBeenCalledOnce();
+    expect(request).not.toHaveBeenCalled();
+    onDetach.mockReturnValue(false);
+    await act(async () => button("На весь экран").click());
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it("holds the call buttons, keeps the rest under «Ещё» and collapses to a remembered dot", async () => {
+    const { props } = fixture();
+    const render = () => act(async () => root.render(createElement(ScreenStage, { ...props, windowed, miniControls: mini, people: 3 })));
+    await render();
+    expect(host.textContent).toContain("показывает экран · 3 в Комнате");
+    expect(button("Микрофон в форме")).toBeDefined();
+    expect(host.textContent).not.toContain("На другой монитор");
+    await act(async () => button("Ещё: звук показа, указатели и другое").click());
+    expect(host.textContent).toContain("На другой монитор");
+    await act(async () => button("Скрыть кнопки созвона").click());
+    expect(document.querySelector('[aria-label="Микрофон в форме"]')).toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render();
+    await act(async () => button("Показать кнопки созвона").click());
+    await act(async () => button("Вернуть показ в Quazar").click());
+    expect(onExit).toHaveBeenCalledOnce();
+  });
+});
+
 describe("screen sharing bar", () => {
   beforeEach(() => {
     const store = new Map<string, string>();

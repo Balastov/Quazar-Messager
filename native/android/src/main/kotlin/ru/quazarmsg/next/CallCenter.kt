@@ -82,6 +82,7 @@ class CallCenter(private val app: QuazarApp) {
             coroutineScope {
                 launch(Dispatchers.Main) { account.calls.now.collect(::show) }
                 launch(Dispatchers.Main) { account.rooms.now.collect(::sit) }
+                launch(Dispatchers.Main) { account.rooms.raised.collect { audio.tone(ToneGenerator.TONE_PROP_BEEP2, 250) } }
                 launch { account.calls.unanswered.collect { missed(account, it) } }
             }
         } finally { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) { show(null); sit(null) } }

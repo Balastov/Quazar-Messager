@@ -12,13 +12,13 @@ from sqlalchemy import update
 
 from app.api import room_activities as api
 from app.core import room_activities as activity
-from app.core import star_files, voice
+from app.core import star_files, video_links, voice
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.models.room_activity import RoomVideo
+from app.models.room_activity import RoomVideo, RoomVideoLink
 from app.models.star import StarFile, StarMember
-from app.schemas.room_activity import BoardItemBody, FocusAction, VideoAction, PointersBody
+from app.schemas.room_activity import BoardItemBody, FocusAction, VideoAction, VideoLinkBody, VideoMetaBody, PointersBody
 from tests.stars_base import StarsTestBase
 
 
@@ -226,12 +226,15 @@ class RoomActivitiesTest(StarsTestBase):
             takeover = await self.focus("pause", "bob")
             self.assertEqual(takeover["focus"]["owner_id"], self.users["bob"].id)
 
-    async def test_video_queue_is_shared_and_controls_default_to_the_host(self):
+    async def test_video_queue_is_shared_and_the_host_can_keep_controls(self):
         state = await self.upload()
         file_id = state["video"]["file_id"]
         self.assertEqual(len((await self.state("bob"))["videos"]), 1)
+        # Сразу управляют все: пауза, перемотка и выбор ролика любого участника действуют на всех.
+        self.assertTrue(state["video"]["shared_controls"])
+        closed = await self.video("share", shared_controls=False)
         await self.expect_error(403, api.video_action, self.star.id, self.planet.id,
-                                VideoAction(action="play", version=state["video"]["version"]), user="bob")
+                                VideoAction(action="play", version=closed["video"]["version"]), user="bob")
         await self.video("share", shared_controls=True)
         playing = await self.video("play", "bob", position=12, duration=100)
         self.assertTrue(playing["video"]["playing"])
@@ -270,6 +273,71 @@ class RoomActivitiesTest(StarsTestBase):
             self.assertEqual(await activity.tick(db, at + timedelta(seconds=205)), 1)
         self.assertFalse((await self.state())["video"]["playing"])
         self.assertIsNone((await self.state())["video"]["file_id"])
+
+    async def link(self, url, user="alice", title="", duration=None):
+        with mock.patch.object(video_links, "describe", mock.AsyncMock(return_value=(title, duration))):
+            return await self.call(api.add_link, self.star.id, self.planet.id, VideoLinkBody(url=url), user=user)
+
+    async def test_links_share_one_queue_with_files_and_everyone_controls_them(self):
+        state = await self.link("https://youtu.be/dQw4w9WgXcQ?t=5", title="Обучение", duration=100)
+        first = state["videos"][0]
+        self.assertEqual((first["name"], first["duration"]), ("Обучение", 100))
+        self.assertEqual(first["link"]["provider"], "youtube")
+        self.assertEqual(state["video"]["file_id"], first["id"])
+        self.assertFalse(state["video"]["playing"])
+        await self.upload("bob")
+        state = await self.link("https://rutube.ru/video/" + "a" * 32 + "/", "bob")
+        self.assertEqual([bool(v["link"]) for v in state["videos"]], [True, False, True])
+        self.assertEqual(state["videos"][2]["name"], "Rutube")
+        started = await self.video("play", "bob")
+        self.assertTrue(started["video"]["playing"])
+        # Переключили ролик на ходу — следующий играет, а не ждёт нового «Смотреть».
+        moved = await self.video("select", "bob", file_id=state["videos"][2]["id"])
+        self.assertTrue(moved["video"]["playing"])
+        self.assertEqual(moved["video"]["position"], 0)
+        await self.video("select", "bob", file_id=first["id"])
+        self.events.clear()
+        # Чужую ссылку убирает любой, кто управляет; на экране остаётся следующий ролик.
+        state = await self.call(api.delete_link, self.star.id, self.planet.id, first["id"], user="bob")
+        self.assertEqual(state["video"]["file_id"], state["videos"][0]["id"])
+        self.assertTrue(state["video"]["playing"])
+        self.assertEqual(len(state["videos"]), 2)
+        self.assertTrue(self.events)
+        await self.expect_error(404, api.delete_link, self.star.id, self.planet.id, first["id"], user="bob")
+        await self.expect_error(403, api.add_link, self.star.id, self.planet.id, VideoLinkBody(url="https://youtu.be/dQw4w9WgXcQ"), user="owner")
+        await self.expect_error(422, api.add_link, self.star.id, self.planet.id, VideoLinkBody(url="https://example.com/movie"), user="bob")
+
+    async def test_only_the_author_or_host_removes_links_while_controls_are_closed(self):
+        state = await self.link("https://youtu.be/dQw4w9WgXcQ")
+        await self.video("share", shared_controls=False)
+        mine = await self.link("https://vkvideo.ru/video-1_2", "bob")
+        await self.expect_error(403, api.delete_link, self.star.id, self.planet.id, state["videos"][0]["id"], user="bob")
+        left = await self.call(api.delete_link, self.star.id, self.planet.id, mine["videos"][1]["id"], user="bob")
+        self.assertEqual(len(left["videos"]), 1)
+
+    async def test_player_tells_missing_title_and_duration_once_and_the_queue_moves_on(self):
+        state = await self.link("https://vkvideo.ru/video-1_2")
+        first = state["videos"][0]["id"]
+        second = (await self.link("https://youtu.be/dQw4w9WgXcQ", "bob"))["videos"][1]["id"]
+        started = await self.video("play")
+        await self.call(api.link_meta, self.star.id, self.planet.id, first, VideoMetaBody(title=" Кино ", duration=60), user="bob")
+        state = await self.call(api.link_meta, self.star.id, self.planet.id, first, VideoMetaBody(title="Иначе", duration=5), user="alice")
+        self.assertEqual((state["videos"][0]["name"], state["videos"][0]["duration"]), ("Кино", 60))
+        self.assertEqual(state["video"]["version"], started["video"]["version"])
+        at = datetime.fromisoformat(started["video"]["updated_at"])
+        async with self.Session() as db:
+            self.assertEqual(await activity.tick(db, at + timedelta(seconds=61)), 1)
+        state = await self.state()
+        self.assertEqual(state["video"]["file_id"], second)
+        self.assertTrue(state["video"]["playing"])
+        self.assertIsNone(state["video"]["duration"])
+
+    async def test_link_queue_is_limited(self):
+        await self.link("https://youtu.be/dQw4w9WgXcQ")
+        with mock.patch.object(api, "MAX_LINKS", 1):
+            await self.expect_error(409, api.add_link, self.star.id, self.planet.id, VideoLinkBody(url="https://vkvideo.ru/video-1_2"), user="bob")
+        async with self.Session() as db:
+            self.assertEqual(len((await db.execute(api.select(RoomVideoLink))).all()), 1)
 
     async def test_room_videos_are_not_removed_as_unsent_attachments(self):
         state = await self.upload()

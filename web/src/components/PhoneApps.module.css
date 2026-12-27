@@ -1,0 +1,11 @@
+.button { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.lead { margin: 0 0 14px; font-size: calc(13px * var(--qz-text-scale)); line-height: 1.45; color: var(--qz-text-muted); }
+.apps { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+.app { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 12px;
+  border: 1px solid var(--qz-border); border-radius: 14px; background: var(--qz-bg-soft); color: var(--qz-text);
+  text-align: center; font-size: calc(14px * var(--qz-text-scale)); }
+/* Белое поле вокруг кода нужно камере и в тёмных темах; отступ уже внутри SVG. */
+.qr { width: 100%; max-width: 180px; aspect-ratio: 1; margin-bottom: 4px; border-radius: 12px; overflow: hidden; background: #fff; }
+.qr svg { display: block; width: 100%; height: 100%; }
+.hint { font-size: calc(12px * var(--qz-text-scale)); line-height: 1.4; color: var(--qz-text-muted); }
+.address { margin-top: auto; padding-top: 4px; font-size: calc(12px * var(--qz-text-scale)); color: var(--qz-text); user-select: text; }

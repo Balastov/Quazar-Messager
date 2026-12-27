@@ -44,6 +44,22 @@ it("resizes with the keyboard and resets on double click", async () => {
   expect(reset).toBe(1);
 });
 
+it("drags a right-hand pane by its left edge and skips the gap down to avatars", async () => {
+  const commits: number[] = [];
+  const show = (width: number) => act(async () => root.render(createElement(PaneResizer, {
+    label: "Ширина участников", side: "left", width, min: 72, gap: 200, max: () => 480,
+    onChange: () => {}, onCommit: (w: number) => commits.push(w), onReset: () => {},
+  })));
+  const press = (key: string) => host.querySelector('[role="separator"]')!.dispatchEvent(new KeyboardEvent("keydown", {key, bubbles: true}));
+  await show(280);
+  press("ArrowLeft");
+  await show(200);
+  press("ArrowRight");
+  await show(72);
+  press("ArrowLeft");
+  expect(commits).toEqual([304, 72, 200]);
+});
+
 function Shortcuts() {
   useDesktopShortcuts(true);
   return createElement("div", null,

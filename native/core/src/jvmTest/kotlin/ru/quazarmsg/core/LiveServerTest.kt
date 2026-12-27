@@ -1,6 +1,7 @@
 package ru.quazarmsg.core
 
 import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ import ru.quazarmsg.core.star.Occupant
 import ru.quazarmsg.core.star.RoomKind
 import ru.quazarmsg.core.star.StarInvite
 import ru.quazarmsg.core.star.Stars
+import ru.quazarmsg.core.star.TaskDraft
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.*
 import kotlin.time.Clock
@@ -228,6 +230,41 @@ class LiveServerTest {
         later.kill()
     }
 
+    /** Задачи Звезды: оценка, статус и списанное время. */
+    @Test fun taskTime() = runBlocking {
+        if (server == null) return@runBlocking
+        val phone = Device(); val laptop = Device()
+        val fedor = phone.signIn("fedor"); val galya = laptop.signIn("galya")
+        listOf(fedor, galya).forEach { it.connected.until("соединение") { on -> on } }
+        val starId = fedor.stars.list.until("Звёзды") { it != null }!!.single().id
+        val task = fedor.stars.tasks(starId, mine = true).items.single()
+        assertEquals(20 to 0, task.estimateHours to task.spentMinutes)
+        assertTrue(galya.stars.tasks(starId, mine = true).items.isEmpty())
+
+        val heard = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { galya.stars.tasksChanged.first { it == starId } } }
+        val request = java.util.UUID.randomUUID().toString()
+        val entry = fedor.stars.logTime(task, request, 90, " Собрал слайды ")
+        assertEquals(entry.id, fedor.stars.logTime(task, request, 90, "Собрал слайды").id, "повтор не списывает дважды")
+        heard.await()
+        assertEquals(listOf(Triple(fedor.myId, 90, "Собрал слайды")), galya.stars.taskTime(starId, task.id).map { Triple(it.userId, it.minutes, it.comment) })
+        assertEquals(403, assertFailsWith<ApiException> { galya.stars.deleteTime(task, entry) }.status)
+
+        assertEquals("in_progress", fedor.stars.setTaskStatus(task, "in_progress").status)
+        assertEquals(null to 90, fedor.stars.setTaskEstimate(task, null).let { it.estimateHours to it.spentMinutes })
+        fedor.stars.setTaskEstimate(task, 20); fedor.stars.setTaskStatus(task, "open")
+        fedor.stars.deleteTime(task, entry)
+        assertEquals(task, fedor.stars.task(starId, task.id))
+
+        // Новая задача: повтор не создаёт вторую, правка не трогает лишнего, пустое очищается.
+        val again = java.util.UUID.randomUUID().toString()
+        val draft = TaskDraft(" Полить кактус ", galya.myId, "2027-01-15", 3)
+        val made = fedor.stars.createTask(starId, again, draft)
+        assertEquals(made, fedor.stars.createTask(starId, again, draft))
+        assertEquals(listOf<Any?>("Полить кактус", galya.myId, "2027-01-15", 3, fedor.myId), listOf(made.title, made.assigneeId, made.dueOn, made.estimateHours, made.createdBy))
+        galya.stars.setTaskStatus(made, "in_progress")
+        assertEquals(made.copy(title = "Полить оба", assigneeId = null, dueOn = null, estimateHours = null, status = "in_progress"), fedor.stars.editTask(made, TaskDraft("Полить оба")))
+    }
+
     /** «Созвездие»: этажи, люди в Комнатах, переписка в Спутнике. */
     @Test fun stars() = runBlocking {
         if (server == null) return@runBlocking
@@ -406,6 +443,10 @@ class LiveServerTest {
 
         assertFalse(egor.stars.limits().work)
         assertTrue("Premium" in assertFailsWith<ApiException> { egor.stars.create("Контора", work = true) }.message!!)
+        // Premium подключили на сайте: телефон узнаёт сразу, входить заново не нужно.
+        TestLogin.trial(server, TestLogin.token(server, phones.getValue("egor")))
+        egor.premium.until("Premium") { it?.active == true && it.kind == "trial" }
+        assertTrue(egor.stars.limits().work)
         assertTrue(zoya.stars.limits().let { it.work && it.owned == 0 && !it.reached })
         val made = zoya.stars.create(" Обсерватория ", work = true)
         assertEquals("Обсерватория", made.name)
@@ -551,6 +592,27 @@ class LiveServerTest {
         val mine = fedor.stars.stars.until("Фёдор видит обоих") { it.getValue(star.id).people(board).size == 2 }.getValue(star.id)
         assertFalse(mine.callsInto(board, fedor.myId) || mine.people(board).any { mine.moderates(board, it, fedor.myId) || mine.stopsScreen(it) })
         assertTrue(mine.callsInto(kitchen, fedor.myId))
+        // Выключил микрофон или звук сам — видно всем.
+        fedorIs("всё включено") { it.micOff == false && !it.soundOff }
+        fedor.rooms.mute(true)
+        fedorIs("сам выключил микрофон") { it.mute && !it.silenced && !it.soundOff }
+        fedor.rooms.deaf(true)
+        fedorIs("выключил и звук") { it.mute && it.soundOff }
+        fedor.rooms.mute(false)
+        fedorIs("снова в разговоре") { !it.mute && !it.soundOff }
+        // Поднял руку — видно всем; заговорил надолго — опустилась сама.
+        fedor.rooms.hand(true)
+        fedorIs("поднял руку") { it.hand == true }
+        val voice = guest.rooms.opened.last().voices
+        voice.value = mapOf(fedor.myId to 0.5f)
+        delay(3_000)
+        voice.value = emptyMap()
+        delay(500)
+        assertEquals(true, fedor.rooms.now.value?.hand)
+        voice.value = mapOf(fedor.myId to 0.5f)
+        fedorIs("рука опустилась") { it.hand == false }
+        assertEquals(false, fedor.rooms.now.value?.hand)
+        voice.value = emptyMap()
         galya.rooms.silence(fedor.myId, true)
         fedorIs("микрофон выключен") { it.silenced }
         galya.rooms.silence(fedor.myId, false)
@@ -587,6 +649,58 @@ class LiveServerTest {
         fedor.rooms.volume(galya.myId, 1f)
         eventually("громкость как была") { guest.rooms.opened.last().volumes.isEmpty() }
         TestLogin.room(server, board.id, galya.myId, inside = false)
+        guest.kill(); host.kill()
+    }
+
+    /** «Совместный просмотр»: Фёдор добавляет и включает, у Галины всё меняется само — и наоборот. */
+    @Test fun watchTogether() = runBlocking {
+        if (server == null) return@runBlocking
+        val guest = Device(); val host = Device()
+        val fedor = guest.signIn("fedor"); val galya = host.signIn("galya")
+        listOf(fedor, galya).forEach { it.connected.until("соединение") { on -> on } }
+        val star = fedor.stars.stars.until("Звезда") { it.isNotEmpty() }.values.single()
+        val studio = star.rooms.first { it.name == "Студия" }
+        listOf(fedor, galya).forEach { who ->
+            who.rooms.enter(star.id, studio.id)
+            who.rooms.now.until("в Комнате") { it?.phase == StayPhase.Inside }
+            TestLogin.room(server, studio.id, who.myId, inside = true)
+        }
+        val (mine, theirs) = fedor.rooms.watch to galya.rooms.watch
+        listOf(mine, theirs).forEach { it.now.until("состояние") { now -> now != null } }
+
+        assertEquals(422, assertFailsWith<ApiException> { mine.add("https://example.com/film") }.status)
+        mine.add("https://example.com/one.mp4")
+        mine.add("https://example.com/two.webm")
+        val first = theirs.now.until("очередь") { it!!.videos.size == 2 }!!
+        assertEquals("file" to "https://example.com/one.mp4", first.current!!.link!!.run { provider to ref })
+        assertTrue(first.video!!.shared)
+        val now = fedor.stars.stars.until("оба внутри") { it.getValue(star.id).people(studio).size == 2 }.getValue(star.id)
+        assertFalse(now.leadsWatching(studio, first.copy(video = first.video!!.copy(ownerId = galya.myId)), fedor.myId))
+        assertTrue(now.controlsWatching(studio, first, fedor.myId))
+
+        mine.play(true, 10.0)
+        theirs.now.until("пошло") { it!!.video!!.playing && it.position() >= 10 }
+        theirs.seek(40.0)
+        mine.now.until("перемотали") { it!!.position() >= 40 }
+        // Оба разом: ни одна просьба не теряется, хотя версия у второго уже старая.
+        val pause = async { mine.play(false) }; val seek = async { theirs.seek(5.0) }
+        pause.await(); seek.await()
+        mine.now.until("пауза на новом месте") { !it!!.video!!.playing && it.video!!.position in 5.0..7.0 }
+
+        // Длительность узнал плеер; без неё к следующему переходят сами участники, и только один раз.
+        mine.describe(first.current!!, "Первый", null)
+        theirs.now.until("название") { it!!.current!!.name == "Первый" }
+        listOf(async { mine.ended(first.current!!.id) }, async { theirs.ended(first.current!!.id) }).forEach { try { it.await() } catch (_: ApiException) {} }
+        val second = theirs.now.until("второй") { it!!.current?.id == first.videos.last().id }!!
+        theirs.remove(second.current!!)
+        mine.now.until("второго нет") { it!!.videos.size == 1 && it.video!!.itemId == null }
+        mine.select(first.videos.first().id)
+        mine.remove(first.current!!)
+        mine.now.until("пусто") { it!!.videos.isEmpty() }
+
+        fedor.rooms.leave()
+        mine.now.until("вышли") { it == null }
+        listOf(fedor, galya).forEach { TestLogin.room(server, studio.id, it.myId, inside = false) }
         guest.kill(); host.kill()
     }
 

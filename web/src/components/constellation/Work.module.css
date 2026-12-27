@@ -892,15 +892,54 @@ button.ackCount:hover {
       width: min(var(--room-chat-width, 340px), 100%);
       max-width: 100%;
       min-width: 0;
-      background: var(--qz-glass-bg-strong);
-      backdrop-filter: var(--qz-glass-filter);
-      -webkit-backdrop-filter: var(--qz-glass-filter);
+      /* Фон сплошной: сквозь стекло были видны кнопки комнаты, которые нельзя нажать. */
+      background: var(--qz-glass-sheen), var(--qz-surface-deep);
       box-shadow: var(--qz-glass-shine), -18px 0 48px rgba(0, 0, 0, 0.45);
     }
 
     .chatResizer {
       display: none;
     }
+  }
+}
+
+/* Компьютер: кнопки шапки — сразу за названием. Справа их накрывали «Участники», а в углу ждут крестик.
+   Наименьшая ширина названия — чтобы кнопки не прыгали, когда меняется число людей или время. */
+@media (min-width: 768px) {
+  .roomHeader .roomHeaderTitle {
+    flex: 0 1 auto;
+    min-width: min(220px, 24%);
+  }
+
+  .roomHeader > svg {
+    flex-shrink: 0;
+  }
+
+  .roomHeaderTools {
+    flex-shrink: 0;
+    display: flex;
+    gap: 8px;
+    margin-left: 6px;
+  }
+
+  /* Открыты «Участники» — название и кнопки помещаются левее панели. */
+  @container room-layout (min-width: 560px) {
+    .roomHeaderAside {
+      padding-right: calc(var(--members-width, 280px) + 16px);
+    }
+
+    .roomHeaderAside .roomHeaderTitle > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+}
+
+/* Колонка аватаров стоит рядом с чатом, а не на его «×». */
+@media (min-width: 768px) {
+  .roomLayoutRail {
+    padding-right: 72px;
   }
 }
 
@@ -916,11 +955,15 @@ button.ackCount:hover {
     right: 0;
     bottom: 0;
     z-index: 9;
-    width: min(280px, 100%);
+    max-width: 100%;
     display: flex;
     background: var(--qz-glass-bg-strong);
     backdrop-filter: var(--qz-glass-filter);
     -webkit-backdrop-filter: var(--qz-glass-filter);
     box-shadow: -18px 0 48px rgba(0, 0, 0, 0.45);
+  }
+
+  .roomLayoutRail .roomAside {
+    box-shadow: none;
   }
 }

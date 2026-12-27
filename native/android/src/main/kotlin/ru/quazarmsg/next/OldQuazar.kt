@@ -23,7 +23,7 @@ import java.io.IOException
  * Переезд с прежнего приложения (android/, обёртка над сайтом), когда новое ставится поверх него. Вход и ключи
  * переписки оно держало в хранилище WebView. Папка приложения при обновлении остаётся, поэтому открываем
  * это хранилище сами: невидимая страница с адресом сайта, но со своим кодом (old-app.js) и без сети.
- * Для Quazar Next, который стоит рядом, прежней папки нет, и WebView не создаётся вовсе.
+ * Для Quazar Next, который стоит рядом, прежней папки нет, и WebView здесь не создаётся вовсе.
  */
 class OldQuazar(private val app: Context) {
     private val prefs = app.getSharedPreferences("old-quazar", Context.MODE_PRIVATE)
@@ -31,7 +31,11 @@ class OldQuazar(private val app: Context) {
 
     /** keep обязан сохранить полученное или бросить исключение: после этого прежнее хранилище стираем. */
     suspend fun handOver(keep: suspend (OldApp) -> Unit) {
-        if (!withContext(Dispatchers.IO) { storage.exists() }) return
+        if (!withContext(Dispatchers.IO) { storage.exists() }) {
+            // Прежнего приложения здесь не было и уже не будет: то, что появится потом, — от плеера «Совместного просмотра» (SitePlayer).
+            prefs.edit(commit = true) { putBoolean(DONE, true) }
+            return
+        }
         if (prefs.getBoolean(DONE, false)) { withContext(Dispatchers.IO) { sweep() }; return }
         // Если WebView роняет приложение, оно всё равно должно открыться: после нескольких попыток входят заново.
         val attempt = prefs.getInt(ATTEMPTS, 0) + 1

@@ -87,6 +87,8 @@ export interface StarBooking {
   repeat?: RepeatRule | null;
   /** «Записывать встречу»: запись включится сама, когда встреча начнётся. */
   record?: boolean;
+  /** Когда напоминать, минуты до начала; null — как обычно (constellation/remind.ts). */
+  remind?: number[] | null;
   /** Повестка: текст с разметкой и чек-листами «- [ ]»; версия растёт с каждой правкой. */
   agenda?: string;
   agenda_version?: number;
@@ -106,6 +108,8 @@ export interface BookingRequest {
   skip_busy?: boolean;
   /** «Записывать встречу» (по умолчанию на сервере — да). */
   record?: boolean;
+  /** Когда напоминать, минуты до начала; null — как обычно. */
+  remind?: number[] | null;
   /** Повестка; у серии — с неё начинается каждая встреча. */
   agenda?: string;
 }
@@ -299,6 +303,8 @@ export interface StarLfg {
   admins?: string[];
   /** Этаж рабочей Звезды, где появится комната сбора. */
   floor_id?: string | null;
+  /** Когда напоминать, минуты до начала; null — как обычно. */
+  remind?: number[] | null;
 }
 
 export type AssetKind = "sticker" | "emoji" | "sound";
@@ -582,15 +588,10 @@ export interface StarRecapRef {
   hidden: boolean;
 }
 
+/** Прежняя общая расшифровка встречи (одним текстом); новые делаются только по участникам. */
 export interface RecordingTranscript {
-  enabled: boolean;
-  status: "idle" | "queued" | "running" | "failed" | "ready";
+  status: "idle" | "failed" | "ready";
   text: string;
-  processed_seconds: number;
-  total_seconds: number;
-  error: string | null;
-  /** Включивший запись или модератор: может расшифровать заново с заменой текста. */
-  can_redo: boolean;
 }
 
 export interface SpeakerTranscript {
@@ -608,6 +609,12 @@ export interface VoicePresence {
   joined_at: string;
   /** Модератор выключил микрофон. */
   server_muted: boolean;
+  /** Сам выключил микрофон. */
+  mic_off?: boolean;
+  /** Сам выключил звук собеседников: никого не слышит. */
+  sound_off?: boolean;
+  /** Поднял руку: просит слова. */
+  hand?: boolean;
   /** Показывает экран (на Планете — не больше одного). */
   screen_sharing?: boolean;
   /** Включил камеру (в комнате — не больше 9). */
@@ -918,6 +925,8 @@ export type StarEvent =
       star_name: string;
     }
   | { type: "star_assets"; star_id: string }
+  /** Изменился Quazar Premium владельца — у Звезды другие лимиты. */
+  | { type: "star_limits"; star_id: string; limits: StarDetail["limits"]; owner_premium: boolean }
   | {
       type: "star_thread";
       star_id: string;
@@ -1213,13 +1222,6 @@ export const starsApi = {
   }) => http.put<StarRecording>(`${base(starId)}/recordings/${recordingId}/metadata`, body).then((r) => r.data),
   recordingTranscript: (starId: string, recordingId: string) =>
     http.get<RecordingTranscript>(`${base(starId)}/recordings/${recordingId}/transcription`).then((r) => r.data),
-  transcribeRecording: (starId: string, recordingId: string) =>
-    http.post<RecordingTranscript>(`${base(starId)}/recordings/${recordingId}/transcription`, null,
-      { headers: { "X-Transcription-Consent": "cloudflare" } }).then((r) => r.data),
-  /** Расшифровать заново: прежний текст заменяется новым. */
-  retranscribeRecording: (starId: string, recordingId: string) =>
-    http.post<RecordingTranscript>(`${base(starId)}/recordings/${recordingId}/transcription/redo`, null,
-      { headers: { "X-Transcription-Consent": "cloudflare" } }).then((r) => r.data),
   speakerTranscript: (starId: string, recordingId: string) =>
     http.get<SpeakerTranscript>(`${base(starId)}/recordings/${recordingId}/speaker-transcript`).then((r) => r.data),
   transcribeSpeakers: (starId: string, recordingId: string) =>
@@ -1382,7 +1384,7 @@ export const starsApi = {
   updateBooking: (
     starId: string,
     bookingId: string,
-    body: { title: string; starts_at: string; ends_at: string; attendees: string[]; record?: boolean },
+    body: { title: string; starts_at: string; ends_at: string; attendees: string[]; record?: boolean; remind?: number[] | null },
     scope: CancelScope = "one"
   ) =>
     http
@@ -1439,11 +1441,13 @@ export const starsApi = {
   createLfg: (
     starId: string,
     channelId: string,
-    body: { title: string; slots: number; starts_at: string | null; admin_ids?: string[]; floor_id?: string | null }
+    body: { title: string; slots: number; starts_at: string | null; admin_ids?: string[]; floor_id?: string | null; remind?: number[] | null }
   ) => http.post(`${base(starId)}/channels/${channelId}/lfg`, body),
   /** Кто бывает на этаже — из них выбирают организаторов сбора. */
   floorPeople: (starId: string, floorId: string) =>
     http.get<string[]>(`${base(starId)}/floors/${floorId}/people`).then((r) => r.data),
+  setLfgRemind: (starId: string, lfgId: string, remind: number[] | null) =>
+    http.put<StarLfg>(`${base(starId)}/lfg/${lfgId}/remind`, { remind }).then((r) => r.data),
   lfgAction: (starId: string, lfgId: string, action: "join" | "leave" | "start" | "cancel") =>
     http.post<StarLfg>(`${base(starId)}/lfg/${lfgId}/${action}`).then((r) => r.data),
   temporaryPlanet: (starId: string, name?: string) =>
@@ -1503,6 +1507,11 @@ export const starsApi = {
     http.post<PlanetJoin>(`${base(starId)}/planets/${channelId}/join`).then((r) => r.data),
   voiceMute: (starId: string, channelId: string, userId: string, muted: boolean) =>
     http.post(`${base(starId)}/planets/${channelId}/voice/${userId}/mute`, { muted }),
+  /** Мой микрофон и звук собеседников выключены или включены — видят все в списках участников. */
+  shareQuiet: (starId: string, channelId: string, quiet: { mic_off: boolean; sound_off: boolean }) =>
+    http.put(`${base(starId)}/planets/${channelId}/voice/quiet`, quiet),
+  raiseHand: (starId: string, channelId: string, up: boolean) =>
+    http.put(`${base(starId)}/planets/${channelId}/voice/hand`, { up }),
   voiceRemove: (starId: string, channelId: string, userId: string) =>
     http.post(`${base(starId)}/planets/${channelId}/voice/${userId}/remove`),
   startScreen: (starId: string, channelId: string) =>

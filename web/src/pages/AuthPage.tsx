@@ -15,6 +15,7 @@ import { desktop } from "../platform/desktop";
 import { startDesktopOAuthLogin } from "../auth/desktopYandex";
 import type { OAuthProvider } from "../auth/providers";
 import DesktopDownloadButton from "../components/DesktopDownloadButton";
+import PhoneAppsButton from "../components/PhoneApps";
 import DeviceReceiver from "../components/devices/DeviceReceiver";
 import CodeLogin from "../components/auth/CodeLogin";
 import TrustedLogin from "../components/auth/TrustedLogin";
@@ -136,7 +137,7 @@ export default function AuthPage() {
     <div className={s.actions}><button type="button" className={s.primary} onClick={() => go("login")}>Войти</button>
       {passkeyButton}
       <button type="button" className={s.ghost} onClick={() => go("device")}>Войти по QR-коду</button>
-      <button type="button" className={s.ghost} onClick={() => go("register")}>Создать аккаунт</button>{yandexButton}<DesktopDownloadButton /></div>
+      <button type="button" className={s.ghost} onClick={() => go("register")}>Создать аккаунт</button>{yandexButton}<DesktopDownloadButton /><PhoneAppsButton className={s.ghost} /></div>
     {error && <p className={s.error} role="alert">{error}</p>}
   </div></div>;
   return <div className={s.root}><div className={s.card}><div className={s.formCard}>

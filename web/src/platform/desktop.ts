@@ -15,6 +15,10 @@ export interface DesktopBridge {
   setSessionBusy(busy: boolean): void;
   /** Оверлей поверх окон (с 2.11.0): снимок комнаты или null. */
   setOverlay?(state: import("./overlay").OverlayState | null): void;
+  /** Показ экрана в отдельном окне (с 4.1.0): «full» — на весь экран и обратно, «move» — на другой монитор. */
+  screenWindow?(action: "full" | "move"): void;
+  /** Состояние окна показа; null — закрыто (с 4.1.0). */
+  onScreenWindow?(callback: (state: { full: boolean; displays: number } | null) => void): () => void;
   /** Число непрочитанных на значке приложения; icon — кружок для панели задач Windows (с 2.17.0). */
   setBadge?(value: { count: number; icon: string | null }): void;
   /** Клавишу микрофона или звука нажали в другой программе (с 2.11.0): «mic» / «deafen». */

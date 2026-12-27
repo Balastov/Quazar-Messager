@@ -25,6 +25,7 @@ import TelescopeView from "./TelescopeView";
 import StarSettings, { type SettingsTab } from "./StarSettings";
 import StarAvatar from "./StarAvatar";
 import s from "./Constellation.module.css";
+import MembersDock from "./MembersDock";
 import MembersPanel from "./MembersPanel";
 import ThreadPanel from "./ThreadPanel";
 import w from "./Work.module.css";
@@ -207,7 +208,7 @@ export default function ConstellationView() {
         channel={channel}
         onBack={onBack}
         onEdit={() => setChannelDialog({ kind: "planet", channel })}
-        aside={!onBack && detail && membersShown ? <MembersPanel detail={detail} onClose={() => setMembersOpen(false)} /> : undefined}
+        aside={!onBack && detail && membersShown ? <MembersDock detail={detail} overlay onClose={() => setMembersOpen(false)} /> : undefined}
       />
     );
   };
@@ -365,7 +366,7 @@ export default function ConstellationView() {
           )}
           {membersShown && !roomOnScreen && (
             <div className={s.membersColumn}>
-              <MembersPanel detail={detail} onClose={() => setMembersOpen(false)} />
+              <MembersDock detail={detail} onClose={() => setMembersOpen(false)} />
             </div>
           )}
           {mobileChannelOpen && (

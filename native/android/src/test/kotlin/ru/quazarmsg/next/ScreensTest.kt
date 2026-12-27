@@ -3,8 +3,8 @@ package ru.quazarmsg.next
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -12,18 +12,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -39,12 +45,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.captureToImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import ru.quazarmsg.core.chat.PeerKey
-import ru.quazarmsg.core.crypto.SafetyCode
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,49 +81,79 @@ import ru.quazarmsg.core.chat.NoticeRule
 import ru.quazarmsg.core.chat.NoticeScope
 import ru.quazarmsg.core.chat.OutboxItem
 import ru.quazarmsg.core.chat.Payloads
+import ru.quazarmsg.core.chat.PeerKey
 import ru.quazarmsg.core.chat.PhotoFile
 import ru.quazarmsg.core.chat.Search
 import ru.quazarmsg.core.chat.VideoMeta
 import ru.quazarmsg.core.chat.VoiceRef
+import ru.quazarmsg.core.crypto.SafetyCode
 import ru.quazarmsg.core.room.DoorKind
 import ru.quazarmsg.core.room.MyKnock
 import ru.quazarmsg.core.room.OpenDoor
 import ru.quazarmsg.core.room.Picture
+import ru.quazarmsg.core.room.SiteNews
 import ru.quazarmsg.core.room.Stay
 import ru.quazarmsg.core.room.StayPhase
 import ru.quazarmsg.core.room.Visitor
+import ru.quazarmsg.core.room.WatchItem
+import ru.quazarmsg.core.room.WatchLink
+import ru.quazarmsg.core.room.WatchState
+import ru.quazarmsg.core.room.Watching
+import ru.quazarmsg.core.star.Booking
 import ru.quazarmsg.core.star.Channel
 import ru.quazarmsg.core.star.Floor
+import ru.quazarmsg.core.star.Gathering
+import ru.quazarmsg.core.star.InvitePreview
 import ru.quazarmsg.core.star.Occupant
-import ru.quazarmsg.core.star.SharedStar
-import ru.quazarmsg.core.star.Star
-import ru.quazarmsg.core.star.StarFeed
 import ru.quazarmsg.core.star.Poll
 import ru.quazarmsg.core.star.PollOption
+import ru.quazarmsg.core.star.Reminders
+import ru.quazarmsg.core.star.RoomDays
+import ru.quazarmsg.core.star.Rewrite
+import ru.quazarmsg.core.star.SeriesScope
+import ru.quazarmsg.core.star.SharedStar
+import ru.quazarmsg.core.star.Span
+import ru.quazarmsg.core.star.Star
+import ru.quazarmsg.core.star.StarFeed
 import ru.quazarmsg.core.star.StarFile
+import ru.quazarmsg.core.star.StargazerAnswer
+import ru.quazarmsg.core.star.StargazerCard
+import ru.quazarmsg.core.star.StargazerExchange
+import ru.quazarmsg.core.star.StargazerSource
 import ru.quazarmsg.core.star.StarInfo
+import ru.quazarmsg.core.star.StarInvite
+import ru.quazarmsg.core.star.StarLimits
 import ru.quazarmsg.core.star.StarMember
 import ru.quazarmsg.core.star.StarMessage
 import ru.quazarmsg.core.star.StarReaction
 import ru.quazarmsg.core.star.StarReply
+import ru.quazarmsg.core.star.StarTask
 import ru.quazarmsg.core.star.StarUnread
+import ru.quazarmsg.core.star.TaskTime
 import ru.quazarmsg.next.ui.*
+import ru.quazarmsg.next.ui.BookingBody
+import ru.quazarmsg.next.ui.BookingForm
+import ru.quazarmsg.next.ui.BookingFormBody
+import ru.quazarmsg.next.ui.BookingsView
+import ru.quazarmsg.next.ui.CalendarActs
+import ru.quazarmsg.next.ui.CalendarMode
+import ru.quazarmsg.next.ui.CalendarScreen
+import ru.quazarmsg.next.ui.CalendarView
+import ru.quazarmsg.next.ui.CallInScreen
+import ru.quazarmsg.next.ui.CancelBody
 import ru.quazarmsg.next.ui.ChatSearch
-import ru.quazarmsg.next.ui.NoticeBody
 import ru.quazarmsg.next.ui.Fit
 import ru.quazarmsg.next.ui.InviteScreen
 import ru.quazarmsg.next.ui.JoinStarScreen
-import ru.quazarmsg.next.ui.CallInScreen
 import ru.quazarmsg.next.ui.NewPlace
-import ru.quazarmsg.next.ui.PersonActs
-import ru.quazarmsg.next.ui.PersonBody
 import ru.quazarmsg.next.ui.NewPlaceScreen
 import ru.quazarmsg.next.ui.NewStarScreen
-import ru.quazarmsg.core.star.InvitePreview
-import ru.quazarmsg.core.star.StarInvite
-import ru.quazarmsg.core.star.StarLimits
-import ru.quazarmsg.next.ui.StarSearch
+import ru.quazarmsg.next.ui.NoticeBody
+import ru.quazarmsg.next.ui.PersonActs
+import ru.quazarmsg.next.ui.PersonBody
+import ru.quazarmsg.next.ui.RemindBody
 import ru.quazarmsg.next.ui.ShareScreen
+import ru.quazarmsg.next.ui.StarSearch
 import ru.quazarmsg.next.ui.StickerPanel
 import ru.quazarmsg.next.ui.StickerSource
 
@@ -290,10 +322,12 @@ class ScreensTest {
         override fun joinStar() {}
         override fun invite() {}
         override fun build(room: Boolean) {}
-        override fun floor(floor: Floor) {}
-        override fun allFloors() {}
+        override fun buildOn(floor: Floor) {}
+        override fun fold(what: String) {}
         override fun room(room: Channel) {}
         override fun open(satellite: Channel) {}
+        override fun tasks() {}
+        override fun stargazer() {}
         override fun tab(tab: Tab) {}
     }
 
@@ -306,15 +340,15 @@ class ScreensTest {
             Channel("t4", "satellite", "партнёры", sharedFrom = SharedStar("s9", "Орбита")),
         ),
         members = listOf(StarMember(vera, "owner"), StarMember(boris, "moderator"), StarMember(me)),
-        voice = mapOf("r1" to listOf(Occupant(boris.id), Occupant(vera.id), Occupant("g", guestName = "Олег"), Occupant("h", hidden = true), Occupant("u-i", "Игорь Петров")), "r4" to listOf(Occupant(boris.id))),
+        voice = mapOf("r1" to listOf(Occupant(boris.id), Occupant(vera.id, micOff = true), Occupant("guest-1", guestName = "Олег", micOff = true, soundOff = true), Occupant("h", hidden = true), Occupant("u-i", "Игорь Петров", silenced = true)), "r4" to listOf(Occupant(boris.id))),
         floors = listOf(Floor("f1", "1 этаж"), Floor("f2", "2 этаж"), Floor("f3", "Мансарда")),
     )
     private fun sky() = StarsState(
-        listOf(StarInfo("s1", office.name), StarInfo("s2", "Ночная смена", "gaming")), office, "f1",
+        listOf(StarInfo("s1", office.name), StarInfo("s2", "Ночная смена", "gaming")), office,
         listOf(StarUnread("s1", "t1", 12, 1), StarUnread("s1", "t3", 1), StarUnread("s2", "x", 3)).associateBy { it.channelId }, 2, silent = false, quiet = setOf("t2", "t3"),
     )
     @Test fun stars() = shot("stars") { androidx.compose.runtime.CompositionLocalProvider(LocalMentions provides 1) { StarsScreen(sky(), NoStars) } }
-    @Test fun starsLight() = shot("stars-light", false) { StarsScreen(sky().copy(floor = "f3"), NoStars) }
+    @Test fun starsLight() = shot("stars-light", false) { StarsScreen(sky().copy(folded = setOf("f1", "s1/chats")), NoStars) }
     @Test fun starsEmpty() = shot("stars-empty") { StarsScreen(StarsState(emptyList()), NoStars) }
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun starsSmall() = shot("stars-small") { StarsScreen(sky(), NoStars) }
     private val own = office.copy(myRole = "owner", permissions = listOf("invite", "manage_channels"))
@@ -327,21 +361,158 @@ class ScreensTest {
     @Test fun invites() = shot("invites", false) {
         InviteScreen(own, listOf(StarInvite("Zx81kQpLw0aT", me.id, java.time.OffsetDateTime.now().plusDays(1).withHour(9).withMinute(0).toString(), 10, 3), StarInvite("aB3", me.id)), me.id, false, null, {}, { _, _ -> }, {}, {})
     }
+    private val task = StarTask("k1", "Подготовить презентацию к выпуску", StarTask.WORKING, "s1", "t1", vera.id, me.id, "2027-01-15", 20, 465)
+    private val spent = listOf(TaskTime("e3", 90, "Добавил слайды про календарь", me.id, ago(12)), TaskTime("e2", 135, "Собрал макет и согласовал с командой", boris.id, ago(60 * 26)), TaskTime("e1", 240, "Требования", vera.id, ago(60 * 30)))
+    @Test fun tasks() = shot("tasks") { TasksScreen(office, listOf(task, StarTask("k2", "Проверить сборку", assigneeId = boris.id, estimateHours = 16), StarTask("k3", "Разобрать обращения", StarTask.DONE, spentMinutes = 45)), false, true, false, null, {}, {}, {}, {}, {}) }
+    @Test fun tasksEmpty() = shot("tasks-empty", false) { TasksScreen(office, emptyList(), true, false, false, null, {}, {}, {}, {}, {}) }
+    @Test fun task() = shot("task") { TaskScreen(own, task, spent, me.id, false, null, NoTask) }
+    @Test fun taskOver() = shot("task-over", false) { TaskScreen(office, task.copy(assigneeId = boris.id, estimateHours = 4), spent, me.id, false, "Нет связи с сервером", NoTask) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun taskSmall() = shot("task-small") { TaskScreen(office, task, spent, me.id, false, null, NoTask) }
+    private val form = TaskForm("Подготовить презентацию к выпуску", boris.id, "2027-01-15", "2", "4")
+    @Test fun taskNew() = shot("task-new") { TaskFormScreen(own, true, TaskForm(), false, null, {}, {}, {}) }
+    @Test fun taskEdit() = shot("task-edit", false) { TaskFormScreen(own, false, form, false, "Нет связи с сервером", {}, {}, {}) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun taskFormSmall() = shot("task-form-small") { TaskFormScreen(own, true, form.copy(channel = "t2"), false, null, {}, {}, {}) }
+    private object NoTask : TaskActs {
+        override fun back() {}
+        override fun edit() {}
+        override fun status(value: String) {}
+        override fun estimate(hours: Int?) {}
+        override fun log(minutes: Int, comment: String, done: () -> Unit) {}
+        override fun delete(entry: TaskTime) {}
+    }
+    private val wise = own.copy(stargazer = true)
+    private val told = StargazerExchange("q1", "Что решили на последней встрече?", StargazerAnswer(
+        "Команда **переходит на новый календарь** с понедельника [1].\n\n- Вера готовит презентацию\n- Борис проверяет сборку",
+        listOf(StargazerSource(1, "transcript", "Переговорная", "r1", "m1", date = ago(60 * 26)), StargazerSource(2, "recap", "Переговорная", "r1", date = ago(60 * 26))),
+        listOf(StargazerCard("meeting", title = "Планёрка", room = "Переговорная", channelId = "r1", messageId = "m1", startedAt = "2026-12-23T07:00:00Z", minutes = 75, participants = listOf("Вера Орлова", "Борис"),
+            recap = StargazerCard.Recap("Переходим с понедельника", listOf(StargazerCard.Action("Подготовить презентацию", "Вера Орлова", "2026-12-30"))), others = listOf("Планёрка отдела"))),
+    ))
+    private val listed = StargazerExchange("q2", "Кто вчера заходил и какие записи появились?", StargazerAnswer("Заходили двое, запись одна.", cards = listOf(
+        StargazerCard("visits", "2026-12-23", "2026-12-23", room = "Все комнаты", people = listOf(StargazerCard.Visit("Вера Орлова", 2, 45, "2026-12-23T07:00:00Z", now = true, rooms = listOf("Переговорная", "Кухня")))),
+        StargazerCard("recordings", "2026-12-17", "2026-12-23", items = listOf(StargazerCard.Item("Планёрка", "Переговорная", "r1", "m1", "2026-12-23T07:00:00Z", 75, listOf("a", "b")))),
+        StargazerCard("members", count = 1, total = 3, items = listOf(StargazerCard.Item(name = "Борис", joinedAt = "2026-12-20T07:00:00Z"))),
+        StargazerCard("notice", text = "История посещений комнат видна только владельцу и админам Звезды."),
+    )))
+    private object NoStargazer : StargazerActs {
+        override fun back() {}
+        override fun type(value: String) {}
+        override fun ask(question: String) {}
+        override fun rewrite(id: String, how: Rewrite) {}
+        override fun clear() {}
+        override fun open(channelId: String, messageId: String, threadId: String?) {}
+    }
+    @Test fun stargazer() = shot("stargazer") { StargazerScreen(StargazerState(wise, listOf(told)), NoStargazer) }
+    @Test fun stargazerCards() = shot("stargazer-cards", false) { StargazerScreen(StargazerState(wise, listOf(listed)), NoStargazer) }
+    @Test fun stargazerWaiting() = shot("stargazer-waiting") { StargazerScreen(StargazerState(wise, emptyList(), asked = "Кто присоединился за неделю?", busy = true), NoStargazer) }
+    @Test fun stargazerFailed() = shot("stargazer-failed") { StargazerScreen(StargazerState(wise, emptyList(), "Кто присоединился?", error = "Провайдер Звездочёта временно недоступен"), NoStargazer) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun stargazerSmall() = shot("stargazer-small") { StargazerScreen(StargazerState(wise.copy(myRole = "member"), emptyList()), NoStargazer) }
+    @Test fun starsStargazer() = shot("stars-stargazer") { StarsScreen(sky().copy(star = wise, folded = setOf("s1/chats")), NoStars) }
+    /** Посещения Комнат видят только владелец и админы: остальным такой вопрос не предлагаем. */
+    @Test fun stargazerExamplesByRole() {
+        var role by mutableStateOf("owner")
+        compose.setContent { QuazarTheme(true) { StargazerScreen(StargazerState(wise.copy(myRole = role), emptyList()), NoStargazer) } }
+        compose.onNodeWithText("Кто вчера посещал", substring = true).assertExists()
+        role = "moderator"
+        compose.waitForIdle()
+        compose.onNodeWithText("Кто вчера посещал", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Что обсуждали", substring = true).assertExists()
+    }
     @Test fun newRoom() = shot("new-room") { NewPlaceScreen(own, true, NewPlace("Лаборатория", byInvite = true, floor = "f2"), false, "Нет связи с сервером", {}, {}, {}) }
     @Test fun newSatellite() = shot("new-satellite", false) { NewPlaceScreen(own, false, NewPlace("новости", true), false, null, {}, {}, {}) }
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun newRoomSmall() = shot("new-room-small") { NewPlaceScreen(own, true, NewPlace("Лаборатория"), false, null, {}, {}, {}) }
-    @Test fun floors() = shot("floors") { FloorsScreen(office, {}, {}) }
-    @Test fun room() = shot("room") { RoomBody(office, office.rooms.first(), 3, Way.Open, {}, {}) }
-    @Test fun roomClosed() = shot("room-closed", false) { RoomBody(office, office.rooms.first { it.access == "invite" }, 0, Way.Knock, {}, {}) }
+    @Test fun starsGaming() = shot("stars-gaming") { StarsScreen(sky().copy(star = office.copy(kind = "gaming", floors = emptyList())), NoStars) }
+    @Test fun room() = shot("room") { RoomBody(office, office.rooms.first(), 3, Way.Open, {}) {} }
+    @Test fun roomQuiet() = shot("room-quiet") {
+        val people = listOf(Occupant(boris.id, hand = true), Occupant(vera.id, micOff = true, hand = true), Occupant("g", guestName = "Олег", micOff = true, soundOff = true), Occupant("u-i", "Игорь Петров", silenced = true))
+        RoomBody(office.copy(voice = mapOf("r1" to people)), office.rooms.first(), 3, Way.Open, {}) {}
+    }
+    @Test fun roomClosed() = shot("room-closed", false) { RoomBody(office, office.rooms.first { it.access == "invite" }, 0, Way.Knock, {}) {} }
+
+    private fun at(days: Long, hour: Int) = java.time.OffsetDateTime.now().plusDays(days).withHour(hour).withMinute(0).withSecond(0).withNano(0).toString()
+    private val meetings = listOf(
+        Booking("b1", "r1", "Планёрка", at(1, 10), at(1, 11), me.id, listOf(vera.id), remind = listOf(1440, 60, 0)),
+        Booking("b2", "r1", "Ретро спринта с очень длинным названием встречи", at(2, 15), at(2, 16), vera.id),
+    )
+    @Test fun roomBooked() = shot("room-booked") { RoomBody(office, office.rooms.first(), 0, Way.Open, {}, BookingsView(meetings, me.id, false) {}, {}) {} }
+
+    /** Среда, 23 декабря 2026 года, 13:19 по Москве. */
+    private val noon = kotlin.time.Instant.parse("2026-12-23T13:19:00+03:00")
+    private val wednesday = RoomDays.day(noon)
+    private fun meet(id: String, title: String, day: Int, from: String, to: String, author: User, vararg guests: User, series: String? = null) =
+        Booking(id, "r1", title, "2026-12-${day}T$from:00+03:00", "2026-12-${day}T$to:00+03:00", author.id, guests.map { it.id }, series, record = true)
+    private val diary = listOf(
+        meet("c1", "Планёрка", 21, "10:00", "11:00", me, series = "s"), meet("c2", "Собеседование", 21, "14:00", "15:30", vera),
+        meet("c3", "Разбор ошибок", 22, "09:30", "10:30", boris), meet("c4", "Обучение новичков", 22, "16:00", "18:00", vera),
+        meet("c5", "Планёрка", 23, "10:00", "11:00", me, series = "s"), meet("c6", "Релиз 4.1", 23, "13:00", "14:00", boris),
+        meet("c7", "Дизайн-ревью нового календаря бронирования", 23, "15:00", "16:30", vera, me, boris), meet("c8", "Созвон", 23, "18:00", "18:30", boris), meet("c9", "Созвон с Владивостоком", 23, "21:00", "22:00", vera),
+        meet("d1", "Бюджет", 24, "09:00", "10:00", boris), meet("d2", "Итоги недели", 25, "15:00", "17:00", me),
+    )
+    private fun calendar(mode: CalendarMode, day: Long = wednesday, list: List<Booking>? = diary, error: String? = null) =
+        CalendarView(office, office.rooms.first(), me.id, day, mode, noon, list, setOf("r1"), error)
+    private object NoCalendar : CalendarActs {
+        override fun back() {}
+        override fun room(id: String) {}
+        override fun day(day: Long) {}
+        override fun mode(mode: CalendarMode) {}
+        override fun show(booking: Booking) {}
+        override fun book(day: Long, span: Span?) {}
+    }
+    @Test fun calendarWeek() = shot("calendar-week") { CalendarScreen(calendar(CalendarMode.Week), NoCalendar) }
+    @Test fun calendarWeekLight() = shot("calendar-week-light", false) { CalendarScreen(calendar(CalendarMode.Week), NoCalendar) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun calendarWeekSmall() = shot("calendar-week-small") { CalendarScreen(calendar(CalendarMode.Week), NoCalendar) }
+    @Test fun calendarDay() = shot("calendar-day") { CalendarScreen(calendar(CalendarMode.Day), NoCalendar) }
+    @Test fun calendarDayLight() = shot("calendar-day-light", false) { CalendarScreen(calendar(CalendarMode.Day, wednesday + 1), NoCalendar) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun calendarDaySmall() = shot("calendar-day-small") { CalendarScreen(calendar(CalendarMode.Day), NoCalendar) }
+    @Test fun calendarMonth() = shot("calendar-month") { CalendarScreen(calendar(CalendarMode.Month), NoCalendar) }
+    @Test fun calendarFailed() = shot("calendar-failed", false) { CalendarScreen(calendar(CalendarMode.Month, wednesday + 30, null, "Нет связи с сервером"), NoCalendar) }
+    @Test fun booking() = shot("booking") { BookingBody(calendar(CalendarMode.Week), diary.first { it.id == "c5" }.copy(startsAt = "2026-12-23T15:00:00+03:00", endsAt = "2026-12-23T16:00:00+03:00", attendees = listOf(vera.id, boris.id)), {}, {}) {} }
+    @Test fun bookingForm() = shot("booking-form") { BookingFormBody(calendar(CalendarMode.Week), BookingForm(title = "Кофе с Орбитой", day = wednesday, from = 990, length = 60, attendees = listOf(vera.id)), false, null, {}) {} }
+    @Test fun bookingFormClash() = shot("booking-form-clash", false) { BookingFormBody(calendar(CalendarMode.Week), BookingForm.of(diary.last()).copy(day = wednesday, from = 930), false, "Нет связи с сервером", {}) {} }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun bookingFormSmall() = shot("booking-form-small") { BookingFormBody(calendar(CalendarMode.Week), BookingForm.of(diary.first()), false, null, {}) {} }
+    @Test fun bookingCancel() = shot("booking-cancel") { CancelBody(diary.first(), SeriesScope.Following, false, null, {}) {} }
+    /** Нажали на свободное — час с этого места; на чужую встречу — её карточка. */
+    @Test fun calendarTaps() {
+        var asked: Span? = null
+        var opened: Booking? = null
+        compose.setContent { QuazarTheme(true) { CalendarScreen(calendar(CalendarMode.Week, wednesday + 1), object : CalendarActs by NoCalendar {
+            override fun show(booking: Booking) { opened = booking }
+            override fun book(day: Long, span: Span?) { asked = span }
+        }) } }
+        compose.onNodeWithText("Бюджет").performClick()
+        assertEquals("d1", opened?.id)
+        // Касание в тестах отсчитывают от видимой части, а сетка пролистана к утру.
+        val grid = compose.onNodeWithTag("grid").fetchSemanticsNode()
+        val y = grid.positionInRoot.y + grid.size.height * 11.1f / 24 - grid.boundsInRoot.top
+        compose.onNodeWithTag("grid").performTouchInput { click(androidx.compose.ui.geometry.Offset(centerX, y)) }
+        assertEquals(Span(11 * 60, 12 * 60), asked)
+    }
+    @Test fun bookingFormTime() {
+        val view = calendar(CalendarMode.Week)
+        assertEquals(840 to 60, BookingForm.new(view, wednesday, null).let { it.from to it.length })
+        assertEquals(wednesday, BookingForm.new(view, wednesday - 2, null).day)
+        assertEquals(diary[1].starts to diary[1].ends, BookingForm.of(diary[1]).let { it.starts to it.ends })
+    }
+    @Test fun remind() = shot("remind") { RemindBody("Планёрка", at(1, 10), listOf(1440, 90, 0), Reminders.BOOKING, SeriesScope.One, false, null, {}, {}, {}) }
+    @Test fun remindLight() = shot("remind-light", false) { RemindBody("Ретро", at(0, 23), null, Reminders.GATHERING, null, false, "Нет связи с сервером", {}, {}, {}) }
+    private fun gathering(author: User, status: String = "open", remind: List<Int>? = null) =
+        Gathering("g", "Ретро спринта", 5, at(1, 19), status, listOf(vera.id, boris.id), author.id, remind = remind)
+    @Test fun gatherings() = shot("gatherings") { ChatScreen(satelliteState(office, office.satellites.first { it.id == "t1" }, StarFeed(listOf(
+        said("1", vera, "", 30, "lfg").copy(lfg = gathering(vera, "started")),
+        said("2", vera, "", 20, "lfg").copy(lfg = gathering(vera)),
+        said("3", me, "", 10, "lfg").copy(lfg = gathering(me, remind = listOf(60, 0)).let { it.copy(members = it.members + me.id) }),
+    ), complete = true), me), NoChat) }
 
     private object NoRoom : RoomActs {
         override fun mute(on: Boolean) {}
         override fun camera(on: Boolean) {}
         override fun flip() {}
         override fun deaf(on: Boolean) {}
+        override fun hand(up: Boolean) {}
         override fun speaker(on: Boolean) {}
         override fun chat() {}
+        override fun calendar() {}
         override fun callIn() {}
+        override fun watch() {}
         override fun person(userId: String) {}
         override fun leave() {}
         override fun minimize() {}
@@ -352,14 +523,19 @@ class ScreensTest {
         Box((if (fit == Fit.Whole) Modifier.aspectRatio(16f / 9) else Modifier.fillMaxSize()).background(sunset))
     }
 
-    /** В Переговорной столько людей; говорит Борис, у Веры микрофон выключен. */
-    private fun voices(people: Int, loud: Map<String, Float> = mapOf(boris.id to 0.6f), pictures: Set<Picture> = emptySet(), change: Stay.() -> Stay = { this }): @Composable () -> Unit = {
+    /** В Переговорной столько людей; говорит Борис, у Веры выключены микрофон и звук. */
+    private fun voices(people: Int, loud: Map<String, Float> = mapOf(boris.id to 0.6f), pictures: Set<Picture> = emptySet(), hands: Set<String> = emptySet(), watching: Watching? = null, change: Stay.() -> Stay = { this }): @Composable () -> Unit = {
         val names = listOf("Игорь Петров", "Ольга Ким", "Константин Александровский", "Мария Соколова", "Павел Ежов", "Нина Белова", "Глеб Котов", "Анна Лис")
-        val all = listOf(Occupant(boris.id), Occupant(vera.id, silenced = true)) + List(16) { Occupant("p$it", names[it % names.size]) }
-        val star = office.copy(voice = mapOf("r1" to all.take(people - 1) + Occupant(me.id)))
-        RoomScreen(RoomView(Stay("s1", "r1", "Переговорная", phase = StayPhase.Inside).change(), star, me, setOf(boris.id) + List(16) { "p$it" }, unread = 2, pictures = pictures), MutableStateFlow(loud), NoRoom, ::Picturesque)
+        val all = listOf(Occupant(boris.id), Occupant(vera.id, silenced = true, soundOff = true)) + List(16) { Occupant("p$it", names[it % names.size]) }
+        val star = office.copy(voice = mapOf("r1" to (all.take(people - 1) + Occupant(me.id)).map { it.copy(hand = it.userId in hands) }))
+        RoomScreen(RoomView(Stay("s1", "r1", "Переговорная", phase = StayPhase.Inside).change(), star, me, setOf(boris.id) + List(16) { "p$it" }, unread = 2, pictures = pictures, watching = watching), MutableStateFlow(loud), NoRoom, ::Picturesque)
     }
     @Test fun roomVoices() = shot("room-voices", content = voices(4))
+    @Test fun roomWatch() = shot("room-watch", content = voices(4, watching = films))
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun roomWatchSmall() = shot("room-watch-small", content = voices(4, watching = films.copy(video = films.video!!.copy(playing = true))))
+    @Test @Config(qualifiers = "+w800dp-h360dp-land") fun roomWatchWide() = shot("room-watch-wide", content = voices(5, watching = films))
+    @Test fun roomHands() = shot("room-hands", content = voices(4, hands = setOf(vera.id, me.id)) { copy(hand = true) })
+    @Test fun roomHandsCameras() = shot("room-hands-cameras", content = voices(4, pictures = setOf(Picture(me.id), Picture(boris.id)), hands = setOf(vera.id, boris.id)) { copy(camera = true) })
     @Test fun roomAlone() = shot("room-alone", content = voices(1) { copy(phase = StayPhase.Entering) })
     @Test fun roomSix() = shot("room-six", content = voices(6, mapOf(me.id to 0.5f)))
     @Test fun roomCrowd() = shot("room-crowd", content = voices(14) { copy(muted = true, silenced = true) })
@@ -367,6 +543,60 @@ class ScreensTest {
     @Test fun roomCameras() = shot("room-cameras", content = voices(4, pictures = setOf(mine, Picture(boris.id))) { copy(camera = true) })
     @Test fun roomPair() = shot("room-pair", content = voices(2, pictures = setOf(mine, Picture(boris.id))) { copy(camera = true) })
     @Test fun roomCamerasMany() = shot("room-cameras-many", content = voices(9, pictures = List(5) { Picture("p$it") }.toSet()))
+    private fun film(id: String, name: String, provider: String?, length: Double?) = WatchItem(id, name, duration = length, addedBy = me.id, link = provider?.let { WatchLink(it, "x", "https://example.com") })
+    private val films = Watching("s1", "r1", 3, kotlin.time.Instant.parse("2026-12-27T10:00:00Z"),
+        WatchState(3, boris.id, "v1", false, 754.0, 2710.0, kotlin.time.Instant.parse("2026-12-27T10:00:00Z"), true),
+        listOf(film("v1", "Как устроен квазар: лекция для тех, кто пропустил первую", "youtube", 2710.0), film("v2", "Планёрка по продажам, запись", "rutube", 3605.0),
+            film("v3", "Обучение: новая касса", "vk", null), film("v4", "ролик-с-дачи.mp4", null, 45.0)))
+    private object NoWatch : WatchActs {
+        override fun play(on: Boolean) {}
+        override fun seek(position: Double) {}
+        override fun next() {}
+        override fun select(item: WatchItem) {}
+        override fun share(on: Boolean) {}
+        override fun draft(text: String) {}
+        override fun add() {}
+        override fun remove(item: WatchItem) {}
+        override fun volume(level: Float) {}
+        override fun mute(on: Boolean) {}
+        override fun back() {}
+    }
+    private fun watch(watching: Watching? = films, change: WatchView.() -> WatchView = { this }): @Composable () -> Unit = {
+        WatchScreen(WatchView(watching, me.id, can = true, leads = true, leader = "Борис", speaks = true).change(), NoWatch) { _, modifier -> Box(modifier.background(Brush.linearGradient(listOf(Color(0xFFE08A5B), Color(0xFF3B2A6B))))) }
+    }
+    @Test fun watchTogether() = shot("watch", content = watch())
+    @Test fun watchTogetherEmpty() = shot("watch-empty", content = watch(films.copy(video = null, videos = emptyList())) { copy(draft = "https://rutube.ru/video/…") })
+    @Test fun watchTogetherViewer() = shot("watch-viewer", content = watch(films.copy(video = films.video!!.copy(shared = false))) { copy(can = false, leads = false, speaks = false, news = SiteNews("status", silent = true)) })
+    @Test @Config(qualifiers = "+w800dp-h360dp-land") fun watchTogetherWide() = shot("watch-wide", content = watch())
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun watchTogetherSmall() = shot("watch-small", content = watch())
+    @Test fun watchTogetherPresses() {
+        val done = mutableListOf<String>()
+        compose.setContent { QuazarTheme(true) { WatchScreen(WatchView(films, me.id, can = true, leads = true, leader = null, speaks = true), object : WatchActs by NoWatch {
+            override fun play(on: Boolean) { done += "play $on" }
+            override fun next() { done += "next" }
+            override fun select(item: WatchItem) { done += "select ${item.id}" }
+            override fun remove(item: WatchItem) { done += "remove ${item.id}" }
+            override fun share(on: Boolean) { done += "share $on" }
+        }) { _, modifier -> Box(modifier) } } }
+        compose.onNodeWithContentDescription("Смотреть вместе").performClick()
+        compose.onNodeWithContentDescription("Следующий ролик").performClick()
+        compose.onNodeWithText("Управлять могут все").performClick()
+        compose.onNodeWithTag("queue").performScrollToNode(hasText("Обучение: новая касса"))
+        compose.onNodeWithContentDescription("Убрать из очереди: Планёрка по продажам, запись").performClick()
+        compose.onNodeWithText("Обучение: новая касса").performClick()
+        assertEquals(listOf("play true", "next", "share false", "remove v2", "select v3"), done)
+    }
+    /** Обе стороны разговора со страницей плеера — web/src/watch/protocol.ts. */
+    @Test fun sitePage() {
+        assertEquals("/watch.html#rutube/abc%3Akey", SitePage.url(WatchLink("rutube", "abc:key", "")).removePrefix(BuildConfig.SERVER))
+        val order = Json.parseToJsonElement(SitePage.order(films, true, 0f, kotlin.time.Instant.parse("2026-12-27T10:00:05Z").toEpochMilliseconds())).jsonObject
+        assertEquals("watch", order.getValue("quazar").jsonPrimitive.content)
+        assertEquals("true", order.getValue("muted").jsonPrimitive.content)
+        assertEquals("754.0", order.getValue("target").jsonObject.getValue("position").jsonPrimitive.content)
+        assertEquals(SiteNews("user", action = "seek", position = 12.0), SiteNews.read("""{"quazar":"watch","type":"user","action":"seek","position":12}"""))
+        assertEquals(SiteNews("status", ready = true, title = "Кино"), SiteNews.read("""{"quazar":"watch","type":"status","ready":true,"title":"Кино","duration":null,"tap":false,"silent":false,"error":null}"""))
+        assertNull(SiteNews.read("не то"))
+    }
     @Test fun roomScreen() = shot("room-screen", content = voices(5, pictures = setOf(Picture(boris.id, screen = true), Picture(vera.id))))
     @Test @Config(qualifiers = "+w800dp-h360dp-land") fun roomScreenWide() = shot("room-screen-wide", content = voices(5, pictures = setOf(Picture(boris.id, screen = true))))
     @Test fun roomDeaf() = shot("room-deaf", content = voices(3) { copy(deaf = true, phase = StayPhase.Lost) })
@@ -429,9 +659,9 @@ class ScreensTest {
     }
     @Test fun starSearchLight() = shot("star-search-light", false) { ChatScreen(starSearching("буду", StarSearch(), true), NoChat) }
     @Test fun starSearchFailed() = shot("star-search-failed") { ChatScreen(starSearching("палатка", StarSearch(complete = false, error = "Нет связи с сервером")), NoChat) }
-    @Test fun notices() = shot("notices") { NoticeBody("общий", null, NoticeLevel.All, false, null, {}, {}) }
+    @Test fun notices() = shot("notices") { NoticeBody("общий", null, NoticeLevel.All, false, "Комнат", null, {}, {}) }
     @Test fun noticesLight() = shot("notices-light", false) {
-        NoticeBody(office.name, NoticeRule(NoticeScope.Star, "s1", NoticeLevel.Mentions, java.time.OffsetDateTime.now().plusDays(1).withHour(9).withMinute(0).toString()), null, false, "Нет связи с сервером", {}, {})
+        NoticeBody(office.name, NoticeRule(NoticeScope.Star, "s1", NoticeLevel.Mentions, java.time.OffsetDateTime.now().plusDays(1).withHour(9).withMinute(0).toString()), null, false, "Комнат", "Нет связи с сервером", {}, {})
     }
     @Test fun satelliteClosed() = shot("satellite-closed", false) { ChatScreen(satellite("t3"), NoChat) }
     @Test fun satelliteRules() = shot("satellite-rules") { ChatScreen(satellite("t1", office.copy(rules = "1. Уважаем друг друга\n2. Важное пишем в **объявления**", rulesAccepted = false)), NoChat) }

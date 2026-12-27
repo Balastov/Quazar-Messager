@@ -136,6 +136,56 @@ export function CreateFloorDialog({
   );
 }
 
+/** Новое название этажа. Своё окно, а не window.prompt: в приложении для компьютера (Electron) его нет. */
+export function RenameFloorDialog({ floor, onClose }: { floor: StarFloor; onClose: () => void }) {
+  const renameFloor = useStarsStore((st) => st.renameFloor);
+  const [name, setName] = useState(floor.name);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const trimmed = name.trim();
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!trimmed || busy) return;
+    if (trimmed === floor.name) {
+      onClose();
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await renameFloor(floor.id, trimmed);
+      onClose();
+    } catch (err) {
+      setError(apiError(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog title="Название этажа" onClose={onClose}>
+      <form className={s.list} onSubmit={(e) => void submit(e)}>
+        <label className={s.label}>
+          Название
+          <input
+            className={s.input}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            maxLength={48}
+            autoFocus
+            disabled={busy}
+          />
+        </label>
+        {error && <div className={s.error}>{error}</div>}
+        <button type="submit" className={s.primary} disabled={busy || !trimmed}>
+          {busy ? "Сохраняем…" : "Сохранить"}
+        </button>
+      </form>
+    </Dialog>
+  );
+}
+
 /** Кому открыт этаж: доступ по умолчанию и отметки отдельных участников. */
 export function FloorAccessForm({
   detail,

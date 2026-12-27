@@ -284,8 +284,8 @@ export async function notifyInbox(info: {
 }): Promise<void> {
   const prefs = getNotifyPrefs();
   if (!prefs.enabled || isDoNotDisturb()) return;
-  // «Скоро встреча» звучит своим сигналом — не спутать с сообщением.
-  const play = info.kind === "booking_soon" ? () => void playMeetingSoon() : () => void playSoftChime();
+  // «Скоро встреча» и «Скоро сбор» звучат своим сигналом — не спутать с сообщением.
+  const play = info.kind === "booking_soon" || info.kind === "lfg_soon" ? () => void playMeetingSoon() : () => void playSoftChime();
   if (isPresenting()) {
     if (prefs.sound) play();
     return;

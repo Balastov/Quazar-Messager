@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
 import { isAxiosError } from "axios";
-import { createPortal } from "react-dom";
 import { fitSize, type ImageRef } from "../attachments/image";
 import { loadImageUrl } from "../attachments/cache";
-import { stopMessageGestures } from "./messages/parts";
+import ImageViewer from "./ImageViewer";
 import s from "./ChatImage.module.css";
-import { useBackButton } from "../platform/backButton";
 
 const MAX_W = 320;
 const MAX_H = 360;
@@ -46,15 +44,6 @@ export default function ChatImage({ chatId, image, download, maxW = MAX_W, maxH 
     };
   }, [chatId, image.id, image.key]);
 
-  useBackButton(() => setOpen(false), open);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
-
   if (failed) {
     return (
       <div className={s.failed} style={fill ? box : { width: fitted.width, height: Math.min(fitted.height, 120) }}>
@@ -75,14 +64,7 @@ export default function ChatImage({ chatId, image, download, maxW = MAX_W, maxH 
       >
         {url ? <img src={url} alt="" className={s.img} /> : <span className={s.spinner} />}
       </button>
-      {open &&
-        url &&
-        createPortal(
-          <div className={s.lightbox} data-qz-dark="" onClick={() => setOpen(false)} role="dialog" aria-label="Картинка" {...stopMessageGestures}>
-            <img src={url} alt="" className={s.full} />
-          </div>,
-          document.body
-        )}
+      {open && url && <ImageViewer count={1} start={0} load={() => Promise.resolve(url)} onClose={() => setOpen(false)} />}
     </>
   );
 }

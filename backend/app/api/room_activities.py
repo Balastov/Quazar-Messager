@@ -1,4 +1,4 @@
-"""Активности Планет/Комнат: указатели, фокус, общая доска, загруженные видеоролики."""
+"""Активности Планет/Комнат: указатели, фокус, общая доска, совместный просмотр файлов и ссылок."""
 
 import uuid
 from datetime import timedelta
@@ -12,16 +12,17 @@ from app.api.later import CurrentUser, Db
 from app.api.stars import _load_membership, assert_can_post
 from app.api.voice import _planet
 from app.core import room_activities as activity
-from app.core import premium, star_files, voice
+from app.core import premium, star_files, video_links, voice
 from app.core.config import settings
-from app.models.room_activity import RoomActivity, RoomVideo
+from app.models.room_activity import RoomActivity, RoomVideo, RoomVideoLink
 from app.models.star import Star, StarChannel, StarFile
 from app.models.user import User
-from app.schemas.room_activity import BoardItemBody, FocusAction, PointersBody, VideoAction
+from app.schemas.room_activity import BoardItemBody, FocusAction, PointersBody, VideoAction, VideoLinkBody, VideoMetaBody
 
 router = APIRouter(prefix="/stars/{star_id}/planets/{channel_id}/activities", tags=["room activities"])
 MAX_BOARD_ITEMS = 300
 MAX_VIDEOS = 20
+MAX_LINKS = 50
 VIDEO_MIMES = {"video/mp4", "video/webm", "video/ogg"}
 
 
@@ -57,10 +58,37 @@ def check_version(current: dict, expected: int):
 
 
 async def videos(db, channel_id: str) -> list[dict]:
+    """Общая очередь: загруженные файлы и ссылки в том порядке, в каком их добавили."""
     rows = (await db.execute(select(StarFile, RoomVideo.duration).join(RoomVideo, RoomVideo.file_id == StarFile.id)
                             .where(RoomVideo.channel_id == channel_id).order_by(StarFile.created_at))).all()
-    return [{"id": f.id, "name": f.name, "mime": f.mime, "size": f.size, "uploader_id": f.uploader_id,
-             "duration": duration} for f, duration in rows]
+    links = (await db.execute(select(RoomVideoLink).where(RoomVideoLink.channel_id == channel_id))).scalars().all()
+    queue = [(f.created_at, {"id": f.id, "name": f.name, "mime": f.mime, "size": f.size, "uploader_id": f.uploader_id,
+                             "duration": duration, "link": None}) for f, duration in rows]
+    queue += [(x.created_at, {"id": x.id, "name": x.title or video_links.label(x.provider, x.url), "mime": "", "size": 0,
+                              "uploader_id": x.added_by, "duration": x.duration,
+                              "link": {"provider": x.provider, "ref": x.ref, "url": x.url, "titled": bool(x.title)}}) for x in links]
+    return [item for _, item in sorted(queue, key=lambda pair: (pair[0], pair[1]["id"]))]
+
+
+def first_in_queue(row: RoomActivity, item_id: str, user_id: str, duration: float | None) -> None:
+    """Смотреть было нечего — добавленный ролик сразу на экране (на паузе). Управляют все, пока ведущий это не выключит."""
+    if row.video.get("file_id"):
+        return
+    row.video = {"file_id": item_id, "owner_id": user_id, "playing": False, "position": 0,
+                 "updated_at": activity.now().isoformat(), "shared_controls": True,
+                 "duration": duration, "version": row.video.get("version", 0) + 1}
+
+
+async def drop_from_queue(db, row: RoomActivity, item_id: str) -> None:
+    """Убираем ролик, который смотрят, — дальше идёт следующий за ним."""
+    if row.video.get("file_id") != item_id:
+        return
+    queue = await videos(db, row.channel_id)
+    index = next((i for i, item in enumerate(queue) if item["id"] == item_id), len(queue))
+    following = queue[index + 1] if index + 1 < len(queue) else None
+    row.video = {**row.video, "file_id": following["id"] if following else None, "position": 0,
+                 "playing": bool(following) and bool(row.video.get("playing")), "duration": following["duration"] if following else None,
+                 "version": row.video.get("version", 0) + 1, "updated_at": activity.now().isoformat()}
 
 
 def pointer_sharers(row: RoomActivity | None, channel_id: str) -> list[str]:
@@ -214,8 +242,8 @@ async def upload_video(star_id: str, channel_id: str, request: Request, current_
         raise HTTPException(status_code=422, detail="Выберите видео MP4, WebM или Ogg")
     # Один общий потолок места с файлами Спутников. Блокировка Звезды исключает гонку загрузок комнат.
     await db.execute(select(Star.id).where(Star.id == star_id).with_for_update())
-    if len(await videos(db, channel_id)) >= MAX_VIDEOS:
-        raise HTTPException(status_code=409, detail="В очереди уже 20 роликов — удалите ненужные")
+    if sum(not item["link"] for item in await videos(db, channel_id)) >= MAX_VIDEOS:
+        raise HTTPException(status_code=409, detail="В очереди уже 20 загруженных роликов — удалите ненужные")
     used = (await db.execute(select(func.coalesce(func.sum(StarFile.size), 0)).where(StarFile.star_id == star_id))).scalar_one()
     owner = await db.get(User, (await db.get(Star, star_id)).owner_id)
     remaining = premium.star_files_quota_mb(owner) * 1024 * 1024 - int(used)
@@ -249,10 +277,7 @@ async def upload_video(star_id: str, channel_id: str, request: Request, current_
                         name=star_files.clean_name(unquote(name)), mime=mime, size=size))
         await db.flush()
         db.add(RoomVideo(file_id=file_id, channel_id=channel_id, duration=duration))
-        if not row.video.get("file_id"):
-            row.video = {"file_id": file_id, "owner_id": current_user.id, "playing": False, "position": 0,
-                         "updated_at": activity.now().isoformat(), "shared_controls": False,
-                         "duration": duration, "version": row.video.get("version", 0) + 1}
+        first_in_queue(row, file_id, current_user.id, duration)
         row.revision += 1
         await db.commit()
     except star_files.FileTooLarge:
@@ -261,6 +286,73 @@ async def upload_video(star_id: str, channel_id: str, request: Request, current_
     except BaseException:
         star_files.delete_file(file_id)
         raise
+    await state_event(db, row)
+    return await snapshot(db, star_id, channel_id, row)
+
+
+async def _link(db, channel_id: str, link_id: str) -> RoomVideoLink:
+    link = await db.get(RoomVideoLink, link_id)
+    if link is None or link.channel_id != channel_id:
+        raise HTTPException(status_code=404, detail="Этой ссылки уже нет в очереди")
+    return link
+
+
+@router.post("/links", status_code=201)
+async def add_link(star_id: str, channel_id: str, body: VideoLinkBody, current_user: CurrentUser, db: Db):
+    await room(db, star_id, channel_id, current_user, write=True)
+    try:
+        link = video_links.parse(body.url)
+    except video_links.BadLink as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    # Чужой сайт отвечает до трёх секунд — соединение с базой на это время отпускаем.
+    await db.commit()
+    title, duration = await video_links.describe(link)
+    row, _ = await locked(db, star_id, channel_id, current_user)
+    if sum(bool(item["link"]) for item in await videos(db, channel_id)) >= MAX_LINKS:
+        raise HTTPException(status_code=409, detail=f"В очереди уже {MAX_LINKS} ссылок — удалите ненужные")
+    entry = RoomVideoLink(channel_id=channel_id, added_by=current_user.id, provider=link.provider, ref=link.ref,
+                          url=link.url, title=title, duration=duration)
+    db.add(entry)
+    await db.flush()
+    first_in_queue(row, entry.id, current_user.id, duration)
+    row.revision += 1
+    await db.commit()
+    await state_event(db, row)
+    return await snapshot(db, star_id, channel_id, row)
+
+
+@router.put("/links/{link_id}/meta")
+async def link_meta(star_id: str, channel_id: str, link_id: str, body: VideoMetaBody, current_user: CurrentUser, db: Db):
+    """Название и длительность от плеера: по длительности сервер сам переходит к следующему ролику."""
+    row, _ = await locked(db, star_id, channel_id, current_user)
+    link = await _link(db, channel_id, link_id)
+    title = " ".join((body.title or "").split())
+    changed = False
+    if title and not link.title:
+        link.title = title
+        changed = True
+    if body.duration and not link.duration:
+        link.duration = body.duration
+        changed = True
+        if row.video.get("file_id") == link_id and not row.video.get("duration"):
+            row.video = {**row.video, "duration": body.duration}
+    if changed:
+        row.revision += 1
+        await db.commit()
+        await state_event(db, row)
+    return await snapshot(db, star_id, channel_id, row)
+
+
+@router.delete("/links/{link_id}")
+async def delete_link(star_id: str, channel_id: str, link_id: str, current_user: CurrentUser, db: Db):
+    row, me = await locked(db, star_id, channel_id, current_user)
+    link = await _link(db, channel_id, link_id)
+    if link.added_by != current_user.id and not row.video.get("shared_controls") and not controls(channel_id, current_user.id, me, row.video):
+        raise HTTPException(status_code=403, detail="Убрать ссылку может тот, кто её добавил, или ведущий")
+    await drop_from_queue(db, row, link_id)
+    await db.delete(link)
+    row.revision += 1
+    await db.commit()
     await state_event(db, row)
     return await snapshot(db, star_id, channel_id, row)
 
@@ -299,7 +391,7 @@ async def video_action(star_id: str, channel_id: str, body: VideoAction, current
             if file_id not in ids:
                 raise HTTPException(status_code=404, detail="Видео не найдено в этой комнате")
         chosen = next((file for file in queue if file["id"] == file_id), None)
-        video = {**video, "file_id": file_id, "position": 0, "playing": bool(file_id) and body.action == "next",
+        video = {**video, "file_id": file_id, "position": 0, "playing": bool(file_id) and (body.action == "next" or bool(video.get("playing"))),
                  "duration": chosen["duration"] if chosen else None,
                  "owner_id": current_user.id if allowed else video.get("owner_id")}
     elif body.action == "share":
@@ -317,7 +409,7 @@ async def video_action(star_id: str, channel_id: str, body: VideoAction, current
         if body.action in ("play", "pause"):
             video["playing"] = body.action == "play"
         if body.duration and video.get("file_id"):
-            entry = await db.get(RoomVideo, video["file_id"])
+            entry = await db.get(RoomVideo, video["file_id"]) or await db.get(RoomVideoLink, video["file_id"])
             if entry:
                 entry.duration = body.duration
     row.video = {**video, "updated_at": at.isoformat(), "version": row.video.get("version", 0) + 1}
@@ -336,9 +428,7 @@ async def delete_video(star_id: str, channel_id: str, file_id: str, current_user
         raise HTTPException(status_code=404, detail="Видео не найдено")
     if file.uploader_id != current_user.id and me.role not in ("owner", "admin", "moderator"):
         raise HTTPException(status_code=403, detail="Удалить ролик может загрузивший его участник или модератор")
-    if row.video.get("file_id") == file_id:
-        row.video = {**row.video, "file_id": None, "playing": False, "position": 0, "duration": None,
-                     "version": row.video.get("version", 0) + 1, "updated_at": activity.now().isoformat()}
+    await drop_from_queue(db, row, file_id)
     await db.delete(file)
     row.revision += 1
     await db.commit()

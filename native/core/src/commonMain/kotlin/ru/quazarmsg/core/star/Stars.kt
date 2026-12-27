@@ -29,6 +29,7 @@ import ru.quazarmsg.core.chat.VideoMeta
 import ru.quazarmsg.core.chat.splice
 import kotlin.random.Random
 import kotlin.time.Clock
+import kotlin.time.Instant
 
 /**
  * «Созвездие»: Звёзды, их этажи, Комнаты с людьми и переписка в Спутниках.
@@ -57,6 +58,18 @@ class Stars internal constructor(
     private val _read = MutableSharedFlow<StarRead>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     /** Прочитали здесь или на другом устройстве. */
     val read: SharedFlow<StarRead> = _read
+
+    private val _tasks = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Звезда, в которой что-то изменилось в задачах или списанном времени. */
+    val tasksChanged: SharedFlow<String> = _tasks
+
+    private val _stargazer = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Звезда, в которой изменилась моя история разговора со Звездочётом: здесь или на другом устройстве. */
+    val stargazerChanged: SharedFlow<String> = _stargazer
+
+    private val _bookings = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Звезда, в которой забронировали, изменили или отменили бронь. */
+    val bookingsChanged: SharedFlow<String> = _bookings
 
     private val feeds = MutableStateFlow<Map<String, MutableStateFlow<StarFeed>>>(emptyMap())
     /** Открытые ветки: корень → он сам и ответы. */
@@ -97,7 +110,10 @@ class Stars internal constructor(
         scope.launch { refreshStar(starId) }
     }
 
-    fun chooseFloor(starId: String, floorId: String) { _place.update { it.copy(floors = it.floors + (starId to floorId)) }; remember() }
+    fun chooseFloor(starId: String, floorId: String) { _place.update { it.copy(floors = it.floors + (starId to floorId), folded = it.folded - floorId) }; remember() }
+
+    /** Свернуть или развернуть этаж (его id) или раздел Звезды. */
+    fun fold(what: String) { _place.update { it.copy(folded = if (what in it.folded) it.folded - what else it.folded + what) }; remember() }
 
     suspend fun refresh(): Unit = refreshing.withLock {
         try {
@@ -172,6 +188,23 @@ class Stars internal constructor(
         val merged = if (old?.sharedFrom != null) fresh.copy(sharedFrom = old.sharedFrom, position = old.position) else fresh
         s.copy(channels = s.channels.filterNot { it.id == fresh.id } + merged).sorted()
     }
+
+    // --- задачи ---
+
+    suspend fun stargazerHistory(starId: String) = api.stargazerHistory(starId)
+    suspend fun askStargazer(starId: String, question: String, tz: String) = api.askStargazer(starId, question.trim(), tz)
+    suspend fun rewriteStargazer(starId: String, id: String, how: Rewrite, tz: String) = api.rewriteStargazer(starId, id, how, tz)
+    suspend fun clearStargazer(starId: String) = api.clearStargazer(starId)
+
+    suspend fun tasks(starId: String, mine: Boolean, after: StarTask? = null) = api.tasks(starId, mine, after)
+    suspend fun task(starId: String, id: String) = api.task(starId, id)
+    suspend fun createTask(starId: String, requestId: String, draft: TaskDraft) = api.createTask(starId, requestId, draft.copy(title = draft.title.trim()))
+    suspend fun editTask(before: StarTask, draft: TaskDraft) = api.editTask(before, draft.copy(title = draft.title.trim()))
+    suspend fun setTaskStatus(task: StarTask, status: String) = api.setTaskStatus(task.starId, task.id, status)
+    suspend fun setTaskEstimate(task: StarTask, hours: Int?) = api.setTaskEstimate(task.starId, task.id, hours)
+    suspend fun taskTime(starId: String, id: String) = api.taskTime(starId, id)
+    suspend fun logTime(task: StarTask, requestId: String, minutes: Int, comment: String) = api.logTaskTime(task.starId, task.id, requestId, minutes, comment.trim())
+    suspend fun deleteTime(task: StarTask, entry: TaskTime) = api.deleteTaskTime(task.starId, task.id, entry.id)
 
     // --- лента ---
 
@@ -305,6 +338,22 @@ class Stars internal constructor(
 
     suspend fun closePoll(message: StarMessage) { api.closePoll(message.starId, message.poll?.id ?: return) }
 
+    // --- сборы и брони ---
+
+    suspend fun gathering(message: StarMessage, step: GatheringStep) { gathered(message, api.gathering(message.starId, message.lfg?.id ?: return, step)) }
+    /** remind — минуты до начала; null — как обычно. */
+    suspend fun remind(message: StarMessage, remind: List<Int>?) { gathered(message, api.remindGathering(message.starId, message.lfg?.id ?: return, remind)) }
+    private fun gathered(message: StarMessage, fresh: Gathering) = message(message.channelId, message.id) { it.copy(lfg = fresh) }
+
+    suspend fun bookings(starId: String, from: Instant? = null, to: Instant? = null): List<Booking> = api.bookings(starId, from, to)
+    suspend fun book(starId: String, channelId: String, title: String, from: Instant, to: Instant, attendees: List<String>, record: Boolean) =
+        api.book(starId, channelId, title.trim(), from, to, attendees, record)
+    /** scope — каким встречам серии; день меняется только у одной. */
+    suspend fun rebook(starId: String, booking: Booking, title: String, from: Instant, to: Instant, attendees: List<String>, record: Boolean, scope: SeriesScope) =
+        api.rebook(starId, booking.id, title.trim(), from, to, attendees, record, scope)
+    suspend fun cancel(starId: String, booking: Booking, scope: SeriesScope) = api.cancelBooking(starId, booking.id, scope)
+    suspend fun remind(starId: String, booking: Booking, remind: List<Int>?, scope: SeriesScope) = api.remindBooking(starId, booking, remind, scope)
+
     // --- отправка ---
 
     /**
@@ -409,12 +458,16 @@ class Stars internal constructor(
                 val people = QuazarJson.decodeFromJsonElement<List<Occupant>>(e.getValue("participants"))
                 change(starId) { it.copy(voice = if (people.isEmpty()) it.voice - channelId else it.voice + (channelId to people)) }
             }
+            "star_tasks_changed" -> _tasks.tryEmit(starId)
+            "stargazer_history" -> _stargazer.tryEmit(starId)
+            "star_bookings" -> _bookings.tryEmit(starId)
             "star_channel_read" -> if (channelId != null) { _unread.update { it - channelId }; _read.tryEmit(StarRead(setOf(channelId))) }
             "star_message" -> arrived(QuazarJson.decodeFromJsonElement<StarMessage>(e.getValue("message")).copy(starId = starId))
             "star_message_edited" -> edited(channelId ?: return, e.string("message_id") ?: return, e.string("text") ?: return, e.string("edited_at"))
             "star_message_deleted" -> removed(channelId ?: return, e.string("message_id") ?: return)
             "star_message_reaction" -> reacted(channelId ?: return, e.string("message_id") ?: return, e.string("user_id") ?: return, e.string("emoji"))
             "star_poll" -> { val poll = QuazarJson.decodeFromJsonElement<Poll>(e.getValue("poll")); message(channelId ?: return, e.string("message_id")) { it.copy(poll = poll.copy(myVotes = mine(poll, it.poll))) } }
+            "star_lfg" -> { val lfg = QuazarJson.decodeFromJsonElement<Gathering>(e.getValue("lfg")); message(channelId ?: return, e.string("message_id")) { it.copy(lfg = lfg) } }
             "star_thread" -> { val count = e.string("count")?.toIntOrNull() ?: return; message(channelId ?: return, e.string("root_id")) { it.copy(threadCount = count) } }
             "star_thread_followed" -> { val on = e.string("followed") == "true"; threads.value[e.string("root_id") ?: return]?.update { it.copy(followed = on) } }
         }

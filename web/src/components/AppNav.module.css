@@ -231,6 +231,32 @@
   letter-spacing: -0.01em;
 }
 
+.bottomGroup {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+}
+
+/* «Созвездие» в центре: едва заметная фиолетовая подложка и свой цвет значка, без свечения. */
+.bottomCenter {
+  flex: 0 0 auto;
+  padding-inline: 8px;
+  color: var(--qz-text);
+  background: rgba(var(--qz-accent-rgb), 0.1);
+}
+
+.bottomCenter .iconWrap { color: var(--qz-accent-text); }
+
+.bottom > .bottomItemActive {
+  flex: 0 0 auto;
+  padding-inline: 8px;
+}
+
+@media (max-width: 380px) {
+  .bottom > .bottomCenter,
+  .bottom > .bottomItemActive { padding-inline: 4px; }
+}
+
 .bottomItemActive {
   color: var(--qz-text-strong);
   background: rgba(var(--qz-accent-rgb), 0.3);

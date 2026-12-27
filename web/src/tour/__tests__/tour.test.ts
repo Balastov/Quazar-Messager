@@ -74,16 +74,13 @@ describe("which tour to offer", () => {
 });
 
 describe("main tour per layout", () => {
-  it("shows «Контакты» only on a phone, feedback and status only on a computer, and counts what is shown", () => {
+  it("shows feedback and status only on a computer, and counts what is shown", () => {
     const targets = (phone: boolean) => MAIN_TOUR.steps.filter((st) => !st.only || st.only === (phone ? "phone" : "desktop")).map((st) => st.target);
-    expect(targets(true)).toContain("nav-contacts");
     expect(targets(true)).not.toContain("feedback");
-    expect(targets(false)).not.toContain("nav-contacts");
     expect(targets(false)).toEqual(expect.arrayContaining(["new-chat", "feedback", "profile"]));
-    const contacts = MAIN_TOUR.steps.findIndex((st) => st.target === "nav-contacts");
-    // На компьютере шага «Контакты» нет: следующий за ним — второй из всех.
-    expect(stepPosition(MAIN_TOUR, contacts + 1, false)).toEqual({ n: 2, total: targets(false).length });
-    expect(stepPosition(MAIN_TOUR, contacts + 1, true)).toEqual({ n: 3, total: targets(true).length });
+    const chats = MAIN_TOUR.steps.findIndex((st) => st.target === "nav-chats");
+    expect(stepPosition(MAIN_TOUR, chats, false)).toEqual({ n: 2, total: targets(false).length });
+    expect(stepPosition(MAIN_TOUR, chats, true)).toEqual({ n: 2, total: targets(true).length });
   });
 });
 

@@ -275,12 +275,12 @@ fun SearchField(
 fun Subtitle(text: String, modifier: Modifier = Modifier) =
     Text(text, modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp), colors.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
 
-enum class Tab(val title: String, val icon: ImageVector) { Chats("Чаты", Icons.Chats), Stars("Созвездие", Icons.Stars), Calls("Звонки", Icons.Phone), Settings("Настройки", Icons.Settings) }
+enum class Tab(val title: String, val icon: ImageVector) { Chats("Чаты", Icons.Chats), Calls("Звонки", Icons.Phone), Stars("Созвездие", Icons.Stars), Settings("Настройки", Icons.Settings) }
 
 /** Сколько раз упомянули в Звёздах. Остальное непрочитанное видно в самом «Созвездии»: в общих Спутниках его слишком много для значка. */
 val LocalMentions = compositionLocalOf { 0 }
 
-/** Нижнее меню. Здесь только готовые разделы. */
+/** Нижнее меню. Здесь только готовые разделы. Все одной ширины, «Созвездие» — в тонком кружке. */
 @Composable
 fun BottomMenu(now: Tab, unread: Int, onTab: (Tab) -> Unit) = Column(Modifier.background(colors.surface)) {
     Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
@@ -288,18 +288,20 @@ fun BottomMenu(now: Tab, unread: Int, onTab: (Tab) -> Unit) = Column(Modifier.ba
     BoxWithConstraints { val label = with(LocalDensity.current) { minOf(12.sp.toDp(), maxWidth / Tab.entries.size / 5.9f).toSp() }; Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup()) {
         Tab.entries.forEach { tab ->
             val chosen = tab == now
+            val center = tab == Tab.Stars
             Column(
                 Modifier.weight(1f).selectable(chosen, role = Role.Tab) { if (!chosen) onTab(tab) }.padding(top = 9.dp, bottom = 7.dp),
                 Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.size(60.dp, 32.dp)) {
                     Box(Modifier.fillMaxSize().background(if (chosen) colors.selected else Color.Transparent, CircleShape), Alignment.Center) {
-                        Icon(tab.icon, null, Modifier.size(23.dp), if (chosen) colors.onSelected else colors.muted)
+                        if (center && !chosen) Box(Modifier.size(32.dp).background(colors.accent.copy(alpha = 0.16f), CircleShape).border(1.dp, colors.accent.copy(alpha = 0.55f), CircleShape))
+                        Icon(tab.icon, null, Modifier.size(if (center) 20.dp else 23.dp), if (chosen) colors.onSelected else if (center) colors.accentText else colors.muted)
                     }
                     val count = when (tab) { Tab.Chats -> unread; Tab.Stars -> LocalMentions.current; else -> 0 }
                     if (count > 0) Counter(count, Modifier.align(Alignment.TopEnd).offset((-5).dp, (-3).dp), small = true)
                 }
-                Text(tab.title, color = if (chosen) colors.text else colors.muted, fontSize = label, lineHeight = label * 1.33f, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+                Text(tab.title, color = if (chosen || center) colors.text else colors.muted, fontSize = label, lineHeight = label * 1.33f, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
             }
         }
     } }

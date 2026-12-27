@@ -6,7 +6,6 @@ import { usersApi } from "../api/users";
 import type { User } from "../api/types";
 import { useAuthStore } from "../store/auth";
 import { SAVED_CHAT_TITLE, useChatStore } from "../store/chat";
-import { useUiStore } from "../store/ui";
 import { useUnreadStore } from "../store/unread";
 import { chatLevel, useNotifyStore } from "../notifications/levels";
 import CustomStatusBadge from "./status/CustomStatusBadge";
@@ -41,7 +40,7 @@ import { listTimestamp } from "../chat/listTimestamp";
 import UnreadBadge from "./chat/UnreadBadge";
 import { showOpenedChat } from "../chat/showOpenedChat";
 import InviteFriendsButton from "../invite/InviteFriendsButton";
-import { chatsByLastMessage, contactRows } from "../chat/lists";
+import { chatsByLastMessage } from "../chat/lists";
 import { usePinnedStore } from "../store/pinned";
 import { usePhoneLayout } from "../navigation/usePhoneLayout";
 import NewChatDialog from "./chat/NewChatDialog";
@@ -61,8 +60,6 @@ function PreviewLine({ chat, className, children }: { chat: Chat; className: str
   return <span className={`${className} ${m.typing}`}>{label}</span>;
 }
 
-type Filter = "all" | "phonebook";
-
 interface Props {
   /** Компьютер: список свёрнут в колонку аватаров (store/layout). */
   collapsed?: boolean;
@@ -77,7 +74,6 @@ export default function ContactsPane({ collapsed = false, onToggleCollapsed }: P
   const togglePin = usePinnedStore((st) => st.toggle);
   const loadPinned = usePinnedStore((st) => st.load);
   const pinnedChats = pinned?.chats ?? EMPTY;
-  const pinnedContacts = pinned?.contacts ?? EMPTY;
   const [newChatOpen, setNewChatOpen] = useState(false);
   // Меню строки (долгое нажатие на телефоне, правая кнопка мыши): закрепить / открепить.
   const [rowMenu, setRowMenu] = useState<{ kind: PinKind; id: string; x: number; y: number } | null>(null);
@@ -88,18 +84,11 @@ export default function ContactsPane({ collapsed = false, onToggleCollapsed }: P
   const unreadCounts = useUnreadStore((st) => st.counts);
   const unreadMentions = useUnreadStore((st) => st.mentions);
   const notifySettings = useNotifyStore((st) => st.settings);
-  // Найденные в телефонной книге (синхронизирует мобильное приложение).
-  const phonebook = useContactsStore((st) => st.contacts);
+  // Имена из телефонной книги (синхронизирует мобильное приложение).
   const phonebookNames = useContactsStore((st) => st.names);
 
   const [search, setSearch] = useState("");
-  const [chosenFilter, setFilter] = useState<Filter>("all");
-  // «Контакты» и «Чаты» — одна панель: люди по алфавиту или переписки по свежести.
-  // «Контакты» есть только на телефоне; на компьютере людей ищут поиском и «Новым чатом».
   const phone = usePhoneLayout();
-  const peopleTab = useUiStore((st) => st.tab) === "contacts" && phone;
-  // «Из телефона» — подборка людей, она только в «Контактах».
-  const filter: Filter = peopleTab ? chosenFilter : "all";
   const [results, setResults] = useState<User[]>([]);
   const [searching, setSearching] = useState(false);
   const [pickerHint, setPickerHint] = useState<string | null>(null);
@@ -193,14 +182,13 @@ export default function ContactsPane({ collapsed = false, onToggleCollapsed }: P
   };
 
   const savedChat = chats.find((c) => c.type === "saved");
-  // «Записная книжка» — сверху и в «Чатах», и в «Контактах»; в лимит закреплённых не входит.
+  // «Записная книжка» — сверху; в лимит закреплённых не входит.
   const showSaved =
-    filter === "all" &&
-    (!search.trim() || SAVED_CHAT_TITLE.toLowerCase().includes(search.trim().toLowerCase()));
+    !search.trim() || SAVED_CHAT_TITLE.toLowerCase().includes(search.trim().toLowerCase());
 
   const filtered = useMemo(() => {
     // «Записная книжка» — отдельной строкой сверху, под ней закреплённые; личные чаты без
-    // сообщений — только в «Контактах».
+    // сообщений — только в «Новом чате».
     const list = chatsByLastMessage(chats, lastMessage, pinnedChats);
     const q = search.trim().toLowerCase();
     if (!q) return list;
@@ -214,23 +202,6 @@ export default function ContactsPane({ collapsed = false, onToggleCollapsed }: P
     // chatPeer depends on currentUser; chats/messages identity is enough here
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chats, messages, pinnedChats, search, currentUser?.id, phonebookNames]);
-
-  const contacts = useMemo(() => {
-    const rows = contactRows(chats, phonebook, currentUser?.id, phonebookNames, pinnedContacts);
-    const q = search.trim().toLowerCase();
-    if (!q) return rows;
-    const digits = phoneSearchDigits(search);
-    return rows.filter((row) => row.name.toLowerCase().includes(q) || row.user.username.toLowerCase().includes(q)
-      || (digits.length >= 3 && !!row.user.phone?.includes(digits)));
-  }, [chats, phonebook, currentUser?.id, phonebookNames, search, pinnedContacts]);
-
-  const phonebookFiltered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return phonebook;
-    return phonebook.filter(
-      (c) => c.name.toLowerCase().includes(q) || c.user.username.toLowerCase().includes(q) || displayName(c.user).toLowerCase().includes(q)
-    );
-  }, [phonebook, search]);
 
   const openContact = async (userId: string) => {
     setSearch("");
@@ -312,7 +283,7 @@ export default function ContactsPane({ collapsed = false, onToggleCollapsed }: P
     },
   };
   const isPinnedRow = (kind: PinKind, id: string) =>
-    kind === "chats" ? pinnedChats.includes(id) : pinnedContacts.includes(id);
+    kind === "chats" && pinnedChats.includes(id);
 
   const savedRow = showSaved && (
     <button
@@ -364,10 +335,10 @@ export default function ContactsPane({ collapsed = false, onToggleCollapsed }: P
   return (
     <div className={collapsed ? `${s.root} ${s.collapsed}` : s.root}>
       <div className={s.header}>
-        <h2 className={s.title}>{peopleTab ? "Контакты" : "Чаты"}</h2>
+        <h2 className={s.title}>Чаты</h2>
         <div className={s.headerActions}>
           {!collapsed && <InviteFriendsButton className={s.inviteBtn} onNotice={setPickerHint} tour="invite" label="Пригласить" />}
-          {!peopleTab && !phone && (
+          {!phone && (
             <button
               type="button"
               className={s.headerBtn}
@@ -430,26 +401,6 @@ export default function ContactsPane({ collapsed = false, onToggleCollapsed }: P
       </div>}
       {pickerHint && <div className={s.pickerHint}>{pickerHint}</div>}
 
-      {peopleTab && phonebook.length > 0 && (
-        <div className={s.filters}>
-          <button
-            type="button"
-            className={filter === "all" ? s.chipActive : s.chip}
-            onClick={() => setFilter("all")}
-          >
-            Все {contacts.length}
-          </button>
-          <button
-            type="button"
-            className={filter === "phonebook" ? s.chipActive : s.chip}
-            onClick={() => setFilter("phonebook")}
-            title="Кто из контактов вашего телефона уже в Quazar"
-          >
-            Из телефона {phonebook.length}
-          </button>
-        </div>
-      )}
-
       {showSearchPanel && !collapsed && (
         <div className={s.searchSection}>
           {searching && <div className={s.hint}>Поиск...</div>}
@@ -487,75 +438,6 @@ export default function ContactsPane({ collapsed = false, onToggleCollapsed }: P
         </div>
       )}
 
-      {filter === "phonebook" ? (
-        <div className={s.list}>
-          {phonebookFiltered.length === 0 && <div className={s.hint}>Никого не найдено</div>}
-          {phonebookFiltered.map((c) => (
-            <button
-              key={c.user.id}
-              type="button"
-              className={s.item}
-              onClick={() => void openContact(c.user.id)}
-            >
-              <UserAvatar
-                username={c.name || displayName(c.user)}
-                avatarUrl={c.user.avatar_url}
-                userId={c.user.id}
-              />
-              <div className={s.meta}>
-                <div className={s.nameRow}>
-                  <span className={s.name}>{c.name || displayName(c.user)}</span>
-                </div>
-                <span className={s.preview}>
-                  @{c.user.username}
-                  {c.user.phone && ` · ${formatPhoneDisplay(c.user.phone)}`}
-                </span>
-              </div>
-            </button>
-          ))}
-        </div>
-      ) : peopleTab ? (
-        <div className={s.list} data-tour="contact-list" {...rowPress}>
-          {savedRow}
-          {contacts.length === 0 && !showSaved && (
-            <div className={s.hint}>
-              {search.trim() ? "Никого не найдено" : "Найдите человека по нику, имени или телефону — он появится здесь"}
-            </div>
-          )}
-          {contacts.map((row) => {
-            const active = !!row.chatId && row.chatId === activeChatId;
-            const chatId = row.chatId;
-            return (
-              <button
-                key={row.user.id}
-                type="button"
-                className={active ? s.itemActive : s.item}
-                data-pin-kind="contacts"
-                data-pin-id={row.user.id}
-                // У бота свой чат (поддержка, новости) — его и открываем.
-                onClick={() => void (row.bot && chatId ? openChat(chatId) : openContact(row.user.id))}
-              >
-                {row.bot ? (
-                  <SupportAvatar kind={row.bot} />
-                ) : (
-                  <UserAvatar username={row.name} avatarUrl={row.user.avatar_url} userId={row.user.id} />
-                )}
-                <div className={s.meta}>
-                  <div className={s.nameRow}>
-                    <span className={s.name}>{row.name}</span>
-                    {row.bot && <OfficialBadge />}
-                    {!row.bot && row.user.is_premium && <PremiumBadge />}
-                    {!row.bot && <CustomStatusBadge userId={row.user.id} compact />}
-                    {!row.bot && <GameBadge userId={row.user.id} compact />}
-                  </div>
-                  <span className={s.preview}>@{row.user.username}</span>
-                </div>
-                <div className={s.aside}>{pinButton("contacts", row.user.id, pinnedContacts.includes(row.user.id))}</div>
-              </button>
-            );
-          })}
-        </div>
-      ) : (
       <div className={s.list} data-tour="chat-list" {...rowPress}>
         {savedRow}
         {filtered.length === 0 && !showSaved && (
@@ -617,9 +499,8 @@ export default function ContactsPane({ collapsed = false, onToggleCollapsed }: P
           );
         })}
       </div>
-      )}
       {/* В body: список прокручивается и сидит на стекле (backdrop-filter) — внутри него fixed уехал бы со строками. */}
-      {phone && !peopleTab && createPortal(
+      {phone && createPortal(
         <button type="button" className={s.fab} data-tour="new-chat" onClick={() => setNewChatOpen(true)} aria-label="Новый чат" title="Новый чат">
           <Plus size={26} />
         </button>,

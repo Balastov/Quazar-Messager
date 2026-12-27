@@ -83,7 +83,7 @@ function chatOnScreen(activeChatId: string | null, chatId: string): boolean {
   if (typeof document === "undefined") return true;
   if (!isTabVisible() || !document.hasFocus()) return false;
   const { tab, mobileChatOpen } = useUiStore.getState();
-  if (tab !== "chats" && tab !== "contacts") return false;
+  if (tab !== "chats") return false;
   return mobileChatOpen || !window.matchMedia?.(MOBILE).matches;
 }
 

@@ -124,6 +124,9 @@ class Rooms internal constructor(
     private val _visitors = MutableStateFlow<List<Visitor>>(emptyList())
     val visitors: StateFlow<List<Visitor>> = _visitors
 
+    /** «Совместный просмотр» этой Комнаты. */
+    val watch = WatchTogether(api)
+
     private var live: Live? = null
     private var patience: Job? = null
 
@@ -209,6 +212,7 @@ class Rooms internal constructor(
                 if (before != room.listenOnly) { voice(ours); film(ours) }
             }
         }
+        ours.scope.launch { watch.follow(starId, channelId) }
         ours.scope.launch { tell(starId, channelId) }
         ours.scope.launch { tellHand(starId, channelId) }
         ours.scope.launch { hands(starId, channelId) }
@@ -366,6 +370,7 @@ class Rooms internal constructor(
         _open.value = null
         _pictures.value = emptySet()
         _called.value = emptySet()
+        watch.clear()
         stars.watch(null)
     }
 
@@ -421,6 +426,7 @@ class Rooms internal constructor(
             if (mine != null && mine.starId in wanted && all.none { knockOf(it)?.id == mine.id }) settle()
         } catch (_: ApiException) {}
         live?.let(::hush)
+        watch.refresh()
     }
 
     private fun knockOf(e: JsonObject): Knock? = (e["knock"] as? JsonObject)?.let { runCatching { QuazarJson.decodeFromJsonElement<Knock>(it) }.getOrNull() }
@@ -441,6 +447,7 @@ class Rooms internal constructor(
         val star = e.string("star_name").orEmpty()
         when (type) {
             "blocks_changed" -> live?.let(::hush)
+            "room_activity_state" -> runCatching { QuazarJson.decodeFromJsonElement<Watching>(e) }.onSuccess { watch.take(it) }
             "planet_invite" -> open(OpenDoor(starId ?: return, channelId ?: return, room, star, DoorKind.Invited, e.string("from_name"), later(e.seconds())))
             "planet_knock" -> visitor(e)?.let { new ->
                 _visitors.update { all -> all.filterNot { it.knockId == new.knockId } + new }

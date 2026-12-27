@@ -722,7 +722,7 @@ class Account internal constructor(
             else -> when {
                 type.startsWith("call_") -> calls.onEvent(type, e)
                 type.startsWith("star_") || type == "stargazer_history" -> stars.onEvent(type, e)
-                type.startsWith("planet_") || type == "blocks_changed" -> rooms.onEvent(type, e)
+                type.startsWith("planet_") || type == "blocks_changed" || type == "room_activity_state" -> rooms.onEvent(type, e)
             }
         }
     }

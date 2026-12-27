@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -80,6 +82,7 @@ import ru.quazarmsg.core.room.Picture
 import ru.quazarmsg.core.room.Stay
 import ru.quazarmsg.core.room.StayPhase
 import ru.quazarmsg.core.room.Visitor
+import ru.quazarmsg.core.room.Watching
 import ru.quazarmsg.core.room.callsInto
 import ru.quazarmsg.core.room.isFull
 import ru.quazarmsg.core.room.opens
@@ -128,8 +131,8 @@ fun RoomNews(account: Account, entrance: Entrance) {
     LaunchedEffect(asked) { if (asked != null) { account.rooms.dismiss(asked); entrance.enter(asked.starId, asked.channelId) } }
 }
 
-/** star — null, пока её подробности не пришли; unread — в чате Комнаты; pictures — чьи камеры и экраны можно смотреть. */
-data class RoomView(val stay: Stay, val star: Star?, val me: User, val open: Set<String>? = null, val speaker: Boolean = true, val unread: Int = 0, val pictures: Set<Picture> = emptySet())
+/** watching — null, пока о «Совместном просмотре» не знаем. star — null, пока её подробности не пришли; unread — в чате Комнаты; pictures — чьи камеры и экраны можно смотреть. */
+data class RoomView(val stay: Stay, val star: Star?, val me: User, val open: Set<String>? = null, val speaker: Boolean = true, val unread: Int = 0, val pictures: Set<Picture> = emptySet(), val watching: Watching? = null)
 
 interface RoomActs {
     fun mute(on: Boolean)
@@ -141,6 +144,7 @@ interface RoomActs {
     fun chat()
     fun calendar()
     fun callIn()
+    fun watch()
     fun person(userId: String)
     fun leave()
     fun minimize()
@@ -165,6 +169,10 @@ fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onCalendar: 
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) rooms.mute(false) else Toast.makeText(context, "Без микрофона вас не услышат. Разрешить его можно в настройках Android", Toast.LENGTH_LONG).show()
     }
+    fun mute(on: Boolean) {
+        if (on || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) rooms.mute(on)
+        else microphone.launch(Manifest.permission.RECORD_AUDIO)
+    }
     val filming = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) rooms.camera(true) else Toast.makeText(context, CallActivity.NO_CAMERA, Toast.LENGTH_LONG).show()
     }
@@ -178,17 +186,17 @@ fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onCalendar: 
     /** О ком спросили подробности; зовём ли кого-то. */
     var asked by rememberSaveable { mutableStateOf<String?>(null) }
     var calling by rememberSaveable { mutableStateOf(false) }
+    /** Открыт «Совместный просмотр». */
+    var watchingNow by rememberSaveable { mutableStateOf(false) }
+    val together by rooms.watch.now.collectAsStateWithLifecycle()
     val line = (app.roomLines as? LiveKitRooms)?.shown?.collectAsStateWithLifecycle()?.value
     LightStatusIcons()
     // Как и звонок, Комната — всегда космос.
     QuazarTheme(true) {
         Box(Modifier.fillMaxSize().background(colors.background)) {
             val now = stay ?: return@Box
-            RoomScreen(RoomView(now, stars[now.starId], account.user, open, speaker, unread[now.channelId]?.count ?: 0, pictures), rooms.voices, object : RoomActs {
-                override fun mute(on: Boolean) {
-                    if (on || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) rooms.mute(on)
-                    else microphone.launch(Manifest.permission.RECORD_AUDIO)
-                }
+            RoomScreen(RoomView(now, stars[now.starId], account.user, open, speaker, unread[now.channelId]?.count ?: 0, pictures, together), rooms.voices, object : RoomActs {
+                override fun mute(on: Boolean) = mute(on)
                 override fun camera(on: Boolean) {
                     if (!on || context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) rooms.camera(on)
                     else filming.launch(Manifest.permission.CAMERA)
@@ -198,6 +206,7 @@ fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onCalendar: 
                 override fun hand(up: Boolean) = rooms.hand(up)
                 override fun speaker(on: Boolean) = app.center.audio.speaker(on)
                 override fun callIn() { calling = true }
+                override fun watch() { watchingNow = true }
                 override fun person(userId: String) { asked = userId }
                 override fun chat() = onChat(now.starId, now.channelId)
                 override fun calendar() = onCalendar(now.starId, now.channelId)
@@ -223,6 +232,12 @@ fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onCalendar: 
                 override fun expel() = rooms.expel(who.userId)
             }) { asked = null }
             // Поверх Комнаты, а не вместо неё: иначе погасла бы камера.
+            if (watchingNow) {
+                BackHandler { watchingNow = false }
+                Box(Modifier.fillMaxSize().background(colors.background).pointerInput(Unit) {}) {
+                    WatchRoute(rooms.watch, star, room, account.myId, now, ::mute) { watchingNow = false }
+                }
+            }
             if (calling) {
                 val presence by account.presence.collectAsStateWithLifecycle()
                 val called by rooms.called.collectAsStateWithLifecycle()
@@ -238,7 +253,7 @@ fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onCalendar: 
 
 /** Пока смотрят видео, экран не гаснет. */
 @Composable
-private fun KeepScreenOn(on: Boolean) {
+internal fun KeepScreenOn(on: Boolean) {
     val view = LocalView.current
     DisposableEffect(view, on) { view.keepScreenOn = on; onDispose { view.keepScreenOn = false } }
 }
@@ -287,7 +302,9 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
     var bare by remember(big?.key) { mutableStateOf(false) }
     // Сервер прежней версии о руках не знает.
     val hands = here && star != null && room != null && star.people(room).any { it.userId == view.me.id && it.hand != null }
-    // На боку кнопка руки — в шапке: иначе она отняла бы место у экрана.
+    val watch = here && room != null && view.watching != null
+    val watched = view.watching?.video?.playing == true
+    // На боку эти кнопки — в шапке: иначе они отняли бы место у экрана.
     val low = LocalWindowInfo.current.containerDpSize.height <= 480.dp
     if (!bare) Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconAction(Icons.Back, "Свернуть", act::minimize)
@@ -301,6 +318,7 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
             )
         }
         if (hands && low) IconAction(Icons.Hand, if (stay.hand) "Опустить руку" else "Поднять руку", { act.hand(!stay.hand) }, tint = if (stay.hand) EjectYellow else colors.online)
+        if (watch && low) IconAction(Icons.Watch, if (watched) "Идёт просмотр" else WATCH, act::watch, tint = colors.online)
         if (room != null && star.callsInto(room, view.me.id)) IconAction(Icons.Invite, if (stay.work) "Позвать в Комнату" else "Позвать на Планету", act::callIn, tint = colors.online, enabled = here)
         if (room != null && RoomDays.bookable(star, room)) IconAction(Icons.Calendar, "Календарь броней", act::calendar, tint = colors.online)
         if (room?.isLobby == false) Box {
@@ -331,14 +349,9 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
         trouble, Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 16.dp).background(colors.surfaceHigh, RoundedCornerShape(18.dp)).padding(horizontal = 18.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
         center = true,
     )
-    if (hands && !low) Row(
-        Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).heightIn(min = 48.dp).clip(CircleShape).background(if (stay.hand) EjectYellow else colors.surfaceHigh)
-            .border(1.dp, if (stay.hand) EjectYellow else colors.line, CircleShape).clickable(role = Role.Button) { act.hand(!stay.hand) }.padding(horizontal = 20.dp, vertical = 10.dp),
-        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
-    ) {
-        val tint = if (stay.hand) OnEjectYellow else colors.text
-        Icon(Icons.Hand, null, Modifier.size(20.dp), tint)
-        Text(if (stay.hand) "Опустить руку" else "Поднять руку", color = tint, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+    if ((hands || watch) && !low) FlowRow(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 12.dp).padding(top = 8.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) {
+        if (hands) Pill(Icons.Hand, if (stay.hand) "Опустить руку" else "Поднять руку", EjectYellow.takeIf { stay.hand }, OnEjectYellow) { act.hand(!stay.hand) }
+        if (watch) Pill(Icons.Watch, if (watched) "Идёт просмотр" else WATCH, colors.online.takeIf { watched }, colors.onOnline, onClick = act::watch)
     }
     Row(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp).background(colors.surface, RoundedCornerShape(28.dp)).border(1.dp, colors.line, RoundedCornerShape(28.dp)).padding(horizontal = 6.dp, vertical = 12.dp),
@@ -353,6 +366,19 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
         Dock(Icons.Speaker, "Динамик", if (view.speaker) "Выключить динамик" else "Включить динамик", if (view.speaker) colors.selected else colors.surfaceHigh, if (view.speaker) colors.onSelected else colors.text, Modifier.weight(1f)) { act.speaker(!view.speaker) }
         Dock(Icons.Exit, "Выйти", if (stay.work) "Выйти из Комнаты" else "Покинуть Планету", EndRed, Color.White, Modifier.weight(1f), onClick = act::leave)
     }
+}
+
+private const val WATCH = "Смотреть вместе"
+
+@Composable
+private fun Pill(icon: ImageVector, text: String, bright: Color?, onBright: Color, onClick: () -> Unit) = Row(
+    Modifier.heightIn(min = 48.dp).clip(CircleShape).background(bright ?: colors.surfaceHigh)
+        .border(1.dp, bright ?: colors.line, CircleShape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+    Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+) {
+    val tint = if (bright != null) onBright else colors.text
+    Icon(icon, null, Modifier.size(20.dp), tint)
+    Text(text, color = tint, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
 }
 
 /** Люди на орбите вокруг Комнаты, вы — внизу. Когда на орбите тесно, встают рядами. */

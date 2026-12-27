@@ -2,7 +2,7 @@ const { app, BrowserWindow, Menu, Tray, nativeImage, ipcMain, protocol, session,
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
-const { ALLOWED_PERMISSIONS, APP_URL, SERVER_ORIGIN, isAppUrl, trustedMainFrame, externalUrl, allowedNotification, authUrl, authReturn, isUpdateLaunch, openLinkTarget } = require('./policy.cjs');
+const { ALLOWED_PERMISSIONS, framePermission, APP_URL, SERVER_ORIGIN, isAppUrl, trustedMainFrame, externalUrl, allowedNotification, authUrl, authReturn, isUpdateLaunch, openLinkTarget } = require('./policy.cjs');
 const { createProtocolHandler } = require('./protocol.cjs');
 const { installCapture } = require('./capture.cjs');
 const { Updates } = require('./updates.cjs');
@@ -76,7 +76,8 @@ else {
     const ses = session.fromPartition('persist:quazar-v1');
     ses.protocol.handle('quazar-app', createProtocolHandler(root, (url, options) => net.fetch(url, options)));
     ses.setPermissionCheckHandler((contents, permission, origin) => contents === window?.webContents && isAppUrl(origin) && ALLOWED_PERMISSIONS.has(permission));
-    ses.setPermissionRequestHandler((contents, permission, callback, details) => callback(contents === window?.webContents && isAppUrl(details.requestingUrl) && ALLOWED_PERMISSIONS.has(permission)));
+    ses.setPermissionRequestHandler((contents, permission, callback, details) => callback(contents === window?.webContents
+      && (isAppUrl(details.requestingUrl) && ALLOWED_PERMISSIONS.has(permission) || framePermission(permission, details))));
     // Размер и положение окна — как в прошлый раз (если тот экран ещё подключён).
     windowState = new WindowState({ file: path.join(app.getPath('userData'), 'window-state.json'), fs });
     windowState.load();

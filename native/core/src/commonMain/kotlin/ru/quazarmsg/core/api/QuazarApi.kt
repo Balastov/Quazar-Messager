@@ -38,6 +38,7 @@ import ru.quazarmsg.core.chat.NoticeRule
 import ru.quazarmsg.core.chat.NoticeScope
 import ru.quazarmsg.core.room.Knock
 import ru.quazarmsg.core.room.RoomTicket
+import ru.quazarmsg.core.room.Watching
 import ru.quazarmsg.core.star.Channel
 import ru.quazarmsg.core.star.InvitePreview
 import ru.quazarmsg.core.star.Booking
@@ -353,6 +354,24 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun cancelKnock(starId: String, id: String) { call(HttpMethod.Delete, "/stars/${seg(starId)}/knocks/${seg(id)}") }
     suspend fun answerKnock(starId: String, id: String, action: String) { call(HttpMethod.Post, "/stars/${seg(starId)}/knocks/${seg(id)}/answer", json { put("action", action) }) }
     suspend fun blocks() = get<List<Block>>("/users/me/blocks/details")
+    // --- совместный просмотр ---
+
+    private fun watch(starId: String, channelId: String, tail: String = "") = "${planet(starId, channelId)}/activities$tail"
+    suspend fun watching(starId: String, channelId: String) = get<Watching>(watch(starId, channelId))
+    /** version — какое состояние мы видели: устаревшую команду сервер отклонит с кодом 409. */
+    suspend fun watch(starId: String, channelId: String, action: String, version: Int, itemId: String?, position: Double?, duration: Double?, shared: Boolean?) =
+        post<Watching>(watch(starId, channelId, "/video")) {
+            put("action", action); put("version", version)
+            itemId?.let { put("file_id", it) }; position?.let { put("position", it) }; duration?.let { put("duration", it) }; shared?.let { put("shared_controls", it) }
+        }
+    suspend fun addWatchLink(starId: String, channelId: String, url: String) = post<Watching>(watch(starId, channelId, "/links")) { put("url", url) }
+    suspend fun describeWatchLink(starId: String, channelId: String, id: String, title: String?, duration: Double?): Watching =
+        decode(call(HttpMethod.Put, watch(starId, channelId, "/links/${seg(id)}/meta"), json { title?.let { put("title", it) }; duration?.let { put("duration", it) } }))
+    suspend fun removeWatchLink(starId: String, channelId: String, id: String): Watching = decode(call(HttpMethod.Delete, watch(starId, channelId, "/links/${seg(id)}")))
+    suspend fun removeWatchFile(starId: String, channelId: String, id: String): Watching = decode(call(HttpMethod.Delete, watch(starId, channelId, "/videos/${seg(id)}")))
+    suspend fun watchFile(starId: String, channelId: String, id: String): ByteArray =
+        call(HttpMethod.Get, watch(starId, channelId, "/videos/${seg(id)}"), timeoutMs = TRANSFER_MS).readRawBytes()
+
     private fun planet(starId: String, channelId: String) = "/stars/${seg(starId)}/planets/${seg(channelId)}"
     private fun channel(starId: String, channelId: String) = "/stars/${seg(starId)}/channels/${seg(channelId)}"
 

@@ -99,6 +99,9 @@ interface RoomActivityState {
   }) => Promise<void>;
   uploadVideo: (starId: string, channelId: string, file: File, progress: (share: number) => void) => Promise<void>;
   deleteVideo: (starId: string, channelId: string, id: string) => Promise<void>;
+  addLink: (starId: string, channelId: string, url: string) => Promise<void>;
+  linkMeta: (starId: string, channelId: string, id: string, meta: { title?: string; duration?: number }) => Promise<void>;
+  deleteLink: (starId: string, channelId: string, id: string) => Promise<void>;
 }
 
 export const useRoomActivities = create<RoomActivityState>((set, get) => {
@@ -190,6 +193,9 @@ export const useRoomActivities = create<RoomActivityState>((set, get) => {
       () => roomActivitiesApi.video(starId, channelId, { action, version: get().rooms[channelId]?.video?.version ?? 0, ...extra })),
     uploadVideo: (starId, channelId, file, progress) => change(starId, channelId, () => roomActivitiesApi.uploadVideo(starId, channelId, file, progress)),
     deleteVideo: (starId, channelId, id) => change(starId, channelId, () => roomActivitiesApi.deleteVideo(starId, channelId, id)),
+    addLink: (starId, channelId, url) => change(starId, channelId, () => roomActivitiesApi.addLink(starId, channelId, url)),
+    linkMeta: (starId, channelId, id, meta) => change(starId, channelId, () => roomActivitiesApi.linkMeta(starId, channelId, id, meta)),
+    deleteLink: (starId, channelId, id) => change(starId, channelId, () => roomActivitiesApi.deleteLink(starId, channelId, id)),
   };
 });
 

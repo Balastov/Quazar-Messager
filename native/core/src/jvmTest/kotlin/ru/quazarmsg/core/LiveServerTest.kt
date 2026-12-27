@@ -652,6 +652,58 @@ class LiveServerTest {
         guest.kill(); host.kill()
     }
 
+    /** «Совместный просмотр»: Фёдор добавляет и включает, у Галины всё меняется само — и наоборот. */
+    @Test fun watchTogether() = runBlocking {
+        if (server == null) return@runBlocking
+        val guest = Device(); val host = Device()
+        val fedor = guest.signIn("fedor"); val galya = host.signIn("galya")
+        listOf(fedor, galya).forEach { it.connected.until("соединение") { on -> on } }
+        val star = fedor.stars.stars.until("Звезда") { it.isNotEmpty() }.values.single()
+        val studio = star.rooms.first { it.name == "Студия" }
+        listOf(fedor, galya).forEach { who ->
+            who.rooms.enter(star.id, studio.id)
+            who.rooms.now.until("в Комнате") { it?.phase == StayPhase.Inside }
+            TestLogin.room(server, studio.id, who.myId, inside = true)
+        }
+        val (mine, theirs) = fedor.rooms.watch to galya.rooms.watch
+        listOf(mine, theirs).forEach { it.now.until("состояние") { now -> now != null } }
+
+        assertEquals(422, assertFailsWith<ApiException> { mine.add("https://example.com/film") }.status)
+        mine.add("https://example.com/one.mp4")
+        mine.add("https://example.com/two.webm")
+        val first = theirs.now.until("очередь") { it!!.videos.size == 2 }!!
+        assertEquals("file" to "https://example.com/one.mp4", first.current!!.link!!.run { provider to ref })
+        assertTrue(first.video!!.shared)
+        val now = fedor.stars.stars.until("оба внутри") { it.getValue(star.id).people(studio).size == 2 }.getValue(star.id)
+        assertFalse(now.leadsWatching(studio, first.copy(video = first.video!!.copy(ownerId = galya.myId)), fedor.myId))
+        assertTrue(now.controlsWatching(studio, first, fedor.myId))
+
+        mine.play(true, 10.0)
+        theirs.now.until("пошло") { it!!.video!!.playing && it.position() >= 10 }
+        theirs.seek(40.0)
+        mine.now.until("перемотали") { it!!.position() >= 40 }
+        // Оба разом: ни одна просьба не теряется, хотя версия у второго уже старая.
+        val pause = async { mine.play(false) }; val seek = async { theirs.seek(5.0) }
+        pause.await(); seek.await()
+        mine.now.until("пауза на новом месте") { !it!!.video!!.playing && it.video!!.position in 5.0..7.0 }
+
+        // Длительность узнал плеер; без неё к следующему переходят сами участники, и только один раз.
+        mine.describe(first.current!!, "Первый", null)
+        theirs.now.until("название") { it!!.current!!.name == "Первый" }
+        listOf(async { mine.ended(first.current!!.id) }, async { theirs.ended(first.current!!.id) }).forEach { try { it.await() } catch (_: ApiException) {} }
+        val second = theirs.now.until("второй") { it!!.current?.id == first.videos.last().id }!!
+        theirs.remove(second.current!!)
+        mine.now.until("второго нет") { it!!.videos.size == 1 && it.video!!.itemId == null }
+        mine.select(first.videos.first().id)
+        mine.remove(first.current!!)
+        mine.now.until("пусто") { it!!.videos.isEmpty() }
+
+        fedor.rooms.leave()
+        mine.now.until("вышли") { it == null }
+        listOf(fedor, galya).forEach { TestLogin.room(server, studio.id, it.myId, inside = false) }
+        guest.kill(); host.kill()
+    }
+
     /** Звонки: сервер настоящий, звук подменный. Люди свои: ключи остальных нужны другим проверкам. */
     @Test fun calls() = runBlocking {
         if (server == null) return@runBlocking

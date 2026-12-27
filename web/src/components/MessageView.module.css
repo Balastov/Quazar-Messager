@@ -293,6 +293,12 @@
   align-self: flex-end;
 }
 
+/* Под стикером пузыря нет, галочки лежат на плашке цвета темы. */
+.ownSticker {
+  --qz-tick: rgba(var(--qz-ink), 0.85);
+  --qz-tick-read: var(--qz-success-text);
+}
+
 /* Время под стикером — на стеклянной плашке, чтобы читалось на любом фоне. */
 .ownSticker .meta,
 .otherSticker .meta {
@@ -363,20 +369,23 @@
   white-space: nowrap;
 }
 
-.statusSent {
-  color: rgba(var(--qz-ink), 0.55);
+/* Одна галочка — отправлено, две — доставлено, две зелёные — прочитано. */
+.statusSent,
+.statusDelivered,
+.statusRead {
+  font-size: calc(13px * var(--qz-text-scale));
+  line-height: 1;
+  font-weight: 700;
   letter-spacing: -1px;
 }
 
-/* Одна серая — отправлено, две серые — доставлено, две фирменные зелёные — прочитано. */
+.statusSent,
 .statusDelivered {
-  color: rgba(var(--qz-ink), 0.55);
-  letter-spacing: -1px;
+  color: var(--qz-tick);
 }
 
 .statusRead {
-  color: var(--qz-online);
-  letter-spacing: -1px;
+  color: var(--qz-tick-read);
 }
 
 .composer {

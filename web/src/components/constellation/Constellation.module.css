@@ -131,6 +131,9 @@
 }
 
 .starMeta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: calc(12px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }
@@ -176,81 +179,6 @@
   padding: 8px 8px 16px;
 }
 
-/* Уровень 1 — разделы Звезды: «Чаты», «Файлы», «Задачи», «Офис». Каждый в своей карточке. */
-.levelCard {
-  display: block;
-  padding: 3px 5px 6px;
-  border: 1px solid var(--qz-border);
-  border-radius: 14px;
-  background: var(--qz-bg-soft);
-}
-
-.levelCard + .levelCard {
-  margin-top: 7px;
-}
-
-.levelHeader {
-  display: flex;
-  align-items: center;
-}
-
-.levelToggle,
-.levelLink {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  color: var(--qz-text);
-  font-family: inherit;
-  font-size: calc(16px * var(--qz-text-scale));
-  font-weight: 700;
-  text-align: left;
-  cursor: pointer;
-}
-
-.levelToggle {
-  flex: 1;
-  padding: 9px 6px 9px 8px;
-  border: none;
-  border-radius: 10px;
-  background: none;
-}
-
-.levelLink {
-  composes: qz-contour from global;
-  width: 100%;
-  padding: 10px 13px;
-}
-
-.levelLink:hover {
-  background: var(--qz-accent-soft);
-}
-
-.levelLinkActive {
-  background: var(--qz-accent-soft);
-  border-color: var(--qz-border-strong);
-}
-
-.levelIcon {
-  display: inline-flex;
-  flex-shrink: 0;
-  color: var(--qz-accent-text);
-}
-
-.levelName {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.levelLimit {
-  font-size: calc(13px * var(--qz-text-scale));
-  font-weight: 500;
-  color: var(--qz-text-muted);
-}
-
 .chevron {
   flex-shrink: 0;
   color: var(--qz-text-muted);
@@ -259,30 +187,6 @@
 
 .chevronClosed {
   transform: rotate(-90deg);
-}
-
-.peopleCount {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  font-size: calc(12px * var(--qz-text-scale));
-  font-weight: 600;
-  color: var(--qz-success-text);
-}
-
-.sectionAdd {
-  border: none;
-  background: none;
-  color: var(--qz-text-muted);
-  font-size: calc(20px * var(--qz-text-scale));
-  line-height: 1;
-  cursor: pointer;
-  padding: 0 4px;
-}
-
-.sectionAdd:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
 }
 
 /* Уровень 2 — этажи внутри «Офиса»: плашка с шапкой, комнаты этажа внутри неё. */
@@ -300,11 +204,6 @@
   border-radius: 11px;
   background: var(--qz-accent-soft);
   color: var(--qz-text);
-}
-
-/* Уровень 3 — комнаты этажа. */
-.floorRooms {
-  padding: 3px 2px;
 }
 
 .floorTitle,
@@ -348,26 +247,6 @@
   color: var(--qz-text-dim);
 }
 
-.floorAdd {
-  border: none;
-  background: none;
-  color: var(--qz-text-muted);
-  font-size: calc(17px * var(--qz-text-scale));
-  line-height: 1;
-  cursor: pointer;
-  padding: 0 4px;
-}
-
-.floorAdd:hover {
-  color: var(--qz-text);
-}
-
-.floorEmpty {
-  padding: 4px 10px 6px 24px;
-  font-size: calc(12px * var(--qz-text-scale));
-  color: var(--qz-text-dim);
-}
-
 .channel,
 .channelActive {
   width: 100%;
@@ -392,22 +271,6 @@
 .channelActive {
   background: var(--qz-accent-soft);
   color: var(--qz-text);
-}
-
-.aiIcon {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 2px;
-  color: var(--qz-success-text);
-  line-height: 1;
-}
-
-.aiIcon sup {
-  position: relative;
-  top: -0.6em;
-  font-size: calc(10px * var(--qz-text-scale));
-  font-weight: 800;
 }
 
 .channelName {
@@ -791,6 +654,9 @@
 /* «Справка» под кнопкой «Пригласить людей»: тихая ссылка, а не ещё одна кнопка. */
 .helpLink {
   align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 2px 6px;
   border: 0;
   background: none;

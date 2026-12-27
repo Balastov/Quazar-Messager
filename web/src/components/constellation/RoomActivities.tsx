@@ -11,6 +11,7 @@ import { canOpenScreenWindow } from "../../platform/screenWindow";
 import { useScreenWindow } from "../../store/screenWindow";
 import FocusOrbit from "./FocusOrbit";
 import RoomTools from "./RoomTools";
+import { focusAt } from "./roomActivityMath";
 import RoomBoard from "./RoomBoard";
 import RoomVideo from "./RoomVideo";
 import ActivityFrame from "./ActivityFrame";
@@ -20,7 +21,7 @@ export default function RoomActivities({ detail, channel, sharers, controls, min
   detail: StarDetail; channel: StarChannel; sharers: RoomSharer[]; controls: ReactNode;
   /** Кнопки разговора для мини-формы поверх показа. */
   miniControls: ReactNode;
-  /** Люди в Комнате: сразу под вкладками, инструменты — ниже. */
+  /** Люди в Комнате: сразу под вкладками, инструменты — в полосе над кнопками разговора. */
   children?: ReactNode;
 }) {
   const sharerId = sharers[0]?.userId ?? null;
@@ -72,7 +73,7 @@ export default function RoomActivities({ detail, channel, sharers, controls, min
           <button key={id ?? "people"} type="button" className={view === id ? s.activeButton : s.button}
             aria-pressed={view === id} onClick={() => setView(id)}>{label}{id === "screen" && sharers.length > 1 ? " · идут 2 показа" : id === "screen" && sharerId ? " · идёт показ"
               : id === "video" && room?.video?.playing ? " · смотрим" : ""}</button>)}
-        {/* Идущий таймер виден сразу: сам блок фокуса — в инструментах под участниками. */}
+        {/* Идущий таймер виден сразу: управление им — в полосе «Инструменты». */}
         {focus && <FocusOrbit detail={detail} channel={channel} room={room} readOnly={readOnly} compact />}
       </div>
       {error && <div role="alert" className={s.error}>{error}
@@ -98,9 +99,17 @@ export default function RoomActivities({ detail, channel, sharers, controls, min
         <RoomVideo key={channel.id} detail={detail} channel={channel} room={room} readOnly={readOnly} />
       </ActivityFrame>}
       {children}
-      <RoomTools detail={detail} channel={channel}>
-        {focus && <FocusOrbit detail={detail} channel={channel} room={room} readOnly={readOnly} />}
-      </RoomTools>
     </div>
   );
+}
+
+/** Полоса «Инструменты» в созвоне: закреплена между участниками и кнопками разговора. */
+export function RoomToolsDock({ detail, channel }: { detail: StarDetail; channel: StarChannel }) {
+  const room = useRoomActivities((st) => st.rooms[channel.id]);
+  const readOnly = useRoomReadOnly(detail);
+  const ready = room?.ready && detail.kind === "work";
+  const focus = ready ? focusAt(room.focus, Date.now() + room.clockOffset) : null;
+  const note = !focus || focus.phase === "done" ? "Общий таймер" : !focus.running ? "На паузе" : focus.phase === "work" ? "Идёт работа" : "Идёт перерыв";
+  return <RoomTools key={channel.id} docked detail={detail} channel={channel} focusNote={note}
+    focus={ready ? <FocusOrbit detail={detail} channel={channel} room={room} readOnly={readOnly} /> : undefined} />;
 }

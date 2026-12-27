@@ -15,7 +15,7 @@ import { IconBack, IconGear, IconPlanet, IconStarCamera, IconStarCameraOff, Icon
 import { ActiveTime, activeSince } from "./ActiveTime";
 import Dialog from "./Dialog";
 import AudioDevices from "../AudioDevices";
-import RoomActivities from "./RoomActivities";
+import RoomActivities, { RoomToolsDock } from "./RoomActivities";
 import { roomSharers } from "./roomScreens";
 import ScreenShareDialog from "../ScreenShareDialog";
 import { Soundboard, VoiceKeysSettings } from "./VoicePanels";
@@ -329,7 +329,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
               })}
             </div>
           )}
-          <RoomTools detail={detail} channel={channel} />
+          <RoomTools key={channel.id} detail={detail} channel={channel} />
           {voice.error && <div className={s.error}>{voice.error}</div>}
           {inCall && <p className={s.hint}>Сначала завершите личный звонок.</p>}
           {listenOnly && (
@@ -619,6 +619,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
         )}
         {modError && <div className={s.error}>{modError}</div>}
       </div>
+      <RoomToolsDock detail={detail} channel={channel} />
     </>,
     // Панель управления разговором — под комнатой и чатом: на телефоне видна и из чата.
     <RoomControls detail={detail} channel={channel} />

@@ -19,7 +19,7 @@ const { emptyRoom, mergeRoomSnapshot, useRoomActivities } = await import("../../
 const { roomActivitiesApi } = await import("../../../api/roomActivities");
 const { useAuthStore } = await import("../../../store/auth");
 const { useVoiceStore } = await import("../../../store/voice");
-const { default: RoomActivities } = await import("../RoomActivities");
+const { default: RoomActivities, RoomToolsDock } = await import("../RoomActivities");
 const { starsApi } = await import("../../../api/stars");
 const { default: RoomBoard } = await import("../RoomBoard");
 const { default: FocusOrbit } = await import("../FocusOrbit");
@@ -282,20 +282,19 @@ describe("room activities interface", () => {
 });
 
 describe("room layout", () => {
-  it("shows people above the tools and keeps the running countdown visible when the tools are collapsed", async () => {
+  it("keeps the running countdown visible while the tools stay collapsed", async () => {
     vi.spyOn(starsApi, "bookings").mockResolvedValue([]);
     vi.spyOn(starsApi, "guestLinks").mockResolvedValue([]);
     const snapshot = { ...state(), focus: { owner_id: "me", version: 1, phase: "work" as const, running: true,
       work_seconds: 1500, break_seconds: 300, remaining_seconds: 1500, ends_at: new Date(Date.now() + 1_500_000).toISOString() } };
     vi.mocked(roomActivitiesApi.get).mockResolvedValue(snapshot);
     setRoom(snapshot);
-    await act(async () => root.render(createElement(RoomActivities, { detail: { ...detail, my_permissions: [] }, channel, sharers: [], controls: null, miniControls: null,
-      children: createElement("div", { id: "people" }) })));
+    const work = { ...detail, my_permissions: [] };
+    await act(async () => root.render(createElement("div", null,
+      createElement(RoomActivities, { detail: work, channel, sharers: [], controls: null, miniControls: null }),
+      createElement(RoomToolsDock, { detail: work, channel }))));
     const tools = host.querySelector('section[aria-label="Инструменты комнаты"]')!;
-    const people = host.querySelector("#people")!;
-    expect(people.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const toggle = [...tools.querySelectorAll("button")].find((el) => el.textContent?.startsWith("Свернуть"))!;
-    await act(async () => toggle.click());
+    expect(tools.querySelector("button")!.getAttribute("aria-expanded")).toBe("false");
     const visible = [...host.querySelectorAll('[role="timer"]')].filter((el) => !el.closest("[hidden]"));
     expect(visible).toHaveLength(1);
     expect(visible[0].textContent).toMatch(/Фокус · 2[45]:\d\d/);

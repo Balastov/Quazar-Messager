@@ -31,7 +31,7 @@ function button(text: string) {
 }
 function panel(cache = room) {
   return createElement(RoomTools, { detail, channel,
-    children: createElement(FocusOrbit, { detail, channel, room: cache, readOnly: false }),
+    focus: createElement(FocusOrbit, { detail, channel, room: cache, readOnly: false }),
   });
 }
 beforeEach(() => {
@@ -44,21 +44,29 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-it("collapses the tools together without losing guest options or an unfinished timer configuration", async () => {
+const toggle = () => host.querySelector<HTMLButtonElement>("button[aria-controls]")!;
+const back = () => host.querySelector<HTMLButtonElement>('button[aria-label="Назад к инструментам"]')!;
+
+it("opens each tool from the menu and keeps unfinished forms through navigation and collapsing", async () => {
   await act(async () => root.render(panel()));
-  await act(async () => button("Позвать гостя").click());
+  await act(async () => button("Гости").click());
+  expect(toggle().textContent).toBe("Гости");
   const select = host.querySelector("select")!;
   await act(async () => { select.value = "4"; Simulate.change(select); });
+  await act(async () => back().click());
+  await act(async () => button("Орбита фокуса").click());
   await act(async () => button("25 / 5").click());
   const minutes = host.querySelector<HTMLInputElement>('input[type="number"]')!;
   await act(async () => { minutes.value = "42"; Simulate.change(minutes); });
-  const toggle = button("Свернуть");
-  const body = document.getElementById(toggle.getAttribute("aria-controls")!)!;
-  await act(async () => toggle.click());
-  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  const body = document.getElementById(toggle().getAttribute("aria-controls")!)!;
+  await act(async () => toggle().click());
+  expect(toggle().getAttribute("aria-expanded")).toBe("false");
+  expect(toggle().textContent).toContain("брони, гости, фокус");
   expect(body.hidden).toBe(true);
-  await act(async () => button("Развернуть").click());
+  await act(async () => toggle().click());
   expect(body.hidden).toBe(false);
+  // Свернули — в следующий раз снова меню, а не последний инструмент.
+  expect(back()).toBeNull();
   expect(host.querySelector("select")).toBe(select);
   expect(select.value).toBe("4");
   expect(host.querySelector('input[type="number"]')).toBe(minutes);
@@ -69,13 +77,19 @@ it("collapses the tools together without losing guest options or an unfinished t
 
 it("remembers collapsing after remount and keeps the preference separate for another account", async () => {
   await act(async () => root.render(panel()));
-  await act(async () => button("Свернуть").click());
+  await act(async () => toggle().click());
   await act(async () => root.render(null));
   await act(async () => root.render(panel()));
-  expect(button("Развернуть").getAttribute("aria-expanded")).toBe("false");
+  expect(toggle().getAttribute("aria-expanded")).toBe("false");
   state.auth.user.id = "other";
   await act(async () => root.render(panel()));
-  expect(button("Свернуть").getAttribute("aria-expanded")).toBe("true");
+  expect(toggle().getAttribute("aria-expanded")).toBe("true");
+});
+
+it("starts collapsed in a call so that people stay in view", async () => {
+  await act(async () => root.render(createElement(RoomTools, { detail, channel, docked: true })));
+  expect(toggle().getAttribute("aria-expanded")).toBe("false");
+  expect(toggle().textContent).toContain("брони, гости");
 });
 
 it("does not show an empty tools panel outside a work room", async () => {
@@ -86,6 +100,6 @@ it("does not show an empty tools panel outside a work room", async () => {
 it("still collapses when browser storage is unavailable", async () => {
   vi.stubGlobal("localStorage", { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } });
   await act(async () => root.render(panel()));
-  await act(async () => button("Свернуть").click());
-  expect(button("Развернуть").getAttribute("aria-expanded")).toBe("false");
+  await act(async () => toggle().click());
+  expect(toggle().getAttribute("aria-expanded")).toBe("false");
 });

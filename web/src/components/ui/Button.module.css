@@ -23,18 +23,23 @@
 
 .quiet {
   background: transparent;
+  border-color: var(--qz-border-strong);
   color: var(--qz-text);
 }
 
 .go {
-  background: var(--qz-online-fill);
-  /* Тёмный текст читается на зелёном в любой теме. */
-  color: #06281c;
+  background: transparent;
+  /* Зелёный для надписей: на светлых темах он темнее, чем точки «в сети». */
+  border-color: var(--qz-success-text);
+  color: var(--qz-success-text);
 }
 
-.primary:hover:not(:disabled),
-.go:hover:not(:disabled) {
+.primary:hover:not(:disabled) {
   filter: brightness(1.08);
+}
+
+.go:hover:not(:disabled) {
+  background: rgba(var(--qz-online-rgb), 0.14);
 }
 
 .secondary:hover:not(:disabled),

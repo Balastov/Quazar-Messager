@@ -55,17 +55,6 @@
   box-shadow: var(--qz-accent-glow);
 }
 
-.banner {
-  margin: 0 16px 12px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: rgba(var(--qz-accent-rgb), 0.12);
-  border: 1px solid var(--qz-border);
-  color: var(--qz-text-muted);
-  font-size: calc(13px * var(--qz-text-scale));
-  line-height: 1.4;
-}
-
 .list {
   flex: 1;
   overflow-y: auto;

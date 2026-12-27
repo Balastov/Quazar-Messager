@@ -226,7 +226,7 @@ export default function ConstellationView() {
   return (
     <StarProfiles detail={detail}><div className={s.root} ref={rootRef}>
       <nav className={s.rail} aria-label="Звёзды" data-tour="star-rail">
-        {/* Телефон: зелёный колокольчик (брони) — сверху; на компьютере он в левом меню. */}
+        {/* Телефон: колокольчик (брони) — сверху; на компьютере он в левом меню. */}
         <InboxBell variant="floating" />
         {stars.map((star) => {
           const count = unreadForStar(unread, star.id);

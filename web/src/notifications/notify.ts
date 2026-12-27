@@ -276,7 +276,7 @@ export async function notifyStarMessage(info: {
   playAfterShown(prefs.sound, own, shown, info.messageId, () => void playSoftChime());
 }
 
-/** Новое в зелёном колокольчике (брони): всплывашка в приложении, в фоне — системное уведомление.
+/** Новое в колокольчике (брони): всплывашка в приложении, в фоне — системное уведомление.
  * Тег тот же, что у push от сервера: одно и то же не покажется дважды. id едет в поле messageId —
  * десктопное приложение пропускает в данных уведомления только известные поля. */
 export async function notifyInbox(info: {

@@ -806,7 +806,7 @@ export const useStarsStore = create<StarsState>((set, get) => {
       case "star_bookings":
         if (get().bookings[starId]) void get().loadBookings(starId);
         break;
-      // «Скоро встреча» приходит и в зелёный колокольчик (inbox_new): там всплывашка со своим звуком.
+      // «Скоро встреча» приходит и в колокольчик (inbox_new): там всплывашка со своим звуком.
       case "star_booking_soon":
       case "star_auto_record": // store/recording.ts
         break;

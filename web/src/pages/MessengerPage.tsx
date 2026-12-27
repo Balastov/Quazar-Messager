@@ -177,7 +177,7 @@ export default function MessengerPage() {
       });
       window.history.replaceState({}, "", "/");
     }
-    // Открыли уведомление зелёного колокольчика (бронь): ?inbox=…&star=…&channel=…
+    // Открыли уведомление колокольчика (бронь): ?inbox=…&star=…&channel=…
     const inboxId = params.get("inbox");
     const channelLink = params.get("channel");
     if (inboxId) {

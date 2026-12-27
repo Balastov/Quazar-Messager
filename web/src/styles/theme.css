@@ -111,6 +111,8 @@
   --qz-radius-pill: 999px;
   --qz-nav-w: 92px;
   --qz-list-w: 320px;
+  /* Высота шапки: одна у списка и у открытого чата, чтобы линии сходились. */
+  --qz-header-h: 56px;
   --qz-peer-w: 300px;
   --qz-font: "Quazar", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   /* Множитель всех размеров шрифта (font-size: calc(Npx * var(--qz-text-scale))). Растёт только текст —

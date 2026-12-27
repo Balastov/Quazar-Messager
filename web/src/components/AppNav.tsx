@@ -109,8 +109,10 @@ export default function AppNav() {
   const { chats: totalUnread, stars: starsTotal } = unreadTotals(unreadCounts, notifySettings, starUnread, starDetails);
   const counts: Partial<Record<AppTab, number>> = { chats: totalUnread, stars: starsTotal, blackhole: ticketsUnread };
   const labelOf = (id: AppTab, label: string) => (counts[id] ? `${label}, непрочитанных: ${counts[id]}` : undefined);
-  const renderItems = (variant: "side" | "bottom", ids?: AppTab[]) =>
-    items.filter(({ id }) => !ids || ids.includes(id)).map(({ id, label, Icon }) => {
+  // Телефон: «Звонки» перед «Созвездием» — так оно в середине меню, когда есть «Чёрная дыра».
+  const bottomItems = [ITEMS[0], ITEMS[2], ITEMS[1], ...items.slice(3)];
+  const renderItems = (variant: "side" | "bottom") =>
+    (variant === "side" ? items : bottomItems).map(({ id, label, Icon }) => {
       const active = tab === id;
       const cls =
         variant === "side"
@@ -234,12 +236,7 @@ export default function AppNav() {
       </aside>
       {phoneApps && <PhoneAppsDialog onClose={() => setPhoneApps(false)} />}
       {exiting && <ExitDialog kind={exiting} onClose={() => setExiting(null)} />}
-      {!hideBottomNav && <nav className={s.bottom} data-tour="nav">
-        {/* «Созвездие» — точно в центре, сколько бы пунктов ни было по бокам («Чёрная дыра» есть не у всех). */}
-        <div className={s.bottomGroup}>{renderItems("bottom", ["chats", "calls"])}</div>
-        {renderItems("bottom", ["stars"])}
-        <div className={s.bottomGroup}>{renderItems("bottom", ["settings", "blackhole"])}</div>
-      </nav>}
+      {!hideBottomNav && <nav className={s.bottom} data-tour="nav">{renderItems("bottom")}</nav>}
     </>
   );
 }

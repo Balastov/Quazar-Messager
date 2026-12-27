@@ -280,17 +280,17 @@ enum class Tab(val title: String, val icon: ImageVector) { Chats("Чаты", Ico
 /** Сколько раз упомянули в Звёздах. Остальное непрочитанное видно в самом «Созвездии»: в общих Спутниках его слишком много для значка. */
 val LocalMentions = compositionLocalOf { 0 }
 
-/** Нижнее меню. Здесь только готовые разделы. «Созвездие» — точно в центре и в тонком кружке: справа от него один пункт, он занимает место двух. */
+/** Нижнее меню. Здесь только готовые разделы. Все одной ширины, «Созвездие» — в тонком кружке. */
 @Composable
 fun BottomMenu(now: Tab, unread: Int, onTab: (Tab) -> Unit) = Column(Modifier.background(colors.surface)) {
     Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
     // Крупный шрифт на узком телефоне: подпись остаётся в одну строку, «Созвездие» и «Настройки» — самые длинные.
-    BoxWithConstraints { val label = with(LocalDensity.current) { minOf(12.sp.toDp(), maxWidth / (Tab.entries.size + 1) / 5.9f).toSp() }; Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup()) {
+    BoxWithConstraints { val label = with(LocalDensity.current) { minOf(12.sp.toDp(), maxWidth / Tab.entries.size / 5.9f).toSp() }; Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup()) {
         Tab.entries.forEach { tab ->
             val chosen = tab == now
             val center = tab == Tab.Stars
             Column(
-                Modifier.weight(if (tab == Tab.Settings) 2f else 1f).selectable(chosen, role = Role.Tab) { if (!chosen) onTab(tab) }.padding(top = 9.dp, bottom = 7.dp),
+                Modifier.weight(1f).selectable(chosen, role = Role.Tab) { if (!chosen) onTab(tab) }.padding(top = 9.dp, bottom = 7.dp),
                 Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.size(60.dp, 32.dp)) {

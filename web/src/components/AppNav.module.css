@@ -200,13 +200,13 @@
   cursor: pointer;
 }
 
-/* Подписи — в одну строку («Чёрная дыра» больше не переносится): пункт шире ровно настолько,
-   насколько длиннее подпись; если совсем не влезает (крупный текст) — многоточие. */
+/* Все разделы одной ширины — 4 или 5 («Чёрная дыра» есть не у всех). Подпись в одну строку;
+   если не влезает (крупный текст) — многоточие. */
 .bottomItem,
 .bottomItemActive {
-  flex: 1 1 auto;
-  min-width: 36px;
-  padding-inline: 2px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 1px;
 }
 
 .bottom {
@@ -224,26 +224,18 @@
 
 .bottomItem .label,
 .bottomItemActive .label {
-  max-width: 100%;
+  /* «Чёрная дыра» чуть длиннее пятой части меню: подписи можно занять зазор между разделами. */
+  max-width: calc(100% + 10px);
+  margin-inline: -5px;
+  font-size: min(1em, 3vw);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   letter-spacing: -0.01em;
 }
 
-.bottomGroup {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-}
-
-/* «Созвездие» в центре: значок в тонком фиолетовом кружке, без свечения. Кружок не занимает места,
+/* «Созвездие»: значок в тонком фиолетовом кружке, без свечения. Кружок не занимает места,
    поэтому подпись стоит на одной линии с остальными. */
-.bottom > .bottomCenter {
-  flex: 0 0 auto;
-  padding-inline: 8px;
-}
-
 .bottomCenter .iconWrap { transform: translateY(-3px); }
 
 .bottomCenter:not(.bottomItemActive) { color: var(--qz-text); }
@@ -257,10 +249,6 @@
   border: 1px solid rgba(var(--qz-accent-rgb), 0.55);
   border-radius: 50%;
   background: rgba(var(--qz-accent-rgb), 0.16);
-}
-
-@media (max-width: 380px) {
-  .bottom > .bottomCenter { padding-inline: 4px; }
 }
 
 .bottomItemActive {

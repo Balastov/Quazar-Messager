@@ -76,8 +76,8 @@ function StarHint({ detail }: { detail: StarDetail }) {
       <div className={o.hintText}>
         <strong>Это Звезда, <br />общее место вашей команды</strong>
         <p>
-          Здесь её {word(<MessageSquare size={14} />, "чаты")}, {word(<Folder size={14} />, "файлы")},{" "}
-          {word(<ListTodo size={14} />, "задачи")}, {word(<IconPlanet size={14} />, "комнаты")} для разговоров и отдыха.
+          {word(<MessageSquare size={14} />, "Чаты")}, {word(<Folder size={14} />, "файлы")},{" "}
+          {word(<ListTodo size={14} />, "задачи")}, {word(<IconPlanet size={14} />, "комнаты")} для работы и отдыха.
         </p>
       </div>
       <div className={o.hintButtons}>

@@ -858,8 +858,10 @@
     max-width: none;
   }
 
+  /* «По дате регистрации» рядом с кнопкой порядка: списку чуть больше места. */
   .toolbar > .select {
-    padding: 8px 8px;
+    flex-grow: 4;
+    padding: 8px 4px;
     font-size: calc(13px * var(--qz-text-scale));
   }
 

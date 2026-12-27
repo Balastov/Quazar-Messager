@@ -55,7 +55,7 @@ it("opens each tool from the menu and keeps unfinished forms through navigation 
   await act(async () => { select.value = "4"; Simulate.change(select); });
   await act(async () => back().click());
   await act(async () => button("Орбита фокуса").click());
-  await act(async () => button("25 / 5").click());
+  await act(async () => button("Своё").click());
   const minutes = host.querySelector<HTMLInputElement>('input[type="number"]')!;
   await act(async () => { minutes.value = "42"; Simulate.change(minutes); });
   const body = document.getElementById(toggle().getAttribute("aria-controls")!)!;

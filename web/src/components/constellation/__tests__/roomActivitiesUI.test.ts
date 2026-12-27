@@ -124,12 +124,12 @@ describe("room activities interface", () => {
     expect(host.textContent).not.toContain("Анна");
     expect(host.textContent).not.toContain("общий таймер");
     expect(host.textContent).not.toContain("по кругу");
-    // Кнопки плеера (панель управления открыта с «Начать»): пауза, к перерыву, завершить (красная).
+    // Всё управление сразу на виду, без отдельной кнопки: пауза, к перерыву, завершить (красная).
     const control = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
     expect(control("Пауза").disabled).toBe(false);
-    expect(control("Пауза").textContent).toBe("");
+    expect(control("Пауза").textContent).toBe("Пауза");
     expect(control("К перерыву").querySelector("svg")).not.toBeNull();
-    expect(control("Завершить").className).toMatch(/playerStop/);
+    expect(control("Завершить").className).toMatch(/focusKeyStop/);
     vi.mocked(roomActivitiesApi.focus).mockResolvedValue({ ...next, revision: 2, focus: { ...next.focus, version: 2, running: false } });
     await act(async () => control("Пауза").click());
     expect(roomActivitiesApi.focus).toHaveBeenLastCalledWith("star", "room", "pause", 1, 25, 5, true);

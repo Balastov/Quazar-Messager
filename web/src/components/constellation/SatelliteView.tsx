@@ -57,7 +57,7 @@ import DraftNotice from "../messages/DraftNotice";
 import FormatBar, { useFormatBarOpen } from "../messages/FormatBar";
 import { IconSearch } from "../icons";
 import UserAvatar from "../UserAvatar";
-import { IconBack, IconFormat, IconGear, IconSatellite, IconSend, IconSmile } from "../icons";
+import { IconBack, IconFormat, IconGear, IconPlus, IconSatellite, IconSend, IconSmile } from "../icons";
 import { apiError, can, formatTime, outranks } from "./rules";
 import s from "./Constellation.module.css";
 import m from "../messages/Messages.module.css";
@@ -95,7 +95,7 @@ import { FormDialog } from "./Workflows";
 import { BookmarkDialog, BookmarksBar, ChannelTabs, PinnedList, canAddBookmark, type ChannelTab } from "./ChannelTabs";
 import { stripMarkup } from "../../chat/markdown";
 import ProfileLink from "../profile/ProfileLink";
-import { FileText } from "lucide-react";
+import { Bell, BellOff, FileText, Lock, Megaphone, X } from "lucide-react";
 import { canCreateFromMessage } from "./StarTaskDialog";
 
 const EMPTY: StarMessage[] = [];
@@ -509,9 +509,9 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
       {room ? (
         <div className={s.channelHeader}>
           <div className={s.channelTitle}>
-            <span className={s.channelTitleName}>💬 Чат</span>
+            <span className={s.channelTitleName}>Чат</span>
             <span className={s.channelTitleSub}>
-              {channel.access && channel.access !== "open" ? "🔒 " : ""}для тех, кто может войти · без сквозного шифрования
+              {channel.access && channel.access !== "open" && <Lock size={12} aria-hidden />} для тех, кто может войти · без сквозного шифрования
             </span>
           </div>
           <button
@@ -521,13 +521,13 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
             aria-label="Уведомления чата"
             title={`Уведомления: ${levelSummary(level, notifySettings[settingKey("channel", channel.id)])}`}
           >
-            {level === "none" ? "🔕" : "🔔"}
+            {level === "none" ? <BellOff size={18} /> : <Bell size={18} />}
           </button>
-          {onOpenRecaps && <button type="button" className={`${s.iconBtn} ${s.toolBtn}`} onClick={onOpenRecaps}
-            aria-label="Подвести итоги" title="Подвести итоги"><FileText size={17} /></button>}
+          {onOpenRecaps && <button type="button" className={s.iconBtn} onClick={onOpenRecaps}
+            aria-label="Подвести итоги" title="Подвести итоги"><FileText size={18} /></button>}
           {onClose && (
             <button type="button" className={s.iconBtn} onClick={onClose} aria-label="Скрыть чат" title="Скрыть чат">
-              ✕
+              <X size={18} />
             </button>
           )}
         </div>
@@ -538,15 +538,15 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
             <IconBack />
           </button>
         )}
-        <IconSatellite />
+        {announcement ? <Megaphone size={20} aria-hidden /> : <IconSatellite />}
         <div className={s.channelTitle}>
           <span className={s.channelTitleName}>{channel.name}</span>
           <span className={s.channelTitleSub}>
-            {announcement ? "📢 Объявления" : "Спутник"} ·{" "}
+            {announcement ? "Объявления" : "Спутник"} ·{" "}
             {channel.shared_from
-              ? `🔗 общий, Звезды «${channel.shared_from.name}»`
+              ? `общий, Звезды «${channel.shared_from.name}»`
               : channel.shared_with?.length
-                ? `🔗 общий с ${channel.shared_with.map((x) => `«${x.name}»`).join(", ")}`
+                ? `общий с ${channel.shared_with.map((x) => `«${x.name}»`).join(", ")}`
                 : detail.name}{" "}
             · без сквозного шифрования
           </span>
@@ -559,7 +559,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
           aria-pressed={searchOpen}
           title="Поиск сообщений"
         >
-          <IconSearch size={17} />
+          <IconSearch size={18} />
         </button>
         <button
           type="button"
@@ -568,7 +568,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
           aria-label="Уведомления Спутника"
           title={`Уведомления: ${levelSummary(level, notifySettings[settingKey("channel", channel.id)])}`}
         >
-          {level === "none" ? "🔕" : "🔔"}
+          {level === "none" ? <BellOff size={18} /> : <Bell size={18} />}
         </button>
         {can(detail, "manage_channels") && !guestHere && onEdit && (
           <button
@@ -786,8 +786,9 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
             if (!editing) void starsApi.forms(detail.id).then(setForms).catch(() => {});
           }}
         >
-          +
+          <IconPlus size={20} />
         </button>
+        <div className={s.composerField}>
         <ComposerInput
           ref={inputRef}
           handleRef={composerHandle}
@@ -831,7 +832,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
         </button>}
         <button
           type="button"
-          className={`${g.composerExtra} ${s.composerSmile}`}
+          className={pickerOpen ? `${g.composerExtra} ${g.composerExtraOn}` : g.composerExtra}
           aria-label="Смайлы и стикеры"
           aria-haspopup="dialog"
           aria-expanded={pickerOpen}
@@ -842,6 +843,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
         >
           <IconSmile size={20} />
         </button>
+        </div>
         <button
           type="submit"
           className={`${s.primary} ${s.composerSend}`}

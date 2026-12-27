@@ -1,14 +1,14 @@
 import BlockedGate from "./BlockedGate";
 import { maxFileMb } from "../../attachments/file";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Bell, BellOff } from "lucide-react";
+import { Bell, BellOff, Paperclip, X } from "lucide-react";
 import type { StarAsset, StarDetail, StarMessage } from "../../api/stars";
 import { useAuthStore } from "../../store/auth";
 import { useStarsStore } from "../../store/stars";
 import { myReaction, toggledReaction } from "../../chat/reactions";
 import MessageMenu, { type MenuAction } from "../messages/MessageMenu";
 import { ComposerContext, revealMessage } from "../messages/parts";
-import { IconBack, IconFormat, IconSend } from "../icons";
+import { IconBack, IconFormat, IconPlus, IconSend } from "../icons";
 import ComposerInput, { type ComposerHandle } from "../messages/ComposerInput";
 import { useCompactComposer } from "../../chat/useCompactComposer";
 import { useComposerDraft } from "../../chat/useComposerDraft";
@@ -250,7 +250,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
         </button>
         {!fullscreen && (
           <button type="button" className={s.iconBtn} onClick={closeThread} aria-label="Закрыть ветку" title="Закрыть ветку">
-            ✕
+            <X size={18} />
           </button>
         )}
       </div>
@@ -301,7 +301,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
               setToolsAt({ x: rect.left, y: rect.top - 100 });
             }}
           >
-            {compactComposer ? "+" : "📎"}
+            {compactComposer ? <IconPlus size={20} /> : <Paperclip size={18} />}
           </button>
           <input
             ref={fileRef}
@@ -314,6 +314,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
               void attach(files);
             }}
           />
+          <div className={s.composerField}>
           <ComposerInput
             ref={inputRef}
             handleRef={composerHandle}
@@ -348,6 +349,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
           >
             <IconFormat size={18} />
           </button>}
+          </div>
           <button type="submit" className={`${s.primary} ${s.composerSend}`} disabled={!text.trim() || !draft.ready || draft.sending} aria-label="Отправить">
             {editing ? "✓" : <IconSend size={18} />}
           </button>

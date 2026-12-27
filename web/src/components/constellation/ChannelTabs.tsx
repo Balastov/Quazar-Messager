@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Pin, Plus } from "lucide-react";
 import {
   starsApi,
   type StarBookmark,
@@ -40,10 +41,10 @@ export function ChannelTabs({
   onAddBookmark?: () => void;
 }) {
   // short — подпись на телефоне: все вкладки помещаются в ширину, без прокрутки вбок.
-  const tabs: { id: ChannelTab; label: string; short: string }[] = [
+  const tabs: { id: ChannelTab; label: string; short: ReactNode }[] = [
     { id: "messages", label: "Сообщения", short: "Чат" },
     { id: "notes", label: "Заметки", short: "Заметки" },
-    { id: "pins", label: pinCount ? `Закреплённые · ${pinCount}` : "Закреплённые", short: pinCount ? `📌 ${pinCount}` : "📌" },
+    { id: "pins", label: pinCount ? `Закреплённые · ${pinCount}` : "Закреплённые", short: <><Pin size={14} aria-hidden />{pinCount > 0 && ` ${pinCount}`}</> },
     { id: "files", label: "Файлы", short: "Файлы" },
   ];
   return (
@@ -65,7 +66,7 @@ export function ChannelTabs({
       {onAddBookmark && (
         <button type="button" className={t.addBookmark} onClick={onAddBookmark} title="Добавить ссылку или документ"
           aria-label="Добавить закладку">
-          +<span className={t.long}> Закладка</span>
+          <Plus size={14} aria-hidden /><span className={t.long}>Закладка</span>
         </button>
       )}
     </div>

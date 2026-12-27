@@ -142,9 +142,10 @@
   width: 36px;
   height: 36px;
   flex-shrink: 0;
-  border-radius: var(--qz-radius-pill);
-  border: 1px solid var(--qz-border);
-  background: var(--qz-bg-soft);
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
   color: var(--qz-text-muted);
   cursor: pointer;
   display: inline-flex;
@@ -152,22 +153,24 @@
   justify-content: center;
 }
 
-.iconBtn:hover {
-  color: var(--qz-text);
-  border-color: var(--qz-border-strong);
+.iconBtn:hover,
+.iconBtn[aria-pressed="true"] {
+  color: var(--qz-text-strong);
+  background: rgba(var(--qz-ink), 0.07);
 }
 
 /* Инструменты комнаты (справка, итоги, чат, настройки): заметнее обычных — зелёные. */
 .toolBtn {
   color: var(--qz-success-text);
   background: rgba(var(--qz-online-rgb), 0.16);
-  border-color: rgba(var(--qz-online-rgb), 0.45);
+  border: 1px solid rgba(var(--qz-online-rgb), 0.45);
   font-weight: 700;
   font-size: calc(16px * var(--qz-text-scale));
   transition: background 0.15s, border-color 0.15s;
 }
 
-.toolBtn:hover {
+.toolBtn:hover,
+.toolBtn[aria-pressed="true"] {
   color: var(--qz-success-text);
   background: rgba(var(--qz-online-rgb), 0.28);
   border-color: rgba(var(--qz-online-rgb), 0.7);
@@ -361,8 +364,11 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: calc(12px + var(--qz-safe-top)) 16px 12px;
-  border-bottom: 1px solid var(--qz-border);
+  box-sizing: border-box;
+  flex-shrink: 0;
+  min-height: calc(var(--qz-header-h) + var(--qz-safe-top));
+  padding: var(--qz-safe-top) 12px 0 16px;
+  border-bottom: 1px solid var(--qz-glass-border);
   background: var(--qz-glass-bg);
   backdrop-filter: var(--qz-glass-filter);
   -webkit-backdrop-filter: var(--qz-glass-filter);
@@ -377,24 +383,30 @@
 }
 
 .channelTitleName {
-  font-size: calc(16px * var(--qz-text-scale));
-  font-weight: 700;
+  font-size: calc(15px * var(--qz-text-scale));
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .channelTitleSub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: calc(12px * var(--qz-text-scale));
   color: var(--qz-text-muted);
 }
 
+.channelTitleSub > svg {
+  vertical-align: -1px;
+}
+
 /* Телефон: подпись — одной строкой (было до трёх), значок перед названием прячем — место названию;
-   круглые кнопки шапок — 44 px под палец. */
+   кнопки шапок — 44 px под палец. */
 @media (max-width: 767px) {
   .channelHeader { gap: 6px; padding-left: 10px; padding-right: 10px; }
   .channelHeader > svg { display: none; }
-  .channelTitleSub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .iconBtn { width: 44px; height: 44px; }
 }
 
@@ -522,7 +534,7 @@
   gap: 8px;
   padding: 10px 12px calc(10px + var(--qz-safe-bottom));
   padding-inline: max(12px, calc((100% - var(--qz-feed-max, 100%)) / 2));
-  border-top: 1px solid var(--qz-border);
+  border-top: 1px solid var(--qz-glass-border);
   background: var(--qz-glass-bg);
   backdrop-filter: var(--qz-glass-filter);
   -webkit-backdrop-filter: var(--qz-glass-filter);
@@ -533,26 +545,46 @@
   min-height: 44px;
 }
 
+.composerField {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 6px 0 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: rgba(var(--qz-accent-rgb), 0.09);
+}
+
+.composerField:focus-within {
+  border-color: var(--qz-border-strong);
+}
+
+/* Кнопки внутри поля меньше, чем рядом с ним. */
+.composerField > button {
+  width: 32px;
+  height: 32px;
+  margin-bottom: 5px;
+  border-radius: 10px;
+}
+
 .composerInput {
   flex: 1;
   min-width: 0;
   margin: 0;
-  padding: 11px 14px;
+  padding: 10px 0;
   font: inherit;
   line-height: 1.4;
-  border-radius: 22px;
-  border: 1px solid var(--qz-border);
-  background: var(--qz-glass-inner);
+  border: none;
+  background: transparent;
   color: var(--qz-text);
   font-size: calc(15px * var(--qz-text-scale));
   outline: none;
 }
 
-.composerInput:focus {
-  border-color: var(--qz-border-strong);
-}
-
-.composer .composerSend { padding: 0 16px; flex-shrink: 0; touch-action: manipulation; -webkit-touch-callout: none; user-select: none; }
+.composer .composerSend { width: 44px; height: 44px; padding: 0; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; touch-action: manipulation; -webkit-touch-callout: none; user-select: none; }
 
 /* Узкий чат комнаты (его тянут до 280 px): поле — на всю строку, кнопки — под ним.
    Только на компьютере: на телефоне кнопки и так компактные (правило ниже). */
@@ -563,7 +595,7 @@
 @media (min-width: 768px) and (hover: hover) {
   @container composer (max-width: 420px) {
     .composer { flex-wrap: wrap; row-gap: 6px; }
-    .composer > .composerInput { order: -1; flex-basis: 100%; }
+    .composer > .composerField { order: -1; flex-basis: 100%; }
     .composer > .composerSend { margin-left: auto; }
   }
 }
@@ -572,8 +604,9 @@
   .composer { gap: 4px; padding: 8px 8px calc(8px + var(--qz-safe-bottom)); flex-shrink: 0; }
   .composer > button { width: 36px; min-width: 36px; height: 40px; min-height: 40px; padding: 0; }
   .composer > .composerSend { display: inline-flex; align-items: center; justify-content: center; width: 40px; min-width: 40px; padding: 0; }
-  .composer > .composerSmile { width: 32px; min-width: 32px; }
-  .composerInput { padding: 8px 10px; border-radius: 20px; font-size: calc(16px * var(--qz-text-scale)); line-height: 1.375; }
+  .composerField { min-height: 40px; padding: 0 4px 0 10px; }
+  .composerField > button { margin-bottom: 3px; }
+  .composerInput { padding: 8px 0; font-size: calc(16px * var(--qz-text-scale)); line-height: 1.375; }
 }
 
 .planet {

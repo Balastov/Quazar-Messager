@@ -46,15 +46,14 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 
 describe("левое меню Звезды", () => {
-  it("в строке Комнаты видно, кто внутри, а пустая подписана «Никого»", () => {
+  it("в строке Комнаты видно, кто внутри, а о пустой не пишем ничего", () => {
     show({ room: [person("u0", { hand: true }), person("u1")] });
     expect(row("Переговорная").textContent).toContain("Игорь, Мария");
     // Поднятая рука — только в раскрытом списке, в строке её нет.
     expect(host.querySelector('[aria-label="Рука поднята"]')).toBeNull();
-    expect(row("Кабинет").textContent).toContain("Никого");
+    expect(row("Кабинет").textContent).toBe("Кабинет");
     expect(row("Кабинет").querySelector('[aria-label="личный кабинет"]')).not.toBeNull();
     expect(host.textContent).toContain("Звезда · 4 участника");
-    expect(host.textContent).toContain("свободно");
   });
 
   it("лиц не больше трёх: остальные числом", () => {

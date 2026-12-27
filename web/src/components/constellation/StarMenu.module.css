@@ -72,7 +72,9 @@
   cursor: not-allowed;
 }
 
+/* Без общего свечения при наведении: под фиолетовым заревом терялся зелёный текст. */
 .item {
+  composes: qz-no-glow from global;
   width: 100%;
   min-height: 36px;
   display: flex;
@@ -101,7 +103,7 @@
 .active,
 .active:hover {
   border-color: var(--qz-border-strong);
-  background: rgba(var(--qz-accent-rgb), 0.22);
+  background: rgba(var(--qz-accent-rgb), 0.13);
   font-weight: 600;
 }
 
@@ -192,23 +194,15 @@
   color: var(--qz-accent-text);
 }
 
-.people,
-.free {
+.people {
   flex-shrink: 0;
   padding-right: 6px;
   font-size: calc(12px * var(--qz-text-scale));
-}
-
-.people {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   color: var(--qz-success-text);
   font-weight: 600;
-}
-
-.free {
-  color: var(--qz-text-muted);
 }
 
 /* Комната или Планета: цветная планета, название, под ним — кто внутри. */
@@ -246,7 +240,8 @@
   line-height: 1.35;
 }
 
-.subLive {
+.subLive,
+.subLive > * {
   color: var(--qz-success-text);
 }
 

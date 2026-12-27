@@ -211,7 +211,7 @@ export default function ChannelSidebar({
               {sign && <span className={m.mark} title={sign.text}>{sign.icon}</span>}
               {pass && <Mark icon={Ticket} label={`По гостевой ссылке до ${pass}`} />}
             </span>
-            {kind === "planet" && (
+            {kind === "planet" && (everyone.length > 0 || busy) && (
               <span className={everyone.length ? `${m.sub} ${m.subLive}` : m.sub}>
                 {everyone.length > 0 ? (
                   <>
@@ -222,10 +222,8 @@ export default function ChannelSidebar({
                     </span>
                     {detailed && <ActiveTime since={activeSince(detail, c.id)} />}
                   </>
-                ) : busy ? (
+                ) : busy && (
                   <><CalendarDays size={12} aria-hidden /> <span className={m.subText}>Занято до {hhmm(busy.ends_at)}</span></>
-                ) : (
-                  "Никого"
                 )}
               </span>
             )}
@@ -312,7 +310,7 @@ export default function ChannelSidebar({
                 {!open && unreadCount > 0 && <span className={s.floorUnread} role="img" aria-label="Есть непрочитанные" />}
               </button>
             )}
-            {people > 0 ? <PeopleCount count={people} /> : <span className={m.free}>свободно</span>}
+            {people > 0 && <PeopleCount count={people} />}
             {manage && onAddRoom && (
               <button
                 type="button"

@@ -102,6 +102,21 @@ server {
         add_header Cache-Control "public";
     }
 
+    # Сигналинг LiveKit (голос на Планетах). Медиа идёт мимо nginx: 7881/tcp, 7882/udp.
+    location /livekit/ {
+        set $livekit_upstream livekit;
+        rewrite ^/livekit/(.*)$ /$1 break;
+        proxy_pass http://$livekit_upstream:7880;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 86400;
+    }
+
     location /ws {
         set $ws_upstream api;
         proxy_pass http://$ws_upstream:8000/ws;

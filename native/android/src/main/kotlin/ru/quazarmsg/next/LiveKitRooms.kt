@@ -36,7 +36,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import livekit.org.webrtc.AudioTrackSink
 import livekit.org.webrtc.CameraVideoCapturer
 import livekit.org.webrtc.EglBase
-import livekit.org.webrtc.PeerConnectionFactory
 import livekit.org.webrtc.VideoSink
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
 import ru.quazarmsg.core.room.Picture
@@ -60,10 +59,38 @@ class LiveKitRooms(private val context: Context) : RoomLines {
     override fun open(events: RoomEvents): LiveKitLine = LiveKitLine(context.applicationContext, events).also { last = it; _shown.value = it }
 }
 
-/** Видео одного человека. Качество выбирает сервер по размеру на экране, а чего на экране нет, того не присылает. */
-data class RoomReel(internal val track: VideoTrack) : Reel {
-    override fun add(sink: VideoSink, sight: Sight) { (track as? RemoteVideoTrack)?.addRenderer(sink, sight) ?: track.addRenderer(sink) }
-    override fun remove(sink: VideoSink) = track.removeRenderer(sink)
+/**
+ * Видео одного человека. Качество выбирает сервер по размеру на экране, а чего на экране нет, того не присылает.
+ * Считаем это сами, без adaptiveStream: LiveKit (2.32) сообщает «скрыли» и «показали» независимыми заданиями, и если одно сразу за другим,
+ * они порой меняются местами. Тогда видео на экране есть, а сервер его больше не шлёт.
+ */
+class RoomReel internal constructor(internal val track: VideoTrack, private val from: RemoteTrackPublication?) : Reel {
+    private val sights = HashMap<VideoSink, Sight>()
+
+    init { tell() }
+
+    override fun add(sink: VideoSink, sight: Sight) {
+        track.addRenderer(sink)
+        synchronized(this) { sights[sink] = sight }
+        sight.watcher = ::tell
+        tell()
+    }
+
+    override fun remove(sink: VideoSink) {
+        track.removeRenderer(sink)
+        synchronized(this) { sights.remove(sink) }?.watcher = null
+        tell()
+    }
+
+    /** Сколько ни меняй подряд, LiveKit отправит последнее, выждав 0,1 с. */
+    @Synchronized private fun tell() {
+        val seen = sights.values.filter { it.visible }.map { it.size() }
+        if (seen.isNotEmpty()) from?.setVideoDimensions(Track.Dimensions(seen.maxOf { it.width }, seen.maxOf { it.height }))
+        from?.setEnabled(seen.isNotEmpty())
+    }
+
+    /** Для проверок: что мы просим у сервера. */
+    @Synchronized internal fun wish(): String = if (from == null) "своя" else "видна ${sights.values.any { it.visible }}, поток ${(track as? RemoteVideoTrack)?.streamState}"
 }
 
 /** Подписываемся на всё, но видео идёт только то, которое сейчас на экране (RoomReel). */
@@ -72,6 +99,8 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
     override val open = MutableStateFlow(emptySet<String>())
     override val pictures = MutableStateFlow(emptySet<Picture>())
     @Volatile private var reels: Map<Picture, RoomReel> = emptyMap()
+    /** По одному на дорожку: старый экран прощается с видео, когда новый его уже показывает. */
+    private val films = HashMap<VideoTrack, RoomReel>()
     fun reel(picture: Picture): RoomReel? = reels[picture]
     /** Общая графика: кадры идут из камеры в кодек и на экран, не покидая видеопамяти. */
     private val egl = EglBase.create()
@@ -90,10 +119,12 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
     private var mine: LocalAudioTrack? = null
 
     private val room = LiveKit.create(
-        context, RoomOptions(adaptiveStream = true, dynacast = true),
+        context, RoomOptions(dynacast = true),
         LiveKitOverrides(eglBase = egl, audioOptions = AudioOptions(
             // Динамиком, наушниками и правом на звук распоряжается CallAudio — одинаково для звонков и Комнат.
             audioHandler = NoAudioHandler(),
+            // Иначе микрофон пишет ещё до того, как WebRTC к нему готов: попади запись в этот миг, приложение падает (webrtc-sdk/android#63).
+            disableAudioPrewarming = true,
             javaAudioDeviceModuleCustomizer = { it.setAudioRecordErrorCallback(object : JavaAudioDeviceModule.AudioRecordErrorCallback {
                 override fun onWebRtcAudioRecordInitError(message: String?) = events.voiceless()
                 override fun onWebRtcAudioRecordStartError(code: JavaAudioDeviceModule.AudioRecordStartErrorCode?, message: String?) = events.voiceless()
@@ -105,8 +136,7 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
     override suspend fun connect(ticket: RoomTicket) {
         // Видео ушло с экрана — LiveKit (2.32) пересоздаёт приёмник, а кадры ещё в пути. WebRTC принимает их за незнакомое видео и заводит
         // на то же место второй приёмник, без экрана: картинки потом нет до конца встречи. Просим незнакомое видео отбрасывать.
-        // Настройка общая на приложение, и закрытая Комната или звонок её стирает, поэтому — перед каждым входом.
-        @Suppress("DEPRECATION") PeerConnectionFactory.initializeFieldTrials(TRIALS)
+        tuneWebRtc()
         scope.launch(start = CoroutineStart.UNDISPATCHED) { room.events.events.collect(::on) }
         // Два соединения, а не одно: в одном телефон сам предлагает каждую смену состава, и библиотека (2.32) при двух сменах подряд
         // отменяет своё же неотправленное предложение. Ответа на него ждут вечно, и новых голосов уже не слышно.
@@ -151,13 +181,19 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
 
     @Synchronized private fun look() {
         val now = LinkedHashMap<Picture, RoomReel>()
+        val alive = HashSet<VideoTrack>()
         fun add(who: Participant) = who.trackPublications.values.forEach { one ->
             val track = one.track as? VideoTrack
             val id = who.identity?.value
-            if (track != null && id != null && !one.muted) now[Picture(id, screen = one.source == Track.Source.SCREEN_SHARE)] = RoomReel(track)
+            if (track != null && id != null) {
+                alive += track
+                val film = films.getOrPut(track) { RoomReel(track, one as? RemoteTrackPublication) }
+                if (!one.muted) now[Picture(id, screen = one.source == Track.Source.SCREEN_SHARE)] = film
+            }
         }
         room.remoteParticipants.values.forEach(::add)
         if (filmed != null) add(room.localParticipant)
+        films.keys.retainAll(alive)
         reels = now
         pictures.value = now.keys
     }
@@ -236,19 +272,16 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
 
     /** Что с видео в пути: проверки пишут это в журнал, когда кадры не дошли. */
     internal suspend fun report(picture: Picture): String {
-        val track = reel(picture)?.track ?: return "дорожки нет"
-        val stats = track.getRTCStats()?.statsMap?.values.orEmpty().filter { it.type == "outbound-rtp" || it.type == "inbound-rtp" }
-        val state = (track as? RemoteVideoTrack)?.let { "видна ${it.lastVisibility}, ${it.lastDimensions.width}x${it.lastDimensions.height}, поток ${it.streamState}" } ?: "своя"
-        return state + stats.joinToString("") { one -> "\n  " + one.type + REPORTED.mapNotNull { key -> one.members[key]?.let { " $key=$it" } }.joinToString("") }
+        val reel = reel(picture) ?: return "дорожки нет"
+        val stats = reel.track.getRTCStats()?.statsMap?.values.orEmpty().filter { it.type == "outbound-rtp" || it.type == "inbound-rtp" }
+        return reel.wish() + stats.joinToString("") { one -> "\n  " + one.type + REPORTED.mapNotNull { key -> one.members[key]?.let { " $key=$it" } }.joinToString("") }
     }
 
-    /** Прощание с сервером ждёт сети, а позвать могут с любого потока. */
-    override fun close() { scope.cancel(); thread(name = "room-close") { filmed?.let(::drop); room.release(); egl.release() } }
+    /** Прощание с сервером ждёт сети, а позвать могут с любого потока. WebRTC LiveKit закрывает уже после release, на своём потоке. */
+    override fun close() { scope.cancel(); thread(name = "room-close") { filmed?.let(::drop); room.release(); RtcThread.then(::tuneWebRtc); egl.release() } }
 
     private companion object {
         const val PATIENCE_MS = 5_000L
-        /** Первое LiveKit включает сам (RTCModule), второе — наше. */
-        const val TRIALS = "WebRTC-IceHandshakeDtls/Enabled/WebRTC-Video-DiscardPacketsWithUnknownSsrc/Enabled/"
         val REPORTED = listOf(
             "rid", "active", "frameWidth", "frameHeight", "framesSent", "framesEncoded", "keyFramesEncoded", "packetsSent", "targetBitrate", "qualityLimitationReason", "encoderImplementation",
             "packetsReceived", "framesReceived", "framesDecoded", "keyFramesDecoded", "framesDropped", "decoderImplementation", "pliCount", "firCount", "nackCount",

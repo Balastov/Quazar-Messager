@@ -1,7 +1,10 @@
 import { hasRoomChat } from "../../store/stars";
+import FileIcon from "../messages/FileIcon";
+import { FolderOpen } from "lucide-react";
+import Mark from "./Mark";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { starsApi, type StarChannel, type StarDetail, type StarFileItem, type StarFilesSort } from "../../api/stars";
-import { fileIcon, formatSize } from "../../attachments/file";
+import { formatSize } from "../../attachments/file";
 import { formatWhen } from "../../chat/when";
 import { IconBack } from "../icons";
 import { VideoPlayer } from "../messages/VideoPlayer";
@@ -185,9 +188,7 @@ export default function StarFilesView({
             <IconBack />
           </button>
         )}
-        <span aria-hidden style={{ fontSize: "calc(20px * var(--qz-text-scale))" }}>
-          📁
-        </span>
+        <Mark icon={FolderOpen} size={20} />
         <div className={s.channelTitle}>
           <span className={s.channelTitleName}>Файлы</span>
           <span className={s.channelTitleSub}>{detail.name} · всё, что отправили в Спутники</span>
@@ -213,7 +214,7 @@ export default function StarFilesView({
             <option value="">Все каналы</option>
             {feeds.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.kind === "planet" ? `💬 ${c.name}` : `#${c.name}`}
+                {c.name}
               </option>
             ))}
           </select>
@@ -290,7 +291,7 @@ export default function StarFilesView({
                 </label>
               )}
               <span className={w.fileIcon} aria-hidden>
-                {fileIcon(f.name)}
+                <FileIcon name={f.name} />
               </span>
               <div className={w.fileMain}>
                 <span className={w.fileName} title={f.name}>

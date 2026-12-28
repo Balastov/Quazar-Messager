@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Lock } from "lucide-react";
+import Mark from "./Mark";
 import type { StarDetail } from "../../api/stars";
 import { CreateFloorForm, FLOOR_ACCESS_LABEL, FloorAccessForm } from "./FloorDialog";
 import s from "./Constellation.module.css";
@@ -34,7 +36,7 @@ export function FloorsTab({ detail }: { detail: StarDetail }) {
               setFloorId(f.id);
             }}
           >
-            {f.access === "none" ? "🔒 " : ""}
+            {f.access === "none" && <><Mark icon={Lock} /> </>}
             {f.name}
           </button>
         ))}

@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from "react";
+import { Ban } from "lucide-react";
+import Mark from "./Mark";
 import { useIsBlocked, type BlockScope } from "../../store/blocks";
 import s from "./Constellation.module.css";
 
@@ -16,7 +18,7 @@ export default function BlockedGate({ senderId, scope, children }: Props) {
   if (!blocked || shown) return <>{children}</>;
   return (
     <div className={s.blockedMessage}>
-      🚫 Сообщение заблокированного пользователя
+      <Mark icon={Ban} /> Сообщение заблокированного пользователя
       <button type="button" onClick={() => setShown(true)}>
         Показать
       </button>

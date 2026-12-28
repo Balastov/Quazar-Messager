@@ -1,4 +1,5 @@
 // Рабочие Звёзды: брони переговорных и таблички на дверях кабинетов.
+import { Clock, DoorOpen, MinusCircle, PencilLine, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { DoorSignKind, StarBooking, StarChannel, StarDetail } from "../../api/stars";
 import { useAuthStore } from "../../store/auth";
@@ -8,20 +9,20 @@ import { MSK_ZONE, mskDay } from "./calendar";
 
 const NO_BOOKINGS: StarBooking[] = [];
 
-export const DOOR_SIGNS: Record<DoorSignKind, { icon: string; label: string }> = {
-  dnd: { icon: "⛔", label: "Не беспокоить" },
-  welcome: { icon: "👋", label: "Заходите" },
-  away: { icon: "🕒", label: "Скоро вернусь" },
-  custom: { icon: "📝", label: "Своя надпись" },
+export const DOOR_SIGNS: Record<DoorSignKind, { Icon: LucideIcon; label: string }> = {
+  dnd: { Icon: MinusCircle, label: "Не беспокоить" },
+  welcome: { Icon: DoorOpen, label: "Заходите" },
+  away: { Icon: Clock, label: "Скоро вернусь" },
+  custom: { Icon: PencilLine, label: "Своя надпись" },
 };
 
 /** Табличка на двери сейчас (истёкшую не показываем). */
-export function doorSign(channel: StarChannel, now = Date.now()): { kind: DoorSignKind; icon: string; text: string } | null {
+export function doorSign(channel: StarChannel, now = Date.now()): { kind: DoorSignKind; Icon: LucideIcon; text: string } | null {
   const kind = channel.door_sign_kind;
   if (!kind || !DOOR_SIGNS[kind]) return null;
   if (channel.door_sign_until && Date.parse(channel.door_sign_until) <= now) return null;
   const text = kind === "custom" ? (channel.door_sign_text ?? "") : (channel.door_sign_text || DOOR_SIGNS[kind].label);
-  return { kind, icon: DOOR_SIGNS[kind].icon, text };
+  return { kind, Icon: DOOR_SIGNS[kind].Icon, text };
 }
 
 /** На двери «Не беспокоить» — спросить, точно ли стучаться. */

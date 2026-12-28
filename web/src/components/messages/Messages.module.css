@@ -117,6 +117,10 @@
   color: var(--qz-text-muted);
 }
 
+.menuItemDanger .menuIcon > svg {
+  color: inherit;
+}
+
 .menuHint {
   font-size: calc(12px * var(--qz-text-scale));
   color: var(--qz-text-dim);

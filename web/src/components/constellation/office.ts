@@ -2,6 +2,7 @@
  * Геометрия карты офиса на клиенте — те же правила, что на сервере (backend/app/core/office.py).
  * Координаты и размеры в клетках сетки.
  */
+import { Cigarette, Coffee, DoorOpen, Handshake, Laptop, Sofa, type LucideIcon } from "lucide-react";
 import type { RoomKind, StarChannel, StarFloor } from "../../api/stars";
 
 export const GRID_W = 32;
@@ -17,13 +18,13 @@ export interface Rect {
   h: number;
 }
 
-export const ROOM_ICON: Record<RoomKind, string> = {
-  coworking: "💻",
-  meeting: "🤝",
-  smoking: "🚬",
-  kitchen: "☕",
-  custom: "🚪",
-  lobby: "🛋",
+export const ROOM_ICON: Record<RoomKind, LucideIcon> = {
+  coworking: Laptop,
+  meeting: Handshake,
+  smoking: Cigarette,
+  kitchen: Coffee,
+  custom: DoorOpen,
+  lobby: Sofa,
 };
 
 export function rectOf(channel: StarChannel): Rect | null {

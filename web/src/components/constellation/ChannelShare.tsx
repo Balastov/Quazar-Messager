@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Link2 } from "lucide-react";
+import Mark from "./Mark";
 import { starsApi, type SharedStar, type StarChannel } from "../../api/stars";
 import { formatWhen } from "../../chat/when";
 import { apiError } from "./rules";
@@ -43,7 +45,7 @@ export function ShareSection({ starId, channel }: { starId: string; channel: Sta
 
   return (
     <div className={s.label}>
-      🔗 Общий Спутник
+      <Mark icon={Link2} /> Общий Спутник
       <span className={s.hint}>
         Другая Звезда (например, партнёр или подрядчик) увидит этот Спутник у себя и сможет писать в него. Остальные
         ваши каналы, участники и настройки ей не видны. Настройки, закрепы и модерация остаются у вас.
@@ -123,7 +125,7 @@ export function ConnectShared({ starId, onDone }: { starId: string; onDone: () =
 
   return (
     <div className={s.label}>
-      🔗 Есть код общего Спутника от другой Звезды?
+      <Mark icon={Link2} /> Есть код общего Спутника от другой Звезды?
       <div className={s.row}>
         <input
           className={s.input}

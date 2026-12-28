@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Ban } from "lucide-react";
+import Mark from "../constellation/Mark";
 import { notifyInfo } from "../../notifications/notify";
 import { BLOCK_SCOPES, NO_BLOCK, isAnyBlock, normalizeBlock, useBlockOf, useBlocksStore, type BlockFlags, type BlockScope } from "../../store/blocks";
 import s from "./UserProfile.module.css";
@@ -62,7 +64,7 @@ export default function BlockPanel({ userId, name, initiallyOpen = false }: Prop
   if (!open) {
     return (
       <div className={s.blockRow}>
-        {blocked && <span className={s.blockState}>🚫 Заблокирован(а): {blockSummary(current)}</span>}
+        {blocked && <span className={s.blockState}><Mark icon={Ban} /> Заблокирован(а): {blockSummary(current)}</span>}
         <button
           type="button"
           className={blocked ? s.blockLink : `${s.blockLink} ${s.blockLinkDanger}`}

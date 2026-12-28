@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { AlarmClock, FileText, Plus, UserPlus, type LucideIcon } from "lucide-react";
+import Mark from "./Mark";
 import {
   starsApi,
   type StarDetail,
@@ -18,10 +20,11 @@ import f from "./Workflows.module.css";
 
 const DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const TRIGGER_LABEL: Record<WorkflowTrigger, string> = {
-  member_joined: "👋 Новый участник Звезды",
-  schedule: "⏰ По расписанию",
-  form: "📝 Форма заявки",
+  member_joined: "Новый участник Звезды",
+  schedule: "По расписанию",
+  form: "Форма заявки",
 };
+const TRIGGER_ICON: Record<WorkflowTrigger, LucideIcon> = { member_joined: UserPlus, schedule: AlarmClock, form: FileText };
 
 const browserTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow";
 
@@ -151,7 +154,7 @@ export function WorkflowsTab({ detail }: { detail: StarDetail }) {
           <div className={s.row}>
             <b>{wf.name}</b>
             <span className={s.hint}>
-              {TRIGGER_LABEL[wf.trigger]} · {summary(wf, channelName)}
+              <Mark icon={TRIGGER_ICON[wf.trigger]} /> {TRIGGER_LABEL[wf.trigger]} · {summary(wf, channelName)}
             </span>
           </div>
           <span className={s.hint}>
@@ -208,7 +211,7 @@ export function WorkflowsTab({ detail }: { detail: StarDetail }) {
         <div className={f.presets}>
           {presets(satellites[0].id).map((p) => (
             <button key={p.title} type="button" className={f.preset} onClick={() => setEditing({ body: p.body })}>
-              {TRIGGER_LABEL[p.body.trigger].split(" ")[0]} {p.title}
+              <Mark icon={TRIGGER_ICON[p.body.trigger]} /> {p.title}
             </button>
           ))}
           <button
@@ -220,7 +223,7 @@ export function WorkflowsTab({ detail }: { detail: StarDetail }) {
               })
             }
           >
-            ✨ С нуля
+            <Mark icon={Plus} /> С нуля
           </button>
         </div>
       ) : (

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { Lock, LockOpen } from "lucide-react";
+import Mark from "./Mark";
 import { starsApi, type FloorAccess, type StarDetail, type StarFloor, type StarMember } from "../../api/stars";
 import { useStarsStore } from "../../store/stars";
 import { compareUsers, displayName } from "../../utils/profile";
@@ -46,7 +48,7 @@ function AccessChoice({
             required
           />
           <span>
-            {option === "all" ? "🔓" : "🔒"} {FLOOR_ACCESS_LABEL[option]}
+            <Mark icon={option === "all" ? LockOpen : Lock} /> {FLOOR_ACCESS_LABEL[option]}
             <span className={s.checkHint}>{FLOOR_ACCESS_HINT[option]}</span>
           </span>
         </label>

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { AlarmClock, Gamepad2 } from "lucide-react";
+import Mark from "./Mark";
 import { createPortal } from "react-dom";
 import { roomWords } from "./words";
 import type { StarDetail, StarMessage } from "../../api/stars";
@@ -39,7 +41,7 @@ export default function LfgCard({ message, detail }: { message: StarMessage; det
 
   return (
     <div className={g.card}>
-      <div className={g.cardTitle}>🎮 {lfg.title}</div>
+      <div className={g.cardTitle}><Mark icon={Gamepad2} /> {lfg.title}</div>
       <div className={g.cardMeta}>
         {lfg.status === "cancelled"
           ? "Сбор отменён"
@@ -49,7 +51,7 @@ export default function LfgCard({ message, detail }: { message: StarMessage; det
         {lfg.status === "open" && lfg.starts_at ? ` · начало ${formatWhen(lfg.starts_at)}` : ""}
       </div>
       {lfg.status === "open" && lfg.starts_at && lfg.remind && (
-        <div className={g.cardMeta}>⏰ {lfg.remind.length ? `Напомним ${describeRemind(lfg.remind, LFG_REMIND)}` : "Без напоминаний"}</div>
+        <div className={g.cardMeta}><Mark icon={AlarmClock} /> {lfg.remind.length ? `Напомним ${describeRemind(lfg.remind, LFG_REMIND)}` : "Без напоминаний"}</div>
       )}
       {organizers.length > 0 && (
         <div className={g.cardMeta}>Организаторы: {organizers.map((u) => displayName(u)).join(", ")}</div>

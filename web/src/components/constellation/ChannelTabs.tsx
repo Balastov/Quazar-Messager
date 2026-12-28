@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Pin, Plus } from "lucide-react";
+import FileIcon from "../messages/FileIcon";
+import { Link2, Paperclip, Pin, Plus } from "lucide-react";
+import Mark from "./Mark";
 import {
   starsApi,
   type StarBookmark,
@@ -8,7 +10,6 @@ import {
   type StarFileItem,
   type StarMessage,
 } from "../../api/stars";
-import { fileIcon } from "../../attachments/file";
 import { formatWhen } from "../../chat/when";
 import { isStaff } from "../../store/stars";
 import { useStarDisplayName } from "./StarProfiles";
@@ -157,7 +158,7 @@ export function BookmarksBar({
           }}
           title={b.url ? `${b.title} — ${b.url}` : `${b.title} — ${b.file?.name}`}
         >
-          <span aria-hidden>{b.emoji || (b.file ? fileIcon(b.file.name) : "🔗")}</span>
+          <span aria-hidden>{b.emoji || (b.file ? <FileIcon name={b.file.name} size={14} /> : <Mark icon={Link2} />)}</span>
           <span className={t.chipTitle}>{b.title}</span>
           {b.url && <span className={t.chipHost}>{hostOf(b.url)}</span>}
         </button>
@@ -256,7 +257,7 @@ export function BookmarkDialog({
               className={kind === k ? `${t.kind} ${t.kindActive}` : t.kind}
               onClick={() => setKind(k)}
             >
-              {k === "link" ? "🔗 Ссылка" : "📎 Файл из Звезды"}
+              <Mark icon={k === "link" ? Link2 : Paperclip} /> {k === "link" ? "Ссылка" : "Файл из Звезды"}
             </button>
           ))}
         </div>
@@ -300,7 +301,7 @@ export function BookmarkDialog({
                     if (!title.trim()) setTitle(f.name.replace(/\.[^.]+$/, "").slice(0, 80));
                   }}
                 >
-                  <span aria-hidden>{fileIcon(f.name)}</span>
+                  <span aria-hidden><FileIcon name={f.name} size={16} /></span>
                   <span className={t.fileName}>{f.name}</span>
                   <span className={t.fileMeta}>
                     #{detail.channels.find((c) => c.id === f.channel_id)?.name ?? "—"} · {formatWhen(f.created_at)}

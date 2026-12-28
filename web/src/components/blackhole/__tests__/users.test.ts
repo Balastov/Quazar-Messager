@@ -37,6 +37,9 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi
 
 const open = async () => {
   await act(async () => root.render(createElement(BlackHoleView)));
+  await flush();
+  // Открывается «Обзор»; список людей — в своём разделе.
+  await act(async () => button("Пользователи").click());
   await act(async () => { vi.advanceTimersByTime(300); });
   await flush();
 };
@@ -187,7 +190,7 @@ it("gifts Premium for a month, a year or forever", async () => {
   expect(host.textContent).toContain("Premium выдан до 16 ноября 2027");
 });
 
-const order = () => [...host.querySelectorAll("[class*=row]")].map((row) => /@(\w+)/.exec(row.textContent ?? "")?.[1]);
+const order = () => [...host.querySelectorAll("div[class*=row]")].map((row) => /@(\w+)/.exec(row.textContent ?? "")?.[1]);
 const pick = async (label: string, value: string) => {
   const select = host.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
   await act(async () => { select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -202,7 +205,7 @@ it("sorts by registration (earliest on top) by default; order, status and Premiu
   await open();
   expect(order()).toEqual(["alice", "bob", "carol"]);
   expect(host.textContent).toContain("Сначала самые ранние");
-  await act(async () => button("↑ Сначала самые ранние").click());
+  await act(async () => button("Сначала самые ранние").click());
   expect(order()).toEqual(["carol", "bob", "alice"]);
   await pick("Сортировка", "username");
   expect(order()).toEqual(["alice", "bob", "carol"]);
@@ -254,6 +257,9 @@ it("blocks a user from its own dialog, without window.prompt; cancel does nothin
   const block = vi.spyOn(adminApi, "block").mockResolvedValue(
     user({ id: "a", username: "alice", blocked_at: "2026-12-26T06:00:00Z", blocked_reason: "Спам" }));
   await open();
+  // Редкие действия спрятаны за «⋯».
+  expect(button("Заблокировать")).toBeUndefined();
+  await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Ещё действия: @alice"]')!.click());
   await act(async () => button("Заблокировать").click());
   await act(async () => button("Отмена").click());
   expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -272,4 +278,22 @@ it("blocks a user from its own dialog, without window.prompt; cancel does nothin
   expect(prompt).not.toHaveBeenCalled();
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(button("Разблокировать")).toBeDefined();
+});
+
+it("opens with an overview: what is waiting, numbers, and tiles that lead to their sections", async () => {
+  vi.mocked(adminApi.me).mockResolvedValue({ users: 148, online: 23, blocked: 1, stars: 19, chats: 312, messages_today: 5, open_reports: 0, queued_tickets: 3, unread_tickets: 1 });
+  vi.spyOn(adminApi, "tickets").mockResolvedValue([]);
+  await act(async () => root.render(createElement(BlackHoleView)));
+  await flush();
+  expect(host.querySelector('[data-hole="overview"]')!.getAttribute("aria-current")).toBe("page");
+  expect(host.textContent).toContain("3 в очереди");
+  expect(host.textContent).toContain("Всё разобрано");
+  // Непрочитанное обращение — зелёное число в списке разделов.
+  expect(host.querySelector('[data-hole="tickets"]')!.getAttribute("data-fresh")).toBe("true");
+  expect(host.querySelector('[data-hole="reports"]')!.getAttribute("data-fresh")).toBeNull();
+  const tile = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Обращения3 в очереди")!;
+  await act(async () => tile.click());
+  await flush();
+  expect(host.querySelector('[data-hole="tickets"]')!.getAttribute("aria-current")).toBe("page");
+  expect(adminApi.tickets).toHaveBeenCalled();
 });

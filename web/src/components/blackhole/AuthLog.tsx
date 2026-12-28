@@ -55,7 +55,7 @@ export function AuthSummaryView() {
       {data && (
         <>
           <p className={s.hint}>
-            Журнал хранится {data.keep_days} дней. Подробности по человеку — кнопка «Журнал» во вкладке «Пользователи»: там же посещения комнат.
+            Журнал хранится {data.keep_days} дней. Подробности по человеку — кнопка «Журнал» в разделе «Пользователи»: там же посещения комнат.
           </p>
           <div className={s.stats}>
             <div className={data.lost_on_device ? `${s.stat} ${s.statWarn}` : s.stat}>

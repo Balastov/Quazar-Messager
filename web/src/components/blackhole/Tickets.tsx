@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Image as ImageIcon, Paperclip, Pencil, X } from "lucide-react";
 import { adminApi, type AdminTicket, type AdminTicketDetail, type AdminUser, type TicketFilter } from "../../api/admin";
 import { socket } from "../../ws/socket";
 import { AttachmentError, decryptFile, parseAlbum } from "../../attachments/image";
-import { fileIcon, formatSize, parseFile, saveBytes, type FileRef } from "../../attachments/file";
+import { formatSize, parseFile, saveBytes, type FileRef } from "../../attachments/file";
 import FormattedText from "../messages/FormattedText";
 import { parseVoice } from "../../attachments/voice";
 import { parseSticker } from "../../stickers/format";
@@ -10,10 +11,11 @@ import LinkifiedText from "../LinkifiedText";
 import { isReplyImage, sendTicketReply } from "../../support/adminReply";
 import { messagePreview } from "../../store/stickers";
 import { apiError } from "../constellation/rules";
+import Mark from "../constellation/Mark";
 import ChatImage from "../ChatImage";
+import KindIcon from "../support/KindIcon";
 import TicketCard, { TicketStatusChip } from "../support/TicketCard";
 import {
-  KIND_ICON,
   KIND_LABEL,
   KINDS,
   STATUS_LABEL,
@@ -80,7 +82,7 @@ export default function Tickets({ onChange }: { onChange: () => void }) {
           <option value="">Все типы</option>
           {KINDS.map((k) => (
             <option key={k.value} value={k.value}>
-              {k.icon} {k.label}
+              {k.label}
             </option>
           ))}
         </select>
@@ -102,7 +104,7 @@ export default function Tickets({ onChange }: { onChange: () => void }) {
             <button key={t.id} type="button" className={s.ticket} onClick={() => setOpenId(t.id)}>
               <div className={s.ticketHead}>
                 <span className={s.ticketKind}>
-                  {KIND_ICON[t.kind]} {KIND_LABEL[t.kind]} · №{t.number}
+                  <KindIcon kind={t.kind} /> {KIND_LABEL[t.kind]} · №{t.number}
                 </span>
                 <TicketStatusChip status={t.status} />
                 {t.recovery_login && <span className={s.badge}>Восстановление пароля</span>}
@@ -110,7 +112,7 @@ export default function Tickets({ onChange }: { onChange: () => void }) {
               </div>
               <span className={s.meta}>
                 {who(t.author)} {t.author && <span className={s.nick}>@{t.author.username}</span>} · {stamp(t.created_at)}
-                {t.images.length > 0 && ` · 🖼 ${t.images.length}`}
+                {t.images.length > 0 && <> · <Mark icon={ImageIcon} /> {t.images.length}</>}
               </span>
               <span className={s.ticketText}>{t.text || "Картинка без текста"}</span>
             </button>
@@ -229,7 +231,7 @@ function TicketDetail({
     <div className={`${s.report} ${s.ticketOpen}`}>
       <div className={s.ticketHead}>
         <span className={s.ticketKind}>
-          {KIND_ICON[current.kind]} {KIND_LABEL[current.kind]} · №{current.number}
+          <KindIcon kind={current.kind} /> {KIND_LABEL[current.kind]} · №{current.number}
         </span>
         <TicketStatusChip status={current.status} />
         <button type="button" className={`${s.btn} ${s.ticketClose}`} onClick={onClose}>
@@ -302,7 +304,7 @@ function TicketDetail({
                 </>
               ) : file ? (
                 <button type="button" className={s.fileRow} onClick={() => void saveFile(file)} title="Скачать">
-                  <span aria-hidden>{fileIcon(file.name)}</span>
+                  <Mark icon={Paperclip} size={16} />
                   <span className={s.fileName}>{file.name}</span>
                   <span className={s.meta}>{formatSize(file.size)} · скачать</span>
                 </button>
@@ -343,7 +345,7 @@ function TicketDetail({
               )}
               {m.editable && !isEditing && (
                 <button type="button" className={s.msgEdit} onClick={() => setEditing({ id: m.id, text: m.payload })}>
-                  ✎ Изменить
+                  <Mark icon={Pencil} /> Изменить
                 </button>
               )}
             </div>
@@ -381,7 +383,7 @@ function TicketDetail({
         <div className={s.replyFiles}>
           {files.map((f, i) => (
             <span key={`${f.name}-${i}`} className={s.replyFile}>
-              {isReplyImage(f) ? "🖼" : fileIcon(f.name)} {f.name}
+              <Mark icon={isReplyImage(f) ? ImageIcon : Paperclip} /> {f.name}
               <button
                 type="button"
                 className={s.replyFileRemove}
@@ -389,7 +391,7 @@ function TicketDetail({
                 disabled={busy}
                 onClick={() => setFiles((prev) => prev.filter((_, j) => j !== i))}
               >
-                ✕
+                <X size={14} aria-hidden />
               </button>
             </span>
           ))}
@@ -412,7 +414,7 @@ function TicketDetail({
           {busy ? "Отправляем…" : "Ответить"}
         </button>
         <button type="button" className={s.btn} disabled={busy} onClick={() => fileInputRef.current?.click()}>
-          📎 Файл
+          <Mark icon={Paperclip} size={16} /> Файл
         </button>
         <span className={s.statusSwitch} role="radiogroup" aria-label="Статус">
           {STATUSES.map((st) => (

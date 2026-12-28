@@ -104,7 +104,8 @@ import {
 import { displayName, mentionName } from "../utils/profile";
 import { usePhoneLayout } from "../navigation/usePhoneLayout";
 import { useMediaQuery } from "../navigation/useMediaQuery";
-import { PanelRightClose, PanelRightOpen } from "lucide-react";
+import { Clock, Copy, Eye, EyeOff, Forward, Image, PanelRightClose, PanelRightOpen, Paperclip, Pencil, Pin, PinOff, Reply, Search, Timer, Trash2, Type, Wallpaper } from "lucide-react";
+import Mark from "./constellation/Mark";
 
 const STICKER_SIZE = 160;
 /** Сколько столбиков живой волны видно во время записи. */
@@ -713,31 +714,32 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
     const plain = isPlainText(msg.payload);
     const actions: MenuAction[] = [];
     const ownTicket = editableTicket(msg);
-    if (chat?.type === "group" && msg.sender_id) actions.push({ label: "Кто прочитал", onClick: () => setReadersFor(msg.id) });
-    if (!inputDisabled) actions.push({ label: "Ответить", hint: altClickHint(), onClick: () => startReply(msg) });
-    if (own && plain && !msg.forwarded_from && !inputDisabled) actions.push({ label: "Изменить", onClick: () => startEdit(msg) });
+    if (chat?.type === "group" && msg.sender_id) actions.push({ icon: <Eye size={18} />, label: "Кто прочитал", onClick: () => setReadersFor(msg.id) });
+    if (!inputDisabled) actions.push({ icon: <Reply size={18} />, label: "Ответить", hint: altClickHint(), onClick: () => startReply(msg) });
+    if (own && plain && !msg.forwarded_from && !inputDisabled) actions.push({ icon: <Pencil size={18} />, label: "Изменить", onClick: () => startEdit(msg) });
     if (ownTicket) {
-      actions.push({ label: "Изменить обращение", onClick: () => setEditingTicket({ chatId: msg.chat_id, ticket: ownTicket }) });
+      actions.push({ icon: <Pencil size={18} />, label: "Изменить обращение", onClick: () => setEditingTicket({ chatId: msg.chat_id, ticket: ownTicket }) });
     }
     if (plain) {
       actions.push({
-        label: "Копировать текст",
+        icon: <Copy size={18} />, label: "Копировать текст",
         onClick: () => void navigator.clipboard?.writeText(msg.payload).catch(() => {}),
       });
     }
-    if (!isUnreadable(msg.payload)) actions.push({ label: "Переслать…", onClick: () => setForwarding(msg) });
+    if (!isUnreadable(msg.payload)) actions.push({ icon: <Forward size={18} />, label: "Переслать…", onClick: () => setForwarding(msg) });
     actions.push(...reminderActions(reminderFor(reminders, msg.id), () => setRemindFor(msg), setSendError));
     if (canPin && activeChatId) {
       const pinned = pinnedIds.has(msg.id);
       actions.push({
-        label: pinned ? "📌 Открепить" : "📌 Закрепить",
+        icon: pinned ? <PinOff size={18} /> : <Pin size={18} />,
+        label: pinned ? "Открепить" : "Закрепить",
         onClick: () => void pinMessage(activeChatId, msg.id, !pinned).catch((err) => reportError(err, "Не удалось закрепить")),
       });
     }
     if (canDeleteForAll(msg)) {
-      actions.push({ label: "Удалить у всех", danger: true, onClick: () => void handleDelete(msg, true) });
+      actions.push({ icon: <Trash2 size={18} />, label: "Удалить у всех", danger: true, onClick: () => void handleDelete(msg, true) });
     }
-    actions.push({ label: "Удалить у меня", danger: true, onClick: () => void handleDelete(msg, false) });
+    actions.push({ icon: <EyeOff size={18} />, label: "Удалить у меня", danger: true, onClick: () => void handleDelete(msg, false) });
     return actions;
   };
 
@@ -849,7 +851,7 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
                 )}
                 {isDirect && e2eTrust === "changed" && <span className={s.e2eDotDanger} />}
                 {subtitle}
-                {chat?.ttl_seconds ? ` · ⏱ ${ttlLabel(chat.ttl_seconds)}` : ""}
+                {chat?.ttl_seconds ? <> · <Mark icon={Timer} /> {ttlLabel(chat.ttl_seconds)}</> : ""}
               </>
             )}
           </span>
@@ -917,8 +919,8 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
               extra={
                 phone
                   ? [
-                      { label: "🔍 Поиск в чате", onClick: () => setSearchOpen(true) },
-                      ...(inputDisabled ? [] : [{ label: "🖼 Фон чата", onClick: () => setBackgroundOpen(true) }]),
+                      { icon: <Search size={18} />, label: "Поиск в чате", onClick: () => setSearchOpen(true) },
+                      ...(inputDisabled ? [] : [{ icon: <Wallpaper size={18} />, label: "Фон чата", onClick: () => setBackgroundOpen(true) }]),
                     ]
                   : []
               }
@@ -1036,7 +1038,7 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
         {sendingVoice && <div className={s.hint}>Отправка голосового…</div>}
         {fileUpload && (
           <div className={s.hint}>
-            📎 «{fileUpload.name}»: {fileUpload.share < 1 ? `загружаем ${Math.round(fileUpload.share * 100)}%` : "отправляем…"}
+            <Mark icon={Paperclip} /> «{fileUpload.name}»: {fileUpload.share < 1 ? `загружаем ${Math.round(fileUpload.share * 100)}%` : "отправляем…"}
           </div>
         )}
         <div ref={bottomRef} />
@@ -1296,11 +1298,11 @@ export default function MessageView({ showBack = false, acceptShare = false }: P
           reaction={null}
           actions={[
             ...(!editing ? [
-              { label: "🖼 Фото", onClick: () => fileInputRef.current?.click() },
-              { label: `📎 Файл (до ${maxFileMb(!!useAuthStore.getState().user?.premium?.active)} МБ)`, onClick: () => docInputRef.current?.click() },
+              { icon: <Image size={18} />, label: "Фото", onClick: () => fileInputRef.current?.click() },
+              { icon: <Paperclip size={18} />, label: `Файл (до ${maxFileMb(!!useAuthStore.getState().user?.premium?.active)} МБ)`, onClick: () => docInputRef.current?.click() },
             ] : []),
             ...(compactComposer ? [
-              { label: formatOpen ? "Скрыть форматирование" : "Форматирование", onClick: toggleFormat },
+              { icon: <Type size={18} />, label: formatOpen ? "Скрыть форматирование" : "Форматирование", onClick: toggleFormat },
             ] : []),
           ]}
           onClose={() => setAttachMenu(null)}
@@ -1464,7 +1466,7 @@ function ChatMessage({
     <span className={s.meta}>
       {msg.expires_at && (
         <span className={c.expiry} title={`Исчезнет через ${timeLeft(msg.expires_at)}`} aria-label="Исчезающее">
-          ⏱
+          <Mark icon={Timer} size={12} />
         </span>
       )}
       <EditedMark at={msg.edited_at} onOpen={onShowEdits} />
@@ -1474,7 +1476,7 @@ function ChatMessage({
       {queued ? (
         queued.item.state === "failed"
           ? <span className={s.queuedFailed} aria-label="Не отправлено" title="Не отправлено">!</span>
-          : <span className={s.statusSent} aria-label="Ждёт отправки" title="Отправится, когда появится связь">🕓</span>
+          : <span className={s.statusSent} aria-label="Ждёт отправки" title="Отправится, когда появится связь"><Mark icon={Clock} size={12} /></span>
       ) : isOwn && (
         onShowReaders ? <button type="button" className={`${s.readStatusButton} ${statusClass(msg.status)}`} onClick={onShowReaders}
           aria-label="Кто прочитал сообщение" title="Кто прочитал">

@@ -4,13 +4,14 @@
 // JourneyTest.callsWithTheSite на эмуляторе. Вместо микрофона Chrome подаёт писк, вместо камеры — рисованную картинку:
 // их приложение и должно услышать и увидеть.
 import { createRequire } from "node:module";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 
 const require = createRequire(process.env.PLAYWRIGHT_FROM ?? import.meta.url);
 const { chromium } = require("playwright-core");
 const TOURS = ["main", "stars", "star", "star_work", "star_game", "settings", "agents"];
 const site = "http://localhost:3000", out = process.argv[2] ?? "site-call";
 mkdirSync(out, { recursive: true });
+rmSync(`${out}/heard`, { force: true });
 
 const browser = await chromium.launch({
   ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}),
@@ -119,7 +120,8 @@ try {
   // В тишине эмулятора пакеты редкие.
   await reach("голос приложения в Комнате", 10, "inbound-rtp", "audio", "packetsReceived", true);
   await step("7-together");
-  await page.waitForTimeout(5_000); // Приложение за это время слышит нас.
+  // На загруженной машине приложение соединяется дольше, чем мы успели бы подождать на глаз: говорим, пока его сценарий не закончится (emulator.sh).
+  for (const until = Date.now() + 60_000; Date.now() < until && !existsSync(`${out}/heard`);) await page.waitForTimeout(200);
 } catch (e) {
   await page.screenshot({ path: `${out}/failure.png` });
   console.error("Сайт не справился:", e.message);

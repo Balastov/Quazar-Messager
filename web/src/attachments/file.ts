@@ -102,23 +102,6 @@ export function formatSize(bytes: number): string {
   return `${text.replace(/,0$/, "")} ${units[unit]}`;
 }
 
-const ICONS: [RegExp, string][] = [
-  [/\.(pdf)$/i, "📕"],
-  [/\.(docx?|odt|rtf|pages)$/i, "📝"],
-  [/\.(xlsx?|ods|csv|numbers)$/i, "📊"],
-  [/\.(pptx?|odp|key)$/i, "📽"],
-  [/\.(zip|rar|7z|tar|gz|bz2|xz)$/i, "🗜"],
-  [/\.(jpe?g|png|gif|webp|heic|bmp|svg|tiff?)$/i, "🖼"],
-  [/\.(mp3|wav|ogg|m4a|flac|aac|opus)$/i, "🎵"],
-  [/\.(mp4|mov|mkv|webm|avi)$/i, "🎬"],
-  [/\.(txt|md|log)$/i, "📄"],
-  [/\.(js|ts|tsx|py|java|go|rs|c|cpp|h|json|ya?ml|sql|sh|html|css)$/i, "🧩"],
-];
-
-export function fileIcon(name: string): string {
-  return ICONS.find(([re]) => re.test(name))?.[1] ?? "📎";
-}
-
 /** Сохранить не удалось по понятной человеку причине — карточка файла покажет текст как есть. */
 export class SaveError extends Error {}
 

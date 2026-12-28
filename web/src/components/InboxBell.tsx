@@ -1,32 +1,33 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Bell } from "lucide-react";
+import { AlarmClock, AtSign, Bell, Bot, CalendarDays, CalendarX2, ListTodo, MessageSquare, Pencil, Play, TriangleAlert, Users, type LucideIcon } from "lucide-react";
 import type { InboxItem } from "../api/inbox";
 import { formatWhen } from "../chat/when";
 import { useInboxStore } from "../store/inbox";
 import s from "./InboxBell.module.css";
 import { useBackButton } from "../platform/backButton";
+import Mark from "./constellation/Mark";
 import MyTasksDialog from "./constellation/MyTasksDialog";
 import { useRemindersStore } from "../store/reminders";
 
 // Окно тянет за собой хранилище чатов — грузим, только когда его открыли.
 const MyRemindersDialog = lazy(() => import("./chat/MyRemindersDialog"));
 
-const ICON: Record<string, string> = {
-  booking_invite: "📅",
-  booking_cancelled: "🚫",
-  booking_soon: "⏰",
-  booking_started: "▶️",
-  booking_busy: "⚠️",
-  booking_changed: "✏️",
-  lfg_new: "👥",
-  lfg_soon: "⏰",
-  mention: "@",
-  thread_reply: "💬",
-  reminder: "⏰",
-  task_assigned: "☑",
-  task_due: "⏰",
-  agent_connected: "🤖",
+const ICON: Record<string, LucideIcon> = {
+  booking_invite: CalendarDays,
+  booking_cancelled: CalendarX2,
+  booking_soon: AlarmClock,
+  booking_started: Play,
+  booking_busy: TriangleAlert,
+  booking_changed: Pencil,
+  lfg_new: Users,
+  lfg_soon: AlarmClock,
+  mention: AtSign,
+  thread_reply: MessageSquare,
+  reminder: AlarmClock,
+  task_assigned: ListTodo,
+  task_due: AlarmClock,
+  agent_connected: Bot,
 };
 
 function ago(iso: string, now = Date.now()): string {
@@ -201,7 +202,7 @@ function InboxPanel({ onDone, onOpenTasks, onOpenReminders }: {
         {items.map((item) => (
           <li key={item.id}>
             <button type="button" className={item.read_at ? s.item : `${s.item} ${s.unread}`} onClick={() => void choose(item)}>
-              <span className={s.icon} aria-hidden>{ICON[item.kind] ?? "🔔"}</span>
+              <span className={s.icon} aria-hidden><Mark icon={ICON[item.kind] ?? Bell} size={18} /></span>
               <span className={s.text}>
                 <span className={s.itemTitle}>{item.title}</span>
                 {item.body && <span className={s.itemBody}>{item.body}</span>}

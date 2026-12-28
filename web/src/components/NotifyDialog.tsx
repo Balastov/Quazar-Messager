@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { AtSign, Bell, BellOff, Reply, Star, type LucideIcon } from "lucide-react";
+import Mark from "./constellation/Mark";
 import ChatDialog from "./chat/ChatDialog";
 import {
   LEVEL_LABEL,
@@ -30,7 +32,7 @@ interface Props {
 /** Три основных режима; остальные два — под «Настроить точнее». */
 const MAIN: NotifyLevel[] = ["all", "mentions", "none"];
 const EXACT: NotifyLevel[] = ["mentions_only", "replies"];
-const ICON: Record<NotifyLevel, string> = { all: "🔔", mentions: "⭐", mentions_only: "@", replies: "↩", none: "🔕" };
+const ICON: Record<NotifyLevel, LucideIcon> = { all: Bell, mentions: Star, mentions_only: AtSign, replies: Reply, none: BellOff };
 
 /** Уровень уведомлений и «выключить на время» для чата, Звезды или Спутника. */
 export default function NotifyDialog({ scope, targetId, place, rooms, inherited, inheritLabel, onClose }: Props) {
@@ -73,7 +75,7 @@ export default function NotifyDialog({ scope, targetId, place, rooms, inherited,
       onClick={() => void apply({ level, muted_until: setting?.muted_until ?? null })}
     >
       <span className={s.optionIcon} aria-hidden>
-        {ICON[level]}
+        <Mark icon={ICON[level]} size={18} />
       </span>
       <span className={s.optionText}>
         <span>{LEVEL_LABEL[level]}</span>
@@ -117,7 +119,7 @@ export default function NotifyDialog({ scope, targetId, place, rooms, inherited,
             disabled={busy}
             onClick={() => void apply({ level: own, muted_until: null })}
           >
-            🔔 Включить сейчас
+            <Mark icon={Bell} /> Включить сейчас
           </button>
         ) : (
           MUTE_OPTIONS.map((o) => (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { insertMention, mentionQuery, mentionsName, splitMentions, suggestNames } from "../mentions";
-import { cleanFileName, encodeFile, fileIcon, formatSize, parseFile } from "../../attachments/file";
+import { cleanFileName, encodeFile, formatSize, parseFile } from "../../attachments/file";
 import { channelLevel, chatLevel, levelSummary, wants, type NotifySetting } from "../../notifications/levels";
 
 describe("mentions", () => {
@@ -43,8 +43,6 @@ describe("files", () => {
     expect(formatSize(1536)).toBe("1,5 КБ");
     expect(formatSize(50 * 1024 * 1024)).toBe("50 МБ");
     expect(formatSize(2 * 1024 * 1024)).toBe("2 МБ");
-    expect(fileIcon("Отчёт.PDF")).toBe("📕");
-    expect(fileIcon("x.unknown")).toBe("📎");
   });
 });
 
@@ -80,7 +78,7 @@ describe("notify levels", () => {
     ]);
     const muted = { scope: "chat" as const, target_id: "x", level: null, muted_until: "2026-10-27T13:30:00Z" };
     expect(levelSummary("all", muted, now)).toMatch(/^Выключены до \d\d:30$/);
-    expect(levelSummary("mentions", undefined, now)).toBe("Только важное");
+    expect(levelSummary("mentions", undefined, now)).toBe("Только по важным делам");
   });
 
   it("keeps mentions and replies separate while preserving the old combined mode", () => {

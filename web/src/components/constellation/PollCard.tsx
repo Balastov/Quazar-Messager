@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { ChartColumn, Circle, CircleDot, Square, SquareCheck } from "lucide-react";
+import Mark from "./Mark";
 import type { StarDetail, StarMessage } from "../../api/stars";
 import { starsApi } from "../../api/stars";
 import { useAuthStore } from "../../store/auth";
@@ -43,7 +45,7 @@ export default function PollCard({ message, detail }: { message: StarMessage; de
 
   return (
     <div className={g.card}>
-      <div className={g.cardTitle}>📊 {poll.question}</div>
+      <div className={g.cardTitle}><Mark icon={ChartColumn} /> {poll.question}</div>
       <div className={g.cardMeta}>
         {poll.anonymous ? "Анонимный" : "Открытый"} · {poll.multiple ? "можно несколько" : "один вариант"}
         {poll.closed ? " · закрыт" : poll.closes_at ? ` · до ${formatWhen(poll.closes_at)}` : ""}
@@ -62,7 +64,7 @@ export default function PollCard({ message, detail }: { message: StarMessage; de
             >
               {showResults && <span className={g.optionBar} style={{ width: `${(o.votes / max) * 100}%` }} />}
               <span className={g.optionText}>
-                {poll.multiple ? (mine ? "☑ " : "☐ ") : mine ? "● " : "○ "}
+                <Mark icon={poll.multiple ? (mine ? SquareCheck : Square) : mine ? CircleDot : Circle} />{" "}
                 {o.text}
               </span>
               {showResults && <span className={g.optionCount}>{o.votes}</span>}

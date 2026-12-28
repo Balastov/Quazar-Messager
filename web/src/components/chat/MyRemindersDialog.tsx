@@ -1,4 +1,6 @@
 import { createPortal } from "react-dom";
+import { AlarmClock } from "lucide-react";
+import Mark from "../constellation/Mark";
 import { useEffect, useState } from "react";
 import type { Reminder } from "../../api/messages";
 import { formatAhead } from "../../chat/when";
@@ -63,7 +65,7 @@ export default function MyRemindersDialog({ onClose }: { onClose: () => void }) 
   };
 
   return createPortal(<Dialog title="Мои напоминания" wide onClose={onClose}>
-    <p className={s.hint}>Поставить — «⏰ Напомнить…» в меню любого сообщения.</p>
+    <p className={s.hint}>Поставить — «Напомнить…» в меню любого сообщения.</p>
     {error && <div role="alert" className={s.error}>{error}</div>}
     {loadFailed && <div role="alert" className={s.error}>Не удалось загрузить напоминания{" "}
       <button type="button" className={s.secondary} onClick={reload}>Повторить</button>
@@ -76,7 +78,7 @@ export default function MyRemindersDialog({ onClose }: { onClose: () => void }) 
         return <li key={item.id} className={r.row}>
           <button type="button" className={t.task} onClick={() => void open(item)}>
             <span className={t.summary}>
-              <span className={r.when}>⏰ {formatAhead(item.remind_at)}</span>
+              <span className={r.when}><Mark icon={AlarmClock} /> {formatAhead(item.remind_at)}</span>
               <span className={r.preview}>{text}</span>
               <span className={t.metadata}><span>{place}</span></span>
             </span>

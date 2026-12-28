@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { BookUser } from "lucide-react";
 import { useBackButton } from "../platform/backButton";
 import { useContactsStore } from "../store/contacts";
 import { useE2EStore } from "../store/e2e";
@@ -55,7 +56,7 @@ export default function ContactsPrompt() {
   return (
     <div className={s.backdrop} role="dialog" aria-modal="true" aria-label="Найти знакомых">
       <div className={s.card}>
-        <div className={s.icon}>📇</div>
+        <div className={s.icon}><BookUser size={40} aria-hidden /></div>
         <h3 className={s.title}>Найти знакомых в Quazar?</h3>
         <p className={s.text}>
           Выберите контакты из телефона — покажем, кто из них уже здесь. Номера сверяются на

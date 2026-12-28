@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { Link2 } from "lucide-react";
+import Mark from "../components/constellation/Mark";
 import { HELP_ARTICLES, helpArticle, helpUrl } from "./articles";
 import s from "./Help.module.css";
 
@@ -35,7 +37,7 @@ export default function HelpContent({ articleId, onSelect }: { articleId: string
         <div className={s.articleHead}>
           <h2 id={`help-${article.id}`} className={s.articleTitle}>{article.title}</h2>
           <button type="button" className={s.copy} onClick={() => void copy()}>
-            {copied ? "Скопировано" : "🔗 Ссылка на статью"}
+            {copied ? "Скопировано" : <><Mark icon={Link2} /> Ссылка на статью</>}
           </button>
         </div>
         <div className={s.body}>{article.body}</div>

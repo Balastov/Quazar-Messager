@@ -19,10 +19,10 @@ export const CHAT_DEFAULT: NotifyLevel = "all";
 export const STAR_DEFAULT: NotifyLevel = "all";
 
 export const LEVEL_LABEL: Record<NotifyLevel, string> = {
-  all: "Обо всём",
+  all: "Хочу всё знать",
   mentions_only: "Только упоминания",
   replies: "Только ответы мне",
-  mentions: "Только важное",
+  mentions: "Только по важным делам",
   none: "Не отвлекать",
 };
 
@@ -47,7 +47,7 @@ export function starLevel(settings: Settings, starId: string, now = Date.now()):
   return s?.level ?? STAR_DEFAULT;
 }
 
-/** Чат комнаты без своей настройки: «Обо всём» у Звезды там значит «Только важное». */
+/** Чат комнаты без своей настройки: «Хочу всё знать» у Звезды там значит «Только по важным делам». */
 export const ROOM_DEFAULT: NotifyLevel = "mentions";
 
 export function roomDefaultLevel(starLevel: NotifyLevel): NotifyLevel {

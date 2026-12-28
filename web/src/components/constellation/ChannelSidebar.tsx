@@ -1,10 +1,7 @@
 import UnreadBadge from "../chat/UnreadBadge";
 import { openHelp } from "../../help/store";
 import { useState, type ReactNode } from "react";
-import {
-  Armchair, Bell, BellOff, CalendarDays, ChevronDown, CircleHelp, Folder, Headphones, House, KeyRound, Link2,
-  ListTodo, Lock, Map as MapIcon, Megaphone, MonitorUp, Plus, Telescope, Ticket, Turtle, Users,
-} from "lucide-react";
+import { Armchair, Bell, BellOff, CalendarDays, ChevronDown, CircleHelp, Crown, EyeOff, Folder, Headphones, House, KeyRound, Link2, ListTodo, Lock, Map as MapIcon, Megaphone, MonitorUp, Plus, Telescope, Ticket, Turtle, Users } from "lucide-react";
 import type { ChannelKind, StarChannel, StarDetail } from "../../api/stars";
 import { useDoorsStore } from "../../store/doors";
 import { sortChannels, useStarsStore } from "../../store/stars";
@@ -174,7 +171,7 @@ export default function ChannelSidebar({
                   c.temporary ? "Временная Планета: исчезнет, когда все уйдут. В лимит Планет не входит." : "",
                   everyone.length ? `Внутри ${everyone.length} из ${c.capacity ?? 10}${inside.length ? `: ${inside.map((p) => presenceName(detail, p)).join(", ")}` : ""}` : "",
                   busy ? `Занято до ${hhmm(busy.ends_at)}: «${busy.title}»` : "",
-                  sign ? `Табличка: ${sign.icon} ${sign.text}` : "",
+                  sign ? `Табличка: ${sign.text}` : "",
                   pass ? `По гостевой ссылке до ${pass}` : "",
                   `Двойной клик — ${roomWords(detail.kind, c.name).enter}`,
                 ]
@@ -209,7 +206,7 @@ export default function ChannelSidebar({
               {c.announcement && <Mark icon={Megaphone} label="Объявления" />}
               {(c.shared_from || !!c.shared_with?.length) && <Mark icon={Link2} label="Общий Спутник" />}
               {quiet && <Mark icon={BellOff} label="Уведомления выключены" />}
-              {sign && <span className={m.mark} title={sign.text}>{sign.icon}</span>}
+              {sign && <Mark icon={sign.Icon} label={sign.text} />}
               {pass && <Mark icon={Ticket} label={`По гостевой ссылке до ${pass}`} />}
             </span>
             {kind === "planet" && (everyone.length > 0 || busy) && (
@@ -258,7 +255,7 @@ export default function ChannelSidebar({
                   {p.hand && <HandMark size={18} />}
                   {p.visitor && <Mark icon={Ticket} label="Гость по ссылке, не участник Звезды" />}
                   {p.is_host && c.access === "invite" && c.room_kind !== "lobby" && (
-                    <span title="Главный в комнате: впускает и зовёт">👑</span>
+                    <Mark icon={Crown} label="Главный в комнате: впускает и зовёт" />
                   )}
                   {p.screen_sharing && <Mark icon={MonitorUp} label="Показывает экран" />}
                   <QuietMarks of={p} size={16} />
@@ -267,7 +264,7 @@ export default function ChannelSidebar({
             })}
             {hidden > 0 && (
               <div className={s.presenceRow} title={HIDDEN_PEOPLE_HINT}>
-                <span className={s.presenceDot} aria-hidden>🙈</span>
+                <span className={s.presenceDot} aria-hidden><EyeOff size={12} /></span>
                 <span className={s.presenceName}>
                   {inside.length ? `и ещё ${hidden} — скрыто` : "Кто внутри — скрыто"}
                 </span>

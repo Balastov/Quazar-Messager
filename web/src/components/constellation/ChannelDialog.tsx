@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { EyeOff, Headphones, Megaphone, Turtle } from "lucide-react";
+import Mark from "./Mark";
 import type {
   ChannelKind,
   RoomAccess,
@@ -209,7 +211,7 @@ export default function ChannelDialog({
               disabled={busy}
             />
             <span>
-              🙈 Скрывать, кто в комнате
+              <Mark icon={EyeOff} /> Скрывать, кто в комнате
               <span className={s.checkHint}>
                 Остальные видят только, сколько человек внутри. Всех видят владелец Звезды, админы,
                 модераторы{access === "personal" ? ", хозяин кабинета" : ""} и те, кто сам в комнате.
@@ -285,7 +287,7 @@ export default function ChannelDialog({
               disabled={busy}
             />
             <span>
-              🎧 Только слушать
+              <Mark icon={Headphones} /> Только слушать
               <span className={s.checkHint}>
                 Микрофоны {nouns.inside} не включаются вообще — браузер их даже не запрашивает.
                 Показывать экран можно. Подходит для кинозала, трансляций и тихой работы рядом.
@@ -303,7 +305,7 @@ export default function ChannelDialog({
               disabled={busy}
             />
             <span>
-              📢 Канал объявлений
+              <Mark icon={Megaphone} /> Канал объявлений
               <span className={s.checkHint}>
                 Пишут только владелец и админы, остальные обсуждают в ветках под объявлениями. Можно
                 попросить отметить «Ознакомлен(а)» и посмотреть, кто ещё не прочитал.
@@ -314,7 +316,7 @@ export default function ChannelDialog({
 
         {!isPlanet && channel && (
           <label className={s.label}>
-            🐢 Медленный режим
+            <span><Mark icon={Turtle} /> Медленный режим</span>
             <select className={s.select} value={slowMode} onChange={(e) => setSlowMode(Number(e.target.value))} disabled={busy}>
               <option value={0}>Выключен</option>
               <option value={10}>10 секунд</option>

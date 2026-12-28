@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { AlarmClock } from "lucide-react";
+import Mark from "./constellation/Mark";
 import { applyOutput } from "../calls/devices";
 import { useVoiceLevel } from "../calls/voiceLevel";
 import { useCallStore, type Reconnecting } from "../store/call";
@@ -694,7 +696,7 @@ export default function CallOverlay() {
             {QUICK_REPLIES.map((reply) => (
               <button key={reply.label} type="button" className={s.quickBtn} onClick={() => answerWithText(reply)}
                 title={reply.remindMin ? `Отклонить, написать «${reply.text}» и напомнить через ${reply.remindMin} мин` : `Отклонить и написать «${reply.text}»`}>
-                {reply.remindMin ? "⏰ " : ""}{reply.label}
+                {!!reply.remindMin && <><Mark icon={AlarmClock} /> </>}{reply.label}
               </button>
             ))}
           </div>

@@ -1,6 +1,7 @@
 import { useState } from "react";
+import FileIcon from "./FileIcon";
 import { isAxiosError } from "axios";
-import { fileIcon, formatSize, SaveError } from "../../attachments/file";
+import { formatSize, SaveError } from "../../attachments/file";
 import s from "./FileCard.module.css";
 
 interface Props {
@@ -74,7 +75,7 @@ export default function FileCard({ name, size, onDownload, onPlay, goneText = "�
       aria-label={`Скачать файл ${name}`}
     >
       <span className={s.icon} aria-hidden>
-        {busy ? <span className={s.spinner} /> : fileIcon(name)}
+        {busy ? <span className={s.spinner} /> : <FileIcon name={name} />}
       </span>
       {main}
     </button>

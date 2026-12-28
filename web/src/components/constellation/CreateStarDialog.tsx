@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Briefcase, Gamepad2, type LucideIcon } from "lucide-react";
+import Mark from "./Mark";
 import type { StarKind, StarLimits } from "../../api/stars";
 import { useStarsStore } from "../../store/stars";
 import Dialog from "./Dialog";
@@ -12,12 +14,13 @@ interface Props {
 }
 
 /** Чем типы отличаются. Пределы игровой Звезды зависят от Premium; 0 — без ограничений, как и в рабочей. */
-function kinds(limits: StarLimits | null): { kind: StarKind; title: string; points: string[] }[] {
+function kinds(limits: StarLimits | null): { kind: StarKind; Icon: LucideIcon; title: string; points: string[] }[] {
   const { gaming_max_satellites: satellites = 3, gaming_max_planets: planets = 5 } = limits ?? {};
   return [
     {
       kind: "gaming",
-      title: "🎮 Игры",
+      Icon: Gamepad2,
+      title: "Игры",
       points: [
         "Для друзей и сообществ",
         "Голосовые Планеты простым списком",
@@ -27,7 +30,8 @@ function kinds(limits: StarLimits | null): { kind: StarKind; title: string; poin
     },
     {
       kind: "work",
-      title: "💼 Работа",
+      Icon: Briefcase,
+      title: "Работа",
       points: [
         "Для команды и компании",
         "Карта офиса: этажи и Комнаты",
@@ -113,7 +117,7 @@ export default function CreateStarDialog({ onClose }: Props) {
                 disabled={busy}
               >
                 <span className={s.kindTitle}>
-                  {k.title}
+                  <Mark icon={k.Icon} size={16} /> {k.title}
                   {k.kind === "work" && workLocked && <span className={s.kindPremium}> · с Premium</span>}
                 </span>
                 <span className={s.kindPoints}>

@@ -97,7 +97,8 @@ import { FormDialog } from "./Workflows";
 import { BookmarkDialog, BookmarksBar, ChannelTabs, PinnedList, canAddBookmark, type ChannelTab } from "./ChannelTabs";
 import { stripMarkup } from "../../chat/markdown";
 import ProfileLink from "../profile/ProfileLink";
-import { Bell, BellOff, ChartColumn, FileText, Gamepad2, Lock, Megaphone, Paperclip, X } from "lucide-react";
+import { Bell, BellOff, ChartColumn, Copy, Eye, FileText, Gamepad2, Hourglass, ListTodo, Lock, Megaphone, MessageSquare, Paperclip, Pencil, Pin, PinOff, Reply, Trash2, Turtle, Type, X } from "lucide-react";
+import Mark from "./Mark";
 import { canCreateFromMessage } from "./StarTaskDialog";
 
 const EMPTY: StarMessage[] = [];
@@ -392,30 +393,31 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
 
   const menuActions = (msg: StarMessage): MenuAction[] => {
     const actions: MenuAction[] = [];
-    if (!announcement || isAdmin) actions.push({ label: "Ответить", hint: altClickHint(), onClick: () => startReply(msg) });
+    if (!announcement || isAdmin) actions.push({ icon: <Reply size={18} />, label: "Ответить", hint: altClickHint(), onClick: () => startReply(msg) });
     if (msg.kind !== "system") {
-      actions.push({ label: "💬 Ответить в ветке", onClick: () => showThread(msg) });
+      actions.push({ icon: <MessageSquare size={18} />, label: "Ответить в ветке", onClick: () => showThread(msg) });
     }
     if (onCreateTask && !timedOutUntil && canCreateFromMessage(detail, channel, msg)) {
-      actions.push({ label: "Создать задачу", onClick: () => onCreateTask(msg) });
+      actions.push({ icon: <ListTodo size={18} />, label: "Создать задачу", onClick: () => onCreateTask(msg) });
     }
     if (canPin && msg.kind !== "system") {
       const pinned = pinnedIds.has(msg.id);
       actions.push({
-        label: pinned ? "📌 Открепить" : "📌 Закрепить",
+        icon: pinned ? <PinOff size={18} /> : <Pin size={18} />,
+        label: pinned ? "Открепить" : "Закрепить",
         onClick: () => void pinMessage(msg, !pinned).catch((err) => setError(apiError(err, "Не удалось закрепить"))),
       });
     }
-    if (msg.kind !== "system") actions.push({ label: "Кто прочитал", onClick: () => setReadersOf(msg) });
-    if (msg.sender?.id === myId && editable(msg)) actions.push({ label: "Изменить", onClick: () => startEdit(msg) });
+    if (msg.kind !== "system") actions.push({ icon: <Eye size={18} />, label: "Кто прочитал", onClick: () => setReadersOf(msg) });
+    if (msg.sender?.id === myId && editable(msg)) actions.push({ icon: <Pencil size={18} />, label: "Изменить", onClick: () => startEdit(msg) });
     if (msg.kind !== "system") actions.push(...reminderActions(reminderFor(reminders, msg.id), () => setRemindFor(msg), setError));
     actions.push({
-      label: "Копировать текст",
+      icon: <Copy size={18} />, label: "Копировать текст",
       onClick: () => void navigator.clipboard?.writeText(msg.text).catch(() => {}),
     });
     if (canDelete(msg)) {
       actions.push({
-        label: "Удалить у всех",
+        icon: <Trash2 size={18} />, label: "Удалить у всех",
         danger: true,
         onClick: () => {
           if (window.confirm("Удалить это сообщение для всех?")) {
@@ -477,12 +479,12 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
   const composer = (() => {
     if (detail.rules_accepted === false) return <RulesCard detail={detail} />;
     if (timedOutUntil) {
-      return <div className={g.notice}>⏳ Вы в тайм-ауте до {formatWhen(timedOutUntil)} — писать пока нельзя</div>;
+      return <div className={g.notice}><Mark icon={Hourglass} /> Вы в тайм-ауте до {formatWhen(timedOutUntil)} — писать пока нельзя</div>;
     }
     if (announcement && !isAdmin) {
       return (
         <div className={g.notice}>
-          📢 Канал объявлений: пишут владелец и админы. Обсудить — «💬 Ответить в ветке» у объявления.
+          <Mark icon={Megaphone} /> Канал объявлений: пишут владелец и админы. Обсудить — «Ответить в ветке» у объявления.
         </div>
       );
     }
@@ -729,7 +731,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
       {typingText && <div className={`${s.typingLine} ${m.typing}`}>{typingText}</div>}
       {fileUpload && (
         <div className={s.typingLine}>
-          📎 «{fileUpload.name}»: {fileUpload.share < 1 ? `загружаем ${Math.round(fileUpload.share * 100)}%` : "отправляем…"}
+          <Mark icon={Paperclip} /> «{fileUpload.name}»: {fileUpload.share < 1 ? `загружаем ${Math.round(fileUpload.share * 100)}%` : "отправляем…"}
         </div>
       )}
       {replyTo && (
@@ -746,7 +748,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
       {composer ?? (
       <div className={g.composerWrap}>
       <DraftNotice error={draft.error && !editing} text={text} />
-      {slowMode > 0 && <div className={g.slowHint}>🐢 Медленный режим: одно сообщение в {slowMode} с</div>}
+      {slowMode > 0 && <div className={g.slowHint}><Mark icon={Turtle} /> Медленный режим: одно сообщение в {slowMode} с</div>}
       {announcement && !editing && (
         <label className={w.askAck}>
           <input type="checkbox" checked={askAck} onChange={(e) => setAskAck(e.target.checked)} />
@@ -916,7 +918,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
               ...(room ? [] : forms.map((form) => ({ icon: <FileText size={18} />, label: form.name, onClick: () => setOpenForm(form) }))),
             ]),
             ...(compactComposer ? [
-              { label: formatOpen ? "Скрыть форматирование" : "Форматирование", onClick: toggleFormat },
+              { icon: <Type size={18} />, label: formatOpen ? "Скрыть форматирование" : "Форматирование", onClick: toggleFormat },
             ] : []),
           ]}
           onClose={() => setPlusMenu(null)}
@@ -1185,10 +1187,10 @@ export function SatelliteMessage({
             )}
             {onShowAcks ? (
               <button type="button" className={w.ackCount} onClick={onShowAcks} title="Кто ознакомился">
-                👁 {msg.ack_count ?? 0}
+                <Mark icon={Eye} /> {msg.ack_count ?? 0}
               </button>
             ) : (
-              <span className={w.ackCount}>👁 {msg.ack_count ?? 0}</span>
+              <span className={w.ackCount}><Mark icon={Eye} /> {msg.ack_count ?? 0}</span>
             )}
           </div>
         )}
@@ -1201,7 +1203,7 @@ export function SatelliteMessage({
                 </span>
               ))}
             </span>
-            <span className={w.threadCount}>💬 {repliesLabel(msg.thread_count ?? 0)}</span>
+            <span className={w.threadCount}><Mark icon={MessageSquare} /> {repliesLabel(msg.thread_count ?? 0)}</span>
             {msg.thread_last_at && <span className={w.threadLast}>последний {formatWhen(msg.thread_last_at)}</span>}
             <UnreadBadge count={msg.thread_unread ?? 0} />
           </button>

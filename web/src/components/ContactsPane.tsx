@@ -24,7 +24,8 @@ import {
 } from "../utils/contactsPicker";
 import UserAvatar from "./UserAvatar";
 import { IconAddressBook, IconSearch } from "./icons";
-import { PanelLeftClose, PanelLeftOpen, Pin, Plus, SquarePen } from "lucide-react";
+import { BellOff, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plus, SquarePen } from "lucide-react";
+import Mark from "./constellation/Mark";
 import s from "./ContactsPane.module.css";
 import { messagePreview, useStickersStore } from "../store/stickers";
 import { useContactsStore } from "../store/contacts";
@@ -478,7 +479,7 @@ export default function ContactsPane({ collapsed = false, onToggleCollapsed }: P
                   {chat.type === "direct" && <GameBadge userId={peer.id} compact />}
                   {quiet && (
                     <span title="Уведомления выключены" aria-label="Уведомления выключены">
-                      🔕
+                      <Mark icon={BellOff} />
                     </span>
                   )}
                 </div>
@@ -512,7 +513,8 @@ export default function ContactsPane({ collapsed = false, onToggleCollapsed }: P
           reaction={null}
           actions={[
             {
-              label: isPinnedRow(rowMenu.kind, rowMenu.id) ? "📌 Открепить" : "📌 Закрепить сверху",
+              icon: isPinnedRow(rowMenu.kind, rowMenu.id) ? <PinOff size={18} /> : <Pin size={18} />,
+              label: isPinnedRow(rowMenu.kind, rowMenu.id) ? "Открепить" : "Закрепить сверху",
               onClick: () => void pin(rowMenu.kind, rowMenu.id),
             },
           ]}

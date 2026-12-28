@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Clock, Hourglass } from "lucide-react";
+import Mark from "./Mark";
 import PremiumBadge from "../premium/PremiumBadge";
 import { starsApi, type StarDetail, type StarMember } from "../../api/stars";
 import { useAuthStore } from "../../store/auth";
@@ -252,7 +254,7 @@ export default function MembersPanel({ detail, onClose, fullscreen = false, comp
                     <CustomStatusBadge userId={member.user.id} className={s.memberCustomStatus} />
                     <GameBadge userId={member.user.id} className={s.memberCustomStatus} />
                     {member.timeout_until && Date.parse(member.timeout_until) > Date.now() && (
-                      <span className={s.memberStatus}>⏳ тайм-аут до {formatWhen(member.timeout_until)}</span>
+                      <span className={s.memberStatus}><Mark icon={Hourglass} /> тайм-аут до {formatWhen(member.timeout_until)}</span>
                     )}
                     {(() => {
                       const work = memberWorkState(detail, member);
@@ -261,7 +263,7 @@ export default function MembersPanel({ detail, onClose, fullscreen = false, comp
                       if (work.working && tz === browserTimeZone()) return null;
                       return (
                         <span className={work.working ? w.workClock : w.offHours} title={tz}>
-                          🕒 {work.time}
+                          <Mark icon={Clock} /> {work.time}
                           {work.working ? " · местное время" : " · не в рабочее время"}
                         </span>
                       );

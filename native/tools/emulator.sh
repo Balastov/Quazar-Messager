@@ -90,6 +90,7 @@ if [ "${SITE:-}" = 1 ]; then
   for _ in $(seq 60); do grep -q 1-ready "$out/site.log" && break; kill -0 $site 2>/dev/null || break; sleep 1; done
   grep -q 1-ready "$out/site.log" || { cat "$out/site.log"; echo "::error title=Android $api::Сайт для звонка не открылся"; exit 1; }
   timeout 300 "$adb" shell am instrument -w -e site 1 -e class ru.quazarmsg.next.JourneyTest#callsWithTheSite ru.quazarmsg.app.next.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/site-tests.txt" || true
+  touch "$out/site/heard" # Сайт ждёт этого, чтобы выйти из Комнаты не раньше приложения.
   "$adb" pull /sdcard/Android/data/ru.quazarmsg.app.next/files/screens "$out/" || true
   grep -q '^OK (' "$out/site-tests.txt" && wait $site || { cat "$out/site.log"; echo "::error title=Android $api::Звонок между приложением и сайтом не прошёл"; exit 1; }
   cat "$out/site.log"

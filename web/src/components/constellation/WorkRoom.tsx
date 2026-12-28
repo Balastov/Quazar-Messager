@@ -123,7 +123,7 @@ export function DoorSignBlock({ detail, channel }: { detail: StarDetail; channel
       <div className={s.row}>
         {sign ? (
           <span className={`${w.doorSign} ${SIGN_CLASS[sign.kind] ?? ""}`}>
-            {sign.icon} {sign.text}
+            <Mark icon={sign.Icon} /> {sign.text}
             {channel.door_sign_until ? ` · до ${localTime(new Date(channel.door_sign_until))}` : ""}
           </span>
         ) : (
@@ -165,7 +165,7 @@ export function DoorSignBlock({ detail, channel }: { detail: StarDetail; channel
                 disabled={busy}
                 onClick={() => void put(kind)}
               >
-                {DOOR_SIGNS[kind].icon} {DOOR_SIGNS[kind].label}
+                <Mark icon={DOOR_SIGNS[kind].Icon} /> {DOOR_SIGNS[kind].label}
               </button>
             ))}
           </div>

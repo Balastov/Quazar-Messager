@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Lock } from "lucide-react";
+import Mark from "./Mark";
 import type { StarDetail, StarMessage } from "../../api/stars";
 import MeetingRecapDialog from "./MeetingRecapDialog";
 import r from "./RecordingCard.module.css";
@@ -12,7 +14,7 @@ export default function RecapMessage({ message, detail }: { message: StarMessage
   return <>
     <div className={r.actions}>
       <button type="button" className={r.secondary} onClick={() => setOpen(true)}>
-        {recap.hidden ? "🔒 Открыть итоги" : "Открыть итоги"}
+        {recap.hidden ? <><Mark icon={Lock} /> Открыть итоги</> : "Открыть итоги"}
       </button>
     </div>
     {recap.hidden && <div className={r.hint}>Итоги закрытой встречи видят только её участники.</div>}

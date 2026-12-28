@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Timer } from "lucide-react";
+import Mark from "../constellation/Mark";
 import type { Chat } from "../../api/types";
 import { TTL_OPTIONS } from "../../chat/ttl";
 import { useChatStore } from "../../store/chat";
@@ -43,7 +45,7 @@ export default function TtlDialog({ chat, canChange, onClose }: { chat: Chat; ca
             disabled={busy || !canChange}
             onClick={() => void pick(o.value)}
           >
-            {o.value ? `⏱ ${o.label}` : o.label}
+            <span>{!!o.value && <Mark icon={Timer} />} {o.label}</span>
             {o.value === current && <span className={s.optionHint}>сейчас</span>}
           </button>
         ))}

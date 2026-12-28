@@ -1,8 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { applyReaction, groupReactions, myReaction, toggledReaction } from "../reactions";
+import { REACTIONS, applyReaction, groupReactions, myReaction, toggledReaction } from "../reactions";
+import server from "../../../../backend/app/core/reactions.py?raw";
+import next from "../../../../native/android/src/main/kotlin/ru/quazarmsg/next/ui/ChatScreen.kt?raw";
 import { createTypingThrottle, typingLabel } from "../typing";
 
 describe("reactions", () => {
+  // Сервер отклоняет в группах всё, чего нет в его списке, поэтому наборы обязаны совпадать.
+  it("keeps one set on the server, the site and Quazar Next, with a picture for each", () => {
+    const list = (source: string) => {
+      const body = source.match(/\bREACTIONS\b[^=\n]*= (?:listOf)?[([]([^)\]]*)[)\]]/)![1];
+      return [...body.matchAll(/["']([^"']+)["']/g)].map((m) => m[1]);
+    };
+    for (const source of [server, next]) expect(list(source)).toEqual([...REACTIONS]);
+    const names = REACTIONS.map((emoji) => [...emoji].map((c) => c.codePointAt(0)!.toString(16)).join("-") + ".webp").sort();
+    const files = (paths: Record<string, unknown>) => Object.keys(paths).map((path) => path.split("/").pop()).sort();
+    expect(files(import.meta.glob("../reactions/*.webp"))).toEqual(names);
+    expect(files(import.meta.glob("../../../public/reactions/*.webp"))).toEqual(names);
+  });
+
   const list = [
     { user_id: "a", emoji: "🔥" },
     { user_id: "b", emoji: "👍" },

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -107,7 +108,14 @@ import ru.quazarmsg.core.chat.Search
 import ru.quazarmsg.core.star.GatheringStep
 
 /** Порядок и набор — web/src/chat/reactions.ts. */
-val REACTIONS = listOf("👍", "👎", "❤️", "🔥", "😂", "😮", "😢", "🎉")
+val REACTIONS = listOf(
+    "👍", "❤️", "🔥", "😂", "😮", "😢", "🎉", "👎",
+    "🙏", "👏", "🤝", "💪", "💯", "🚀", "✅", "👀",
+    "😍", "🥰", "😎", "🤔", "🤯", "😱", "😡", "😴",
+)
+
+/** Столько видно сразу, на восьмом месте — «Все реакции». */
+private const val REACTIONS_SHORT = 7
 
 data class ChatState(
     val chat: Chat, val myId: String, val history: History, val outbox: List<OutboxItem> = emptyList(), val connected: Boolean = true,
@@ -588,11 +596,18 @@ fun MenuBody(
     }
     val readable = content != Content.Locked
     val writable = chat.type != "news"
-    if (readable && writable) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp), Arrangement.SpaceBetween) {
-        REACTIONS.forEach { emoji ->
-            val chosen = message.reactions.any { it.payload == emoji && it.userId == myId }
-            Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { run { onReact(emoji) } }, Alignment.Center) {
-                Box(Modifier.size(42.dp).background(if (chosen) colors.selected else colors.surfaceHigh, CircleShape), Alignment.Center) { Text(emoji, fontSize = 22.sp) }
+    if (readable && writable) {
+        val chosen = message.reactions.filter { it.userId == myId }.map { it.payload }
+        // Своя реакция из дальних рядов видна сразу: иначе её не снять, не зная, где она.
+        var all by remember { mutableStateOf(REACTIONS.drop(REACTIONS_SHORT).any { it in chosen }) }
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+            (if (all) REACTIONS else REACTIONS.take(REACTIONS_SHORT)).chunked(REACTIONS_SHORT + 1).forEach { line ->
+                Row(Modifier.fillMaxWidth()) {
+                    line.forEach { emoji ->
+                        ReactionPlace(emoji in chosen, { run { onReact(emoji) } }) { ReactionIcon(emoji, 26.dp) }
+                    }
+                    if (!all) ReactionPlace(false, { all = true }) { Icon(Icons.Down, "Все реакции", Modifier.size(22.dp), colors.muted) }
+                }
             }
         }
     }
@@ -606,6 +621,12 @@ fun MenuBody(
     if (deletable) Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).height(1.dp).background(colors.line))
     if (deletable) MenuItem(Icons.Delete, "Удалить у всех", danger = true, onClick = onDelete)
 }
+
+@Composable
+private fun RowScope.ReactionPlace(chosen: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) =
+    Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick), Alignment.Center) {
+        Box(Modifier.size(42.dp).background(if (chosen) colors.selected else colors.surfaceHigh, CircleShape), Alignment.Center) { icon() }
+    }
 
 @Composable
 private fun MenuItem(icon: ImageVector, text: String, danger: Boolean = false, onClick: () -> Unit) =

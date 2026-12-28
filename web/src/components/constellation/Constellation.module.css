@@ -598,6 +598,10 @@
   margin-top: 4px;
 }
 
+.messageExtra:empty {
+  display: none;
+}
+
 .typingLine {
   padding: 0 16px 4px;
   font-size: calc(12px * var(--qz-text-scale));

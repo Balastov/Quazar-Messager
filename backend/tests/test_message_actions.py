@@ -285,6 +285,7 @@ class MessageActionsTest(unittest.IsolatedAsyncioTestCase):
     async def test_group_reactions_only_from_the_set(self):
         msg = await self.send("всем привет", chat=self.group)
         await self.call(api.set_reaction, self.group.id, msg.id, SetReaction(payload="🎉"), user="eve")
+        await self.call(api.set_reaction, self.group.id, msg.id, SetReaction(payload="🚀"), user="eve")
         await self.expect_error(
             422, api.set_reaction, self.group.id, msg.id, SetReaction(payload="лох"), user="bob"
         )

@@ -43,7 +43,9 @@
 }
 
 .menuReactions {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  justify-items: center;
   gap: 2px;
   padding: 2px 2px 6px;
   margin-bottom: 4px;
@@ -52,11 +54,15 @@
 
 .menuEmoji,
 .menuEmojiActive {
-  width: 34px;
-  height: 34px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
   border: none;
   border-radius: 50%;
   background: transparent;
+  color: var(--qz-text-muted);
   font-size: calc(20px * var(--qz-text-scale));
   line-height: 1;
   cursor: pointer;
@@ -180,10 +186,6 @@
   margin: 2px 0 8px;
   border-radius: 2px;
   background: rgba(var(--qz-ink), 0.25);
-}
-
-.menuSheet .menuReactions {
-  justify-content: space-between;
 }
 
 .menuSheet .menuEmoji,
@@ -342,6 +344,14 @@
 
 /* --- Реакции --- */
 
+/* Размер — от текста рядом: в меню крупнее, в чипе мельче. */
+.reactionIcon {
+  display: block;
+  width: 1.3em;
+  height: 1.3em;
+  -webkit-user-drag: none;
+}
+
 .reactions {
   display: flex;
   flex-wrap: wrap;
@@ -357,8 +367,8 @@
   padding: 0 8px;
   border-radius: 999px;
   border: 1px solid var(--qz-border);
-  background: rgba(15, 17, 23, 0.35);
-  color: var(--qz-on-accent);
+  background: rgba(var(--qz-ink), 0.1);
+  color: inherit;
   font-size: calc(13px * var(--qz-text-scale));
   line-height: 1;
   cursor: pointer;

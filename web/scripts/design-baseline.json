@@ -1,0 +1,255 @@
+{
+  "src/components/AppNav.module.css": {
+    "buttons": 1,
+    "colors": 3
+  },
+  "src/components/AppVersion.module.css": {
+    "colors": 6
+  },
+  "src/components/AudioDevices.module.css": {
+    "buttons": 1
+  },
+  "src/components/CallOverlay.module.css": {
+    "buttons": 3,
+    "colors": 44
+  },
+  "src/components/CallsView.module.css": {
+    "buttons": 1
+  },
+  "src/components/ChatBackgroundDialog.module.css": {
+    "buttons": 2,
+    "colors": 1
+  },
+  "src/components/ChatImage.module.css": {
+    "colors": 1
+  },
+  "src/components/ChatList.module.css": {
+    "colors": 4
+  },
+  "src/components/ContactsImport.module.css": {
+    "buttons": 2
+  },
+  "src/components/ContactsPane.module.css": {
+    "buttons": 4,
+    "colors": 4
+  },
+  "src/components/ContactsPrompt.module.css": {
+    "colors": 1
+  },
+  "src/components/DesktopDownload.module.css": {
+    "buttons": 4,
+    "colors": 5
+  },
+  "src/components/E2EKeyGate.module.css": {
+    "buttons": 3,
+    "colors": 4
+  },
+  "src/components/E2EStatusPanel.module.css": {
+    "buttons": 2,
+    "colors": 3
+  },
+  "src/components/ImageViewer.module.css": {
+    "colors": 6
+  },
+  "src/components/InboxBell.module.css": {
+    "colors": 6
+  },
+  "src/components/MessageView.module.css": {
+    "buttons": 6,
+    "colors": 6
+  },
+  "src/components/MicCheck.module.css": {
+    "colors": 1
+  },
+  "src/components/NoiseControls.module.css": {
+    "colors": 2
+  },
+  "src/components/OfflineBanner.module.css": {
+    "colors": 2
+  },
+  "src/components/PeerPanel.module.css": {
+    "colors": 2
+  },
+  "src/components/PhoneApps.module.css": {
+    "buttons": 1,
+    "colors": 1
+  },
+  "src/components/ProfileSettings.module.css": {
+    "buttons": 2,
+    "colors": 1
+  },
+  "src/components/ScreenAudioControls.module.css": {
+    "colors": 1
+  },
+  "src/components/SettingsView.module.css": {
+    "buttons": 4,
+    "colors": 10
+  },
+  "src/components/StatusPicker.module.css": {
+    "buttons": 1,
+    "colors": 2
+  },
+  "src/components/StickerPicker.module.css": {
+    "colors": 1
+  },
+  "src/components/ToastStack.module.css": {
+    "colors": 1
+  },
+  "src/components/UserAvatar.module.css": {
+    "colors": 3
+  },
+  "src/components/blackhole/BlackHole.module.css": {
+    "buttons": 1,
+    "colors": 11
+  },
+  "src/components/chat/Chat.module.css": {
+    "buttons": 1,
+    "colors": 4
+  },
+  "src/components/chat/UnreadBadge.module.css": {
+    "colors": 1
+  },
+  "src/components/constellation/BotAvatar.tsx": {
+    "colors": 12
+  },
+  "src/components/constellation/Bots.module.css": {
+    "buttons": 3,
+    "colors": 5
+  },
+  "src/components/constellation/Constellation.module.css": {
+    "buttons": 9,
+    "colors": 60
+  },
+  "src/components/constellation/Gaming.module.css": {
+    "buttons": 3,
+    "colors": 5
+  },
+  "src/components/constellation/GamingSettings.tsx": {
+    "colors": 8
+  },
+  "src/components/constellation/HandMark.module.css": {
+    "colors": 4
+  },
+  "src/components/constellation/NotesView.module.css": {
+    "colors": 5
+  },
+  "src/components/constellation/RecordingCard.module.css": {
+    "buttons": 3,
+    "colors": 2
+  },
+  "src/components/constellation/RemindPicker.module.css": {
+    "colors": 2
+  },
+  "src/components/constellation/RoomActivities.module.css": {
+    "buttons": 5,
+    "colors": 11
+  },
+  "src/components/constellation/RoomBoard.tsx": {
+    "colors": 4
+  },
+  "src/components/constellation/RoomCalendar.module.css": {
+    "colors": 10
+  },
+  "src/components/constellation/ScreenMiniBar.module.css": {
+    "colors": 2
+  },
+  "src/components/constellation/StarMenu.module.css": {
+    "colors": 1
+  },
+  "src/components/constellation/StarTasks.module.css": {
+    "colors": 1
+  },
+  "src/components/constellation/StargazerView.module.css": {
+    "buttons": 4,
+    "colors": 7
+  },
+  "src/components/constellation/TelescopeView.module.css": {
+    "buttons": 6,
+    "colors": 14
+  },
+  "src/components/constellation/Work.module.css": {
+    "buttons": 1,
+    "colors": 11
+  },
+  "src/components/devices/Pairing.module.css": {
+    "buttons": 3,
+    "colors": 2
+  },
+  "src/components/exit/ExitButtons.module.css": {
+    "colors": 24
+  },
+  "src/components/icons.tsx": {
+    "colors": 1
+  },
+  "src/components/messages/EditHistory.module.css": {
+    "colors": 2
+  },
+  "src/components/messages/FileCard.module.css": {
+    "colors": 2
+  },
+  "src/components/messages/Formatted.module.css": {
+    "buttons": 1,
+    "colors": 18
+  },
+  "src/components/messages/LinkPreviewCard.module.css": {
+    "colors": 4
+  },
+  "src/components/messages/Messages.module.css": {
+    "buttons": 2,
+    "colors": 5
+  },
+  "src/components/messages/RoundVideo.module.css": {
+    "colors": 7
+  },
+  "src/components/messages/SearchBar.module.css": {
+    "colors": 1
+  },
+  "src/components/messages/VideoPlayer.module.css": {
+    "buttons": 2,
+    "colors": 7
+  },
+  "src/components/premium/Premium.module.css": {
+    "colors": 10
+  },
+  "src/components/profile/PhoneVisibilityGate.module.css": {
+    "colors": 1
+  },
+  "src/components/profile/UserProfile.module.css": {
+    "colors": 1
+  },
+  "src/components/settings/KeyHelp.module.css": {
+    "buttons": 1,
+    "colors": 2
+  },
+  "src/components/settings/Settings.module.css": {
+    "colors": 2
+  },
+  "src/components/status/CustomStatus.module.css": {
+    "buttons": 2
+  },
+  "src/components/support/OfficialBadge.tsx": {
+    "colors": 1
+  },
+  "src/components/support/Support.module.css": {
+    "buttons": 1,
+    "colors": 8
+  },
+  "src/components/tour/Tour.module.css": {
+    "colors": 13
+  },
+  "src/components/trusted/TrustedCheck.module.css": {
+    "colors": 4
+  },
+  "src/components/voice/Voice.module.css": {
+    "buttons": 1,
+    "colors": 1
+  },
+  "src/pages/AuthPage.module.css": {
+    "buttons": 2,
+    "colors": 5
+  },
+  "src/pages/GuestPage.module.css": {
+    "buttons": 4,
+    "colors": 12
+  }
+}

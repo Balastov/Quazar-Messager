@@ -118,6 +118,9 @@ jobs:
       - run: npm ci
       - name: Type check
         run: npx tsc --noEmit
+      # Новые самодельные кнопки и цвета не проходят: их берут из дизайн-системы (web/scripts/check-design.mjs).
+      - name: Дизайн
+        run: npm run design
       - name: Unit tests
         run: npm test
 

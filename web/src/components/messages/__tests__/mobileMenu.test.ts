@@ -2,7 +2,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import MessageMenu from "../MessageMenu";
-import { SWIPE_REPLY_PX, useMessageMenuTrigger } from "../parts";
+import { ReactionChips, SWIPE_REPLY_PX, useMessageMenuTrigger } from "../parts";
 
 let root: Root, host: HTMLDivElement, phone: boolean;
 beforeEach(() => {
@@ -35,6 +35,34 @@ it("stays a popup at the pointer on a computer", async () => {
   const menu = document.querySelector('[role="menu"]') as HTMLElement;
   expect(menu.className).not.toMatch(/menuSheet/);
   expect(document.body.textContent).not.toContain("Привет");
+});
+
+it("shows seven reactions and the rest on demand; my far one is visible at once", async () => {
+  phone = false;
+  const onPick = vi.fn();
+  const show = (current: string | null) => act(async () => root.render(createElement(MessageMenu, { key: String(current), at: { x: 10, y: 10 }, reaction: { current, onPick }, actions, onClose: vi.fn() })));
+  const count = () => document.querySelectorAll('[aria-label="Реакции"] img').length;
+  await show(null);
+  expect(count()).toBe(7);
+  await act(async () => (document.querySelector('[aria-label="Все реакции"]') as HTMLElement).click());
+  expect(count()).toBe(24);
+  await act(async () => (document.querySelector('[aria-label="Реакция 🚀"]') as HTMLElement).click());
+  expect(onPick).toHaveBeenCalledWith("🚀");
+  await show("😴");
+  expect(document.querySelector('[aria-label="Убрать 😴"]')).toBeTruthy();
+});
+
+it("animates a chip added in front of me, not the ones from history", async () => {
+  phone = false;
+  const show = (emojis: string[]) => act(async () => root.render(createElement(ReactionChips, {
+    groups: emojis.map((emoji) => ({ emoji, count: 1, mine: false, userIds: ["a"] })), nameOf: () => "Аня",
+  })));
+  const src = (emoji: string) => document.querySelector(`img[alt="${emoji}"]`)!.getAttribute("src");
+  await show(["🔥"]);
+  expect(src("🔥")).not.toBe("/reactions/1f525.webp");
+  await show(["🔥", "🚀"]);
+  expect(src("🚀")).toBe("/reactions/1f680.webp");
+  expect(src("🔥")).not.toBe("/reactions/1f525.webp");
 });
 
 function Bubble({ onReply, onOpen }: { onReply: () => void; onOpen: (x: number, y: number) => void }) {

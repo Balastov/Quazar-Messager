@@ -1165,11 +1165,10 @@ export function SatelliteMessage({
           ) : body}
           {!!msg.buttons?.length && <BotButtons starId={detail.id} message={msg} />}
           {msg.link_preview && <LinkPreviewCard preview={msg.link_preview} tone={tinted ? "own" : "other"} />}
-          {!!msg.reactions?.length && (
-            <div className={s.messageExtra}>
-              <ReactionChips groups={groupReactions(msg.reactions, myId)} nameOf={nameOf} onToggle={onReact} />
-            </div>
-          )}
+          {/* Всегда на месте: иначе первая реакция появится вместе с блоком и не оживёт. Пустой блок скрыт стилем. */}
+          <div className={s.messageExtra}>
+            <ReactionChips groups={groupReactions(msg.reactions, myId)} nameOf={nameOf} onToggle={onReact} />
+          </div>
           {!inline && meta}
         </div>
         {msg.ack_required && (

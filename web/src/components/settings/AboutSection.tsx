@@ -16,6 +16,10 @@ export default function AboutSection() {
           {bridge ? `Приложение для компьютера ${bridge.version}` : `Веб-версия ${version}`}
         </p>
         <DesktopDownloadButton />
+        <p className={s.hint}>
+          Эмодзи реакций: Noto Emoji, © Google, лицензия{" "}
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>, размер изменён.
+        </p>
       </section>
       {phoneQrUseful() && <section className={s.card}>
         <h3 className={s.sectionTitle}>Quazar на телефон</h3>

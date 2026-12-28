@@ -1,7 +1,11 @@
 /**
  * Реакции на сообщения — тот же набор, что на сервере (backend/app/core/reactions.py) и в web.
  */
-export const REACTIONS = ['👍', '👎', '❤️', '🔥', '😂', '😮', '😢', '🎉'] as const;
+export const REACTIONS = [
+  '👍', '❤️', '🔥', '😂', '😮', '😢', '🎉', '👎',
+  '🙏', '👏', '🤝', '💪', '💯', '🚀', '✅', '👀',
+  '😍', '🥰', '😎', '🤔', '🤯', '😱', '😡', '😴',
+] as const;
 
 export interface ReactionGroup {
   emoji: string;

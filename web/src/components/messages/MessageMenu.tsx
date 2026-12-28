@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { REACTIONS } from "../../chat/reactions";
+import { ChevronDown } from "lucide-react";
+import { REACTIONS, REACTIONS_SHORT } from "../../chat/reactions";
+import ReactionIcon from "./ReactionIcon";
 import s from "./Messages.module.css";
 import { useBackButton } from "../../platform/backButton";
 import { usePhoneLayout } from "../../navigation/usePhoneLayout";
@@ -37,6 +39,11 @@ export default function MessageMenu({ at, reaction, actions, onClose, preview }:
   const [pos, setPos] = useState({ left: at.x, top: at.y });
   // На телефоне — шторка снизу: до неё дотягивается большой палец, и она не закрывает само сообщение.
   const sheet = usePhoneLayout();
+  // Своя реакция из дальних рядов видна сразу: иначе её не снять, не зная, где она.
+  const [allReactions, setAllReactions] = useState(
+    () => (REACTIONS as readonly string[]).indexOf(reaction?.current ?? "") >= REACTIONS_SHORT
+  );
+  const [hovered, setHovered] = useState<string | null>(null);
 
   // Не вылезать за край экрана: у нижнего края — раскрываться вверх, у правого — влево.
   useLayoutEffect(() => {
@@ -52,7 +59,7 @@ export default function MessageMenu({ at, reaction, actions, onClose, preview }:
       at.y + height + EDGE > window.innerHeight ? at.y - height : at.y
     );
     setPos({ left, top });
-  }, [at.x, at.y, sheet]);
+  }, [at.x, at.y, sheet, allReactions]);
 
   useBackButton(onClose);
 
@@ -103,18 +110,25 @@ export default function MessageMenu({ at, reaction, actions, onClose, preview }:
       {sheet && <div className={s.sheetGrip} aria-hidden="true" />}
       {reaction && (
         <div className={s.menuReactions} role="group" aria-label="Реакции">
-          {REACTIONS.map((emoji) => (
+          {(allReactions ? REACTIONS : REACTIONS.slice(0, REACTIONS_SHORT)).map((emoji) => (
             <button
               key={emoji}
               type="button"
               className={emoji === reaction.current ? s.menuEmojiActive : s.menuEmoji}
               aria-pressed={emoji === reaction.current}
               aria-label={emoji === reaction.current ? `Убрать ${emoji}` : `Реакция ${emoji}`}
+              onPointerEnter={(e) => { if (e.pointerType === "mouse") setHovered(emoji); }}
+              onPointerLeave={() => setHovered(null)}
               onClick={() => run(() => reaction.onPick(emoji))}
             >
-              {emoji}
+              <ReactionIcon emoji={emoji} playing={hovered === emoji} />
             </button>
           ))}
+          {!allReactions && (
+            <button type="button" className={s.menuEmoji} aria-label="Все реакции" title="Все реакции" onClick={() => setAllReactions(true)}>
+              <ChevronDown size={20} aria-hidden="true" />
+            </button>
+          )}
         </div>
       )}
       {safe.map(item)}

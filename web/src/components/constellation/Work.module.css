@@ -893,11 +893,11 @@ button.ackCount:hover {
     .roomChat {
       position: absolute;
       top: 0;
-      right: 0;
+      right: var(--room-aside, 0px);
       bottom: 0;
       z-index: 8;
-      width: min(var(--room-chat-width, 340px), 100%);
-      max-width: 100%;
+      width: min(var(--room-chat-width, 340px), 100% - var(--room-aside, 0px));
+      max-width: none;
       min-width: 0;
       /* Фон сплошной: сквозь стекло были видны кнопки комнаты, которые нельзя нажать. */
       background: var(--qz-glass-sheen), var(--qz-surface-deep);
@@ -943,14 +943,16 @@ button.ackCount:hover {
   }
 }
 
-/* Колонка аватаров стоит рядом с чатом, а не на его «×». */
+/* Открыт чат — «Участники» стоят рядом с ним, а не на нём: место уступает комната.
+   Нижний ряд кнопок созвона — вне .roomLayout, он остаётся на месте. */
 @media (min-width: 768px) {
-  .roomLayoutRail {
-    padding-right: 72px;
+  .roomLayoutAside {
+    --room-aside: var(--members-width, 280px);
+    padding-right: var(--room-aside);
   }
 }
 
-/* «Участники» поверх правого края Планеты/Комнаты: комната и нижний ряд кнопок не сдвигаются. */
+/* Чата нет — «Участники» поверх правого края Планеты/Комнаты: сама комната не сдвигается. */
 .roomAside {
   display: none;
 }
@@ -970,7 +972,7 @@ button.ackCount:hover {
     box-shadow: -18px 0 48px rgba(0, 0, 0, 0.45);
   }
 
-  .roomLayoutRail .roomAside {
+  .roomLayoutAside .roomAside {
     box-shadow: none;
   }
 }

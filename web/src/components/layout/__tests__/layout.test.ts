@@ -4,7 +4,7 @@ import {afterEach, beforeEach, expect, it, vi} from "vitest";
 const memory = new Map<string, string>();
 const storage = {getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: string) => void memory.set(k, v), removeItem: (k: string) => void memory.delete(k)};
 vi.stubGlobal("localStorage", storage);
-const {clampPane, CONTENT_MIN, useLayoutStore} = await import("../../../store/layout");
+const {clampPane, CONTENT_MIN, fitMembers, MEMBERS_COLLAPSED, useLayoutStore} = await import("../../../store/layout");
 const {default: PaneResizer} = await import("../PaneResizer");
 const {useDesktopShortcuts} = await import("../../../navigation/useDesktopShortcuts");
 const {useChatStore} = await import("../../../store/chat");
@@ -25,6 +25,13 @@ it("keeps a pane within its limits and leaves room for the content", () => {
   expect(clampPane(400, 240, 480, 700)).toBe(700 - CONTENT_MIN);
   // Окно совсем узкое — не меньше минимума.
   expect(clampPane(400, 240, 480, 300)).toBe(240);
+});
+
+it("gives way to the room chat: narrower first, then avatars only", () => {
+  expect(fitMembers(280, 900)).toBe(280);
+  expect(fitMembers(400, 250.6)).toBe(250);
+  expect(fitMembers(280, 180)).toBe(MEMBERS_COLLAPSED);
+  expect(fitMembers(MEMBERS_COLLAPSED, 20)).toBe(MEMBERS_COLLAPSED);
 });
 
 it("resizes with the keyboard and resets on double click", async () => {

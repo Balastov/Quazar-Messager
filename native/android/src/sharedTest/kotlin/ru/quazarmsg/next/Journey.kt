@@ -1042,7 +1042,8 @@ class Journey(
             }
             finally { reel.remove(sink); filming.remove(counter); println("Кадры: $what, снято ${shot.get()}, дошло ${seen.get()}") }
         }
-        frames("Борис видит нас", his, me)
+        // Ушли с экрана и вернулись: раньше на каком-то возвращении кадры переставали доходить насовсем.
+        repeat(5) { frames("Борис видит нас", his, me); Thread.sleep(300L * (it % 4)) }
         tap(hasContentDescription("Сменить камеру"))
         wait("камера сменилась") { (app.roomLines as LiveKitRooms).last!!.mirror.first { !it } }
         frames("Борис видит нас и со второй камеры", his, me)

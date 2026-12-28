@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { IconAgenda, IconCross, IconPencil } from "../icons";
+import { CalendarDays, Pencil, Repeat } from "lucide-react";
+import { IconAgenda, IconCross } from "../icons";
 import { createPortal } from "react-dom";
 import axios from "axios";
 import {
@@ -22,6 +23,7 @@ import Dialog from "./Dialog";
 import { apiError } from "./rules";
 import { BOOKING_REMIND, describeRemind, type Remind } from "./remind";
 import RemindPicker from "./RemindPicker";
+import Mark from "./Mark";
 import { bookingRange, currentBooking, DOOR_SIGNS, doorSign, hhmm, upcomingBookings, useBookings } from "./work";
 import {
   describeRepeat,
@@ -68,22 +70,21 @@ function untilFor(minutes: number | null): string | null {
   return new Date(Date.now() + minutes * 60_000).toISOString();
 }
 
-/** Табличка на двери (личный кабинет) или брони (остальные комнаты) — в рабочей Звезде. */
-export default function WorkRoomExtras({ detail, channel }: { detail: StarDetail; channel: StarChannel }) {
-  if (detail.kind !== "work" || channel.kind !== "planet" || channel.room_kind === "lobby") return null;
-  return (
-    <>
-      {channel.access === "personal" ? (
-        <DoorSignBlock detail={detail} channel={channel} />
-      ) : (
-        <RoomBookings detail={detail} channel={channel} />
-      )}
-      <GuestLinks detail={detail} channel={channel} />
-    </>
-  );
+/** Можно ли здесь повесить табличку или хотя бы прочитать её. */
+export function hasDoorSign(detail: StarDetail, channel: StarChannel, myId: string | undefined): boolean {
+  return !!doorSign(channel) || channel.cabinet_owner_id === myId || detail.my_role === "owner" || detail.my_role === "admin";
 }
 
-function DoorSignBlock({ detail, channel }: { detail: StarDetail; channel: StarChannel }) {
+/** Состояние броней одной строкой — для меню инструментов. */
+export function BookingsNote({ detail, channel }: { detail: StarDetail; channel: StarChannel }) {
+  const { bookings, now } = useBookings(detail);
+  const current = currentBooking(bookings, channel.id, now);
+  if (current) return <>Занято до {hhmm(current.ends_at)}</>;
+  const next = upcomingBookings(bookings, channel.id, now)[0];
+  return <>{next ? bookingRange(next) : "На неделю вперёд свободно"}</>;
+}
+
+export function DoorSignBlock({ detail, channel }: { detail: StarDetail; channel: StarChannel }) {
   const myId = useAuthStore((st) => st.user?.id);
   const setDoorSign = useStarsStore((st) => st.setDoorSign);
   const sign = doorSign(channel);
@@ -122,7 +123,7 @@ function DoorSignBlock({ detail, channel }: { detail: StarDetail; channel: StarC
       <div className={s.row}>
         {sign ? (
           <span className={`${w.doorSign} ${SIGN_CLASS[sign.kind] ?? ""}`}>
-            {sign.icon} {sign.text}
+            <Mark icon={sign.Icon} /> {sign.text}
             {channel.door_sign_until ? ` · до ${localTime(new Date(channel.door_sign_until))}` : ""}
           </span>
         ) : (
@@ -164,7 +165,7 @@ function DoorSignBlock({ detail, channel }: { detail: StarDetail; channel: StarC
                 disabled={busy}
                 onClick={() => void put(kind)}
               >
-                {DOOR_SIGNS[kind].icon} {DOOR_SIGNS[kind].label}
+                <Mark icon={DOOR_SIGNS[kind].Icon} /> {DOOR_SIGNS[kind].label}
               </button>
             ))}
           </div>
@@ -192,7 +193,7 @@ function DoorSignBlock({ detail, channel }: { detail: StarDetail; channel: StarC
   );
 }
 
-function RoomBookings({ detail, channel }: { detail: StarDetail; channel: StarChannel }) {
+export function RoomBookings({ detail, channel }: { detail: StarDetail; channel: StarChannel }) {
   const myId = useAuthStore((st) => st.user?.id);
   const cancelBooking = useStarsStore((st) => st.cancelBooking);
   const openCalendar = useRoomCalendar((st) => st.open);
@@ -212,18 +213,16 @@ function RoomBookings({ detail, channel }: { detail: StarDetail; channel: StarCh
   return (
     <div className={w.bookings}>
       <div className={s.row}>
-        <span className={w.sectionTitle} style={{ flex: 1 }}>
-          {current ? `Занято до ${hhmm(current.ends_at)}` : "Брони"}
+        <span className={s.hint} style={{ flex: 1 }}>
+          {current ? `Занято до ${hhmm(current.ends_at)}` : list.length ? "Сейчас свободно" : "На неделю вперёд свободно"}
         </span>
-        <button type="button" className={`${s.secondary} ${s.small}`} onClick={() => openCalendar(channel.id)}
-          aria-label="Календарь броней" title="Календарь броней">
-          📅
+        <button type="button" className={`${s.secondary} ${s.small}`} onClick={() => openCalendar(channel.id)}>
+          <Mark icon={CalendarDays} size={15} /> Календарь
         </button>
-        <button type="button" className={`${s.secondary} ${s.small}`} onClick={() => setOpen(true)}>
+        <button type="button" className={`${s.primary} ${s.small}`} onClick={() => setOpen(true)}>
           Забронировать
         </button>
       </div>
-      {list.length === 0 && <span className={s.hint}>На неделю вперёд свободно</span>}
       {list.length > 0 && <div className={w.bookingList}>{list.slice(0, 6).map((b) => {
         const mine = b.created_by === myId;
         const invited = myId ? b.attendees.includes(myId) : false;
@@ -240,8 +239,8 @@ function RoomBookings({ detail, channel }: { detail: StarDetail; channel: StarCh
                 `бронь: ${nameOf(b.created_by)}`,
               ].filter(Boolean).join(" · ")}
             >
-              {b.repeat && <span className={w.repeatMark} aria-label="Повторяется">🔁 </span>}
-              {b.record && <span className={w.repeatMark} aria-label="Будет записана">🔴 </span>}
+              {b.repeat && <span className={w.repeatMark} role="img" aria-label="Повторяется"><Mark icon={Repeat} size={12} /> </span>}
+              {b.record && <span className={w.repeatMark} role="img" aria-label="Будет записана"><span className={s.recordingDot} /> </span>}
               {b.title}
               {invited ? " · вас позвали" : ""}
             </span>
@@ -268,7 +267,7 @@ function RoomBookings({ detail, channel }: { detail: StarDetail; channel: StarCh
                     setEditingBooking(b);
                   }}
                 >
-                  <IconPencil size={16} />
+                  <Pencil size={16} aria-hidden />
                 </button>
                 <button
                   type="button"
@@ -387,7 +386,7 @@ export function CancelSeriesDialog({ booking, onClose }: { booking: StarBooking;
       <div className={g.form}>
         {booking.repeat && (
           <p className={s.hint}>
-            🔁 {capitalize(describeRepeat(booking.repeat, mskWall(booking.starts_at)))}. Эта встреча — {bookingRange(booking)}.
+            <Mark icon={Repeat} /> {capitalize(describeRepeat(booking.repeat, mskWall(booking.starts_at)))}. Эта встреча — {bookingRange(booking)}.
           </p>
         )}
         <div className={w.repeatEnd} role="radiogroup" aria-label="Что отменить">
@@ -696,7 +695,7 @@ export function BookingDialog({
         </label>}
         {editing?.repeat && !dayLocked && (
           <p className={s.hint}>
-            🔁 Встреча серии ({describeRepeat(editing.repeat, mskWall(editing.starts_at))}). Повтор не меняется — чтобы
+            <Mark icon={Repeat} /> Встреча серии ({describeRepeat(editing.repeat, mskWall(editing.starts_at))}). Повтор не меняется — чтобы
             поменять его, отмените серию и создайте заново.
           </p>
         )}
@@ -797,7 +796,7 @@ export function BookingDialog({
               </label>
             </div>
             <span className={w.repeatSummary}>
-              🔁 {capitalize(describeRepeat(rule, first))}, {from}–{to}
+              <Mark icon={Repeat} /> {capitalize(describeRepeat(rule, first))}, {from}–{to}
             </span>
           </div>
         )}
@@ -898,18 +897,21 @@ const GUEST_HOURS: { hours: number; label: string }[] = [
 ];
 
 /** Кто может звать гостей — как на сервере (app/api/guests.py → can_invite_guests). */
-function canInviteGuests(detail: StarDetail, channel: StarChannel, myId: string | undefined): boolean {
+export function canInviteGuests(detail: StarDetail, channel: StarChannel, myId: string | undefined): boolean {
   const door = roomDoor(detail, channel, myId);
   if (door.kind === "open") return can(detail, "invite");
   return door.canAnswer;
 }
 
 /** Гостевая ссылка: человек без аккаунта заходит только в эту комнату. */
-function GuestLinks({ detail, channel }: { detail: StarDetail; channel: StarChannel }) {
+export function GuestLinks({ detail, channel, onCount }: {
+  detail: StarDetail; channel: StarChannel;
+  /** Сколько ссылок действует — для меню инструментов. */
+  onCount?: (count: number) => void;
+}) {
   const myId = useAuthStore((st) => st.user?.id);
   const allowed = canInviteGuests(detail, channel, myId);
   const [links, setLinks] = useState<GuestLink[]>([]);
-  const [open, setOpen] = useState(false);
   const [hours, setHours] = useState(24);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
@@ -922,6 +924,8 @@ function GuestLinks({ detail, channel }: { detail: StarDetail; channel: StarChan
   useEffect(() => {
     if (allowed) void reload().catch(() => {});
   }, [allowed, reload]);
+
+  useEffect(() => { onCount?.(links.length); }, [links.length, onCount]);
 
   if (!allowed) return null;
 
@@ -942,7 +946,6 @@ function GuestLinks({ detail, channel }: { detail: StarDetail; channel: StarChan
       const link = await starsApi.createGuestLink(detail.id, channel.id, hours);
       await reload();
       copy(link.code);
-      setOpen(false);
     } catch (err) {
       setError(apiError(err, "Не удалось создать ссылку"));
     } finally {
@@ -952,34 +955,23 @@ function GuestLinks({ detail, channel }: { detail: StarDetail; channel: StarChan
 
   return (
     <div className={w.bookings}>
+      <p className={s.hint}>
+        По ссылке человек без аккаунта войдёт только в комнату «{channel.name}»: Спутников, участников и других комнат он не
+        увидит. Отзовёте ссылку — гостей по ней выведет из комнаты.
+      </p>
       <div className={s.row}>
-        <span className={w.sectionTitle} style={{ flex: 1 }}>
-          Гости
-        </span>
-        <button type="button" className={`${s.secondary} ${s.small}`} onClick={() => setOpen((o) => !o)}>
-          🔗 Позвать гостя
+        <select className={s.select} style={{ width: "auto", flex: 1 }} aria-label="Сколько действует ссылка"
+          value={hours} onChange={(e) => setHours(Number(e.target.value))}>
+          {GUEST_HOURS.map((h) => (
+            <option key={h.hours} value={h.hours}>
+              Ссылка на {h.label.toLowerCase()}
+            </option>
+          ))}
+        </select>
+        <button type="button" className={`${s.primary} ${s.small}`} disabled={busy} onClick={() => void create()}>
+          Создать и скопировать
         </button>
       </div>
-      {open && (
-        <div className={s.row}>
-          <select className={s.select} style={{ width: "auto" }} value={hours} onChange={(e) => setHours(Number(e.target.value))}>
-            {GUEST_HOURS.map((h) => (
-              <option key={h.hours} value={h.hours}>
-                Ссылка на {h.label.toLowerCase()}
-              </option>
-            ))}
-          </select>
-          <button type="button" className={`${s.primary} ${s.small}`} disabled={busy} onClick={() => void create()}>
-            Создать и скопировать
-          </button>
-        </div>
-      )}
-      {open && (
-        <p className={s.hint}>
-          По ссылке человек без аккаунта войдёт только в «{channel.name}»: Спутников, участников и других комнат он не
-          увидит. Отзовёте ссылку — гостей по ней выведет из комнаты.
-        </p>
-      )}
       {links.length > 0 && <div className={w.bookingList}>{links.map((link) => (
         <div key={link.id} className={`${w.booking} ${w.guestLink}`}>
           <span className={w.bookingTitle}>

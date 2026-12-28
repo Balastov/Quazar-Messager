@@ -231,6 +231,9 @@ jobs:
           npm ci
           npx cap sync android
           node -e "const fs=require('fs'),f='native/app/src/main/assets/capacitor.config.json',c=JSON.parse(fs.readFileSync(f)); c.server.url='http://localhost:3000'; c.server.cleartext=true; c.server.allowNavigation=['localhost']; c.android.webContentsDebuggingEnabled=true; fs.writeFileSync(f,JSON.stringify(c))"
+          # Заминка при загрузке показывает экран «Нет связи», и он сам возвращает на сайт: пусть на этот же, а не на настоящий в Chrome.
+          sed -i "s#https://quazar-msg.ru/#http://localhost:3000/#" native/app/src/main/assets/public/offline.html
+          grep -q "SITE = 'http://localhost:3000/'" native/app/src/main/assets/public/offline.html
           (cd native && ./gradlew assembleDebug)
           mkdir -p "$RUNNER_TEMP/apk" && cp native/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/apk/old.apk"
       - name: Build the app that replaces it, and the version after

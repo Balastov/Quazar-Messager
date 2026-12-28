@@ -83,9 +83,9 @@ describe("скрытые люди в списке комнат", () => {
       detail, activeChannelId: null, onOpenFiles: () => {}, onOpenChannel: () => {}, onAddChannel: () => {},
       onEditChannel: () => {}, onOpenSettings: () => {}, onToggleMembers: () => {}, membersOpen: false,
     })));
-    expect(host.textContent).toContain("2/6");
-    // Вместо двух безымянных «Участников» — одна строка «скрыто».
+    expect(host.textContent).toContain("2 из 6");
+    // Вместо двух безымянных «Участников» — одно «+2» с объяснением.
     const rows = [...host.querySelectorAll('[title^="Кто внутри, видят"]')].map((r) => r.textContent);
-    expect(rows).toEqual(["🙈Кто внутри — скрыто"]);
+    expect(rows).toEqual(["+2"]);
   });
 });

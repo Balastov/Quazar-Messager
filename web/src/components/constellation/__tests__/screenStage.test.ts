@@ -226,7 +226,7 @@ describe("screen sharing bar", () => {
     expect(bar.nextElementSibling).toBe(media);
 
     await act(async () => button("Свернуть панель показа").click());
-    expect(host.textContent).not.toContain("🖥 Анна");
+    expect(host.querySelector('[class*="screenLabel"]')).toBeNull();
     expect(host.querySelector('button[aria-label="На весь экран"]')).toBeNull();
     expect(media.contains(button("Показать панель показа"))).toBe(true);
 
@@ -235,7 +235,7 @@ describe("screen sharing bar", () => {
     root = createRoot(host);
     await act(async () => root.render(createElement(ScreenStage, props)));
     await act(async () => button("Показать панель показа").click());
-    expect(host.textContent).toContain("🖥 Анна");
+    expect(host.querySelector('[class*="screenLabel"]')?.textContent).toContain("Анна");
     expect(button("На весь экран")).toBeDefined();
     expect(localStorage.getItem("quazar-screen-bar-collapsed")).toBe("0");
   });

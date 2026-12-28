@@ -104,7 +104,7 @@ interface Unread {
 }
 
 /** Что открыто в Звезде. */
-export type StarView = "map" | "files" | "tasks" | "channel" | "stargazer" | "telescope";
+export type StarView = "overview" | "map" | "files" | "tasks" | "channel" | "stargazer" | "telescope";
 
 /** Меня упомянули (@имя, @все) или ответили мне. */
 export function mentionsMe(message: StarMessage, myId: string | null | undefined): boolean {
@@ -347,6 +347,12 @@ export function hasRoomChat(channel: Pick<StarChannel, "kind" | "room_kind"> | u
   return channel?.kind === "planet" && channel.room_kind !== "lobby";
 }
 
+/** С чего открывается Звезда: рабочая — с «Обзора», посетителю в ней — карта с его Комнатой, игровая — с чата. */
+export function defaultView(star: Pick<StarDetail, "kind" | "my_role"> | undefined): StarView {
+  if (star?.kind !== "work") return "channel";
+  return star.my_role === "visitor" ? "map" : "overview";
+}
+
 export const useStarsStore = create<StarsState>((set, get) => {
   let threadRequest = 0;
   // Открытая ветка, в которую пришёл ответ, пока окно было свёрнуто.
@@ -390,8 +396,7 @@ export const useStarsStore = create<StarsState>((set, get) => {
 
   /** В Звезде открыт канал, а не карта офиса и не «Файлы». */
   function channelOnScreen(starId: string): boolean {
-    const view = get().viewByStar[starId] ?? (get().details[starId]?.kind === "work" ? "map" : "channel");
-    return view === "channel";
+    return (get().viewByStar[starId] ?? defaultView(get().details[starId])) === "channel";
   }
 
   function activeChannelId(): string | null {
@@ -801,7 +806,7 @@ export const useStarsStore = create<StarsState>((set, get) => {
       case "star_bookings":
         if (get().bookings[starId]) void get().loadBookings(starId);
         break;
-      // «Скоро встреча» приходит и в зелёный колокольчик (inbox_new): там всплывашка со своим звуком.
+      // «Скоро встреча» приходит и в колокольчик (inbox_new): там всплывашка со своим звуком.
       case "star_booking_soon":
       case "star_auto_record": // store/recording.ts
         break;
@@ -1024,7 +1029,10 @@ export const useStarsStore = create<StarsState>((set, get) => {
         remembered && detail?.channels.some((c) => c.id === remembered)
           ? remembered
           : firstSatellite(detail);
-      if (channelId) await get().selectChannel(channelId);
+      if (!channelId) return;
+      // Открыт «Обзор» или другой раздел: чат только запоминаем — непрочитанное в нём остаётся.
+      if (channelOnScreen(starId)) await get().selectChannel(channelId);
+      else set((s) => ({ activeChannelByStar: { ...s.activeChannelByStar, [starId]: channelId } }));
     },
 
     syncList: async () => {

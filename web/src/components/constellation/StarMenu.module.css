@@ -1,0 +1,333 @@
+/* Левое меню Звезды: карточки разделов, строки чатов, плашки этажей и Комнаты в две строки. */
+.card {
+  padding: 4px;
+  border: 1px solid var(--qz-border);
+  border-radius: 18px;
+  background: var(--qz-bg-soft);
+}
+
+.card + .card {
+  margin-top: 8px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+}
+
+.toggle {
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px 0 8px;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  color: var(--qz-text-muted);
+  font: inherit;
+  font-size: calc(13px * var(--qz-text-scale));
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.toggle:hover {
+  color: var(--qz-text);
+}
+
+.chevron {
+  flex-shrink: 0;
+  color: var(--qz-text-muted);
+  transition: transform 0.15s ease;
+}
+
+.chevronClosed {
+  transform: rotate(-90deg);
+}
+
+.add {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: var(--qz-text-muted);
+  cursor: pointer;
+}
+
+.add:hover:not(:disabled) {
+  background: var(--qz-accent-soft);
+  color: var(--qz-text);
+}
+
+.add:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* Без общего свечения при наведении: под фиолетовым заревом терялся зелёный текст. */
+.item {
+  composes: qz-no-glow from global;
+  width: 100%;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: none;
+  color: var(--qz-text);
+  font: inherit;
+  font-size: calc(15px * var(--qz-text-scale));
+  text-align: left;
+  cursor: pointer;
+}
+
+.item > svg {
+  flex-shrink: 0;
+  color: var(--qz-text-muted);
+}
+
+.item:hover {
+  background: var(--qz-accent-soft);
+}
+
+.active,
+.active:hover {
+  border-color: var(--qz-border-strong);
+  background: rgba(var(--qz-accent-rgb), 0.13);
+  font-weight: 600;
+}
+
+.active > svg {
+  color: var(--qz-accent-text);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.name,
+.subText,
+.ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nameUnread {
+  font-weight: 700;
+}
+
+.mark {
+  flex-shrink: 0;
+  display: inline-flex;
+  color: var(--qz-text-muted);
+  font-size: calc(12px * var(--qz-text-scale));
+}
+
+.ai {
+  flex-shrink: 0;
+  display: inline-flex;
+  color: var(--qz-success-text);
+  font-size: calc(12px * var(--qz-text-scale));
+  font-weight: 600;
+}
+
+/* Этаж — плашка: сразу видно, где кончается один и начинается другой. */
+.floor {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0;
+  padding: 0 2px 0 0;
+  border-radius: 12px;
+  background: rgba(var(--qz-accent-rgb), 0.2);
+}
+
+.floorClosed {
+  background: rgba(var(--qz-accent-rgb), 0.09);
+}
+
+.floorTitle {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 0 10px;
+  color: var(--qz-text);
+  font-size: calc(14px * var(--qz-text-scale));
+  font-weight: 600;
+}
+
+.floorToggle {
+  border: none;
+  border-radius: 12px;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.floorToggle .chevron {
+  color: var(--qz-accent-text);
+}
+
+.people {
+  flex-shrink: 0;
+  padding-right: 6px;
+  font-size: calc(12px * var(--qz-text-scale));
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--qz-success-text);
+  font-weight: 600;
+}
+
+/* Комната или Планета: цветная планета, название, под ним — кто внутри. */
+.room {
+  min-height: 48px;
+  margin: 2px 0;
+  font-weight: 400;
+}
+
+.room .name {
+  font-weight: 600;
+}
+
+.planet {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+}
+
+.planetEmpty {
+  opacity: 0.6;
+}
+
+.sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--qz-text-muted);
+  font-size: calc(12px * var(--qz-text-scale));
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.subLive,
+.subLive > * {
+  color: var(--qz-success-text);
+}
+
+.faces {
+  flex-shrink: 0;
+  display: flex;
+}
+
+.face {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: linear-gradient(145deg, var(--qz-fill-from), var(--qz-fill-to));
+  box-shadow: 0 0 0 2px var(--qz-surface-raised);
+  color: var(--qz-on-accent);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.face + .face {
+  margin-left: -6px;
+}
+
+.face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.faceTalking {
+  z-index: 1;
+  box-shadow: 0 0 0 2px var(--qz-online);
+}
+
+.none {
+  padding: 6px 10px;
+  color: var(--qz-text-muted);
+  font-size: calc(13px * var(--qz-text-scale));
+}
+
+/* Значки в шапке — без кружков, чтобы не спорили с названием Звезды. */
+.tool {
+  width: 32px;
+  height: 36px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  color: var(--qz-text-muted);
+  cursor: pointer;
+}
+
+.tool + .tool {
+  margin-left: -6px;
+}
+
+.tool:hover {
+  background: var(--qz-accent-soft);
+  color: var(--qz-text);
+}
+
+.toolActive {
+  background: var(--qz-accent-soft);
+  color: var(--qz-accent-text);
+}
+
+@media (max-width: 767px) {
+  .item,
+  .toggle,
+  .floorTitle {
+    min-height: 44px;
+  }
+
+  .room {
+    min-height: 52px;
+  }
+
+  .add,
+  .tool {
+    width: 44px;
+    height: 44px;
+  }
+}

@@ -19,7 +19,7 @@ const floor = { id: "f2", name: "Бухгалтерия", position: 1, version: 
 let host: HTMLDivElement, root: Root;
 
 const button = (text: string) => {
-  const node = [...host.querySelectorAll("button")].find((el) => el.textContent?.startsWith(text));
+  const node = [...host.querySelectorAll("button")].find((el) => el.textContent?.trim().startsWith(text));
   if (!node) throw new Error(`Missing button: ${text}`);
   return node as HTMLButtonElement;
 };
@@ -78,11 +78,11 @@ it("lists floors in Star settings, edits access inline and creates a floor there
   vi.spyOn(starsApi, "floorAccess").mockResolvedValue({ floor_id: "f1", access: "all", user_ids: ["alice", "bob", "mod"] });
   const floors = [{ id: "f1", name: "1 этаж", position: 0, version: 0, access: "all" }, floor];
   await act(async () => root.render(createElement(FloorsTab, { detail: { ...detail, floors } as StarDetail })));
-  expect(button("🔒 Бухгалтерия")).toBeTruthy();
+  expect(button("Бухгалтерия")).toBeTruthy();
   expect(radio("all").checked).toBe(true);
   expect(box("alice").checked).toBe(true);
 
-  await act(async () => Simulate.click(button("🔒 Бухгалтерия")));
+  await act(async () => Simulate.click(button("Бухгалтерия")));
   expect(starsApi.floorAccess).toHaveBeenLastCalledWith("star", "f2");
 
   await act(async () => Simulate.click(button("+ Этаж")));

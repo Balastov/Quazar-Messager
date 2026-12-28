@@ -8,5 +8,6 @@ export function listTimestamp(timestamp: string, now = new Date()): string {
   const time = () => date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", hour12: false });
   if (date >= today && date < tomorrow) return time();
   if (date >= yesterday && date < today) return `вчера ${time()}`;
+  if (date.getFullYear() === now.getFullYear()) return date.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
   return date.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" });
 }

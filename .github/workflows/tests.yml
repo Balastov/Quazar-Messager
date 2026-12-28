@@ -118,5 +118,38 @@ jobs:
       - run: npm ci
       - name: Type check
         run: npx tsc --noEmit
+      # Новые самодельные кнопки и цвета не проходят: их берут из дизайн-системы (web/scripts/check-design.mjs).
+      - name: Дизайн
+        run: npm run design
       - name: Unit tests
         run: npm test
+
+  # Тестовый стенд (docs/STAND.md): каждый пуш в dev после зелёных тестов. Пока переменная STAND_DOMAIN
+  # не задана — пропускается. Упавший стенд не делает прогон тестов красным.
+  stand:
+    name: Выложить dev на тестовый стенд
+    needs: [changes, backend, web]
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/dev' && vars.STAND_DOMAIN != ''
+      && needs.changes.result == 'success' && needs.web.result == 'success'
+      && (needs.backend.result == 'success' || needs.backend.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    concurrency:
+      group: deploy-stand
+      cancel-in-progress: false
+    steps:
+      - name: Deploy over SSH
+        env:
+          STAND_DOMAIN: ${{ vars.STAND_DOMAIN }}
+          STAND_SSH_KEY: ${{ secrets.STAND_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$STAND_SSH_KEY" > "$RUNNER_TEMP/stand-key"
+          trap 'rm -f "$RUNNER_TEMP/stand-key"' EXIT
+          # Ключ на сервере умеет только одно: поставить указанный коммит из dev (setup-stand.sh).
+          ssh -i "$RUNNER_TEMP/stand-key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=30 \
+            "quazar-stand@$STAND_DOMAIN" "$GITHUB_SHA"

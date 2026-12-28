@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { List, Pin } from "lucide-react";
+import Mark from "../constellation/Mark";
 import ChatDialog from "../chat/ChatDialog";
 import s from "./PinBar.module.css";
 
@@ -51,7 +53,7 @@ export default function PinBar({
           </span>
           <span className={s.texts}>
             <span className={s.label}>
-              📌 Закреплено{count > 1 ? ` · ${Math.min(index, count - 1) + 1} из ${count}` : ""}
+              <Mark icon={Pin} size={12} /> Закреплено{count > 1 ? ` · ${Math.min(index, count - 1) + 1} из ${count}` : ""}
             </span>
             <span className={s.preview}>
               <b>{current.author}:</b> {current.text}
@@ -59,7 +61,7 @@ export default function PinBar({
           </span>
         </button>
         <button type="button" className={s.all} onClick={() => setListOpen(true)} aria-label="Все закреплённые" title="Все закреплённые">
-          ☰
+          <Mark icon={List} size={18} />
         </button>
       </div>
       {listOpen && (

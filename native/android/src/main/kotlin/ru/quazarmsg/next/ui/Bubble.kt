@@ -184,7 +184,7 @@ fun Bubble(
                         .clickable(onClickLabel = if (own) "Снять реакцию" else "Поставить такую же") { onReaction(emoji) }.padding(horizontal = 9.dp, vertical = 5.dp),
                     Arrangement.spacedBy(4.dp), Alignment.CenterVertically,
                 ) {
-                    Text(emoji, fontSize = 14.sp)
+                    ReactionIcon(emoji, 18.dp)
                     if (who.size > 1) Text(who.size.toString(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (own) c.onSelected else c.text)
                 }
             }

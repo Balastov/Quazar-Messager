@@ -1,14 +1,15 @@
 import BlockedGate from "./BlockedGate";
 import { maxFileMb } from "../../attachments/file";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Bell, BellOff } from "lucide-react";
+import { Bell, BellOff, Copy, Eye, ListTodo, Paperclip, Pencil, Trash2, Type, X } from "lucide-react";
+import Mark from "./Mark";
 import type { StarAsset, StarDetail, StarMessage } from "../../api/stars";
 import { useAuthStore } from "../../store/auth";
 import { useStarsStore } from "../../store/stars";
 import { myReaction, toggledReaction } from "../../chat/reactions";
 import MessageMenu, { type MenuAction } from "../messages/MessageMenu";
 import { ComposerContext, revealMessage } from "../messages/parts";
-import { IconBack, IconFormat, IconSend } from "../icons";
+import { IconBack, IconFormat, IconPlus, IconSend } from "../icons";
 import ComposerInput, { type ComposerHandle } from "../messages/ComposerInput";
 import { useCompactComposer } from "../../chat/useCompactComposer";
 import { useComposerDraft } from "../../chat/useComposerDraft";
@@ -139,11 +140,11 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
   const actions = (msg: StarMessage): MenuAction[] => {
     const list: MenuAction[] = [];
     if (onCreateTask && !timedOut && canCreateFromMessage(detail, channel, msg)) {
-      list.push({ label: "Создать задачу", onClick: () => onCreateTask(msg) });
+      list.push({ icon: <ListTodo size={18} />, label: "Создать задачу", onClick: () => onCreateTask(msg) });
     }
     if (msg.sender?.id === myId && editable(msg) && msg.id !== root?.id) {
       list.push({
-        label: "Изменить",
+        icon: <Pencil size={18} />, label: "Изменить",
         onClick: () => {
           setEditing(msg);
           draft.setEditText(msg.text);
@@ -151,12 +152,12 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
         },
       });
     }
-    if (msg.kind !== "system") list.push({ label: "Кто прочитал", onClick: () => setReadersOf(msg) });
+    if (msg.kind !== "system") list.push({ icon: <Eye size={18} />, label: "Кто прочитал", onClick: () => setReadersOf(msg) });
     if (msg.kind !== "system") list.push(...reminderActions(reminderFor(reminders, msg.id), () => setRemindFor(msg), setError));
-    list.push({ label: "Копировать текст", onClick: () => void navigator.clipboard?.writeText(msg.text).catch(() => {}) });
+    list.push({ icon: <Copy size={18} />, label: "Копировать текст", onClick: () => void navigator.clipboard?.writeText(msg.text).catch(() => {}) });
     if (canDelete(msg)) {
       list.push({
-        label: msg.id === root?.id ? "Удалить вместе с веткой" : "Удалить у всех",
+        icon: <Trash2 size={18} />, label: msg.id === root?.id ? "Удалить вместе с веткой" : "Удалить у всех",
         danger: true,
         onClick: () => {
           const question = msg.id === root?.id ? "Удалить сообщение и все ответы в ветке?" : "Удалить этот ответ для всех?";
@@ -227,7 +228,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
     detail.rules_accepted === false
       ? "Сначала примите правила Звезды"
       : timedOut
-        ? `⏳ Вы в тайм-ауте до ${formatWhen(timedOut)}`
+        ? `Вы в тайм-ауте до ${formatWhen(timedOut)}`
         : null;
 
   return (
@@ -250,7 +251,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
         </button>
         {!fullscreen && (
           <button type="button" className={s.iconBtn} onClick={closeThread} aria-label="Закрыть ветку" title="Закрыть ветку">
-            ✕
+            <X size={18} />
           </button>
         )}
       </div>
@@ -267,7 +268,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
           {error}
         </div>
       )}
-      {uploading && <div className={s.typingLine}>📎 Отправляем «{uploading}»…</div>}
+      {uploading && <div className={s.typingLine}><Mark icon={Paperclip} /> Отправляем «{uploading}»…</div>}
       {editing && (
         <ComposerContext
           kind="edit"
@@ -301,7 +302,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
               setToolsAt({ x: rect.left, y: rect.top - 100 });
             }}
           >
-            {compactComposer ? "+" : "📎"}
+            {compactComposer ? <IconPlus size={20} /> : <Paperclip size={18} />}
           </button>
           <input
             ref={fileRef}
@@ -314,6 +315,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
               void attach(files);
             }}
           />
+          <div className={s.composerField}>
           <ComposerInput
             ref={inputRef}
             handleRef={composerHandle}
@@ -348,6 +350,7 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
           >
             <IconFormat size={18} />
           </button>}
+          </div>
           <button type="submit" className={`${s.primary} ${s.composerSend}`} disabled={!text.trim() || !draft.ready || draft.sending} aria-label="Отправить">
             {editing ? "✓" : <IconSend size={18} />}
           </button>
@@ -355,8 +358,8 @@ export default function ThreadPanel({ detail, fullscreen = false, onCreateTask }
         </>
       )}
       {toolsAt && <MessageMenu at={toolsAt} reaction={null} actions={[
-        ...(!editing && !uploading ? [{ label: `📎 Файл (до ${maxFileMb(!!useAuthStore.getState().user?.premium?.active)} МБ)`, onClick: () => fileRef.current?.click() }] : []),
-        { label: formatOpen ? "Скрыть форматирование" : "Форматирование", onClick: toggleFormat },
+        ...(!editing && !uploading ? [{ icon: <Paperclip size={18} />, label: `Файл (до ${maxFileMb(!!useAuthStore.getState().user?.premium?.active)} МБ)`, onClick: () => fileRef.current?.click() }] : []),
+        { icon: <Type size={18} />, label: formatOpen ? "Скрыть форматирование" : "Форматирование", onClick: toggleFormat },
       ]} onClose={() => setToolsAt(null)} />}
       {menu && (
         <MessageMenu

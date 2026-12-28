@@ -19,7 +19,6 @@ import {
   IconCalls,
   IconChat,
   IconConstellation,
-  IconContacts,
   IconSettings,
 } from "./icons";
 import s from "./AppNav.module.css";
@@ -35,7 +34,6 @@ import QuazarMark from "./brand/QuazarMark";
 import ExitButtons, { ExitDialog, type ExitKind } from "./exit/ExitButtons";
 
 const ITEMS: { id: AppTab; label: string; Icon: typeof IconChat }[] = [
-  { id: "contacts", label: "Контакты", Icon: IconContacts },
   { id: "chats", label: "Чаты", Icon: IconChat },
   { id: "stars", label: "Созвездие", Icon: IconConstellation },
   { id: "calls", label: "Звонки", Icon: IconCalls },
@@ -111,9 +109,10 @@ export default function AppNav() {
   const { chats: totalUnread, stars: starsTotal } = unreadTotals(unreadCounts, notifySettings, starUnread, starDetails);
   const counts: Partial<Record<AppTab, number>> = { chats: totalUnread, stars: starsTotal, blackhole: ticketsUnread };
   const labelOf = (id: AppTab, label: string) => (counts[id] ? `${label}, непрочитанных: ${counts[id]}` : undefined);
-  // «Контакты» — только в нижнем меню (телефон): на компьютере людей ищут поиском и «Новым чатом».
+  // Телефон: «Звонки» перед «Созвездием» — так оно в середине меню, когда есть «Чёрная дыра».
+  const bottomItems = [ITEMS[0], ITEMS[2], ITEMS[1], ...items.slice(3)];
   const renderItems = (variant: "side" | "bottom") =>
-    items.filter(({ id }) => variant === "bottom" || id !== "contacts").map(({ id, label, Icon }) => {
+    (variant === "side" ? items : bottomItems).map(({ id, label, Icon }) => {
       const active = tab === id;
       const cls =
         variant === "side"
@@ -127,7 +126,7 @@ export default function AppNav() {
         <button
           key={id}
           type="button"
-          className={cls}
+          className={variant === "bottom" && id === "stars" ? `${cls} ${s.bottomCenter}` : cls}
           data-tour={`nav-${id}`}
           onClick={() => setTab(id)}
           aria-label={labelOf(id, label)}
@@ -167,7 +166,7 @@ export default function AppNav() {
           title="Обратная связь: предложение, вопрос или ошибка"
           aria-label="Обратная связь"
         >
-          <MessageSquareHeart size={20} />
+          <MessageSquareHeart size={22} />
         </button>
         {user && (
           <div className={s.profile} ref={profileRef}>

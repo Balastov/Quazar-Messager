@@ -57,7 +57,9 @@ import DraftNotice from "../messages/DraftNotice";
 import FormatBar, { useFormatBarOpen } from "../messages/FormatBar";
 import { IconSearch } from "../icons";
 import UserAvatar from "../UserAvatar";
-import { IconBack, IconFormat, IconGear, IconSatellite, IconSend, IconSmile } from "../icons";
+import Ticks from "../Ticks";
+import { messageTime, messageTimeTitle } from "../../chat/messageTime";
+import { IconBack, IconFormat, IconGear, IconPlus, IconSatellite, IconSend, IconSmile } from "../icons";
 import { apiError, can, formatTime, outranks } from "./rules";
 import s from "./Constellation.module.css";
 import m from "../messages/Messages.module.css";
@@ -95,7 +97,8 @@ import { FormDialog } from "./Workflows";
 import { BookmarkDialog, BookmarksBar, ChannelTabs, PinnedList, canAddBookmark, type ChannelTab } from "./ChannelTabs";
 import { stripMarkup } from "../../chat/markdown";
 import ProfileLink from "../profile/ProfileLink";
-import { FileText } from "lucide-react";
+import { Bell, BellOff, ChartColumn, Copy, Eye, FileText, Gamepad2, Hourglass, ListTodo, Lock, Megaphone, MessageSquare, Paperclip, Pencil, Pin, PinOff, Reply, Trash2, Turtle, Type, X } from "lucide-react";
+import Mark from "./Mark";
 import { canCreateFromMessage } from "./StarTaskDialog";
 
 const EMPTY: StarMessage[] = [];
@@ -390,30 +393,31 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
 
   const menuActions = (msg: StarMessage): MenuAction[] => {
     const actions: MenuAction[] = [];
-    if (!announcement || isAdmin) actions.push({ label: "Ответить", hint: altClickHint(), onClick: () => startReply(msg) });
+    if (!announcement || isAdmin) actions.push({ icon: <Reply size={18} />, label: "Ответить", hint: altClickHint(), onClick: () => startReply(msg) });
     if (msg.kind !== "system") {
-      actions.push({ label: "💬 Ответить в ветке", onClick: () => showThread(msg) });
+      actions.push({ icon: <MessageSquare size={18} />, label: "Ответить в ветке", onClick: () => showThread(msg) });
     }
     if (onCreateTask && !timedOutUntil && canCreateFromMessage(detail, channel, msg)) {
-      actions.push({ label: "Создать задачу", onClick: () => onCreateTask(msg) });
+      actions.push({ icon: <ListTodo size={18} />, label: "Создать задачу", onClick: () => onCreateTask(msg) });
     }
     if (canPin && msg.kind !== "system") {
       const pinned = pinnedIds.has(msg.id);
       actions.push({
-        label: pinned ? "📌 Открепить" : "📌 Закрепить",
+        icon: pinned ? <PinOff size={18} /> : <Pin size={18} />,
+        label: pinned ? "Открепить" : "Закрепить",
         onClick: () => void pinMessage(msg, !pinned).catch((err) => setError(apiError(err, "Не удалось закрепить"))),
       });
     }
-    if (msg.kind !== "system") actions.push({ label: "Кто прочитал", onClick: () => setReadersOf(msg) });
-    if (msg.sender?.id === myId && editable(msg)) actions.push({ label: "Изменить", onClick: () => startEdit(msg) });
+    if (msg.kind !== "system") actions.push({ icon: <Eye size={18} />, label: "Кто прочитал", onClick: () => setReadersOf(msg) });
+    if (msg.sender?.id === myId && editable(msg)) actions.push({ icon: <Pencil size={18} />, label: "Изменить", onClick: () => startEdit(msg) });
     if (msg.kind !== "system") actions.push(...reminderActions(reminderFor(reminders, msg.id), () => setRemindFor(msg), setError));
     actions.push({
-      label: "Копировать текст",
+      icon: <Copy size={18} />, label: "Копировать текст",
       onClick: () => void navigator.clipboard?.writeText(msg.text).catch(() => {}),
     });
     if (canDelete(msg)) {
       actions.push({
-        label: "Удалить у всех",
+        icon: <Trash2 size={18} />, label: "Удалить у всех",
         danger: true,
         onClick: () => {
           if (window.confirm("Удалить это сообщение для всех?")) {
@@ -475,12 +479,12 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
   const composer = (() => {
     if (detail.rules_accepted === false) return <RulesCard detail={detail} />;
     if (timedOutUntil) {
-      return <div className={g.notice}>⏳ Вы в тайм-ауте до {formatWhen(timedOutUntil)} — писать пока нельзя</div>;
+      return <div className={g.notice}><Mark icon={Hourglass} /> Вы в тайм-ауте до {formatWhen(timedOutUntil)} — писать пока нельзя</div>;
     }
     if (announcement && !isAdmin) {
       return (
         <div className={g.notice}>
-          📢 Канал объявлений: пишут владелец и админы. Обсудить — «💬 Ответить в ветке» у объявления.
+          <Mark icon={Megaphone} /> Канал объявлений: пишут владелец и админы. Обсудить — «Ответить в ветке» у объявления.
         </div>
       );
     }
@@ -509,9 +513,9 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
       {room ? (
         <div className={s.channelHeader}>
           <div className={s.channelTitle}>
-            <span className={s.channelTitleName}>💬 Чат</span>
+            <span className={s.channelTitleName}>Чат</span>
             <span className={s.channelTitleSub}>
-              {channel.access && channel.access !== "open" ? "🔒 " : ""}для тех, кто может войти · без сквозного шифрования
+              {channel.access && channel.access !== "open" && <Lock size={12} aria-hidden />} для тех, кто может войти · без сквозного шифрования
             </span>
           </div>
           <button
@@ -521,13 +525,13 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
             aria-label="Уведомления чата"
             title={`Уведомления: ${levelSummary(level, notifySettings[settingKey("channel", channel.id)])}`}
           >
-            {level === "none" ? "🔕" : "🔔"}
+            {level === "none" ? <BellOff size={18} /> : <Bell size={18} />}
           </button>
-          {onOpenRecaps && <button type="button" className={`${s.iconBtn} ${s.toolBtn}`} onClick={onOpenRecaps}
-            aria-label="Подвести итоги" title="Подвести итоги"><FileText size={17} /></button>}
+          {onOpenRecaps && <button type="button" className={s.iconBtn} onClick={onOpenRecaps}
+            aria-label="Подвести итоги" title="Подвести итоги"><FileText size={18} /></button>}
           {onClose && (
             <button type="button" className={s.iconBtn} onClick={onClose} aria-label="Скрыть чат" title="Скрыть чат">
-              ✕
+              <X size={18} />
             </button>
           )}
         </div>
@@ -538,15 +542,15 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
             <IconBack />
           </button>
         )}
-        <IconSatellite />
+        {announcement ? <Megaphone size={20} aria-hidden /> : <IconSatellite />}
         <div className={s.channelTitle}>
           <span className={s.channelTitleName}>{channel.name}</span>
           <span className={s.channelTitleSub}>
-            {announcement ? "📢 Объявления" : "Спутник"} ·{" "}
+            {announcement ? "Объявления" : "Спутник"} ·{" "}
             {channel.shared_from
-              ? `🔗 общий, Звезды «${channel.shared_from.name}»`
+              ? `общий, Звезды «${channel.shared_from.name}»`
               : channel.shared_with?.length
-                ? `🔗 общий с ${channel.shared_with.map((x) => `«${x.name}»`).join(", ")}`
+                ? `общий с ${channel.shared_with.map((x) => `«${x.name}»`).join(", ")}`
                 : detail.name}{" "}
             · без сквозного шифрования
           </span>
@@ -559,7 +563,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
           aria-pressed={searchOpen}
           title="Поиск сообщений"
         >
-          <IconSearch size={17} />
+          <IconSearch size={18} />
         </button>
         <button
           type="button"
@@ -568,7 +572,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
           aria-label="Уведомления Спутника"
           title={`Уведомления: ${levelSummary(level, notifySettings[settingKey("channel", channel.id)])}`}
         >
-          {level === "none" ? "🔕" : "🔔"}
+          {level === "none" ? <BellOff size={18} /> : <Bell size={18} />}
         </button>
         {can(detail, "manage_channels") && !guestHere && onEdit && (
           <button
@@ -727,7 +731,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
       {typingText && <div className={`${s.typingLine} ${m.typing}`}>{typingText}</div>}
       {fileUpload && (
         <div className={s.typingLine}>
-          📎 «{fileUpload.name}»: {fileUpload.share < 1 ? `загружаем ${Math.round(fileUpload.share * 100)}%` : "отправляем…"}
+          <Mark icon={Paperclip} /> «{fileUpload.name}»: {fileUpload.share < 1 ? `загружаем ${Math.round(fileUpload.share * 100)}%` : "отправляем…"}
         </div>
       )}
       {replyTo && (
@@ -744,7 +748,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
       {composer ?? (
       <div className={g.composerWrap}>
       <DraftNotice error={draft.error && !editing} text={text} />
-      {slowMode > 0 && <div className={g.slowHint}>🐢 Медленный режим: одно сообщение в {slowMode} с</div>}
+      {slowMode > 0 && <div className={g.slowHint}><Mark icon={Turtle} /> Медленный режим: одно сообщение в {slowMode} с</div>}
       {announcement && !editing && (
         <label className={w.askAck}>
           <input type="checkbox" checked={askAck} onChange={(e) => setAskAck(e.target.checked)} />
@@ -786,8 +790,9 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
             if (!editing) void starsApi.forms(detail.id).then(setForms).catch(() => {});
           }}
         >
-          +
+          <IconPlus size={20} />
         </button>
+        <div className={s.composerField}>
         <ComposerInput
           ref={inputRef}
           handleRef={composerHandle}
@@ -831,7 +836,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
         </button>}
         <button
           type="button"
-          className={`${g.composerExtra} ${s.composerSmile}`}
+          className={pickerOpen ? `${g.composerExtra} ${g.composerExtraOn}` : g.composerExtra}
           aria-label="Смайлы и стикеры"
           aria-haspopup="dialog"
           aria-expanded={pickerOpen}
@@ -842,6 +847,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
         >
           <IconSmile size={20} />
         </button>
+        </div>
         <button
           type="submit"
           className={`${s.primary} ${s.composerSend}`}
@@ -899,20 +905,20 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
           reaction={null}
           actions={[
             ...(editing ? [] : [
-              { label: `📎 Файл (до ${maxFileMb(!!useAuthStore.getState().user?.premium?.active)} МБ)`, onClick: () => fileInputRef.current?.click() },
+              { icon: <Paperclip size={18} />, label: `Файл (до ${maxFileMb(!!useAuthStore.getState().user?.premium?.active)} МБ)`, onClick: () => fileInputRef.current?.click() },
               // Опросы и сборы живут внутри одной Звезды — в общем Спутнике их нет. В чате комнаты есть;
               // сбор — только участникам Звезды (посетитель по гостевой ссылке его не создаёт).
               ...(shared
                 ? []
                 : [
-                    { label: "📊 Опрос", onClick: () => setDialog("poll") },
-                    ...(detail.my_role === "visitor" ? [] : [{ label: "🎮 Сбор группы", onClick: () => setDialog("lfg") }]),
+                    { icon: <ChartColumn size={18} />, label: "Опрос", onClick: () => setDialog("poll") },
+                    ...(detail.my_role === "visitor" ? [] : [{ icon: <Gamepad2 size={18} />, label: "Сбор группы", onClick: () => setDialog("lfg") }]),
                   ]),
               // Формы сценариев Звезды: карточка уйдёт в Спутник, указанный в сценарии.
-              ...(room ? [] : forms.map((form) => ({ label: `📝 ${form.name}`, onClick: () => setOpenForm(form) }))),
+              ...(room ? [] : forms.map((form) => ({ icon: <FileText size={18} />, label: form.name, onClick: () => setOpenForm(form) }))),
             ]),
             ...(compactComposer ? [
-              { label: formatOpen ? "Скрыть форматирование" : "Форматирование", onClick: toggleFormat },
+              { icon: <Type size={18} />, label: formatOpen ? "Скрыть форматирование" : "Форматирование", onClick: toggleFormat },
             ] : []),
           ]}
           onClose={() => setPlusMenu(null)}
@@ -1073,15 +1079,43 @@ export function SatelliteMessage({
         <StarText text={msg.text} emoji={emoji} linkClassName={s.messageLink} mention={mention} />
       </div>
     );
+  const own = msg.kind !== "bot" && !!myId && msg.sender?.id === myId;
+  // Цветной пузырь — только у своего текста: карточки (файл, опрос, запись) рассчитаны на обычный фон.
+  const isCard = !!((msg.kind === "file" && msg.file) || msg.poll || msg.recording || msg.lfg || msg.recap || starSticker || packSticker);
+  const tinted = own && !isCard;
+  // Время в строке с текстом — только когда под текстом ничего нет.
+  const inline = !isCard && !sticker && !msg.buttons?.length && !msg.link_preview && !msg.reactions?.length;
+  const allRead = !!reads && reads.read >= reads.total;
+  const meta = (
+    <span className={s.messageMeta}>
+      <EditedMark at={msg.edited_at} onOpen={() => setShowEdits(true)} />
+      <time dateTime={msg.created_at} title={messageTimeTitle(msg.created_at)}>
+        {/* В ветке нет плашек с датой, поэтому дата стоит рядом со временем. */}
+        {onOpenThread ? messageTime(msg.created_at, false) : formatTime(msg.created_at)}
+      </time>
+      {reads && reads.total > 0 && (
+        <button
+          type="button"
+          className={allRead ? `${w.readCount} ${w.readAll}` : w.readCount}
+          onClick={onShowReaders}
+          title="Кто прочитал"
+          aria-label={`Прочитали ${reads.read} из ${reads.total}. Кто прочитал`}
+        >
+          <Ticks status={allRead ? "read" : "delivered"} /> {reads.read} из {reads.total}
+        </button>
+      )}
+    </span>
+  );
   return (
     <div
       data-mid={msg.id}
-      className={`${s.message} ${m.menuHost} ${mentionsMe(msg, myId) ? w.mentionedMessage : ""}`}
+      data-own={own || undefined}
+      className={`${s.message} ${own ? s.messageOwn : ""} ${m.menuHost} ${mentionsMe(msg, myId) ? w.mentionedMessage : ""}`}
       {...trigger}
     >
       {msg.kind === "bot" ? (
         <BotAvatar kind={msg.bot_kind} />
-      ) : (
+      ) : !own && (
         <ProfileLink userId={msg.sender?.id} starId={detail.id} hint={msg.sender ?? undefined}>
           <UserAvatar
             username={displayName(msg.sender) ?? "?"}
@@ -1091,56 +1125,54 @@ export function SatelliteMessage({
         </ProfileLink>
       )}
       <div className={s.messageBody}>
-        <div className={s.messageHead}>
-          <span className={s.messageAuthor} style={color ? { color } : undefined}>
-            {msg.kind === "bot" ? (msg.bot_name ?? "Интеграция") : (
-              <ProfileLink userId={msg.sender?.id} starId={detail.id} hint={msg.sender ?? undefined}>
-                {displayName(msg.sender) ?? "Бывший участник"}
-              </ProfileLink>
-            )}
-          </span>
-          {msg.kind !== "bot" && msg.sender?.is_premium && <PremiumBadge size={13} />}
-          {msg.kind === "bot" && <span className={w.botBadge}>{msg.bot_kind === "workflow" ? "сценарий" : "бот"}</span>}
-          {msg.agent_name && (
-            <span className={w.botBadge} title="Написал AI-агент от имени участника">через AI-агента «{msg.agent_name}»</span>
+        <div className={`${s.bubble} ${tinted ? s.bubbleOwn : ""} ${isCard ? s.bubbleCard : ""}`}>
+          {(!own || msg.agent_name) && (
+            <div className={s.messageHead}>
+              {!own && (
+                <span className={s.messageAuthor} style={color ? { color } : undefined}>
+                  {msg.kind === "bot" ? (msg.bot_name ?? "Интеграция") : (
+                    <ProfileLink userId={msg.sender?.id} starId={detail.id} hint={msg.sender ?? undefined}>
+                      {displayName(msg.sender) ?? "Бывший участник"}
+                    </ProfileLink>
+                  )}
+                </span>
+              )}
+              {!own && msg.kind !== "bot" && msg.sender?.is_premium && <PremiumBadge size={13} />}
+              {msg.kind === "bot" && <span className={w.botBadge}>{msg.bot_kind === "workflow" ? "сценарий" : "бот"}</span>}
+              {msg.agent_name && (
+                <span className={w.botBadge} title="Написал AI-агент от имени участника">через AI-агента «{msg.agent_name}»</span>
+              )}
+              {external && (
+                <span className={w.botBadge} title="Участник другой Звезды общего Спутника">
+                  внешний
+                </span>
+              )}
+            </div>
           )}
-          {external && (
-            <span className={w.botBadge} title="Участник другой Звезды общего Спутника">
-              внешний
-            </span>
+          {msg.reply_to && (
+            <div className={s.messageExtra}>
+              <ReplyQuote
+                tone={tinted ? "own" : "other"}
+                author={displayName(msg.reply_to.sender) ?? "Бывший участник"}
+                text={previewText(msg.reply_to.text)}
+                onClick={() => onQuoteClick(msg.reply_to!.id)}
+              />
+            </div>
           )}
-          <span className={s.messageTime}>
-            {formatTime(msg.created_at)} <EditedMark at={msg.edited_at} onOpen={() => setShowEdits(true)} />
-          </span>
-          {reads && reads.total > 0 && (
-            <button
-              type="button"
-              className={w.readCount}
-              onClick={onShowReaders}
-              title="Кто прочитал"
-              aria-label={`Прочитали ${reads.read} из ${reads.total}. Кто прочитал`}
-            >
-              {reads.read >= reads.total ? "✓✓" : "✓"} {reads.read} из {reads.total}
-            </button>
-          )}
-        </div>
-        {msg.reply_to && (
-          <div className={s.messageExtra}>
-            <ReplyQuote
-              author={displayName(msg.reply_to.sender) ?? "Бывший участник"}
-              text={previewText(msg.reply_to.text)}
-              onClick={() => onQuoteClick(msg.reply_to!.id)}
-            />
-          </div>
-        )}
-        {body}
-        {!!msg.buttons?.length && <BotButtons starId={detail.id} message={msg} />}
-        {msg.link_preview && <LinkPreviewCard preview={msg.link_preview} />}
-        {!!msg.reactions?.length && (
+          {inline ? (
+            <div className={s.messageLine}>
+              {body}
+              {meta}
+            </div>
+          ) : body}
+          {!!msg.buttons?.length && <BotButtons starId={detail.id} message={msg} />}
+          {msg.link_preview && <LinkPreviewCard preview={msg.link_preview} tone={tinted ? "own" : "other"} />}
+          {/* Всегда на месте: иначе первая реакция появится вместе с блоком и не оживёт. Пустой блок скрыт стилем. */}
           <div className={s.messageExtra}>
             <ReactionChips groups={groupReactions(msg.reactions, myId)} nameOf={nameOf} onToggle={onReact} />
           </div>
-        )}
+          {!inline && meta}
+        </div>
         {msg.ack_required && (
           <div className={w.ackRow}>
             {msg.sender?.id !== myId && (
@@ -1155,10 +1187,10 @@ export function SatelliteMessage({
             )}
             {onShowAcks ? (
               <button type="button" className={w.ackCount} onClick={onShowAcks} title="Кто ознакомился">
-                👁 {msg.ack_count ?? 0}
+                <Mark icon={Eye} /> {msg.ack_count ?? 0}
               </button>
             ) : (
-              <span className={w.ackCount}>👁 {msg.ack_count ?? 0}</span>
+              <span className={w.ackCount}><Mark icon={Eye} /> {msg.ack_count ?? 0}</span>
             )}
           </div>
         )}
@@ -1171,7 +1203,7 @@ export function SatelliteMessage({
                 </span>
               ))}
             </span>
-            <span className={w.threadCount}>💬 {repliesLabel(msg.thread_count ?? 0)}</span>
+            <span className={w.threadCount}><Mark icon={MessageSquare} /> {repliesLabel(msg.thread_count ?? 0)}</span>
             {msg.thread_last_at && <span className={w.threadLast}>последний {formatWhen(msg.thread_last_at)}</span>}
             <UnreadBadge count={msg.thread_unread ?? 0} />
           </button>

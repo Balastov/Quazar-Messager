@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Lock } from "lucide-react";
+import Mark from "./Mark";
 import { createPortal } from "react-dom";
 import { isAxiosError } from "axios";
 import { meetingRecapsApi, type MeetingRecap, type MeetingRecapDraft, type RecapAction, type RecapTaskBitrix } from "../../api/meetingRecaps";
@@ -287,12 +289,12 @@ function RecapEditor({
       {(canHide || (canEdit && roomId)) ? <label className={r.privacy}>
         <input type="checkbox" checked={hidden} disabled={busy} onChange={(event) => toggleHidden(event.target.checked)} />
         <span>
-          <strong>🔒 Закрытая встреча</strong>
+          <strong><Mark icon={Lock} /> Закрытая встреча</strong>
           <span className={s.hint}>{roomId
             ? "Итоги увидят только автор, организатор и участники брони, владелец Звезды и администратор Квазара."
             : "Запись, расшифровку и итоги увидят только участники записи, владелец Звезды и администратор Квазара."}</span>
         </span>
-      </label> : hidden && <p className={s.hint}>🔒 Закрытая встреча: итоги видят только её участники.</p>}
+      </label> : hidden && <p className={s.hint}><Mark icon={Lock} /> Закрытая встреча: итоги видят только её участники.</p>}
       {canEdit && !roomId && <RecapAiDraft starId={detail.id} recordingId={recapId} autoApply={!saved && !dirty}
         replaceWarning={replaceWarning} disabled={busy} onApply={applyAiDraft} />}
       {!canEdit && !saved ? <p className={s.hint}>Итоги встречи пока не сохранены.</p> : (

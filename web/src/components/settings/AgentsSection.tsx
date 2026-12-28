@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
+import { Bot } from "lucide-react";
 import { agentsApi, type AgentGrant, type AgentScope, type AgentStar } from "../../api/agents";
 import { publicOrigin } from "../../platform/desktop";
 import { useStarsStore } from "../../store/stars";
 import { formatWhen } from "../../chat/when";
+import Mark from "../constellation/Mark";
 import { apiError } from "../constellation/rules";
 import { agentPrompt, mcpServerUrl, timeLeft } from "./agentPrompt";
 import s from "../SettingsView.module.css";
@@ -208,7 +210,7 @@ export default function AgentsSection() {
         {grants.map((grant) => (
           <div key={grant.id} className={a.grant}>
             <div className={a.grantMain}>
-              <span className={a.grantName}>🤖 {grant.name}{grant.connector ? " · коннектор" : ""}</span>
+              <span className={a.grantName}><Mark icon={Bot} /> {grant.name}{grant.connector ? " · коннектор" : ""}</span>
               <span className={s.hint}>
                 {grant.stars.map((x) => x.name).join(", ")} · подключён {formatWhen(grant.created_at)}
                 {grant.last_used_at ? ` · последний раз действовал ${formatWhen(grant.last_used_at)}` : " · ещё ничего не делал"}

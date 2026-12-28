@@ -148,6 +148,7 @@
 
   --qz-incoming: #ffffff;
   --qz-outgoing: linear-gradient(135deg, #f1e8ff 0%, #e3d3ff 100%);
+  --qz-tick-read: #008a4e;
   --qz-outgoing-shadow: 0 4px 14px rgba(124, 58, 237, 0.12);
   --qz-on-outgoing: var(--qz-text-strong);
   --qz-fill-from: #b68cff;
@@ -248,6 +249,7 @@
   --qz-warn-text: #92400e;
   --qz-incoming: #ffffff;
   --qz-outgoing: linear-gradient(135deg, #ffe9dc 0%, #ffd6c2 100%);
+  --qz-tick-read: #008a4e;
   --qz-outgoing-shadow: 0 4px 14px rgba(226, 80, 46, 0.14);
   --qz-on-outgoing: var(--qz-text-strong);
   --qz-fill-from: #ffa07f;
@@ -341,6 +343,7 @@
   --qz-warn-text: #92400e;
   --qz-incoming: #ffffff;
   --qz-outgoing: linear-gradient(135deg, #e6f1fd 0%, #d4e6fa 100%);
+  --qz-tick-read: #008a4e;
   --qz-outgoing-shadow: 0 4px 14px rgba(37, 99, 235, 0.14);
   --qz-on-outgoing: var(--qz-text-strong);
   --qz-fill-from: #8cbcf5;
@@ -434,6 +437,7 @@
   --qz-warn-text: #92400e;
   --qz-incoming: #ffffff;
   --qz-outgoing: linear-gradient(135deg, #f8eedb 0%, #f0e0bf 100%);
+  --qz-tick-read: #008a4e;
   --qz-outgoing-shadow: 0 4px 14px rgba(168, 116, 28, 0.14);
   --qz-on-outgoing: var(--qz-text-strong);
   --qz-fill-from: #e3c27a;
@@ -527,6 +531,7 @@
   --qz-warn-text: #92400e;
   --qz-incoming: #ffffff;
   --qz-outgoing: linear-gradient(135deg, #ddf7ef 0%, #c6efe4 100%);
+  --qz-tick-read: #008a4e;
   --qz-outgoing-shadow: 0 4px 14px rgba(13, 148, 136, 0.14);
   --qz-on-outgoing: var(--qz-text-strong);
   --qz-fill-from: #6fdcc3;
@@ -619,6 +624,7 @@
   --qz-warn-text: #ead49c;
   --qz-incoming: rgba(16, 40, 54, 0.9);
   --qz-outgoing: linear-gradient(135deg, #1e8fc4 0%, #1aa7b8 55%, #23b59c 100%);
+  --qz-tick-read: #c4ffb0;
   --qz-legacy-bg: #06141c;
   --qz-legacy-surface: #0c2230;
   --qz-legacy-surface-2: #143041;
@@ -832,8 +838,10 @@
 /* Светлый свой пузырь светлых тем в тёмном (звонок, просмотр) — возвращаем пузырь «Квазара». */
 :root[data-qz-branch="light"] [data-qz-dark] {
   --qz-outgoing: linear-gradient(135deg, #9d4edd 0%, #7b2cbf 55%, #5a189a 100%);
+  --qz-tick-read: #6dffb0;
   --qz-outgoing-shadow: 0 8px 24px rgba(124, 58, 237, 0.28);
   --qz-on-outgoing: #fff;
+  --qz-tick: #fff;
   --qz-button-fill: var(--qz-outgoing);
   --qz-own-play-bg: #fff;
   --qz-own-play-fg: #7c3aed;

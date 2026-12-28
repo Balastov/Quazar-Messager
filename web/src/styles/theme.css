@@ -24,6 +24,9 @@
   --qz-outgoing-shadow: 0 8px 24px rgba(var(--qz-accent-2-rgb), 0.28);
   /* Текст на своём пузыре и на кнопках цвета пузыря: белый на тёмном пузыре, тёмный на светлом («Пульсар»). */
   --qz-on-outgoing: var(--qz-on-accent);
+  /* Галочки на своём пузыре: не прочитано — контур цвета текста, прочитано — залитые зелёные. */
+  --qz-tick: var(--qz-on-outgoing);
+  --qz-tick-read: #6dffb0;
   /* Главные кнопки, которые красятся как свой пузырь (текст на них — --qz-on-accent). */
   --qz-button-fill: var(--qz-outgoing);
   /* Заливка акцентом: аватары, активная вкладка, кнопки «Чат», «Воспроизвести». Темы могут осветлить её,
@@ -108,6 +111,8 @@
   --qz-radius-pill: 999px;
   --qz-nav-w: 92px;
   --qz-list-w: 320px;
+  /* Высота шапки: одна у списка и у открытого чата, чтобы линии сходились. */
+  --qz-header-h: 56px;
   --qz-peer-w: 300px;
   --qz-font: "Quazar", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   /* Множитель всех размеров шрифта (font-size: calc(Npx * var(--qz-text-scale))). Растёт только текст —
@@ -261,4 +266,13 @@ textarea {
   background: transparent;
   color: var(--qz-text);
   border: 1px solid var(--qz-border-strong);
+}
+
+/* Подсказка в однострочном поле не переносится: иначе в узком чате от неё оставалось одно слово. */
+textarea[rows="1"]:placeholder-shown {
+  overflow: hidden;
+  white-space: nowrap;
+  /* Многоточие в textarea не работает — не поместившийся конец мягко гаснет. */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }

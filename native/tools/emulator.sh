@@ -79,7 +79,7 @@ fi
 "$adb" install -r -t android/build/outputs/apk/debug/android-debug.apk
 "$adb" install -r -t android/build/outputs/apk/androidTest/debug/android-debug-androidTest.apk
 timeout 780 "$adb" shell am instrument -w ru.quazarmsg.app.next.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt" || true
-grep -E "System.out: .*(Кружок:|Кадры:|Адрес:|ушли за|Долго:|  в )" "$out/logcat.txt" || true
+grep -E "System.out: .*(Кружок:|Кадры:|Видео:|  (out|in)bound-rtp|Адрес:|ушли за|Долго:|  в )" "$out/logcat.txt" || true
 "$adb" pull /sdcard/Android/data/ru.quazarmsg.app.next/files/screens "$out/" || true
 # am instrument выходит с нулём и при упавших проверках.
 grep -q '^OK (' "$out/tests.txt" || { echo "::error title=Android $api::Сценарий на эмуляторе не прошёл"; exit 1; }
@@ -90,6 +90,7 @@ if [ "${SITE:-}" = 1 ]; then
   for _ in $(seq 60); do grep -q 1-ready "$out/site.log" && break; kill -0 $site 2>/dev/null || break; sleep 1; done
   grep -q 1-ready "$out/site.log" || { cat "$out/site.log"; echo "::error title=Android $api::Сайт для звонка не открылся"; exit 1; }
   timeout 300 "$adb" shell am instrument -w -e site 1 -e class ru.quazarmsg.next.JourneyTest#callsWithTheSite ru.quazarmsg.app.next.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/site-tests.txt" || true
+  touch "$out/site/heard" # Сайт ждёт этого, чтобы выйти из Комнаты не раньше приложения.
   "$adb" pull /sdcard/Android/data/ru.quazarmsg.app.next/files/screens "$out/" || true
   grep -q '^OK (' "$out/site-tests.txt" && wait $site || { cat "$out/site.log"; echo "::error title=Android $api::Звонок между приложением и сайтом не прошёл"; exit 1; }
   cat "$out/site.log"

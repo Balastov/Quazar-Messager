@@ -1,3 +1,4 @@
+import { Armchair, DoorOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAuthStore } from "../../store/auth";
 import { useDoorsStore } from "../../store/doors";
@@ -6,6 +7,7 @@ import { usePresenting } from "../../notifications/presenting";
 import { roomDoor } from "./rules";
 import { roomWords } from "./words";
 import s from "./Constellation.module.css";
+import Mark from "./Mark";
 
 /** Приглашения «Позвать», стуки в двери и статус своего стука — поверх любой вкладки. */
 export default function DoorToasts() {
@@ -50,7 +52,7 @@ export default function DoorToasts() {
       {liveInvites.map((invite) => (
         <div key={invite.channelId} className={s.doorCard}>
           <div className={s.doorTitle}>
-            🚪 {invite.fromName} зовёт вас в «{invite.roomName}»
+            <Mark icon={DoorOpen} size={16} /> {invite.fromName} зовёт вас в «{invite.roomName}»
           </div>
           <div className={s.doorSub}>{invite.starName}</div>
           <div className={s.doorActions}>
@@ -67,7 +69,7 @@ export default function DoorToasts() {
       {visibleKnocks.map((k) => (
         <div key={k.knock.id} className={`${s.doorCard} ${s.doorCardKnock}`}>
           <div className={s.doorTitle}>
-            ✊ {k.user_name} стучится в «{k.room_name}»
+            <Mark icon={DoorOpen} size={16} /> {k.user_name} стучится в «{k.room_name}»
           </div>
           <div className={s.doorSub}>{k.star_name}</div>
           <div className={s.doorActions}>
@@ -88,8 +90,8 @@ export default function DoorToasts() {
         <div className={s.doorCard}>
           <div className={s.doorTitle}>
             {myKnock.status === "pending"
-              ? `✊ Вы постучались в «${myKnock.roomName}» — ждём ответа…`
-              : `🛋 Вы в зале ожидания — вас впустят в «${myKnock.roomName}»`}
+              ? <><Mark icon={DoorOpen} size={16} /> Вы постучались в «{myKnock.roomName}» — ждём ответа…</>
+              : <><Mark icon={Armchair} size={16} /> Вы в зале ожидания — вас впустят в «{myKnock.roomName}»</>}
           </div>
           <div className={s.doorActions}>
             <button type="button" className={`${s.secondary} ${s.small}`} onClick={() => void cancelKnock()}>

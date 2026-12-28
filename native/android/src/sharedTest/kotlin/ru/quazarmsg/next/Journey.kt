@@ -1034,9 +1034,16 @@ class Journey(
             reel.add(sink, sight)
             // Камеру рисует и сжимает процессор, втроём с экраном: на загруженной машине CI это пара кадров в секунду.
             try { wait(what, 3 * LONG) { while (seen.get() < 15) delay(200) } }
+            catch (e: AssertionError) {
+                val from = ((if (whose === me) app.roomLines else borisRooms) as LiveKitRooms).last!!
+                // Дважды: видно, что из этого ещё растёт.
+                runBlocking { repeat(2) { println("Видео: отдаём ${from.report(Picture(whose.myId))}\nВидео: получаем ${line.report(Picture(whose.myId))}"); delay(2_000) } }
+                throw e
+            }
             finally { reel.remove(sink); filming.remove(counter); println("Кадры: $what, снято ${shot.get()}, дошло ${seen.get()}") }
         }
-        frames("Борис видит нас", his, me)
+        // Ушли с экрана и вернулись: раньше на каком-то возвращении кадры переставали доходить насовсем.
+        repeat(5) { frames("Борис видит нас", his, me); Thread.sleep(300L * (it % 4)) }
         tap(hasContentDescription("Сменить камеру"))
         wait("камера сменилась") { (app.roomLines as LiveKitRooms).last!!.mirror.first { !it } }
         frames("Борис видит нас и со второй камеры", his, me)
@@ -1301,13 +1308,20 @@ class Journey(
         }
     }
 
-    private fun noKeyboard(hide: Boolean = false) = ui.waitUntil("клавиатура закрылась", LONG) {
-        var open = true
-        ui.activityRule.scenario().onActivity {
-            open = ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
-            if (hide) WindowCompat.getInsetsController(it.window, it.window.decorView).hide(WindowInsetsCompat.Type.ime())
+    private fun noKeyboard(hide: Boolean = false) {
+        var closed = 0L
+        ui.waitUntil("клавиатура закрылась", LONG) {
+            var open = true
+            ui.activityRule.scenario().onActivity {
+                open = ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                if (hide) WindowCompat.getInsetsController(it.window, it.window.decorView).hide(WindowInsetsCompat.Type.ime())
+            }
+            // После ввода клавиатура выезжает не сразу: увидев, что её ещё нет, тест нажимал кнопку, а та уезжала из-под пальца.
+            // Поэтому ждём, пока её нет уже какое-то время: заодно и экран успевает встать на место.
+            val now = System.nanoTime()
+            if (open) closed = 0 else if (closed == 0L) closed = now
+            closed != 0L && (!hide || !sound || now - closed >= SETTLED_NS)
         }
-        !open
     }
 
     private fun see(text: String) = ui.appears(hasText(text, substring = true), LONG)
@@ -1404,6 +1418,8 @@ class Journey(
 
     private companion object {
         const val LONG = 20_000L
+        /** Столько клавиатуры не должно быть видно, чтобы поверить, что она уже не выедет. */
+        const val SETTLED_NS = 700_000_000L
     }
 }
 

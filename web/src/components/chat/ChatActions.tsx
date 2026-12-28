@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { Ban, Bell, Flag, MessageSquarePlus, ShieldCheck, Timer } from "lucide-react";
 import type { Chat } from "../../api/types";
 import { ttlLabel } from "../../chat/ttl";
 import { useAuthStore } from "../../store/auth";
@@ -53,21 +54,21 @@ export default function ChatActions({ chat, className, title = "Ещё", extra =
   const actions: MenuAction[] = [...extra];
   if (chat.type !== "saved") {
     const summary = levelSummary(chatLevel(notifySettings, chat.id), notifySettings[settingKey("chat", chat.id)]);
-    actions.push({ label: `🔔 Уведомления: ${summary.toLowerCase()}`, onClick: () => setDialog("notify") });
+    actions.push({ icon: <Bell size={18} />, label: `Уведомления: ${summary.toLowerCase()}`, onClick: () => setDialog("notify") });
   }
-  if (chat.type === "direct") actions.push({ label: "Проверка шифрования", onClick: () => setShowE2ePanel(true) });
+  if (chat.type === "direct") actions.push({ icon: <ShieldCheck size={18} />, label: "Проверка шифрования", onClick: () => setShowE2ePanel(true) });
   // Переписка с поддержкой не исчезает: по ней команда разбирает обращения.
   if (chat.type !== "support" && chat.type !== "news") {
     actions.push({
-      label: chat.ttl_seconds ? `Исчезающие: ${ttlLabel(chat.ttl_seconds)}` : "Исчезающие сообщения",
+      icon: <Timer size={18} />, label: chat.ttl_seconds ? `Исчезающие: ${ttlLabel(chat.ttl_seconds)}` : "Исчезающие сообщения",
       onClick: () => setDialog("ttl"),
     });
   } else if (chat.type === "support") {
-    actions.push({ label: "Новое обращение", onClick: () => useUiStore.getState().setFeedbackOpen(true) });
+    actions.push({ icon: <MessageSquarePlus size={18} />, label: "Новое обращение", onClick: () => useUiStore.getState().setFeedbackOpen(true) });
   }
   if (peer) {
-    actions.push({ label: blocked ? "Блокировка…" : "Заблокировать…", danger: !blocked, onClick: openBlock });
-    actions.push({ label: "Пожаловаться", danger: true, onClick: () => setDialog("report") });
+    actions.push({ icon: <Ban size={18} />, label: blocked ? "Блокировка…" : "Заблокировать…", danger: !blocked, onClick: openBlock });
+    actions.push({ icon: <Flag size={18} />, label: "Пожаловаться", danger: true, onClick: () => setDialog("report") });
   }
 
   return (

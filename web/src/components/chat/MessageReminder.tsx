@@ -1,4 +1,5 @@
 import type { Reminder, ReminderTarget } from "../../api/messages";
+import { AlarmClock, AlarmClockOff } from "lucide-react";
 import { formatAhead } from "../../chat/when";
 import { notifyInfo } from "../../notifications/notify";
 import { useRemindersStore } from "../../store/reminders";
@@ -12,11 +13,11 @@ export function reminderActions(
   open: () => void,
   onError: (text: string) => void,
 ): MenuAction[] {
-  if (!existing) return [{ label: "⏰ Напомнить…", onClick: open }];
+  if (!existing) return [{ icon: <AlarmClock size={18} />, label: "Напомнить…", onClick: open }];
   return [
-    { label: `⏰ Напомню ${formatAhead(existing.remind_at)} — перенести…`, onClick: open },
+    { icon: <AlarmClock size={18} />, label: `Напомню ${formatAhead(existing.remind_at)} — перенести…`, onClick: open },
     {
-      label: "Не напоминать",
+      icon: <AlarmClockOff size={18} />, label: "Не напоминать",
       onClick: () => void useRemindersStore.getState().cancel(existing.id)
         .then(() => notifyInfo({ title: "Напоминание снято", body: "Об этом сообщении не напомним" }))
         .catch((err) => onError(apiError(err, "Не удалось снять напоминание"))),

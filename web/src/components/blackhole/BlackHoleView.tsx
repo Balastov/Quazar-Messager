@@ -1,5 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react";
 import { adminApi, type AdminReport, type AdminStar, type AdminStats, type AdminUser } from "../../api/admin";
+import SwipeBack from "../../navigation/SwipeBack";
+import { usePhoneLayout } from "../../navigation/usePhoneLayout";
+import UserAvatar from "../UserAvatar";
+import Mark from "../constellation/Mark";
+import Overview, { Numbers } from "./Overview";
+import { HOLE_GROUPS, holeSection, waiting, type HoleSection } from "./sections";
 import { useStarsStore } from "../../store/stars";
 import { useUiStore } from "../../store/ui";
 import { useAuthStore } from "../../store/auth";
@@ -20,9 +27,8 @@ import {
   DEFAULT_DIR, PRESENCE_LABELS, SORT_LABELS, dirLabel, filterUsers, fullName, presenceOf, sortUsers,
   type PremiumFilter, type SortDir, type UserSort,
 } from "./userList";
+import page from "../settings/Settings.module.css";
 import s from "./BlackHole.module.css";
-
-type Section = "users" | "stars" | "reports" | "tickets" | "news" | "auth" | "phrases" | "sounds" | "settings";
 
 const REASON: Record<string, string> = { spam: "Спам", abuse: "Оскорбления", fraud: "Мошенничество", other: "Другое" };
 
@@ -35,8 +41,12 @@ const DOT_CLASS = { online: `${s.dot} ${s.dotOn}`, away: `${s.dot} ${s.dotAway}`
 
 /** «Чёрная дыра»: администрирование всего ресурса. Видна только его владельцам. */
 export default function BlackHoleView() {
-  const [section, setSection] = useState<Section>("users");
+  const phone = usePhoneLayout();
+  // На телефоне сначала список разделов со сводкой, на компьютере сразу «Обзор».
+  const [picked, setPicked] = useState<HoleSection | null>(null);
+  const section = picked ?? (phone ? null : "overview");
   const [stats, setStats] = useState<AdminStats | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   const reloadStats = useCallback(() => {
     void adminApi
@@ -48,69 +58,104 @@ export default function BlackHoleView() {
       .catch(() => {});
   }, []);
   useEffect(reloadStats, [reloadStats]);
+  useEffect(() => {
+    scrollRef.current?.scrollTo?.({ top: 0 });
+  }, [section]);
 
-  return (
-    <div className={s.root}>
-      <header className={s.header}>
-        <div>
-          <h2 className={s.title}>Чёрная дыра</h2>
-          <p className={s.sub}>Администрирование всего ресурса. Этот раздел видят только владельцы ресурса.</p>
+  const nav = (
+    <nav className={page.nav} aria-label="Разделы «Чёрной дыры»">
+      {HOLE_GROUPS.map((group) => (
+        <div key={group.title} className={page.navGroup} role="group" aria-label={group.title}>
+          <div className={page.navGroupTitle} aria-hidden>{group.title}</div>
+          <div className={page.navGroupItems}>
+            {group.sections.filter(({ id }) => !phone || id !== "overview").map(({ id, title, Icon }) => {
+              const { count, fresh } = waiting(id, stats);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={page.navItem}
+                  data-hole={id}
+                  data-fresh={fresh || undefined}
+                  aria-current={!phone && section === id ? "page" : undefined}
+                  onClick={() => setPicked(id)}
+                >
+                  <span className={page.navIcon}><Icon size={18} aria-hidden /></span>
+                  <span className={page.navText}>
+                    <span className={page.navTitle}>{title}</span>
+                  </span>
+                  {count > 0 && <span className={fresh ? `${s.count} ${s.countFresh}` : s.count}>{count}</span>}
+                  {phone && <ChevronRight size={18} className={page.chevron} aria-hidden />}
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </header>
-      {stats && (
-        <div className={s.stats}>
-          <Stat label="Пользователей" value={stats.users} />
-          <Stat label="Сейчас в сети" value={stats.online} />
-          <Stat label="Заблокировано" value={stats.blocked} />
-          <Stat label="Звёзд" value={stats.stars} />
-          <Stat label="Чатов" value={stats.chats} />
-          <Stat label="Сообщений сегодня" value={stats.messages_today} />
-          <Stat label="Жалоб ждёт" value={stats.open_reports} warn={stats.open_reports > 0} />
-          <Stat label="Обращений в очереди" value={stats.queued_tickets} warn={stats.queued_tickets > 0} />
-          <Stat label="Новостей ждут одобрения" value={stats.news_drafts ?? 0} warn={!!stats.news_drafts} />
+      ))}
+    </nav>
+  );
+
+  if (phone && !section) {
+    return (
+      <div className={page.page}>
+        <header className={page.bar}>
+          <h2 className={page.title}>Чёрная дыра</h2>
+        </header>
+        <div className={page.scroll} ref={scrollRef}>
+          <div className={page.phoneList}>
+            {stats && <Numbers stats={stats} onOpen={setPicked} />}
+            {nav}
+          </div>
         </div>
-      )}
-      <nav className={s.tabs}>
-        {(
-          [
-            ["users", "Пользователи", false],
-            ["stars", "Звёзды", false],
-            ["reports", `Жалобы${stats?.open_reports ? ` · ${stats.open_reports}` : ""}`, !!stats?.open_reports],
-            // Зелёная — когда есть непрочитанное командой; число — сколько обращений в очереди.
-            ["tickets", `Обращения${stats?.queued_tickets ? ` · ${stats.queued_tickets}` : ""}`, !!stats?.unread_tickets],
-            ["news", `Новости${stats?.news_drafts ? ` · ${stats.news_drafts}` : ""}`, !!stats?.news_drafts],
-            ["auth", "Входы", false],
-            ["phrases", "Фразы Телескопа", false],
-            ["sounds", "Звуки созвона", false],
-            ["settings", "Настройки сервера", false],
-          ] as const
-        ).map(([id, label, fresh]) => (
-          <button key={id} type="button" onClick={() => setSection(id)} data-fresh={fresh || undefined}
-            className={[s.tab, section === id && s.tabOn, fresh && s.tabFresh].filter(Boolean).join(" ")}>
-            {label}
+      </div>
+    );
+  }
+
+  const info = holeSection(section!);
+  const content = (
+    <div className={page.page}>
+      <header className={page.bar}>
+        {phone && (
+          <button type="button" className={page.back} aria-label="Назад к разделам" onClick={() => setPicked(null)}>
+            <ChevronLeft size={24} aria-hidden />
           </button>
-        ))}
-      </nav>
-      <div className={s.body}>
-        {section === "users" && <Users onChange={reloadStats} />}
-        {section === "stars" && <Stars />}
-        {section === "reports" && <Reports onChange={reloadStats} />}
-        {section === "tickets" && <Tickets onChange={reloadStats} />}
-        {section === "news" && <News onChange={reloadStats} />}
-        {section === "auth" && <AuthSummaryView />}
-        {section === "phrases" && <TelescopePhrases />}
-        {section === "sounds" && <BoardSounds />}
-        {section === "settings" && <ServerSettings />}
+        )}
+        <h2 className={page.title}>{info.title}</h2>
+      </header>
+      <div className={page.scroll} ref={scrollRef}>
+        <div className={s.body}>
+          {section === "overview" && <Overview stats={stats} onOpen={setPicked} />}
+          {section === "users" && <Users onChange={reloadStats} />}
+          {section === "stars" && <Stars />}
+          {section === "reports" && <Reports onChange={reloadStats} />}
+          {section === "tickets" && <Tickets onChange={reloadStats} />}
+          {section === "news" && <News onChange={reloadStats} />}
+          {section === "auth" && <AuthSummaryView />}
+          {section === "phrases" && <TelescopePhrases />}
+          {section === "sounds" && <BoardSounds />}
+          {section === "settings" && <ServerSettings />}
+        </div>
       </div>
     </div>
   );
-}
 
-function Stat({ label, value, warn = false }: { label: string; value: number; warn?: boolean }) {
+  if (phone) {
+    return (
+      <SwipeBack className={page.swipe} screenId={info.id} onBack={() => setPicked(null)}>
+        {content}
+      </SwipeBack>
+    );
+  }
+
   return (
-    <div className={warn ? `${s.stat} ${s.statWarn}` : s.stat}>
-      <span className={s.statValue}>{value.toLocaleString("ru-RU")}</span>
-      <span className={s.statLabel}>{label}</span>
+    <div className={page.layout}>
+      <aside className={page.side}>
+        <header className={page.bar}>
+          <h2 className={page.title}>Чёрная дыра</h2>
+        </header>
+        <div className={page.sideScroll}>{nav}</div>
+      </aside>
+      {content}
     </div>
   );
 }
@@ -128,6 +173,8 @@ function Users({ onChange }: { onChange: () => void }) {
   const [loading, setLoading] = useState(true);
   const [premiumFor, setPremiumFor] = useState<AdminUser | null>(null);
   const [blockFor, setBlockFor] = useState<AdminUser | null>(null);
+  // У кого раскрыты редкие действия: роль владельца и блокировка.
+  const [moreFor, setMoreFor] = useState<string | null>(null);
   const [logFor, setLogFor] = useState<AdminUser | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -198,7 +245,7 @@ function Users({ onChange }: { onChange: () => void }) {
           ))}
         </select>
         <button type="button" className={s.btn} onClick={() => setDir(dir === "asc" ? "desc" : "asc")} title="Поменять порядок">
-          {dir === "asc" ? "↑" : "↓"} {dirLabel(sort, dir)}
+          <Mark icon={dir === "asc" ? ArrowUp : ArrowDown} /> {dirLabel(sort, dir)}
         </button>
         <div className={s.chips} role="group" aria-label="Статус">
           {PRESENCES.map((id) => (
@@ -231,7 +278,10 @@ function Users({ onChange }: { onChange: () => void }) {
       <div className={s.list}>
         {shown.map((u) => (
           <div key={u.id} className={u.blocked_at ? `${s.row} ${s.rowBlocked}` : s.row}>
-            <span className={DOT_CLASS[presenceOf(u)]} title={PRESENCE_LABELS[presenceOf(u)].toLowerCase()} />
+            <span className={s.face} title={PRESENCE_LABELS[presenceOf(u)].toLowerCase()}>
+              <UserAvatar username={fullName(u) || u.username} size="sm" />
+              <span className={`${DOT_CLASS[presenceOf(u)]} ${s.faceDot}`} aria-hidden />
+            </span>
             <div className={s.main}>
               <span className={s.name}>
                 {fullName(u) || <span className={s.nick}>имя не указано</span>} <span className={s.nick}>@{u.username}</span>
@@ -259,47 +309,61 @@ function Users({ onChange }: { onChange: () => void }) {
                   {u.premium_kind ? "Premium…" : "Выдать Premium"}
                 </button>
               )}
-              {u.id !== myId &&
-                (u.blocked_at ? (
-                  <button type="button" className={s.btn} onClick={() => void act(() => adminApi.unblock(u.id))}>
-                    Разблокировать
-                  </button>
-                ) : (
-                  !u.is_superuser && (
+              <button
+                type="button"
+                className={`${s.btn} ${s.btnIcon}`}
+                aria-label={`Ещё действия: @${u.username}`}
+                title="Ещё действия"
+                aria-expanded={moreFor === u.id}
+                onClick={() => setMoreFor(moreFor === u.id ? null : u.id)}
+              >
+                <MoreHorizontal size={18} aria-hidden />
+              </button>
+            </div>
+            {moreFor === u.id && (
+              <div className={`${s.actions} ${s.more}`} role="group" aria-label={`Действия с @${u.username}`}>
+                {u.id !== myId &&
+                  (u.blocked_at ? (
+                    <button type="button" className={s.btn} onClick={() => void act(() => adminApi.unblock(u.id))}>
+                      Разблокировать
+                    </button>
+                  ) : (
+                    !u.is_superuser && (
+                      <button
+                        type="button"
+                        className={`${s.btn} ${s.btnDanger}`}
+                        onClick={() => setBlockFor(u)}
+                      >
+                        Заблокировать
+                      </button>
+                    )
+                  ))}
+                {!u.blocked_at &&
+                  (u.is_superuser ? (
                     <button
                       type="button"
-                      className={`${s.btn} ${s.btnDanger}`}
-                      onClick={() => setBlockFor(u)}
+                      className={s.btn}
+                      onClick={() => {
+                        if (window.confirm(`Снять с @${u.username} роль владельца ресурса?`)) void act(() => adminApi.revoke(u.id));
+                      }}
                     >
-                      Заблокировать
+                      Снять роль
                     </button>
-                  )
-                ))}
-              {!u.blocked_at &&
-                (u.is_superuser ? (
-                  <button
-                    type="button"
-                    className={s.btn}
-                    onClick={() => {
-                      if (window.confirm(`Снять с @${u.username} роль владельца ресурса?`)) void act(() => adminApi.revoke(u.id));
-                    }}
-                  >
-                    Снять роль
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className={s.btn}
-                    onClick={() => {
-                      if (window.confirm(`Сделать @${u.username} владельцем ресурса? Появится доступ к «Чёрной дыре» и власть в любой Звезде.`)) {
-                        void act(() => adminApi.grant(u.id));
-                      }
-                    }}
-                  >
-                    Сделать владельцем
-                  </button>
-                ))}
-            </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className={s.btn}
+                      onClick={() => {
+                        if (window.confirm(`Сделать @${u.username} владельцем ресурса? Появится доступ к «Чёрной дыре» и власть в любой Звезде.`)) {
+                          void act(() => adminApi.grant(u.id));
+                        }
+                      }}
+                    >
+                      Сделать владельцем
+                    </button>
+                  ))}
+              </div>
+            )}
           </div>
         ))}
         {users && shown.length === 0 && <p className={s.empty}>Никого не нашлось</p>}

@@ -1,5 +1,6 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactionGroup } from "../../chat/reactions";
+import ReactionIcon from "./ReactionIcon";
 import s from "./Messages.module.css";
 
 /** Цитата в пузыре ответа. Нажатие — прокрутить к исходному сообщению. */
@@ -41,6 +42,16 @@ export function ReactionChips({
   /** undefined — только смотреть (например, нет ключей шифрования). */
   onToggle?: (emoji: string) => void;
 }) {
+  const [hovered, setHovered] = useState<string | null>(null);
+  // Прибавилось при нас — оживить чип; то, что пришло вместе с историей, стоит спокойно.
+  const seen = useRef(new Map(groups.map((g) => [g.emoji, g.count])));
+  const [fresh, setFresh] = useState<Record<string, number>>({});
+  useEffect(() => {
+    const added = groups.filter((g) => g.count > (seen.current.get(g.emoji) ?? 0)).map((g) => g.emoji);
+    seen.current = new Map(groups.map((g) => [g.emoji, g.count]));
+    if (added.length) setFresh((old) => ({ ...old, ...Object.fromEntries(added.map((e) => [e, (old[e] ?? 0) + 1])) }));
+  }, [groups]);
+
   if (!groups.length) return null;
   return (
     <div className={s.reactions}>
@@ -52,12 +63,14 @@ export function ReactionChips({
           disabled={!onToggle}
           aria-pressed={g.mine}
           title={g.userIds.map(nameOf).join(", ")}
+          onPointerEnter={(e) => { if (e.pointerType === "mouse") setHovered(g.emoji); }}
+          onPointerLeave={() => setHovered(null)}
           onClick={(e) => {
             e.stopPropagation();
             onToggle?.(g.emoji);
           }}
         >
-          <span>{g.emoji}</span>
+          <ReactionIcon emoji={g.emoji} playing={hovered === g.emoji} fresh={fresh[g.emoji]} />
           {g.count > 1 && <span className={s.chipCount}>{g.count}</span>}
         </button>
       ))}

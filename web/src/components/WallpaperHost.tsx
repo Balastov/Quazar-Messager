@@ -48,7 +48,7 @@ export default function WallpaperHost() {
 
   const url = pickWallpaper({
     chatVisible:
-      (tab === "chats" || tab === "contacts") && !!activeChatId && (!isMobile || mobileChatOpen),
+      tab === "chats" && !!activeChatId && (!isMobile || mobileChatOpen),
     chatUrl,
     starVisible: tab === "stars" && !!activeStarId,
     starUrl,

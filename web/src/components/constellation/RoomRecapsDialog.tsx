@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Lock } from "lucide-react";
+import Mark from "./Mark";
 import { createPortal } from "react-dom";
 import { meetingRecapsApi, type RoomRecapItem } from "../../api/meetingRecaps";
 import type { StarChannel, StarDetail } from "../../api/stars";
@@ -79,7 +81,7 @@ function RoomRecapList({ detail, room, onChoose, onClose }: {
         {page.items.length === 0 && <p className={s.hint}>В этой Комнате пока нет итогов без записи.</p>}
         {page.items.map((item) => <button key={item.id} className={r.listItem} type="button" disabled={item.locked}
           title={item.locked ? "Закрытые итоги видят только участники встречи" : undefined} onClick={() => onChoose(item.id)}>
-          <strong>{item.hidden ? "🔒 " : ""}{item.title}</strong>
+          <strong>{item.hidden && <><Mark icon={Lock} /> </>}{item.title}</strong>
           <span>{meetingTime(item.starts_at ?? item.created_at, item.ends_at)}</span>
         </button>)}
         {page.has_more && <button className={s.secondary} type="button" disabled={loadingMore} onClick={() => void loadMore()}>Показать ещё</button>}

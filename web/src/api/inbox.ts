@@ -16,7 +16,7 @@ export type InboxKind =
   | "task_assigned"
   | "task_due";
 
-/** Уведомление зелёного колокольчика. */
+/** Уведомление колокольчика. */
 export interface InboxItem {
   id: string;
   kind: InboxKind | string;

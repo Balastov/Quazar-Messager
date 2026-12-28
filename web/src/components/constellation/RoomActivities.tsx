@@ -11,15 +11,18 @@ import { canOpenScreenWindow } from "../../platform/screenWindow";
 import { useScreenWindow } from "../../store/screenWindow";
 import FocusOrbit from "./FocusOrbit";
 import RoomTools from "./RoomTools";
+import { focusAt } from "./roomActivityMath";
 import RoomBoard from "./RoomBoard";
 import RoomVideo from "./RoomVideo";
 import ActivityFrame from "./ActivityFrame";
 import s from "./RoomActivities.module.css";
 
-export default function RoomActivities({ detail, channel, sharers, controls, miniControls }: {
+export default function RoomActivities({ detail, channel, sharers, controls, miniControls, children }: {
   detail: StarDetail; channel: StarChannel; sharers: RoomSharer[]; controls: ReactNode;
   /** Кнопки разговора для мини-формы поверх показа. */
   miniControls: ReactNode;
+  /** Люди в Комнате: сразу под вкладками, инструменты — в полосе над кнопками разговора. */
+  children?: ReactNode;
 }) {
   const sharerId = sharers[0]?.userId ?? null;
   const sharerKey = sharers.map((sharer) => sharer.userId).join(",");
@@ -64,16 +67,14 @@ export default function RoomActivities({ detail, channel, sharers, controls, min
   const fullscreenControls = <>{controls}{focus && <FocusOrbit detail={detail} channel={channel} room={room} readOnly={readOnly} compact />}</>;
   return (
     <div className={s.activities}>
-      <RoomTools detail={detail} channel={channel}
-        summary={focus && <FocusOrbit detail={detail} channel={channel} room={room} readOnly compact />}>
-        {focus && <FocusOrbit detail={detail} channel={channel} room={room} readOnly={readOnly} />}
-      </RoomTools>
       <div className={s.tabs} role="group" aria-label="Активности комнаты">
         {([ [null, "Участники"], ["screen", "Экран"], ["board", "Доска"], ["video", "Видео"] ] as const)
           .filter(([id]) => !visitor || id === null || id === "screen").map(([id, label]) =>
           <button key={id ?? "people"} type="button" className={view === id ? s.activeButton : s.button}
             aria-pressed={view === id} onClick={() => setView(id)}>{label}{id === "screen" && sharers.length > 1 ? " · идут 2 показа" : id === "screen" && sharerId ? " · идёт показ"
               : id === "video" && room?.video?.playing ? " · смотрим" : ""}</button>)}
+        {/* Идущий таймер виден сразу: управление им — в полосе «Инструменты». */}
+        {focus && <FocusOrbit detail={detail} channel={channel} room={room} readOnly={readOnly} compact />}
       </div>
       {error && <div role="alert" className={s.error}>{error}
         <button type="button" className={s.button} onClick={() => void load(detail.id, channel.id).then(() => setError(null))
@@ -97,6 +98,18 @@ export default function RoomActivities({ detail, channel, sharers, controls, min
       {view === "video" && room?.ready && <ActivityFrame title="Совместный просмотр" controls={fullscreenControls}>
         <RoomVideo key={channel.id} detail={detail} channel={channel} room={room} readOnly={readOnly} />
       </ActivityFrame>}
+      {children}
     </div>
   );
+}
+
+/** Полоса «Инструменты» в созвоне: закреплена между участниками и кнопками разговора. */
+export function RoomToolsDock({ detail, channel }: { detail: StarDetail; channel: StarChannel }) {
+  const room = useRoomActivities((st) => st.rooms[channel.id]);
+  const readOnly = useRoomReadOnly(detail);
+  const ready = room?.ready && detail.kind === "work";
+  const focus = ready ? focusAt(room.focus, Date.now() + room.clockOffset) : null;
+  const note = !focus || focus.phase === "done" ? "Общий таймер" : !focus.running ? "На паузе" : focus.phase === "work" ? "Идёт работа" : "Идёт перерыв";
+  return <RoomTools key={channel.id} docked detail={detail} channel={channel} focusNote={note}
+    focus={ready ? <FocusOrbit detail={detail} channel={channel} room={room} readOnly={readOnly} /> : undefined} />;
 }

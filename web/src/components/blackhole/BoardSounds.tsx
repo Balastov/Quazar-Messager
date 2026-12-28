@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Paperclip, Play } from "lucide-react";
+import Mark from "../constellation/Mark";
 import { adminApi, type AdminBoardSound, type BoardSoundFields } from "../../api/admin";
 import { apiError } from "../constellation/rules";
 import s from "./BlackHole.module.css";
@@ -125,8 +127,11 @@ export default function BoardSounds() {
       </p>
       <form className={`${s.toolbar} ${s.soundForm}`} onSubmit={add} aria-label="Новый звук">
         <Fields value={draft} onChange={setDraft} disabled={busy} />
-        <input ref={draftFileRef} className={s.input} type="file" accept={AUDIO} disabled={busy} aria-label="Файл звука"
+        <input ref={draftFileRef} type="file" accept={AUDIO} hidden disabled={busy} aria-label="Файл звука"
           onChange={(event) => setDraftFile(event.target.files?.[0] ?? null)} />
+        <button className={`${s.btn} ${s.soundFile}`} type="button" disabled={busy} onClick={() => draftFileRef.current?.click()}>
+          <Mark icon={Paperclip} /> {draftFile ? draftFile.name : "Выбрать файл"}
+        </button>
         <button className={s.btn} type="submit" disabled={busy || !filled(draft) || !draftFile}>Добавить</button>
       </form>
       <p className={s.hint}>Файл — OGG, MP3, WAV, WebM или M4A до 1 МБ. Лучше короткий, на 1–3 секунды.</p>
@@ -154,7 +159,7 @@ export default function BoardSounds() {
                   </div>
                   <div className={s.actions}>
                     <button className={s.btn} type="button" onClick={() => listen(sound.url)}
-                      aria-label={`Послушать «${sound.name}»`}>▶ Послушать</button>
+                      aria-label={`Послушать «${sound.name}»`}><Mark icon={Play} /> Послушать</button>
                     <button className={s.btn} type="button" disabled={busy}
                       onClick={() => setEditing({ id: sound.id, fields: { name: sound.name, emoji: sound.emoji, description: sound.description } })}>
                       Изменить

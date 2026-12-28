@@ -58,9 +58,11 @@
 .header {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex-shrink: 0;
-  padding: calc(10px + var(--qz-safe-top)) 14px 12px;
+  box-sizing: border-box;
+  min-height: calc(var(--qz-header-h) + var(--qz-safe-top));
+  padding: var(--qz-safe-top) 12px 0 16px;
   background: var(--qz-glass-bg);
   backdrop-filter: var(--qz-glass-filter);
   -webkit-backdrop-filter: var(--qz-glass-filter);
@@ -101,7 +103,6 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
 }
 
 .name {
@@ -151,7 +152,7 @@
   width: 36px;
   height: 36px;
   border-radius: 12px;
-  border: 1px solid transparent;
+  border: none;
   background: transparent;
   color: var(--qz-text-muted);
   display: inline-flex;
@@ -162,8 +163,7 @@
 
 .iconBtn:hover {
   color: var(--qz-text-strong);
-  background: rgba(var(--qz-ink), 0.05);
-  border-color: var(--qz-border);
+  background: rgba(var(--qz-ink), 0.07);
 }
 
 .e2eDot {
@@ -293,6 +293,12 @@
   align-self: flex-end;
 }
 
+/* Под стикером пузыря нет, галочки лежат на плашке цвета темы. */
+.ownSticker {
+  --qz-tick: rgba(var(--qz-ink), 0.85);
+  --qz-tick-read: var(--qz-success-text);
+}
+
 /* Время под стикером — на стеклянной плашке, чтобы читалось на любом фоне. */
 .ownSticker .meta,
 .otherSticker .meta {
@@ -346,6 +352,25 @@
   max-width: 320px;
 }
 
+/* Короткий текст и время — в одну строку; не помещаются — время уходит под текст, к правому краю. */
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 4px 12px;
+}
+
+.line .text {
+  min-width: 0;
+  max-width: 100%;
+  margin-right: auto;
+}
+
+.line .readStatusButton {
+  margin-block: -4px;
+}
+
 .textMuted {
   font-size: calc(13px * var(--qz-text-scale));
   color: rgba(var(--qz-ink), 0.65);
@@ -363,20 +388,21 @@
   white-space: nowrap;
 }
 
-.statusSent {
-  color: rgba(var(--qz-ink), 0.55);
-  letter-spacing: -1px;
+/* Сами галочки рисует Ticks.tsx: по контуру — не прочитано, залитые — прочитано. */
+.statusSent,
+.statusDelivered,
+.statusRead {
+  font-size: calc(13px * var(--qz-text-scale));
+  line-height: 1;
 }
 
-/* Одна серая — отправлено, две серые — доставлено, две фирменные зелёные — прочитано. */
+.statusSent,
 .statusDelivered {
-  color: rgba(var(--qz-ink), 0.55);
-  letter-spacing: -1px;
+  color: var(--qz-tick);
 }
 
 .statusRead {
-  color: var(--qz-online);
-  letter-spacing: -1px;
+  color: var(--qz-tick-read);
 }
 
 .composer {
@@ -398,10 +424,6 @@
   .composer {
     padding-bottom: 12px;
   }
-
-  .header {
-    padding-top: 12px;
-  }
 }
 
 .attachBtn,
@@ -409,7 +431,7 @@
 .sendBtn {
   width: 42px;
   height: 42px;
-  border-radius: 50%;
+  border-radius: 12px;
   border: none;
   display: inline-flex;
   align-items: center;
@@ -439,9 +461,13 @@
   align-items: flex-end;
   padding: 0 14px;
   min-height: 44px;
-  border-radius: 22px;
-  background: var(--qz-glass-inner);
-  border: 1px solid var(--qz-border);
+  border-radius: 12px;
+  background: rgba(var(--qz-accent-rgb), 0.09);
+  border: 1px solid transparent;
+}
+
+.field:focus-within {
+  border-color: var(--qz-border-strong);
 }
 
 .composerWrap {
@@ -459,7 +485,7 @@
   height: 32px;
   margin-right: -8px;
   border: none;
-  border-radius: 50%;
+  border-radius: 10px;
   background: transparent;
   color: var(--qz-text-muted);
   cursor: pointer;
@@ -506,7 +532,7 @@
   .composer { gap: 4px; padding: 8px 8px calc(8px + var(--qz-safe-bottom)); }
   .attachBtn { width: 36px; height: 40px; padding: 0; }
   .micBtn, .sendBtn { width: 40px; height: 40px; padding: 0; }
-  .field { min-height: 40px; padding: 0 10px; border-radius: 20px; }
+  .field { min-height: 40px; padding: 0 10px; }
   .textInput { padding: 8px 0; }
   .field .stickerBtn, .field .stickerBtnActive { width: 32px; height: 32px; padding: 0; margin-right: -6px; margin-bottom: 3px; }
 }
@@ -517,14 +543,12 @@
 .sendBtn {
   background: linear-gradient(135deg, var(--qz-fill-from), var(--qz-fill-to));
   color: var(--qz-on-accent);
-  box-shadow: var(--qz-accent-glow);
 }
 
 .sendBtn:disabled,
 .micBtn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
-  box-shadow: none;
 }
 
 .presenceOnline {
@@ -551,7 +575,7 @@
   padding: 0 12px 6px;
 }
 .readStatusButton { display:inline-flex; align-items:center; justify-content:center; min-width:26px; min-height:26px; padding:2px;
-  border:none; border-radius:5px; background:transparent; font:inherit; cursor:pointer; }
+  border:none; border-radius:5px; background:transparent; font-family:inherit; cursor:pointer; }
 .readStatusButton:hover { background:rgba(var(--qz-ink), .08); }
 .readStatusButton:focus-visible { outline:2px solid var(--qz-online); outline-offset:2px; }
 

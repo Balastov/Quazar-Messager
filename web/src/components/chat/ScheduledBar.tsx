@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Clock } from "lucide-react";
+import Mark from "../constellation/Mark";
 import { useChatStore, type ScheduledView } from "../../store/chat";
 import { formatAhead } from "../../chat/when";
 import { socket } from "../../ws/socket";
@@ -56,7 +58,7 @@ export function ScheduledList({ items, error, onCancel }: {
   return (
     <div className={s.scheduledBar}>
       {!!items.length && <button type="button" className={s.scheduledToggle} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        🕓 Отложенные: {items.length}
+        <Mark icon={Clock} /> Отложенные: {items.length}
         <span aria-hidden>{open ? "▾" : "▸"}</span>
       </button>}
       {(error || cancelError) && <div role="alert" className={s.scheduledError}>{error || cancelError}</div>}

@@ -172,12 +172,15 @@ function ProviderLink({ provider, methods, reload }: { provider: OAuthProvider; 
   };
   const label = linked?.login || linked?.email;
   return <>
+    <div className={s.selectRow}>
     <p className={s.hint}>{title}: {linked ? `привязан${label ? ` (${label})` : ""}` : "не привязан"}</p>
-    {action ? <div className={s.rowBtns}>
+    {!action && <button type="button" className={s.secondary} aria-label={linked ? `Отвязать ${title}` : `Привязать ${title}`} onClick={() => { setAction(linked ? "unlink" : "link"); setProof(null); }}>{linked ? "Отвязать" : "Привязать"}</button>}
+    </div>
+    {action && <div className={s.rowBtns}>
       <AccountProofInput purpose="settings" onChange={setProof} disabled={busy} inputClassName={s.input} buttonClassName={s.secondary} hintClassName={s.hint} />
       <button type="button" className={s.primary} disabled={busy || !proof} onClick={() => void run()}>{action === "link" ? `Привязать ${title}` : `Отвязать ${title}`}</button>
       <button type="button" className={s.secondary} disabled={busy} onClick={() => { setAction(null); setProof(null); }}>Отмена</button>
-    </div> : <button type="button" className={s.secondary} onClick={() => { setAction(linked ? "unlink" : "link"); setProof(null); }}>{linked ? `Отвязать ${title}` : `Привязать ${title}`}</button>}
+    </div>}
     {error && <p className={s.statusErr} role="alert">{error}</p>}
   </>;
 }

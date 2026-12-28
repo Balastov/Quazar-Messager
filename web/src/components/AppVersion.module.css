@@ -1,5 +1,5 @@
 .version {
-  color: var(--qz-online);
+  color: var(--qz-text-muted);
   font-size: calc(10px * var(--qz-text-scale));
   font-weight: 600;
   line-height: 14px;

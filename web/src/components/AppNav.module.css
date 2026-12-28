@@ -4,7 +4,7 @@
   display: none;
   flex-direction: column;
   align-items: center;
-  padding: 18px 10px 14px;
+  padding: 14px 4px 14px;
   gap: 8px;
   background: var(--qz-glass-bg);
   backdrop-filter: var(--qz-glass-filter);
@@ -24,7 +24,6 @@
   width: 42px;
   height: 42px;
   object-fit: contain;
-  filter: drop-shadow(0 0 12px rgba(var(--qz-accent-rgb), 0.5));
 }
 
 .navItems {
@@ -50,12 +49,12 @@
   align-items: center;
   gap: 4px;
   width: 100%;
-  padding: 10px 6px;
+  padding: 6px 0;
   border: none;
-  border-radius: 16px;
+  border-radius: 12px;
   background: transparent;
   color: var(--qz-text-muted);
-  font-size: calc(10px * var(--qz-text-scale));
+  font-size: calc(11px * var(--qz-text-scale));
   font-weight: 500;
   cursor: pointer;
   transition: background 0.15s, color 0.15s, box-shadow 0.15s;
@@ -72,10 +71,26 @@
   background: var(--qz-bg-soft);
 }
 
+/* Открытый раздел: плашка только под значком, без свечения. */
 .itemActive {
-  color: var(--qz-on-accent);
-  background: linear-gradient(160deg, rgba(var(--qz-fill-from-rgb), 0.95), rgba(var(--qz-fill-to-rgb), 0.9));
-  box-shadow: var(--qz-accent-glow);
+  color: var(--qz-text-strong);
+  font-weight: 600;
+}
+
+.side .iconWrap {
+  width: 52px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+}
+
+.side .label {
+  white-space: nowrap;
+}
+
+.side .itemActive .iconWrap {
+  background: rgba(var(--qz-accent-rgb), 0.3);
 }
 
 .profile {
@@ -185,13 +200,13 @@
   cursor: pointer;
 }
 
-/* Подписи — в одну строку («Чёрная дыра» больше не переносится): пункт шире ровно настолько,
-   насколько длиннее подпись; если совсем не влезает (крупный текст) — многоточие. */
+/* Все разделы одной ширины — 4 или 5 («Чёрная дыра» есть не у всех). Подпись в одну строку;
+   если не влезает (крупный текст) — многоточие. */
 .bottomItem,
 .bottomItemActive {
-  flex: 1 1 auto;
-  min-width: 36px;
-  padding-inline: 2px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 1px;
 }
 
 .bottom {
@@ -209,17 +224,36 @@
 
 .bottomItem .label,
 .bottomItemActive .label {
-  max-width: 100%;
+  /* «Чёрная дыра» чуть длиннее пятой части меню: подписи можно занять зазор между разделами. */
+  max-width: calc(100% + 10px);
+  margin-inline: -5px;
+  font-size: min(1em, 3vw);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   letter-spacing: -0.01em;
 }
 
+/* «Созвездие»: значок в тонком фиолетовом кружке, без свечения. Кружок не занимает места,
+   поэтому подпись стоит на одной линии с остальными. */
+.bottomCenter .iconWrap { transform: translateY(-3px); }
+
+.bottomCenter:not(.bottomItemActive) { color: var(--qz-text); }
+.bottomCenter:not(.bottomItemActive) .iconWrap { color: var(--qz-accent-text); }
+
+.bottomCenter:not(.bottomItemActive) .iconWrap::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  box-sizing: border-box;
+  border: 1px solid rgba(var(--qz-accent-rgb), 0.55);
+  border-radius: 50%;
+  background: rgba(var(--qz-accent-rgb), 0.16);
+}
+
 .bottomItemActive {
-  color: var(--qz-on-accent);
-  background: linear-gradient(160deg, rgba(var(--qz-fill-from-rgb), 0.95), rgba(var(--qz-fill-to-rgb), 0.9));
-  box-shadow: var(--qz-accent-glow);
+  color: var(--qz-text-strong);
+  background: rgba(var(--qz-accent-rgb), 0.3);
 }
 
 @media (min-width: 768px) {
@@ -253,7 +287,17 @@
   line-height: 18px;
   text-align: center;
   font-variant-numeric: tabular-nums;
-  box-shadow: 0 0 10px rgba(52, 211, 153, 0.45);
+}
+
+.side .unreadBadge {
+  top: -5px;
+  left: auto;
+  right: 0;
+}
+
+.side .attentionDot {
+  top: 3px;
+  right: 10px;
 }
 
 /* «Чёрная дыра»: жалобы или новость ждут — того же зелёного, что и счётчики непрочитанного. */

@@ -1,0 +1,193 @@
+.view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 28px 28px calc(28px + var(--qz-safe-bottom, 0px));
+  container-type: inline-size;
+}
+
+.column {
+  max-width: 680px;
+  margin: 0 auto;
+  display: grid;
+  gap: 28px;
+}
+
+.section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.section h2 {
+  margin: 0 0 4px;
+  font-size: calc(19px * var(--qz-text-scale));
+  font-weight: 700;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--qz-border);
+  border-radius: 18px;
+  background: var(--qz-glass-bg);
+  color: var(--qz-text);
+}
+
+.row {
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--qz-accent-soft);
+}
+
+.faces {
+  display: flex;
+}
+
+.faces > * + * {
+  margin-left: -8px;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  font-size: calc(13px * var(--qz-text-scale));
+  color: var(--qz-text-muted);
+}
+
+.text strong {
+  color: var(--qz-text);
+  font-size: calc(16px * var(--qz-text-scale));
+  font-weight: 600;
+}
+
+.row .text > *,
+.text strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side {
+  flex-shrink: 0;
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  font-size: calc(12px * var(--qz-text-scale));
+  color: var(--qz-text-muted);
+}
+
+.empty {
+  margin: 0;
+  color: var(--qz-text-muted);
+}
+
+.hint {
+  display: grid;
+  grid-template: "avatar title buttons" auto "avatar text buttons" auto / auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 16px 18px;
+  border: 1px solid rgba(var(--qz-accent-rgb), 0.45);
+  border-radius: 18px;
+  background: linear-gradient(120deg, rgba(var(--qz-accent-rgb), 0.28), rgba(var(--qz-accent-2-rgb), 0.1)), var(--qz-glass-bg);
+}
+
+.hintAvatar {
+  grid-area: avatar;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border-radius: 18px;
+  background: linear-gradient(145deg, var(--qz-fill-from), var(--qz-fill-to));
+  color: var(--qz-on-accent);
+  font-size: calc(20px * var(--qz-text-scale));
+  font-weight: 700;
+}
+
+.hintTitle {
+  grid-area: title;
+  color: var(--qz-text-strong);
+  font-size: calc(17px * var(--qz-text-scale));
+  line-height: 1.3;
+}
+
+.hintText {
+  grid-area: text;
+  margin: 0;
+  font-size: calc(14px * var(--qz-text-scale));
+  line-height: 1.5;
+  color: var(--qz-text-muted);
+}
+
+.hintText b {
+  color: var(--qz-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.hintText b span {
+  margin-right: 4px;
+  color: var(--qz-accent-text);
+}
+
+.hintText b svg {
+  display: inline-block;
+  vertical-align: -2px;
+}
+
+.hintButtons {
+  grid-area: buttons;
+  display: flex;
+  gap: 8px;
+}
+
+/* Узко (телефон, открыта панель участников): кнопки — под текстом. */
+@container (max-width: 600px) {
+  .room {
+    flex-wrap: wrap;
+  }
+
+  .room .text {
+    flex-basis: 50%;
+  }
+
+  .room > button {
+    width: 100%;
+  }
+
+  .hint {
+    grid-template: "avatar title" auto "text text" auto "buttons buttons" auto / auto minmax(0, 1fr);
+    row-gap: 12px;
+  }
+
+  .hintButtons > * {
+    flex: 1;
+  }
+}
+
+@media (max-width: 767px) {
+  .scroll {
+    padding: 16px 12px calc(20px + var(--qz-safe-bottom, 0px));
+  }
+}

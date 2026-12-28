@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { CalendarDays, EyeOff, Hand, KeyRound, Lock, Map as MapIcon, Pencil, Ticket, X } from "lucide-react";
+import Mark from "./Mark";
 import HelpButton from "../../help/HelpButton";
 import { roomWords } from "./words";
 import { createPortal } from "react-dom";
@@ -244,7 +246,7 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
             <IconBack />
           </button>
         )}
-        <span aria-hidden>🗺</span>
+        <Mark icon={MapIcon} size={20} />
         <div className={s.channelTitle}>
           <span className={s.channelTitleName}>Карта офиса</span>
           <span className={s.channelTitleSub}>
@@ -253,7 +255,7 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
               : "Нажмите на Комнату, чтобы войти"}
           </span>
         </div>
-        <HelpButton article="office" className={`${s.iconBtn} ${s.toolBtn}`} label="Справка: карта офиса" />
+        <HelpButton article="office" className={s.iconBtn} label="Справка: карта офиса" />
       </div>
 
       <div className={s.mapToolbar}>
@@ -270,7 +272,7 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
             >
               {f.access === "none" && (
                 <span aria-label="Закрыт для участников" title="Доступ только выбранным участникам">
-                  🔒{" "}
+                  <Mark icon={Lock} />{" "}
                 </span>
               )}
               {f.name}
@@ -300,7 +302,7 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
                       setFloorDialog("rename");
                     }}
                   >
-                    ✎
+                    <Pencil size={14} aria-hidden />
                   </span>
                   {floors.length > 1 && (
                     <span
@@ -313,7 +315,7 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
                         void removeFloor();
                       }}
                     >
-                      ✕
+                      <X size={14} aria-hidden />
                     </span>
                   )}
                 </>
@@ -357,8 +359,8 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
             const pass = passUntil(detail, c.id);
             const extra = [
               booked ? `занято до ${hhmm(booked.ends_at)}: «${booked.title}»` : "",
-              sign ? `${sign.icon} ${sign.text}` : "",
-              pass ? `🎟 по гостевой ссылке до ${pass}` : "",
+              sign ? sign.text : "",
+              pass ? `по гостевой ссылке до ${pass}` : "",
             ]
               .filter(Boolean)
               .map((x) => ` · ${x}`)
@@ -405,16 +407,16 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
                 }}
               >
                 <div className={s.roomHead}>
-                  <span aria-hidden>{ROOM_ICON[c.room_kind ?? "custom"]}</span>
+                  <Mark icon={ROOM_ICON[c.room_kind ?? "custom"]} />
                   <span className={s.roomName}>{c.name}</span>
-                  {sign && !editing && <span aria-label={sign.text}>{sign.icon}</span>}
-                  {pass && !editing && <span aria-label={`по гостевой ссылке до ${pass}`}>🎟</span>}
+                  {sign && !editing && <span aria-label={sign.text}><Mark icon={sign.Icon} /></span>}
+                  {pass && !editing && <span aria-label={`по гостевой ссылке до ${pass}`}><Mark icon={Ticket} /></span>}
                   {isClosed(c) && (
                     <span
                       className={s.lock}
                       aria-label={doorLabel(doorKind(c))}
                     >
-                      {knocking ? "✊" : doorKind(c) === "personal" ? "🔑" : "🔒"}
+                      <Mark icon={knocking ? Hand : doorKind(c) === "personal" ? KeyRound : Lock} />
                     </span>
                   )}
                   {/* Тесно — оставляем место названию: только сколько внутри, без вместимости. */}
@@ -429,7 +431,7 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
                 {!editing && <ActiveTime since={activeSince(detail, c.id)} className={s.roomActive} />}
                 {booked && !editing && (
                   <div className={w.busyBadge}>
-                    📅 до {hhmm(booked.ends_at)} · {booked.title}
+                    <Mark icon={CalendarDays} size={12} /> до {hhmm(booked.ends_at)} · {booked.title}
                   </div>
                 )}
                 {inside.length > 0 && r.h >= 2 && (
@@ -442,7 +444,7 @@ export default function OfficeMap({ detail, onBack, onOpenPlanet, onAddRoom }: P
                     {faces.length > 6 && <span className={s.roomCount}>+{faces.length - 6}</span>}
                     {hidden > 0 && (
                       <span className={s.roomPerson} title={`${HIDDEN_PEOPLE_HINT}.`} aria-label="Кто внутри — скрыто">
-                        🙈
+                        <EyeOff size={12} aria-hidden />
                       </span>
                     )}
                   </div>

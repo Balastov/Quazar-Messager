@@ -93,7 +93,7 @@ export default function TrustedPhonesCard() {
       ))}
       {!adding ? (
         <div className={s.rowBtns}>
-          <button type="button" className={s.primary} disabled={busy || (list?.length ?? 0) >= 5}
+          <button type="button" className={s.secondary} disabled={busy || (list?.length ?? 0) >= 5}
             onClick={() => { reset(); setStatus(""); setAdding(true); }}>Добавить доверенный номер</button>
         </div>
       ) : attempt ? (

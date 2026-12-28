@@ -1,4 +1,6 @@
 import { useRef, useState } from "react";
+import { BookUser } from "lucide-react";
+import Mark from "./constellation/Mark";
 import { importErrorText, useContactsStore, type ImportResult } from "../store/contacts";
 import { isContactPickerSupported, pickManyContacts } from "../utils/contactsPicker";
 import { isAndroid, isIOS } from "../utils/device";
@@ -64,7 +66,7 @@ export default function ContactsImport({ onDone }: { onDone?: (result: ImportRes
             disabled={importing}
             onClick={() => void pickManyContacts().then(run)}
           >
-            📇 Выбрать из контактов
+            <Mark icon={BookUser} /> Выбрать из контактов
           </button>
         )}
         <button
@@ -73,7 +75,7 @@ export default function ContactsImport({ onDone }: { onDone?: (result: ImportRes
           disabled={importing}
           onClick={() => fileRef.current?.click()}
         >
-          {ios ? "📇 Загрузить контакты из файла" : "Загрузить файл .vcf"}
+          {ios ? <><Mark icon={BookUser} /> Загрузить контакты из файла</> : "Загрузить файл .vcf"}
         </button>
         <input
           ref={fileRef}

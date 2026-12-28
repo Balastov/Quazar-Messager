@@ -46,7 +46,7 @@ export default function TourOverlay() {
     if (!step) return;
     setTarget(null);
     setCard(null);
-    // Шаг для другой раскладки (например, «Контакты» есть только на телефоне) — сразу дальше.
+    // Шаг для другой раскладки (например, «Обратная связь» есть только на компьютере) — сразу дальше.
     if (!stepApplies(step, phone) || (step.when && !step.when())) {
       next();
       return;

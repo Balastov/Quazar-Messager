@@ -2,7 +2,12 @@
 
 В групповых чатах и Спутниках сервер видит эмодзи и пропускает только эти. В личных чатах
 реакция зашифрована E2E — там тот же набор держат клиенты.
-Клиенты: web/src/chat/reactions.ts, mobile/src/chat/reactions.ts.
+Клиенты: web/src/chat/reactions.ts, mobile/src/chat/reactions.ts, ChatScreen.kt в native/;
+совпадение (кроме mobile/) проверяет web/src/chat/__tests__/reactions.test.ts.
 """
 
-REACTIONS: tuple[str, ...] = ("👍", "👎", "❤️", "🔥", "😂", "😮", "😢", "🎉")
+REACTIONS: tuple[str, ...] = (
+    "👍", "❤️", "🔥", "😂", "😮", "😢", "🎉", "👎",
+    "🙏", "👏", "🤝", "💪", "💯", "🚀", "✅", "👀",
+    "😍", "🥰", "😎", "🤔", "🤯", "😱", "😡", "😴",
+)

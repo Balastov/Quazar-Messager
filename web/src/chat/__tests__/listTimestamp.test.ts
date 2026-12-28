@@ -7,8 +7,9 @@ it("shows only the time for today's calendar date", () => {
 it("shows yesterday and time even when more than 24 hours have elapsed", () => {
   expect(listTimestamp(new Date(2026, 10, 6, 0, 3).toISOString(), now)).toBe("вчера 00:03");
 });
-it("shows a date for older messages", () => {
-  expect(listTimestamp(new Date(2026, 10, 5, 23, 59).toISOString(), now)).toBe("05.11.2026");
+it("shows a short date for older messages, with the year only for other years", () => {
+  expect(listTimestamp(new Date(2026, 9, 5, 23, 59).toISOString(), now)).toBe("5 окт.");
+  expect(listTimestamp(new Date(2025, 10, 5, 23, 59).toISOString(), now)).toBe("05.11.2025");
 });
 it("handles midnight, month and year boundaries as calendar days", () => {
   expect(listTimestamp(new Date(2025, 11, 31, 23, 59).toISOString(), new Date(2026, 0, 1, 0, 1))).toBe("вчера 23:59");

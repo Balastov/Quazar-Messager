@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Lock } from "lucide-react";
+import Mark from "./Mark";
 import { starsApi, type StarDetail, type StarFile, type StarMessage, type StarRecording } from "../../api/stars";
 import { formatSize, saveLink } from "../../attachments/file";
 import { useAuthStore } from "../../store/auth";
@@ -53,7 +55,7 @@ export default function RecordingCard({ message, detail }: { message: StarMessag
   if (rec.locked) {
     return (
       <div className={r.card}>
-        <div className={r.title}>🔒 Закрытая встреча</div>
+        <div className={r.title}><Mark icon={Lock} /> Закрытая встреча</div>
         <div className={r.meta}>{recordingWhen(rec)}</div>
         <div className={r.hint}>Запись, расшифровку и итоги видят только участники встречи.</div>
       </div>
@@ -68,7 +70,7 @@ export default function RecordingCard({ message, detail }: { message: StarMessag
 
   return (
     <div className={r.card}>
-      <div className={r.title}>{rec.hidden ? "🔒 " : ""}{rec.title || "Запись встречи"}</div>
+      <div className={r.title}>{rec.hidden && <><Mark icon={Lock} /> </>}{rec.title || "Запись встречи"}</div>
       <div className={r.meta}>{recordingWhen(rec)}</div>
       {rec.hidden && <div className={r.hint}>
         Закрытая встреча: запись и итоги видят только участники, владелец Звезды и администратор Квазара.
@@ -84,7 +86,7 @@ export default function RecordingCard({ message, detail }: { message: StarMessag
           onClick={() => setEditOpen(true)}>Изменить запись</button>}
         {rec.can_hide && <button type="button" className={r.secondary} disabled={busy}
           title={rec.hidden ? undefined : "Запись, расшифровку и итоги увидят только участники, владелец Звезды и администратор Квазара"}
-          onClick={() => setHidden(!rec.hidden)}>{rec.hidden ? "Открыть для всех" : "🔒 Закрыть встречу"}</button>}
+          onClick={() => setHidden(!rec.hidden)}>{rec.hidden ? "Открыть для всех" : <><Mark icon={Lock} /> Закрыть встречу</>}</button>}
       </div>}
       {rec.status === "expired" ? (
         <div className={r.meta}>{filesGoneText(rec, nameOf)}</div>

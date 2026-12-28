@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { Bot } from "lucide-react";
+import Mark from "./Mark";
 import { publicOrigin } from "../../platform/desktop";
 import { starsApi, type BotButton, type StarBot, type StarBotSecrets, type StarDetail, type StarMessage } from "../../api/stars";
 import { formatWhen } from "../../chat/when";
@@ -205,7 +207,7 @@ function BotCard({
   return (
     <div className={w.hookCard}>
       <div className={s.row}>
-        <b>🤖 {bot.name}</b>
+        <b><Mark icon={Bot} /> {bot.name}</b>
         <span className={s.hint}>
           {bot.last_used_at ? `Активен ${formatWhen(bot.last_used_at)}` : "Ещё не работал"}
           {bot.last_error ? ` · ошибка: ${bot.last_error}` : ""}

@@ -44,7 +44,7 @@ export default function ProfileSection() {
         </div>
         <p className={s.hint}>Фото: JPEG, PNG, WebP или GIF, не больше 3 МБ.</p>
         <div className={s.rowBtns}>
-          <button type="button" className={s.primary} disabled={busy} onClick={() => fileRef.current?.click()}>
+          <button type="button" className={s.secondary} disabled={busy} onClick={() => fileRef.current?.click()}>
             Загрузить фото
           </button>
           {user.avatar_url && (

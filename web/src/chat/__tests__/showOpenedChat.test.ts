@@ -5,7 +5,7 @@ vi.stubGlobal("localStorage", { getItem: (k: string) => memory.get(k) ?? null, s
 const { useUiStore } = await import("../../store/ui");
 const { showOpenedChat } = await import("../showOpenedChat");
 
-beforeEach(() => useUiStore.setState({ tab: "contacts", mobileChatOpen: false }));
+beforeEach(() => useUiStore.setState({ tab: "calls", mobileChatOpen: false }));
 
 it("shows the chat once it has opened", async () => {
   await showOpenedChat(async () => {});

@@ -646,7 +646,7 @@ def _default_channels(star: Star) -> list[StarChannel]:
                 capacity=rules.DEFAULT_PLANET_CAPACITY,
             )
         ]
-    return [StarChannel(star_id=star.id, kind="satellite", name="общий", position=0), *planets]
+    return [StarChannel(star_id=star.id, kind="satellite", name="главный", position=0), *planets]
 
 
 # --- Звёзды ---------------------------------------------------------------
@@ -1766,6 +1766,30 @@ async def list_messages(
             query = query.where(StarMessage.created_at < cursor)
     rows = (await db.execute(query.order_by(StarMessage.created_at.desc()).limit(limit))).all()
     return _as_star(await _messages_out(db, [(m, u) for m, u in reversed(rows)], current_user.id, star_id=star_id), star_id)
+
+
+@router.get("/{star_id}/latest", response_model=list[StarMessageOut])
+async def latest_messages(star_id: str, current_user: CurrentUser, db: Db, limit: int = Query(5, ge=1, le=20)):
+    """«Обзор»: последнее сообщение каждого Спутника (своего и общего), свежие первыми."""
+    await _load_membership(db, star_id, current_user.id)
+    satellites = [c.id for c in await _channels(db, star_id) if c.kind == "satellite"]
+    satellites += await shares.shared_channel_ids(db, star_id)
+    last = (
+        select(StarMessage.id)
+        .where(StarMessage.channel_id.in_(satellites), StarMessage.thread_id.is_(None))
+        .distinct(StarMessage.channel_id)
+        .order_by(StarMessage.channel_id, StarMessage.created_at.desc())
+    )
+    rows = (
+        await db.execute(
+            select(StarMessage, User)
+            .outerjoin(User, User.id == StarMessage.sender_id)
+            .where(StarMessage.id.in_(last))
+            .order_by(StarMessage.created_at.desc())
+            .limit(limit)
+        )
+    ).all()
+    return _as_star(await _messages_out(db, [(m, u) for m, u in rows], current_user.id, star_id=star_id), star_id)
 
 
 @router.post(

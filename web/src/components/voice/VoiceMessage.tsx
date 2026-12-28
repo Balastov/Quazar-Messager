@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { Mic } from "lucide-react";
+import Mark from "../constellation/Mark";
 import { isAxiosError } from "axios";
 import { loadVoiceUrl } from "../../attachments/cache";
 import { formatDuration, WAVE_MAX, type VoiceRef } from "../../attachments/voice";
@@ -102,7 +104,7 @@ export default function VoiceMessage({ chatId, voice, tone }: Props) {
   if (failed) {
     return (
       <div className={s.failed}>
-        🎤 {failed === "expired" ? "Голосовое удалено — они хранятся 30 дней" : "Голосовое недоступно"}
+        <Mark icon={Mic} /> {failed === "expired" ? "Голосовое удалено — они хранятся 30 дней" : "Голосовое недоступно"}
       </div>
     );
   }

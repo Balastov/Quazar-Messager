@@ -175,7 +175,7 @@ export default function AppearanceSection() {
         />
       )}
       <section className={s.card}>
-        <div className={s.toggleLabel}>Тема</div>
+        <h3 className={s.sectionTitle}>Тема</h3>
         <div className={s.modeRow} role="radiogroup" aria-label="Оформление">
           {MODES.map((m) => (
             <button
@@ -240,7 +240,7 @@ export default function AppearanceSection() {
 
       <section className={s.card}>
         <div className={s.sliderHead}>
-          <label htmlFor="text-size" className={s.toggleLabel}>
+          <label htmlFor="text-size" className={s.sectionTitle}>
             Размер текста
           </label>
           <span className={s.sliderValue}>{textSize}</span>
@@ -298,7 +298,7 @@ export default function AppearanceSection() {
 
       <section className={s.card}>
         <div className={s.sliderHead}>
-          <label htmlFor="glass-transparency" className={s.toggleLabel}>
+          <label htmlFor="glass-transparency" className={s.sectionTitle}>
             Прозрачность
           </label>
           <span className={s.sliderValue}>{glassTransparency}%</span>
@@ -335,7 +335,7 @@ export default function AppearanceSection() {
             aria-hidden
           />
           <div className={s.meta}>
-            <div className={s.toggleLabel}>Фон приложения</div>
+            <h3 className={s.sectionTitle}>Фон приложения</h3>
             <p className={s.hint}>
               Видите только вы — на всех своих устройствах. В чате с общим фоном и в Звезде со
               своим фоном показывается их фон.
@@ -343,7 +343,7 @@ export default function AppearanceSection() {
           </div>
         </div>
         <div className={s.rowBtns}>
-          <button type="button" className={s.primary} disabled={busy} onClick={() => wallpaperRef.current?.click()}>
+          <button type="button" className={s.secondary} disabled={busy} onClick={() => wallpaperRef.current?.click()}>
             Выбрать картинку
           </button>
           {personalWallpaper && (

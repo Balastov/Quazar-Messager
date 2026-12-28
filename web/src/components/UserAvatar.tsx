@@ -2,6 +2,7 @@ import { usePresence, usePresenceStore } from "../store/presence";
 import { activeManual, MANUAL_LABEL, type PresenceStatus } from "../utils/presence";
 import s from "./UserAvatar.module.css";
 import { avatarInitials } from "../utils/profile";
+import { avatarColors } from "../utils/avatarColor";
 
 interface Props {
   /** Имя для показа: «Имя Фамилия», а если имени нет — никнейм. Из него берутся буквы без фото. */
@@ -27,7 +28,7 @@ export default function UserAvatar({ username, avatarUrl, size = "md", className
   const avatar = avatarUrl ? (
     <img className={`${classes} ${s.image}`} src={avatarUrl} alt="" loading="lazy" />
   ) : (
-    <span className={classes} aria-hidden>{letters}</span>
+    <span className={classes} style={{ background: avatarColors(username ?? "") }} aria-hidden>{letters}</span>
   );
   if (!userId) return avatar;
 

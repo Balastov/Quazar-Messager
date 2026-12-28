@@ -120,7 +120,7 @@ export default function NoiseControls({ enabled, toggle, live = false, collapsib
   const content = (
     <div className={s.root}>
       <div className={s.group} role="radiogroup" aria-label="Шумоподавление">
-        {!collapsible && <span className={settings.toggleLabel}>Шумоподавление</span>}
+        {!collapsible && <span className={settings.sectionTitle}>Шумоподавление</span>}
         {MODES.map((item) => {
           const checked = item.id === mode;
           return (

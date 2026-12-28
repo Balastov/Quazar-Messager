@@ -153,13 +153,24 @@
 
 /* «✓ 12 из 40» у своего сообщения в Спутнике — кто прочитал. */
 .readCount {
-  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
   border: none;
   background: transparent;
-  color: var(--qz-text-muted);
-  font-size: calc(11px * var(--qz-text-scale));
+  color: var(--qz-tick);
+  font: inherit;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.readCount > svg {
+  font-size: calc(13px * var(--qz-text-scale));
+}
+
+.readAll {
+  color: var(--qz-tick-read);
 }
 
 .readCount:hover {
@@ -193,11 +204,9 @@ button.ackCount:hover {
 
 .sectionTitle {
   margin: 0;
-  font-size: calc(12px * var(--qz-text-scale));
+  font-size: calc(13px * var(--qz-text-scale));
   font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--qz-text-dim);
+  color: var(--qz-text-muted);
 }
 
 /* --- Рабочее время --- */
@@ -250,9 +259,7 @@ button.ackCount:hover {
   gap: 6px;
   width: 100%;
   min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--qz-border);
-  border-radius: 10px;
+  padding: 2px 0;
   box-sizing: border-box;
 }
 
@@ -306,12 +313,12 @@ button.ackCount:hover {
 }
 
 .bookingEdit {
-  color: var(--qz-online);
+  color: var(--qz-text-muted);
 }
 
 .bookingEdit:hover {
-  border-color: rgba(52, 211, 153, 0.55);
-  background: rgba(52, 211, 153, 0.1);
+  color: var(--qz-text-strong);
+  background: rgba(var(--qz-ink), 0.07);
 }
 
 .bookingCancel {

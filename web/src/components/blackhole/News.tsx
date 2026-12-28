@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
+import Mark from "../constellation/Mark";
 import { adminApi, type AdminNews, type NewsText } from "../../api/admin";
 import { formatWhen } from "../../chat/when";
 import { apiError } from "../constellation/rules";
@@ -167,26 +169,26 @@ function Draft({ item, recipients, onDone }: { item: AdminNews; recipients: numb
               {change.trim().length}/{MAX_CHANGE}
             </span>
             <div className={s.newsChangeTools}>
-              <button type="button" className={s.btn} disabled={busy || index === 0} onClick={() => move(index, -1)} aria-label="Выше">
-                ↑
+              <button type="button" className={`${s.btn} ${s.btnIcon}`} disabled={busy || index === 0} onClick={() => move(index, -1)} aria-label="Выше">
+                <ArrowUp size={16} aria-hidden />
               </button>
               <button
                 type="button"
-                className={s.btn}
+                className={`${s.btn} ${s.btnIcon}`}
                 disabled={busy || index === text.changes.length - 1}
                 onClick={() => move(index, 1)}
                 aria-label="Ниже"
               >
-                ↓
+                <ArrowDown size={16} aria-hidden />
               </button>
               <button
                 type="button"
-                className={s.btn}
+                className={`${s.btn} ${s.btnIcon}`}
                 disabled={busy}
                 onClick={() => setText((prev) => ({ ...prev, changes: prev.changes.filter((_, i) => i !== index) }))}
                 aria-label="Удалить пункт"
               >
-                ✕
+                <X size={16} aria-hidden />
               </button>
             </div>
           </li>
@@ -199,7 +201,7 @@ function Draft({ item, recipients, onDone }: { item: AdminNews; recipients: numb
           disabled={busy || text.changes.length >= MAX_CHANGES}
           onClick={() => setText((prev) => ({ ...prev, changes: [...prev.changes, ""] }))}
         >
-          + Добавить пункт
+          <Mark icon={Plus} size={16} /> Добавить пункт
         </button>
       </div>
 

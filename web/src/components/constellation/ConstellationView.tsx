@@ -5,9 +5,10 @@ import { CHANNELS_DEFAULT, CHANNELS_MAX, CHANNELS_MIN, CONTENT_MIN, useLayoutSto
 import InboxBell from "../InboxBell";
 import type { ChannelKind, StarChannel, StarMessage } from "../../api/stars";
 import { useDoorsStore } from "../../store/doors";
-import { hasRoomChat, mentionsForStar, unreadForStar, useStarsStore } from "../../store/stars";
+import { defaultView, hasRoomChat, mentionsForStar, unreadForStar, useStarsStore } from "../../store/stars";
 import UnreadBadge from "../chat/UnreadBadge";
 import SwipeBack from "../../navigation/SwipeBack";
+import StarOverview from "./StarOverview";
 import StarFilesView from "./StarFilesView";
 import StarTaskDialog from "./StarTaskDialog";
 import StarTasksView from "./StarTasksView";
@@ -94,8 +95,8 @@ export default function ConstellationView() {
   // Канал на экране — значит прочитан. На телефоне — только когда он открыт поверх списка;
   // открыты карта офиса или «Файлы» — канала не видно.
   const activeView = activeStarId ? viewByStar[activeStarId] : undefined;
-  const activeKind = stars.find((st) => st.id === activeStarId)?.kind;
-  const channelOnScreen = (activeView ?? (activeKind === "work" ? "map" : "channel")) === "channel";
+  const activeStar = stars.find((st) => st.id === activeStarId);
+  const channelOnScreen = (activeView ?? defaultView(activeStar)) === "channel";
   useEffect(() => {
     const channelId = activeStarId ? activeChannelByStar[activeStarId] : null;
     if (!channelId || !unread[channelId] || document.visibilityState !== "visible" || !channelOnScreen) return;
@@ -123,10 +124,10 @@ export default function ConstellationView() {
   const channelId = activeStarId ? (activeChannelByStar[activeStarId] ?? null) : null;
   const channel = detail?.channels.find((c) => c.id === channelId) ?? null;
 
-  /** У рабочих Звёзд по умолчанию открыта карта офиса. */
-  const view = detail ? (viewByStar[detail.id] ?? (detail.kind === "work" ? "map" : "channel")) : "channel";
+  const view = detail ? (viewByStar[detail.id] ?? defaultView(detail)) : "channel";
+  const overviewOpen = !!detail && detail.kind === "work" && detail.my_role !== "visitor" && view === "overview";
   const mapOpen = !!detail && detail.kind === "work" && view === "map";
-  // Комната этой Звезды, где вы сейчас: её панель остаётся под картой офиса.
+  // Комната этой Звезды, где вы сейчас: её панель остаётся под картой офиса и «Обзором».
   const voiceStarId = useVoiceStore((st) => st.starId);
   const voiceChannelId = useVoiceStore((st) => st.channelId);
   const voiceStatus = useVoiceStore((st) => st.status);
@@ -141,7 +142,7 @@ export default function ConstellationView() {
   const separateScreen = tasksOpen || stargazerOpen || telescopeOpen;
   // Открыта Планета/Комната: «Участники» выезжают поверх неё, а не отдельной колонкой —
   // иначе комната сужается и нижний ряд кнопок (микрофон, камера…) съезжает влево.
-  const roomOnScreen = !!channel && channel.kind !== "satellite" && !separateScreen && !filesOpen && !mapOpen;
+  const roomOnScreen = !!channel && channel.kind !== "satellite" && !separateScreen && !filesOpen && !mapOpen && !overviewOpen;
   const membersShown = membersOpen && !threadOpen && detail?.my_role !== "visitor";
   const focusedTask = tasksOpen && taskFocus?.starId === detail?.id ? taskFocus?.taskId : undefined;
   const currentTaskDraft = taskDraft?.starId === detail?.id ? taskDraft : null;
@@ -171,6 +172,15 @@ export default function ConstellationView() {
     }
     if (detail && filesOpen) {
       return <StarFilesView detail={detail} onBack={onBack} onOpenChannel={openChannel} />;
+    }
+    if (detail && overviewOpen) {
+      return (
+        <>
+          <StarOverview key={detail.id} detail={detail} onBack={onBack} onOpenChannel={openChannel}
+            onOpenMap={() => setView(detail.id, "map")} />
+          {myRoom && <RoomControls detail={detail} channel={myRoom} />}
+        </>
+      );
     }
     if (detail && mapOpen) {
       return (
@@ -216,7 +226,7 @@ export default function ConstellationView() {
   return (
     <StarProfiles detail={detail}><div className={s.root} ref={rootRef}>
       <nav className={s.rail} aria-label="Звёзды" data-tour="star-rail">
-        {/* Телефон: зелёный колокольчик (брони) — сверху; на компьютере он в левом меню. */}
+        {/* Телефон: колокольчик (брони) — сверху; на компьютере он в левом меню. */}
         <InboxBell variant="floating" />
         {stars.map((star) => {
           const count = unreadForStar(unread, star.id);
@@ -304,6 +314,11 @@ export default function ConstellationView() {
           <ChannelSidebar
             detail={detail}
             activeChannelId={stargazerOpen || telescopeOpen ? null : channelId}
+            overviewActive={overviewOpen}
+            onOpenOverview={detail.kind === "work" ? () => {
+              setView(detail.id, "overview");
+              setMobileChannelOpen(true);
+            } : undefined}
             mapActive={mapOpen}
             filesActive={filesOpen}
             tasksActive={tasksOpen}

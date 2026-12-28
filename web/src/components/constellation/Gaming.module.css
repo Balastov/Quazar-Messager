@@ -350,7 +350,7 @@ span.tagActive {
   flex-shrink: 0;
   width: 44px;
   border: none;
-  border-radius: 50%;
+  border-radius: 12px;
   background: transparent;
   color: var(--qz-text-muted);
   font-size: calc(20px * var(--qz-text-scale));

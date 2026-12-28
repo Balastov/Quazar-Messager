@@ -14,6 +14,7 @@ import {
 import type { ImageRef } from "../../attachments/image";
 import ChatImage from "../ChatImage";
 import c from "../constellation/Constellation.module.css";
+import KindIcon from "./KindIcon";
 import s from "./Support.module.css";
 
 const PLACEHOLDER: Record<TicketKind, string> = {
@@ -140,7 +141,7 @@ export default function FeedbackDialog({
               title={k.hint}
             >
               <span className={s.kindIcon} aria-hidden>
-                {k.icon}
+                <KindIcon kind={k.value} size={20} />
               </span>
               {k.label}
             </button>

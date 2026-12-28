@@ -178,10 +178,10 @@ export const IconPlanet = (p: IconProps) => (
   </Svg>
 );
 
-/** Спутник — текстовый канал. */
+/** Спутник — текстовый канал: значок сообщения. */
 export const IconSatellite = (p: IconProps) => (
   <Svg {...p} size={p.size ?? 18}>
-    <path d="M5 8h14M5 16h14M10 3 8 21M16 3l-2 18" />
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
   </Svg>
 );
 

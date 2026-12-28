@@ -19,6 +19,8 @@ const { emptyRoom, mergeRoomSnapshot, useRoomActivities } = await import("../../
 const { roomActivitiesApi } = await import("../../../api/roomActivities");
 const { useAuthStore } = await import("../../../store/auth");
 const { useVoiceStore } = await import("../../../store/voice");
+const { default: RoomActivities, RoomToolsDock } = await import("../RoomActivities");
+const { starsApi } = await import("../../../api/stars");
 const { default: RoomBoard } = await import("../RoomBoard");
 const { default: FocusOrbit } = await import("../FocusOrbit");
 const { default: RoomVideo } = await import("../RoomVideo");
@@ -122,12 +124,12 @@ describe("room activities interface", () => {
     expect(host.textContent).not.toContain("Анна");
     expect(host.textContent).not.toContain("общий таймер");
     expect(host.textContent).not.toContain("по кругу");
-    // Кнопки плеера (панель управления открыта с «Начать»): пауза, к перерыву, завершить (красная).
+    // Всё управление сразу на виду, без отдельной кнопки: пауза, к перерыву, завершить (красная).
     const control = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
     expect(control("Пауза").disabled).toBe(false);
-    expect(control("Пауза").textContent).toBe("");
+    expect(control("Пауза").textContent).toBe("Пауза");
     expect(control("К перерыву").querySelector("svg")).not.toBeNull();
-    expect(control("Завершить").className).toMatch(/playerStop/);
+    expect(control("Завершить").className).toMatch(/focusKeyStop/);
     vi.mocked(roomActivitiesApi.focus).mockResolvedValue({ ...next, revision: 2, focus: { ...next.focus, version: 2, running: false } });
     await act(async () => control("Пауза").click());
     expect(roomActivitiesApi.focus).toHaveBeenLastCalledWith("star", "room", "pause", 1, 25, 5, true);
@@ -276,5 +278,25 @@ describe("room activities interface", () => {
     await act(async () => restore.click());
     expect(host.querySelector("textarea")).toBe(input);
     expect(input.value).toBe("Ещё не сохранённая заметка");
+  });
+});
+
+describe("room layout", () => {
+  it("keeps the running countdown visible while the tools stay collapsed", async () => {
+    vi.spyOn(starsApi, "bookings").mockResolvedValue([]);
+    vi.spyOn(starsApi, "guestLinks").mockResolvedValue([]);
+    const snapshot = { ...state(), focus: { owner_id: "me", version: 1, phase: "work" as const, running: true,
+      work_seconds: 1500, break_seconds: 300, remaining_seconds: 1500, ends_at: new Date(Date.now() + 1_500_000).toISOString() } };
+    vi.mocked(roomActivitiesApi.get).mockResolvedValue(snapshot);
+    setRoom(snapshot);
+    const work = { ...detail, my_permissions: [] };
+    await act(async () => root.render(createElement("div", null,
+      createElement(RoomActivities, { detail: work, channel, sharers: [], controls: null, miniControls: null }),
+      createElement(RoomToolsDock, { detail: work, channel }))));
+    const tools = host.querySelector('section[aria-label="Инструменты комнаты"]')!;
+    expect(tools.querySelector("button")!.getAttribute("aria-expanded")).toBe("false");
+    const visible = [...host.querySelectorAll('[role="timer"]')].filter((el) => !el.closest("[hidden]"));
+    expect(visible).toHaveLength(1);
+    expect(visible[0].textContent).toMatch(/Фокус · 2[45]:\d\d/);
   });
 });

@@ -29,8 +29,8 @@ export default function ChatsSection() {
           <>
             <p className={s.hint}>
               Найдено в Quazar: {phonebook.length} (сверено контактов: {phonebookTotal}) ·
-              обновлено {new Date(phonebookSyncedAt).toLocaleString("ru")}. Список — во вкладке
-              «Контакты» → «Из телефона».
+              обновлено {new Date(phonebookSyncedAt).toLocaleString("ru")}. Эти люди есть в списке
+              «Нового чата»: кнопка «+» в «Чатах».
             </p>
             <div className={s.rowBtns}>
               <button
@@ -40,7 +40,7 @@ export default function ChatsSection() {
                 onClick={() => {
                   if (
                     window.confirm(
-                      "Удалить найденные контакты с сервера? Люди останутся в Quazar, просто пропадут из списка «Из телефона»."
+                      "Удалить найденные контакты с сервера? Люди останутся в Quazar, просто пропадут из списка «Нового чата»."
                     )
                   ) {
                     void run(async () => {

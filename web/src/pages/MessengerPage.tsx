@@ -92,11 +92,7 @@ export default function MessengerPage() {
   // Поднятые руки: моя — серверу, чужие — звуком.
   useEffect(() => (userId ? trackHands(userId) : undefined), [userId]);
   // Раздел «Чёрная дыра» запомнился, а роли уже нет — открываем чаты.
-  // «Контакты» есть только на телефоне; окно расширили — переходим в чаты.
-  const tab = (storedTab === "blackhole" && isSuper === false) || (storedTab === "contacts" && !phone) ? "chats" : storedTab;
-  useEffect(() => {
-    if (storedTab === "contacts" && !phone) useUiStore.setState({ tab: "chats" });
-  }, [storedTab, phone]);
+  const tab = storedTab === "blackhole" && isSuper === false ? "chats" : storedTab;
   const mobileChatOpen = useUiStore((st) => st.mobileChatOpen);
   // Личный звонок с перепиской рядом: звонок слева, справа только чат с этим человеком.
   const callView = useCallViewStore((st) => st.view);
@@ -123,7 +119,7 @@ export default function MessengerPage() {
   const selectChat = useChatStore((st) => st.selectChat);
 
   const showMobileChat =
-    mobileChatOpen && !!activeChatId && (tab === "chats" || tab === "contacts");
+    mobileChatOpen && !!activeChatId && tab === "chats";
   // «Назад» на телефоне, когда закрыть больше нечего (чат и окна закрывает SwipeBack и сами окна):
   // с другой вкладки — в «Чаты», а уже оттуда приложение свернётся.
   useBackButton(() => useUiStore.getState().setTab("chats"), phone && tab !== "chats", { fallback: true });
@@ -177,7 +173,7 @@ export default function MessengerPage() {
       });
       window.history.replaceState({}, "", "/");
     }
-    // Открыли уведомление зелёного колокольчика (бронь): ?inbox=…&star=…&channel=…
+    // Открыли уведомление колокольчика (бронь): ?inbox=…&star=…&channel=…
     const inboxId = params.get("inbox");
     const channelLink = params.get("channel");
     if (inboxId) {
@@ -349,7 +345,7 @@ export default function MessengerPage() {
           tab === "stars" ? "" : s.mainUnderNav
         }`}
       >
-        {(tab === "contacts" || tab === "chats") && (
+        {tab === "chats" && (
           <>
             <div className={s.listPane}>
               <ContactsPane

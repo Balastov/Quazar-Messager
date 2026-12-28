@@ -1034,6 +1034,12 @@ class Journey(
             reel.add(sink, sight)
             // Камеру рисует и сжимает процессор, втроём с экраном: на загруженной машине CI это пара кадров в секунду.
             try { wait(what, 3 * LONG) { while (seen.get() < 15) delay(200) } }
+            catch (e: AssertionError) {
+                val from = ((if (whose === me) app.roomLines else borisRooms) as LiveKitRooms).last!!
+                // Дважды: видно, что из этого ещё растёт.
+                runBlocking { repeat(2) { println("Видео: отдаём ${from.report(Picture(whose.myId))}\nВидео: получаем ${line.report(Picture(whose.myId))}"); delay(2_000) } }
+                throw e
+            }
             finally { reel.remove(sink); filming.remove(counter); println("Кадры: $what, снято ${shot.get()}, дошло ${seen.get()}") }
         }
         frames("Борис видит нас", his, me)

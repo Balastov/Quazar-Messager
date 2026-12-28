@@ -60,7 +60,7 @@ class LiveKitRooms(private val context: Context) : RoomLines {
 }
 
 /** Видео одного человека. Качество выбирает сервер по размеру на экране, а чего на экране нет, того не присылает. */
-data class RoomReel(private val track: VideoTrack) : Reel {
+data class RoomReel(internal val track: VideoTrack) : Reel {
     override fun add(sink: VideoSink, sight: Sight) { (track as? RemoteVideoTrack)?.addRenderer(sink, sight) ?: track.addRenderer(sink) }
     override fun remove(sink: VideoSink) = track.removeRenderer(sink)
 }
@@ -229,8 +229,22 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
     /** Сколько голосов сейчас слышим: проверки видят по нему, что звук дошёл. */
     internal val hearing get() = heard.size
 
+    /** Что с видео в пути: проверки пишут это в журнал, когда кадры не дошли. */
+    internal suspend fun report(picture: Picture): String {
+        val track = reel(picture)?.track ?: return "дорожки нет"
+        val stats = track.getRTCStats()?.statsMap?.values.orEmpty().filter { it.type == "outbound-rtp" || it.type == "inbound-rtp" }
+        val state = (track as? RemoteVideoTrack)?.let { "видна ${it.lastVisibility}, ${it.lastDimensions.width}x${it.lastDimensions.height}, поток ${it.streamState}" } ?: "своя"
+        return state + stats.joinToString("") { one -> "\n  " + one.type + REPORTED.mapNotNull { key -> one.members[key]?.let { " $key=$it" } }.joinToString("") }
+    }
+
     /** Прощание с сервером ждёт сети, а позвать могут с любого потока. */
     override fun close() { scope.cancel(); thread(name = "room-close") { filmed?.let(::drop); room.release(); egl.release() } }
 
-    private companion object { const val PATIENCE_MS = 5_000L }
+    private companion object {
+        const val PATIENCE_MS = 5_000L
+        val REPORTED = listOf(
+            "rid", "active", "frameWidth", "frameHeight", "framesSent", "framesEncoded", "keyFramesEncoded", "packetsSent", "targetBitrate", "qualityLimitationReason", "encoderImplementation",
+            "packetsReceived", "framesReceived", "framesDecoded", "keyFramesDecoded", "framesDropped", "decoderImplementation", "pliCount", "firCount", "nackCount",
+        )
+    }
 }

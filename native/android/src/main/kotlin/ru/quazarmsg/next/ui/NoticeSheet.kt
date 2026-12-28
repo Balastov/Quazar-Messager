@@ -49,10 +49,10 @@ import kotlin.time.Instant
 
 /** Подписи те же, что на сайте (web/src/notifications/levels.ts). */
 val NoticeLevel.label get() = when (this) {
-    NoticeLevel.All -> "Обо всём"
+    NoticeLevel.All -> "Хочу всё знать"
     NoticeLevel.MentionsOnly -> "Только упоминания"
     NoticeLevel.Replies -> "Только ответы мне"
-    NoticeLevel.Mentions -> "Только важное"
+    NoticeLevel.Mentions -> "Только по важным делам"
     NoticeLevel.None -> "Не отвлекать"
 }
 

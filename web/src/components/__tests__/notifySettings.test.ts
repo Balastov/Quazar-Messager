@@ -20,7 +20,7 @@ it.each(["chat", "star", "channel"] as const)("offers all five modes for %s and 
   expect(dialog.textContent).not.toContain("Только ответы мне");
   const exact = [...dialog.querySelectorAll("button")].find(button => button.textContent?.includes("Настроить точнее"))!;
   await act(async () => exact.click());
-  for (const label of ["Обо всём", "Только важное", "Не отвлекать", "Только упоминания", "Только ответы мне"]) {
+  for (const label of ["Хочу всё знать", "Только по важным делам", "Не отвлекать", "Только упоминания", "Только ответы мне"]) {
     expect(dialog.textContent).toContain(label);
   }
   const replies = [...dialog.querySelectorAll("button")].find(button => button.textContent?.includes("Только ответы мне"))!;

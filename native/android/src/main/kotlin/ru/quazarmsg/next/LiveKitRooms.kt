@@ -36,6 +36,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import livekit.org.webrtc.AudioTrackSink
 import livekit.org.webrtc.CameraVideoCapturer
 import livekit.org.webrtc.EglBase
+import livekit.org.webrtc.PeerConnectionFactory
 import livekit.org.webrtc.VideoSink
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
 import ru.quazarmsg.core.room.Picture
@@ -60,7 +61,7 @@ class LiveKitRooms(private val context: Context) : RoomLines {
 }
 
 /** Видео одного человека. Качество выбирает сервер по размеру на экране, а чего на экране нет, того не присылает. */
-data class RoomReel(private val track: VideoTrack) : Reel {
+data class RoomReel(internal val track: VideoTrack) : Reel {
     override fun add(sink: VideoSink, sight: Sight) { (track as? RemoteVideoTrack)?.addRenderer(sink, sight) ?: track.addRenderer(sink) }
     override fun remove(sink: VideoSink) = track.removeRenderer(sink)
 }
@@ -102,6 +103,10 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
     )
 
     override suspend fun connect(ticket: RoomTicket) {
+        // Видео ушло с экрана — LiveKit (2.32) пересоздаёт приёмник, а кадры ещё в пути. WebRTC принимает их за незнакомое видео и заводит
+        // на то же место второй приёмник, без экрана: картинки потом нет до конца встречи. Просим незнакомое видео отбрасывать.
+        // Настройка общая на приложение, и закрытая Комната или звонок её стирает, поэтому — перед каждым входом.
+        @Suppress("DEPRECATION") PeerConnectionFactory.initializeFieldTrials(TRIALS)
         scope.launch(start = CoroutineStart.UNDISPATCHED) { room.events.events.collect(::on) }
         // Два соединения, а не одно: в одном телефон сам предлагает каждую смену состава, и библиотека (2.32) при двух сменах подряд
         // отменяет своё же неотправленное предложение. Ответа на него ждут вечно, и новых голосов уже не слышно.
@@ -229,8 +234,24 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
     /** Сколько голосов сейчас слышим: проверки видят по нему, что звук дошёл. */
     internal val hearing get() = heard.size
 
+    /** Что с видео в пути: проверки пишут это в журнал, когда кадры не дошли. */
+    internal suspend fun report(picture: Picture): String {
+        val track = reel(picture)?.track ?: return "дорожки нет"
+        val stats = track.getRTCStats()?.statsMap?.values.orEmpty().filter { it.type == "outbound-rtp" || it.type == "inbound-rtp" }
+        val state = (track as? RemoteVideoTrack)?.let { "видна ${it.lastVisibility}, ${it.lastDimensions.width}x${it.lastDimensions.height}, поток ${it.streamState}" } ?: "своя"
+        return state + stats.joinToString("") { one -> "\n  " + one.type + REPORTED.mapNotNull { key -> one.members[key]?.let { " $key=$it" } }.joinToString("") }
+    }
+
     /** Прощание с сервером ждёт сети, а позвать могут с любого потока. */
     override fun close() { scope.cancel(); thread(name = "room-close") { filmed?.let(::drop); room.release(); egl.release() } }
 
-    private companion object { const val PATIENCE_MS = 5_000L }
+    private companion object {
+        const val PATIENCE_MS = 5_000L
+        /** Первое LiveKit включает сам (RTCModule), второе — наше. */
+        const val TRIALS = "WebRTC-IceHandshakeDtls/Enabled/WebRTC-Video-DiscardPacketsWithUnknownSsrc/Enabled/"
+        val REPORTED = listOf(
+            "rid", "active", "frameWidth", "frameHeight", "framesSent", "framesEncoded", "keyFramesEncoded", "packetsSent", "targetBitrate", "qualityLimitationReason", "encoderImplementation",
+            "packetsReceived", "framesReceived", "framesDecoded", "keyFramesDecoded", "framesDropped", "decoderImplementation", "pliCount", "firCount", "nackCount",
+        )
+    }
 }

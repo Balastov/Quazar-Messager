@@ -1308,13 +1308,20 @@ class Journey(
         }
     }
 
-    private fun noKeyboard(hide: Boolean = false) = ui.waitUntil("клавиатура закрылась", LONG) {
-        var open = true
-        ui.activityRule.scenario().onActivity {
-            open = ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
-            if (hide) WindowCompat.getInsetsController(it.window, it.window.decorView).hide(WindowInsetsCompat.Type.ime())
+    private fun noKeyboard(hide: Boolean = false) {
+        var closed = 0L
+        ui.waitUntil("клавиатура закрылась", LONG) {
+            var open = true
+            ui.activityRule.scenario().onActivity {
+                open = ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                if (hide) WindowCompat.getInsetsController(it.window, it.window.decorView).hide(WindowInsetsCompat.Type.ime())
+            }
+            // После ввода клавиатура выезжает не сразу: увидев, что её ещё нет, тест нажимал кнопку, а та уезжала из-под пальца.
+            // Поэтому ждём, пока её нет уже какое-то время: заодно и экран успевает встать на место.
+            val now = System.nanoTime()
+            if (open) closed = 0 else if (closed == 0L) closed = now
+            closed != 0L && (!hide || !sound || now - closed >= SETTLED_NS)
         }
-        !open
     }
 
     private fun see(text: String) = ui.appears(hasText(text, substring = true), LONG)
@@ -1411,6 +1418,8 @@ class Journey(
 
     private companion object {
         const val LONG = 20_000L
+        /** Столько клавиатуры не должно быть видно, чтобы поверить, что она уже не выедет. */
+        const val SETTLED_NS = 700_000_000L
     }
 }
 

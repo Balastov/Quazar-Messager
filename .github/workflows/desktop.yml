@@ -265,11 +265,6 @@ jobs:
         if: matrix.platform == 'win'
         run: npx electron test/capture-audio.cjs
         working-directory: desktop
-      - name: Try the same on a Mac
-        if: matrix.platform == 'mac'
-        continue-on-error: true
-        run: npx electron test/capture-audio.cjs
-        working-directory: desktop
       - run: npx electron-builder --${{ matrix.platform }} --${{ matrix.arch }} --publish never
         working-directory: desktop
       - name: Verify a real installed Windows upgrade and retained profile

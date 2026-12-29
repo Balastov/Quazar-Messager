@@ -304,6 +304,15 @@ private fun DataCard(card: StargazerCard, act: StargazerActs) {
             card.items.forEach { Line(it.name, moment(it.joinedAt)) }
             if (card.count > card.items.size) Hint("Показаны последние ${card.items.size}.")
         }
+        "task_time" -> Card("Списанное время", period(card)) {
+            if (card.count == 0) Hint("Время на задачи не списывали.")
+            else {
+                Line("Всего", lasted(card.minutes ?: 0))
+                card.items.forEach { Line(it.title, lasted(it.minutes ?: 0) + it.estimateHours?.let { h -> " из $h ч" }.orEmpty()) }
+                if (card.more) Hint("Показаны первые ${card.items.size}.")
+                Line("Кто списывал", card.people.joinToString(", ") { "${it.name} — ${lasted(it.minutes)}" })
+            }
+        }
         "notice" -> Hint(card.text)
     }
 }

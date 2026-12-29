@@ -1,5 +1,6 @@
 """Stargazer's independent provider settings and API routing."""
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -11,6 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import ai_providers, secret_box
 from app.core.config import settings
 from app.models.server_settings import ServerSettings
+
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -87,14 +91,20 @@ async def complete(provider_id: str, stored: dict | None, messages: list[dict], 
     try:
         async with httpx.AsyncClient(timeout=24, follow_redirects=False) as client:
             response = await client.post(provider.url, headers={"Authorization": f"Bearer {key}"}, json=body)
-    except httpx.TransportError:
+    except httpx.TransportError as failure:
+        log.warning("Звездочёт: %s (%s) — %s", provider.name, model, type(failure).__name__)
         raise TemporaryProviderError(502, "Не удалось связаться с провайдером Звездочёта") from None
-    if response.status_code == 429:
-        raise TemporaryProviderError(429, "Лимит провайдера Звездочёта исчерпан")
-    if response.status_code in {408, 500, 502, 503, 504}:
-        raise TemporaryProviderError(502, "Провайдер Звездочёта временно недоступен")
+    code = f"{provider.name}, код {response.status_code}"
     if not response.is_success:
-        raise HTTPException(502, "Провайдер отклонил запрос. Проверьте ключ и модель")
+        # Причину провайдер пишет в ответе; ключ, если он его повторил, в журнал не пускаем.
+        reason = " ".join(response.text.replace(key, "***").split())[:300]
+        log.warning("Звездочёт: %s (%s) — %s", code, model, reason)
+    if response.status_code == 429:
+        raise TemporaryProviderError(429, f"Лимит провайдера Звездочёта исчерпан ({code})")
+    if response.status_code in {408, 500, 502, 503, 504}:
+        raise TemporaryProviderError(502, f"Провайдер Звездочёта временно недоступен ({code})")
+    if not response.is_success:
+        raise HTTPException(502, f"Провайдер отклонил запрос ({code}). Проверьте ключ и модель")
     try:
         answer = response.json()["choices"][0]["message"]["content"]
         if isinstance(answer, str) and answer.strip():

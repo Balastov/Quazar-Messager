@@ -1022,11 +1022,23 @@ export interface StargazerMembersCard extends StargazerPeriod {
   items: { name: string; joined_at: string; role: string }[];
 }
 
+export interface StargazerTaskTimeCard extends StargazerPeriod {
+  type: "task_time";
+  /** Всего списано. */
+  minutes: number;
+  /** Задач со списанным временем; more — показаны не все. */
+  count: number;
+  more: boolean;
+  items: { title: string; minutes: number; status: "open" | "in_progress" | "done"; estimate_hours: number | null }[];
+  people: { name: string; minutes: number }[];
+}
+
 export type StargazerCard =
   | StargazerVisitsCard
   | StargazerRecordingsCard
   | StargazerMeetingCard
   | StargazerMembersCard
+  | StargazerTaskTimeCard
   | { type: "notice"; text: string };
 
 export interface StargazerResponse {

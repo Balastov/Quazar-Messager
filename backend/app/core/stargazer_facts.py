@@ -21,6 +21,7 @@ from app.models.meeting_recap import MeetingRecap, RoomMeetingRecap
 from app.models.recording import RecordingParticipant, RecordingTracks, RoomRecording
 from app.models.room_visit import RoomVisit
 from app.models.star import Star, StarBooking, StarChannel, StarMember
+from app.models.star_task import StarTask, StarTaskTime
 from app.models.transcription import RecordingTranscript
 from app.models.user import User
 
@@ -369,5 +370,53 @@ async def members_joined(db: AsyncSession, sc: Scope, step: Step) -> Finding:
     return Finding(step.tool, facts, card)
 
 
+# --- списанное время ---
+
+async def task_time(db: AsyncSession, sc: Scope, step: Step) -> Finding:
+    """Задачи и списанное на них время видны всем участникам Звезды, как в разделе «Задачи»."""
+    start, end = utc_range(step, sc.tz)
+    query = select(StarTaskTime, StarTask).join(StarTask, StarTask.id == StarTaskTime.task_id).where(
+        StarTask.star_id == sc.star.id)
+    if start:
+        query = query.where(StarTaskTime.created_at >= start)
+    if end:
+        query = query.where(StarTaskTime.created_at < end)
+    rows = (await db.execute(query.order_by(StarTaskTime.created_at.desc(), StarTaskTime.id))).all()
+    if step.title:
+        scores = {task.id: similarity(step.title, task.title) for _, task in rows}
+        best = max(scores.values(), default=0)
+        # Точное название важнее похожих; иначе берём все похожие.
+        rows = [(entry, task) for entry, task in rows if scores[task.id] >= (1 if best == 1 else 0.55)]
+    people_names = await names(db, sc, {entry.user_id for entry, _ in rows if entry.user_id})
+    mine = normalize(step.person or "") in {"я", "мной", "мною"}
+    tasks: dict[str, dict] = {}
+    people: dict[str, dict] = {}
+    entries: list[dict] = []
+    total = count = 0
+    for entry, task in rows:
+        name = people_names[entry.user_id] if entry.user_id else "Удалённый пользователь"
+        if mine and entry.user_id != sc.member.user_id:
+            continue
+        if step.person and not mine and normalize(step.person) not in normalize(name):
+            continue
+        total += entry.minutes
+        count += 1
+        tasks.setdefault(task.id, {"title": task.title, "minutes": 0, "status": task.status,
+                                   "estimate_hours": task.estimate_hours})["minutes"] += entry.minutes
+        people.setdefault(entry.user_id or "", {"name": name, "minutes": 0})["minutes"] += entry.minutes
+        if len(entries) < 30:
+            entries.append({"task": task.title, "name": name, "minutes": entry.minutes,
+                            "logged": local(entry.created_at, sc.tz), "comment": entry.comment})
+    by_task = sorted(tasks.values(), key=lambda t: -t["minutes"])
+    by_person = sorted(people.values(), key=lambda p: -p["minutes"])
+    facts = {**period_facts(step), "task": step.title, "person": step.person, "total_minutes": total,
+             "entries_count": count, "tasks_count": len(by_task), "tasks": by_task[:MAX_ITEMS],
+             "people": by_person[:MAX_ITEMS], "latest_entries": entries,
+             "note": "Период — по дате, когда время списали. Задачи без списаний сюда не входят."}
+    card = {"type": "task_time", **period_card(step), "minutes": total, "count": len(by_task),
+            "more": len(by_task) > MAX_ITEMS, "items": by_task[:MAX_ITEMS], "people": by_person[:MAX_ITEMS]}
+    return Finding(step.tool, facts, card)
+
+
 EXECUTORS = {"room_visits": room_visits, "recordings": recordings, "meeting": meeting,
-             "members_joined": members_joined}
+             "members_joined": members_joined, "task_time": task_time}

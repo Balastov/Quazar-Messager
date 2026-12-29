@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-TOOLS = ("room_visits", "recordings", "meeting", "members_joined", "search")
+TOOLS = ("room_visits", "recordings", "meeting", "members_joined", "task_time", "search")
 MAX_STEPS = 4
 
 
@@ -129,6 +129,9 @@ def rules_plan(question: str, today: date, rooms: list[str]) -> Plan:
         steps.append(Step("meeting", since, until, room=room))
     elif re.search(r"запис", q) and not titles:
         steps.append(Step("recordings", since or today - timedelta(days=6), until or today, room=room))
+    if re.search(r"списа(н|л|ть)|трудозатрат|уч[её]т\w* времени|(потра|затра)\w* .*врем|врем\w* .*(потра|затра)", q):
+        steps.append(Step("task_time", since, until, title=titles[0] if titles else None,
+                          person="я" if re.search(r"\bя\b", q) else None))
     if not steps:
         steps.append(Step("search", since, until, query=question))
     return Plan(steps[:MAX_STEPS])
@@ -142,6 +145,7 @@ PLANNER_PROMPT = """Ты планировщик поиска для Звездо
 - recordings — список записей встреч за период (room — если названа комната).
 - meeting — одна встреча: итоги, решения, поручения, участники, о чём говорили. title — название встречи; null — последняя встреча (за период/в комнате, если названы).
 - members_joined — кто и сколько присоединился к Звезде за период.
+- task_time — сколько времени списано на задачи Звезды: всего, по задачам и по людям. title — название задачи, если спрашивают про одну; person — имя, если про одного человека, «я» — если про самого спросившего.
 - search — поиск по сообщениям, расшифровкам и итогам. query — ключевые слова для поиска.
 Правила: since/until — местные даты включительно; «вчера» — since=until=вчера; «за неделю» — последние 7 дней по сегодня;
 «за 30 дней» — 30 дней по сегодня. Если период не назван — null. Не больше 4 шагов. Если вопрос продолжает

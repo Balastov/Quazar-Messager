@@ -181,7 +181,7 @@ try {
     shell("am", "force-stop", APP);
     launch();
     await see("вход после перезапуска", "Борис Громов", 60);
-    await see("новая версия", "Есть версия 4.0.1");
+    await see("новая версия", "Вышла новая версия");
     snap("6-update");
     await tap("Обновить");
     await confirm("4.0.1");

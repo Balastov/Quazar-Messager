@@ -49,10 +49,17 @@ class UpdatesTest {
         assertEquals("сами — не чаще раза в час", 1, asked)
         updates.check(2 * 60 * 60 * 1000)
         assertEquals(Update("4.1.0"), updates.available.value)
-        updates.hide(); updates.check(4 * 60 * 60 * 1000)
-        assertEquals("полоску скрыли до следующего запуска, в настройках версия осталась", Update("4.1.0", hidden = true), updates.available.value)
-        offer(); feed = feed.replace("4.1.0", "4.2.0").replace("40100", "40200"); updates.check(6 * 60 * 60 * 1000)
-        assertEquals("о следующей версии говорим снова", Update("4.2.0"), updates.available.value)
+        updates.later(1000)
+        assertEquals("«Позже» помним и после перезапуска", Later("4.1.0", 1000), updates().later.value)
+        assertEquals("в настройках версия осталась", Update("4.1.0"), updates.available.value)
+    }
+
+    @Test fun windowOnceThenStripDaily() {
+        val hour = 60 * 60 * 1000L
+        assertEquals(Invite.Window, Invite.of("4.1.0", null, 0))
+        assertNull(Invite.of("4.1.0", Later("4.1.0", hour), 24 * hour))
+        assertEquals(Invite.Strip, Invite.of("4.1.0", Later("4.1.0", hour), 25 * hour))
+        assertEquals("о следующей версии — снова окном", Invite.Window, Invite.of("4.2.0", Later("4.1.0", hour), 2 * hour))
     }
 
     @Test fun failedCheckIsSeenAndRepeated() = runBlocking {

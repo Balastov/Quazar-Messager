@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { captureScreen, screenAudioConstraints } from "../screenCapture";
+import { canCaptureScreenAudio, captureScreen, noScreenAudioText, screenAudioConstraints, screenAudioHint } from "../screenCapture";
 import { CallPeer, screenAudioMid, withScreenMusic } from "../peer";
 
 class Track extends EventTarget {
@@ -241,5 +241,26 @@ describe("звук трансляции в звонке 1:1 — музыка, а
   it("does not touch calls without a separate screen sound channel", () => {
     const sdp = "v=0\r\n" + audio(0, voice);
     expect(withScreenMusic(sdp)).toBe(sdp);
+  });
+});
+
+describe("показ без звука объясняется, а не запирает", () => {
+  const chrome = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0 Safari/537.36";
+  const safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+  const firefox = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:150.0) Gecko/20100101 Firefox/150.0";
+
+  it("knows which browsers never give screen sound", async () => {
+    expect([chrome, safari, firefox].map(canCaptureScreenAudio)).toEqual([true, false, false]);
+    vi.stubGlobal("navigator", { userAgent: safari, mediaDevices: { getDisplayMedia: display } });
+    await captureScreen(true);
+    expect(display).toHaveBeenLastCalledWith(expect.objectContaining({ audio: false }));
+    expect(screenAudioHint()).toBe(noScreenAudioText());
+  });
+
+  it("drops the already ended track that macOS returns without the recording permission", async () => {
+    sound.stop();
+    expect((await captureScreen(true)).getAudioTracks()).toEqual([]);
+    vi.stubGlobal("window", { quazarDesktop: { platform: "darwin" } });
+    expect(noScreenAudioText()).toContain("Запись экрана и системного звука");
   });
 });

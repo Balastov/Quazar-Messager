@@ -14,7 +14,7 @@ import { useChatStore } from "./chat";
 import { useVoiceStore } from "./voice";
 import { displayName } from "../utils/profile";
 import { useScreenAudio } from "./screenAudio";
-import { NO_SCREEN_AUDIO } from "../calls/screenCapture";
+import { NO_CAPTURE_WITH_AUDIO, noScreenAudioText } from "../calls/screenCapture";
 import { hotkey } from "../voice/keys";
 import { playMicSound } from "../sounds/micSounds";
 
@@ -85,6 +85,8 @@ interface CallState {
   toggleScreenShare: (shareAudio?: boolean) => Promise<void>;
   canSendScreenAudio: () => boolean;
   setScreenAudioSharing: (enabled: boolean) => void;
+  /** Показ идёт без звука: выбрать источник заново, уже со звуком. */
+  addScreenAudio: () => Promise<void>;
   /** Можно ли в этом звонке включать видео (собеседник поддерживает, соединение готово). */
   canSendVideo: () => boolean;
   loadHistory: () => Promise<void>;
@@ -256,6 +258,16 @@ function cleanupPeer() {
 }
 
 /** Сказать собеседнику, что я теперь показываю. */
+const PEER_WITHOUT_AUDIO = "Собеседник не поддерживает отдельный звук трансляции. Показ идёт без звука.";
+
+/** «Закрыть доступ» в панели браузера — показ закончился сам. */
+function watchScreen(p: CallPeer, track: MediaStreamTrack) {
+  track.addEventListener("ended", () => {
+    const { localVideo, toggleScreenShare } = useCallStore.getState();
+    if (peer === p && localVideo === "screen") void toggleScreenShare();
+  });
+}
+
 function sendMedia(localVideo: LocalVideo) {
   const callId = useCallStore.getState().callId;
   if (!callId) return;
@@ -833,14 +845,30 @@ export const useCallStore = create<CallState>((set, get) => {
     canSendScreenAudio: () => !!peer?.canSendScreenAudio(),
 
     setScreenAudioSharing: (enabled) => {
-      if (!peer?.hasScreenAudioCapture()) {
-        set({ screenAudioNotice: "Для добавления звука начните показ заново с настройкой «Поделиться звуком — да»." });
-        return;
-      }
+      if (!peer?.hasScreenAudioCapture()) return;
       peer.setScreenAudioEnabled(enabled);
-      useScreenAudio.getState().setShareAudio(enabled);
       set({ sharingScreenAudio: peer.isScreenAudioEnabled(), screenAudioNotice: null });
       sendMedia(get().localVideo);
+    },
+
+    addScreenAudio: async () => {
+      const p = peer;
+      if (!p || get().localVideo !== "screen" || p.hasScreenAudioCapture()) return;
+      if (!p.canSendScreenAudio()) { set({ screenAudioNotice: PEER_WITHOUT_AUDIO }); return; }
+      let track: MediaStreamTrack;
+      try {
+        track = await p.startScreen(true);
+      } catch (err) {
+        // Окно выбора закрыли — прежний показ идёт дальше.
+        if (peer !== p || (err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "AbortError"))) return;
+        set({ screenAudioNotice: noScreenAudioText() });
+        return;
+      }
+      if (peer !== p) { p.close(); return; }
+      watchScreen(p, track);
+      set({ localStream: p.getLocalStream(), sharingScreenAudio: p.isScreenAudioEnabled(), screenAudioAvailable: p.hasScreenAudioCapture(),
+        screenAudioNotice: p.hasScreenAudioCapture() ? null : noScreenAudioText() });
+      sendMedia("screen");
     },
 
     toggleScreenShare: async (shareAudio = useScreenAudio.getState().shareAudio) => {
@@ -872,18 +900,15 @@ export const useCallStore = create<CallState>((set, get) => {
         // Человек сам закрыл окно выбора экрана — это не ошибка.
         // Браузер отдаёт NotAllowedError, настольное приложение — AbortError.
         if (err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "AbortError")) return;
-        set({ error: "Не удалось показать экран" });
+        set({ error: shareAudio && err instanceof DOMException && err.name === "NotReadableError" ? NO_CAPTURE_WITH_AUDIO : "Не удалось показать экран" });
         return;
       }
       if (peer !== p) { p.close(); return; }
-      // «Закрыть доступ» в панели браузера — показ закончился сам.
-      track.addEventListener("ended", () => {
-        if (peer === p && get().localVideo === "screen") void get().toggleScreenShare();
-      });
+      watchScreen(p, track);
       set({ localVideo: "screen", cameraOff: true, localStream: p.getLocalStream(), error: null,
         sharingScreenAudio: p.isScreenAudioEnabled(), screenAudioAvailable: p.hasScreenAudioCapture(),
-        screenAudioNotice: shareAudio ? !p.canSendScreenAudio() ? "Собеседник не поддерживает отдельный звук трансляции. Показ идёт без звука."
-          : !p.hasScreenAudioCapture() ? NO_SCREEN_AUDIO : null : null });
+        screenAudioNotice: shareAudio ? !p.canSendScreenAudio() ? PEER_WITHOUT_AUDIO
+          : !p.hasScreenAudioCapture() ? noScreenAudioText() : null : null });
       sendMedia("screen");
     },
 

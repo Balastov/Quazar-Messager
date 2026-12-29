@@ -293,6 +293,7 @@ export default function CallOverlay() {
   const sharingScreenAudio = useCallStore((st) => st.sharingScreenAudio);
   const screenAudioNotice = useCallStore((st) => st.screenAudioNotice);
   const setScreenAudioSharing = useCallStore((st) => st.setScreenAudioSharing);
+  const addScreenAudio = useCallStore((st) => st.addScreenAudio);
   const canSendScreenAudio = useCallStore((st) => st.canSendScreenAudio);
   const localStream = useCallStore((st) => st.localStream);
   const error = useCallStore((st) => st.error);
@@ -673,7 +674,8 @@ export default function CallOverlay() {
         </>
       )}
       {localVideo === "screen" && (
-        <ShareScreenAudioToggle enabled={sharingScreenAudio} available={screenAudioAvailable} onChange={setScreenAudioSharing} />
+        <ShareScreenAudioToggle enabled={sharingScreenAudio} available={screenAudioAvailable} onChange={setScreenAudioSharing}
+          onAdd={() => void addScreenAudio()} />
       )}
       {screenAudioNotice && <p className={s.hint} role="status">{screenAudioNotice}</p>}
     </div>

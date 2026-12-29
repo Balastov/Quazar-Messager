@@ -595,7 +595,30 @@ describe("screen share", () => {
     await useVoiceStore.getState().startScreenShare("detail", true);
     expect(useVoiceStore.getState().sharingScreen).toBe(true);
     expect(useVoiceStore.getState().screenAudioSharing).toBe(false);
-    expect(useVoiceStore.getState().notice).toContain("Браузер не передал звук");
+    expect(useVoiceStore.getState().notice).toContain("Браузер не отдал звук");
+  });
+
+  it("adds sound to a silent share without stopping it, and keeps the share if the picker is closed", async () => {
+    await useVoiceStore.getState().join("s1", "p1");
+    const old = new FakeTrack("screen", "screen_share");
+    const media = new FakeTrack("old-media", "screen_share");
+    const replaceTrack = vi.fn(async () => {});
+    Object.assign(old, { mediaStreamTrack: media, replaceTrack });
+    room().screenTracks = [old];
+    await useVoiceStore.getState().startScreenShare("detail", true);
+
+    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockRejectedValueOnce(new DOMException("x", "NotAllowedError"));
+    await useVoiceStore.getState().addScreenAudio();
+    expect(useVoiceStore.getState()).toMatchObject({ sharingScreen: true, screenAudioSharing: false, screenStarting: false });
+    expect(media.stopped).toBe(false);
+
+    const picture = new FakeTrack("new-screen", "screen_share");
+    room().screenTracks = [picture, new FakeTrack("sound", "screen_share_audio")];
+    await useVoiceStore.getState().addScreenAudio();
+    expect(sources()).toEqual(["microphone", "screen_share", "screen_share_audio"]);
+    expect(replaceTrack).toHaveBeenCalledWith(picture, true);
+    expect(media.stopped).toBe(true);
+    expect(useVoiceStore.getState()).toMatchObject({ sharingScreen: true, screenAudioSharing: true, screenStarting: false });
   });
 });
 

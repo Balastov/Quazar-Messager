@@ -232,7 +232,8 @@ jobs:
           - runner: windows-latest
             platform: win
             arch: x64
-          - runner: macos-26
+          # Не macos-26: её GitHub часто не выделяет, и сборка через 15 минут отменяется.
+          - runner: macos-15
             platform: mac
             arch: arm64
           - runner: macos-15-intel

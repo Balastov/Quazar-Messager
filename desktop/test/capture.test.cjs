@@ -4,7 +4,7 @@ const { EventEmitter } = require('node:events');
 const { pathToFileURL } = require('node:url');
 const { installCapture } = require('../src/capture.cjs');
 
-function fixture(getSources = async () => [{ id: 'screen:1', name: 'Screen', thumbnail: { toDataURL: () => 'data:image/png;base64,' } }]) {
+function fixture(getSources = async () => [{ id: 'screen:1', name: 'Screen', thumbnail: { toDataURL: () => 'data:image/png;base64,' } }], systemPicker = false) {
   let picker, handler;
   const listeners = {}, handlers = {}, mainFrame = {};
   class Window extends EventEmitter {
@@ -15,7 +15,7 @@ function fixture(getSources = async () => [{ id: 'screen:1', name: 'Screen', thu
   }
   const owner = { webContents: { mainFrame }, isDestroyed: () => false };
   installCapture({ session: { setDisplayMediaRequestHandler: value => { handler = value; } }, BrowserWindow: Window,
-    desktopCapturer: { getSources }, ipcMain: { on: (name, fn) => { listeners[name] = fn; }, handle: (name, fn) => { handlers[name] = fn; } }, getWindow: () => owner });
+    desktopCapturer: { getSources }, ipcMain: { on: (name, fn) => { listeners[name] = fn; }, handle: (name, fn) => { handlers[name] = fn; } }, getWindow: () => owner, systemPicker });
   return { request: patch => ({ frame: mainFrame, securityOrigin: 'quazar-app://app', userGesture: true, audioRequested: false, ...patch }),
     run: (...args) => handler(...args), get picker() { return picker; },
     event: () => ({ sender: picker.webContents, senderFrame: picker.webContents.mainFrame }), listeners, handlers };
@@ -70,4 +70,17 @@ test('a throwing callback after the owner window is gone does not escape the pic
   const f = fixture();
   await f.run(f.request(), () => { throw new TypeError('Render frame was disposed'); });
   assert.doesNotThrow(() => f.picker.close());
+});
+test('the macOS system picker gets system audio when it was requested and a fresh source id every time', async () => {
+  let enumerated = 0; const results = [];
+  const f = fixture(async () => { enumerated++; return []; }, true);
+  await f.run(f.request({ audioRequested: true }), value => results.push(value));
+  await f.run(f.request(), value => results.push(value));
+  await f.run(f.request({ securityOrigin: 'https://evil.test', audioRequested: true }), value => results.push(value));
+  assert.deepEqual(results, [{ video: { id: 'window:-4:-1', name: '' }, audio: 'loopback' }, { video: { id: 'window:-4:-2', name: '' } }, null]);
+  assert.equal(enumerated, 0);
+});
+test('the system picker id is checked against this Electron version only', () => {
+  // Обновляете Electron — сверьте kMacOsNativePickerId в его lib/browser/api/session.ts с MAC_SYSTEM_PICKER.
+  assert.equal(require('../package.json').devDependencies.electron, '45.2.1');
 });

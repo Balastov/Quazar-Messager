@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useScreenAudio } from "../store/screenAudio";
-import type { ScreenMode } from "../calls/screenCapture";
+import { canCaptureScreenAudio, screenAudioHint, type ScreenMode } from "../calls/screenCapture";
 import Dialog from "./constellation/Dialog";
 import PremiumLockDialog from "./premium/PremiumLockDialog";
 import { usePremiumActive } from "./premium/trial";
@@ -12,6 +12,7 @@ export default function ScreenShareDialog({ onStart, onClose, quality = true, au
 }) {
   const shareAudio = useScreenAudio((st) => st.shareAudio);
   const setShareAudio = useScreenAudio((st) => st.setShareAudio);
+  const canShareAudio = audioSupported && canCaptureScreenAudio();
   const [mode, setMode] = useState<ScreenMode>("detail");
   const premium = usePremiumActive();
   const [locked, setLocked] = useState(false);
@@ -35,15 +36,15 @@ export default function ScreenShareDialog({ onStart, onClose, quality = true, au
       onUpgraded={() => { setLocked(false); setMode("ultra"); }}
     />}
     <label className={s.label}>Поделиться звуком
-      <select className={s.input} value={audioSupported && shareAudio ? "yes" : "no"} disabled={!audioSupported}
+      <select className={s.input} value={canShareAudio && shareAudio ? "yes" : "no"} disabled={!canShareAudio}
         onChange={(e) => setShareAudio(e.target.value === "yes")}>
         <option value="no">Нет</option><option value="yes">Да</option>
       </select>
     </label>
     <p className={s.hint}>{audioSupported
-      ? "Далее выберите экран, окно или вкладку в окне браузера. Доступность звука зависит от браузера и системы; если есть переключатель передачи звука, включите его."
+      ? shareAudio || !canShareAudio ? screenAudioHint() : "Зрители увидят экран без звука."
       : "Собеседник использует приложение без отдельной дорожки звука трансляции. Для передачи звука обеим сторонам нужна обновлённая веб-версия."}</p>
-    <button type="button" className={s.primary} onClick={() => { onStart(mode, audioSupported && shareAudio); onClose(); }}>
+    <button type="button" className={s.primary} onClick={() => { onStart(mode, canShareAudio && shareAudio); onClose(); }}>
       Выбрать источник и начать
     </button>
   </Dialog>;

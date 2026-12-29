@@ -58,6 +58,7 @@ export function useStageScreens(detail: StarDetail, channel: StarChannel, sharer
   const screenAudioAvailable = useVoiceStore((st) => st.screenAudioAvailable);
   const screenAudioSharing = useVoiceStore((st) => st.screenAudioSharing);
   const setScreenAudioSharing = useVoiceStore((st) => st.setScreenAudioSharing);
+  const addScreenAudio = useVoiceStore((st) => st.addScreenAudio);
   const room = useRoomActivities((st) => st.rooms[channel.id]);
   const setPointers = useRoomActivities((st) => st.setPointers);
   const point = useRoomActivities((st) => st.point);
@@ -72,7 +73,7 @@ export function useStageScreens(detail: StarDetail, channel: StarChannel, sharer
       viewing: mine || !hiddenScreens.includes(sharer.userId),
       onToggleView: mine ? undefined : () => setScreenVisible(sharer.userId, hiddenScreens.includes(sharer.userId)),
       pointersEnabled: pointersOn,
-      audioControls: mine ? <ShareScreenAudioToggle enabled={screenAudioSharing} available={screenAudioAvailable}
+      audioControls: mine ? <ShareScreenAudioToggle enabled={screenAudioSharing} available={screenAudioAvailable} onAdd={() => void addScreenAudio()}
         onChange={(enabled) => void setScreenAudioSharing(enabled).catch((err) => onError(apiError(err, "Не удалось изменить передачу звука")))} />
         // Два показа — у каждого своя громкость.
         : <ScreenAudioControls available={!!screen?.hasAudio} sharerId={sharers.length > 1 ? sharer.userId : undefined}

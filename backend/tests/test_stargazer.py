@@ -86,6 +86,23 @@ class StargazerTest(StarsTestBase):
         self.assertNotIn("store", body)
         self.assertIn("Решили начать", body["messages"][1]["content"])
 
+    async def test_without_backup_a_failure_is_retried_once(self):
+        stored = {"primary": "brovibe", "backup": None}
+        failed = stargazer_providers.TemporaryProviderError(502, "сбой")
+        silent = stargazer_providers.TemporaryProviderError(502, "нет ответа")
+        silent.no_answer = True
+        limit = stargazer_providers.TemporaryProviderError(429, "лимит")
+        with mock.patch.object(stargazer_providers, "RETRY_DELAY", 0):
+            for answers, calls in (([failed, "ответ"], 2), ([failed, failed], 2), ([silent], 1), ([limit], 1)):
+                provider = mock.AsyncMock(side_effect=answers)
+                with mock.patch.object(stargazer_providers, "complete", provider):
+                    if answers[-1] == "ответ":
+                        self.assertEqual(await stargazer_providers.routed_completion(stored, []), "ответ")
+                    else:
+                        with self.assertRaises(stargazer_providers.TemporaryProviderError):
+                            await stargazer_providers.routed_completion(stored, [])
+                self.assertEqual(provider.await_count, calls)
+
     async def test_provider_failure_names_the_code_and_logs_the_reason(self):
         client = httpx.AsyncClient(transport=httpx.MockTransport(
             lambda _: httpx.Response(503, text="no channel for test-key")))
@@ -94,7 +111,7 @@ class StargazerTest(StarsTestBase):
                 mock.patch.object(stargazer_providers.httpx, "AsyncClient", return_value=client), \
                 self.assertLogs(stargazer_providers.log, "WARNING") as logs, \
                 self.assertRaises(stargazer_providers.TemporaryProviderError) as failure:
-            await stargazer.complete("Что решили?", [{"text": "Решили начать"}])
+            await stargazer_providers.complete("brovibe", None, [{"role": "user", "content": "Проверка"}])
         self.assertIn("BroVibe, код 503", failure.exception.detail)
         self.assertIn("no channel for ***", logs.output[0])
         self.assertNotIn("test-key", logs.output[0])
@@ -361,10 +378,10 @@ class StargazerFactsTest(StarsTestBase):
         release, started = asyncio.Event(), asyncio.Event()
         plan = json.dumps({"steps": [{"tool": "recordings"}]})
 
-        async def slow(_stored, _messages, max_tokens=0):
+        async def slow(_stored, _messages, max_tokens=0, _timeout=0):
             started.set()
             await release.wait()
-            return plan if max_tokens == 1000 else "Ответ"
+            return plan if max_tokens == stargazer_providers.PLAN_TOKENS else "Ответ"
 
         body = stars.StargazerQuestion(question="Какие записи встреч были?")
         with mock.patch.multiple(settings, STARGAZER_STAR_ID=self.star.id, STARGAZER_PROVIDER="cloudflare"), \

@@ -191,7 +191,8 @@ async def plan(question: str, today: date, tz: ZoneInfo, rooms: list[str], histo
     """План от модели, а если она недоступна или ответила не по схеме — по правилам."""
     messages = stargazer_plan.planner_messages(question, today, tz.key, rooms, history)
     try:
-        raw = await stargazer_providers.routed_completion(stored, messages, max_tokens=1000)
+        raw = await stargazer_providers.routed_completion(
+            stored, messages, stargazer_providers.PLAN_TOKENS, stargazer_providers.PLAN_TIMEOUT)
     except HTTPException:
         raw = ""
     return stargazer_plan.parse_plan(raw, today, rooms) or stargazer_plan.rules_plan(question, today, rooms)

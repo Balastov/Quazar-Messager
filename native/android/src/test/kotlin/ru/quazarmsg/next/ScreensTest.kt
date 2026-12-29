@@ -1,6 +1,7 @@
 package ru.quazarmsg.next
 
 import android.graphics.BitmapFactory
+import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -31,8 +34,13 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import java.time.Instant
@@ -845,6 +853,30 @@ class ScreensTest {
     @Test fun settingsDark() = shot("settings-dark") { Settings(ThemeChoice.Dark) }
     @Composable private fun Settings(theme: ThemeChoice) =
         SettingsScreen(me, theme, "4.0.0, сборка 1", 3, false, NoticeSetting("Проверить уведомления", "Включены. Текст сообщений расшифровывает сам телефон.") {}, false, {}, {}, {}, {}, {})
+
+    /** Прокрученный экран: под часами текст гаснет, а не налезает на них. */
+    private fun scrolled(name: String, dark: Boolean, distance: Float = 420f, content: @Composable () -> Unit) {
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            QuazarTheme(dark) { WithPictures(source) { Box(Modifier.fillMaxSize().background(colors.background)) {
+                content()
+                Text("11:41", Modifier.padding(start = 24.dp, top = 10.dp), fontSize = 14.sp)
+            } } }
+        }
+        compose.runOnIdle {
+            val bars = Insets.of(0, (36 * view.resources.displayMetrics.density).toInt(), 0, 0)
+            ViewCompat.dispatchApplyWindowInsets(view, WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), bars).build())
+        }
+        compose.onRoot().performTouchInput { swipe(center, center.copy(y = center.y - distance), 1000) }
+        compose.onRoot().captureRoboImage("build/screens/$name.png")
+    }
+    @Test fun settingsScrolled() = scrolled("settings-scrolled", true) { Settings(ThemeChoice.Dark) }
+    @Test fun settingsScrolledLight() = scrolled("settings-scrolled-light", false) { Settings(ThemeChoice.Light) }
+    private fun manyChats() = list().run { copy(chats = (1..4).flatMap { n -> chats.map { it.copy(id = "${it.id}-$n") } }) }
+    @Test fun chatsScrolled() = scrolled("chats-scrolled", true) { ChatListScreen(manyChats(), NoList, {}, {}) }
+    @Test fun starsScrolled() = scrolled("stars-scrolled", true) { StarsScreen(sky(), NoStars) }
+    @Test fun callsScrolled() = scrolled("calls-scrolled", false) { CallsScreen(calls().run { copy(records = (1..4).flatMap { n -> records.orEmpty().map { it.copy(id = "${it.id}-$n") } }) }, NoCalls) }
 
     @Test fun lockedMessageIsExplained() {
         compose.setContent { QuazarTheme(true) { ChatScreen(chat(), NoChat) } }

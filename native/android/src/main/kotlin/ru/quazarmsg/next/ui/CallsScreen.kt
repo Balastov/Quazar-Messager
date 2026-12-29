@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -114,11 +115,15 @@ fun CallsScreen(state: CallsState, act: CallsActs) = Column(Modifier.fillMaxSize
                 shown.isEmpty() -> Centered { Hint(if (state.missedOnly) "Пропущенных нет" else "Звонков пока не было. Позвоните кому-нибудь первым.", center = true) }
                 else -> {
                     val days = remember(shown) { shown.groupBy { Dates.parse(it.startedAt)?.toLocalDate() } }
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-                        days.forEach { (day, calls) ->
-                            if (day != null) item("day-$day", "day") { Subtitle(Dates.day(day)) }
-                            items(calls, { it.id }, { "call" }) { RecordRow(it, state, act) }
+                    val list = rememberLazyListState()
+                    Box(Modifier.fillMaxSize()) {
+                        LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 88.dp)) {
+                            days.forEach { (day, calls) ->
+                                if (day != null) item("day-$day", "day") { Subtitle(Dates.day(day)) }
+                                items(calls, { it.id }, { "call" }) { RecordRow(it, state, act) }
+                            }
                         }
+                        TopFade(list::scrolled)
                     }
                 }
             }

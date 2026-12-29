@@ -353,8 +353,48 @@ function stopRecorder(recorder: MediaRecorder): Promise<void> {
   });
 }
 
+/** Сколько нарисованных кадров может одновременно ждать видеокарту. */
+const MAX_FRAMES_IN_FLIGHT = 4;
+/** За это время не вышло ни одного кадра (пропали) — рисуем дальше, чтобы запись не замерла. */
+const FRAME_LOST_MS = 2000;
+
+/**
+ * Рисовать следующий кадр, только если прежние прошли через видеокарту и вышли из холста: иначе
+ * на загруженном компьютере очередь кадров растёт без предела. Где MediaStreamTrackProcessor нет
+ * (Firefox, Safari), рисуем каждый тик, как раньше.
+ */
+export function frameGate(track: MediaStreamTrack, now: () => number = Date.now): { ready: () => boolean; stop: () => void } {
+  const Processor = (globalThis as { MediaStreamTrackProcessor?: new (init: { track: MediaStreamTrack; maxBufferSize: number }) =>
+    { readable: ReadableStream<{ close(): void }> } }).MediaStreamTrackProcessor;
+  if (!Processor) return { ready: () => true, stop: () => {} };
+  const reader = new Processor({ track, maxBufferSize: MAX_FRAMES_IN_FLIGHT }).readable.getReader();
+  let inFlight = 0;
+  let movedAt = now();
+  void (async () => {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      value.close();
+      inFlight = Math.max(0, inFlight - 1);
+      movedAt = now();
+    }
+  })().catch(() => {});
+  return {
+    ready: () => {
+      if (inFlight >= MAX_FRAMES_IN_FLIGHT) {
+        if (now() - movedAt < FRAME_LOST_MS) return false;
+        inFlight = 0;
+      }
+      if (!inFlight) movedAt = now();
+      inFlight++;
+      return true;
+    },
+    stop: () => void reader.cancel().catch(() => {}),
+  };
+}
+
 /** Звук комнаты, сведённый в одну дорожку, и холст с показом экрана. */
-function buildMedia(roomName: string) {
+export function buildMedia(roomName: string) {
   const ctx = new AudioContext();
   void ctx.resume().catch(() => {});
   const mix = ctx.createMediaStreamDestination();
@@ -363,6 +403,11 @@ function buildMedia(roomName: string) {
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
+  // Холст должен быть на странице: вне её, когда видеокарта не успевает, браузер откладывает рисование
+  // и держит в памяти каждый кадр показа экрана — за минуты набираются гигабайты (см. также frameGate).
+  canvas.setAttribute("aria-hidden", "true");
+  canvas.style.cssText = "position:fixed;right:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none";
+  document.body.append(canvas);
   const g = canvas.getContext("2d");
   const videos = new Map<MediaStreamTrack, HTMLVideoElement>();
   const startedAt = Date.now();
@@ -430,14 +475,15 @@ function buildMedia(roomName: string) {
 
   sync();
   draw();
+  const canvasStream = canvas.captureStream(FPS);
+  const gate = frameGate(canvasStream.getVideoTracks()[0]);
   let ticks = 0;
   const syncEvery = Math.round(SYNC_EVERY_MS / (1000 / FPS));
   const stopTicks = startTicks(Math.round(1000 / FPS), () => {
     if (++ticks % syncEvery === 0) sync();
-    draw();
+    if (gate.ready()) draw();
   });
 
-  const canvasStream = canvas.captureStream(FPS);
   const mixTrack = mix.stream.getAudioTracks()[0];
   const videoStream = new MediaStream([...canvasStream.getVideoTracks(), mixTrack]);
   const audioStream = new MediaStream([mixTrack]);
@@ -454,11 +500,13 @@ function buildMedia(roomName: string) {
     },
     teardown: () => {
       stopTicks();
+      gate.stop();
       for (const node of sources.values()) node.disconnect();
       sources.clear();
       for (const el of videos.values()) el.srcObject = null;
       videos.clear();
       for (const track of canvasStream.getTracks()) track.stop();
+      canvas.remove();
       void ctx.close().catch(() => {});
     },
   };

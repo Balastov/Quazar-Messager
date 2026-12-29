@@ -56,43 +56,47 @@ fun SettingsScreen(
     onPasskeys: () -> Unit = {}, onSite: () -> Unit = {}, update: NoticeSetting? = null,
 ) = Column(Modifier.fillMaxSize()) {
     var asking by rememberSaveable { mutableStateOf<Leaving?>(null) }
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 16.dp)) {
-        Text("Настройки", Modifier.padding(top = 14.dp, bottom = 14.dp), fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Leave(Icons.Exit, "Выйти", colors.surfaceHigh, colors.text, !busy, Modifier.weight(2f)) { asking = Leaving.SignOut }
-            Leave(Icons.Alert, "Катапультирование", EjectYellow, OnEjectYellow, !busy, Modifier.weight(3f)) { asking = Leaving.Eject }
-        }
-        Section("Я")
-        Group {
-            Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                Avatar(me.title, me.id, me.avatarUrl, 56.dp, behind = colors.surface)
-                Column {
-                    Text(me.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text("@${me.username}", color = colors.muted, fontSize = 14.sp)
-                    me.phone?.let { Text(Phone.display(it), color = colors.muted, fontSize = 14.sp) }
+    val scroll = rememberScrollState()
+    Box(Modifier.weight(1f)) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).statusBarsPadding().padding(horizontal = 16.dp)) {
+            Text("Настройки", Modifier.padding(top = 14.dp, bottom = 14.dp), fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Leave(Icons.Exit, "Выйти", colors.surfaceHigh, colors.text, !busy, Modifier.weight(2f)) { asking = Leaving.SignOut }
+                Leave(Icons.Alert, "Катапультирование", EjectYellow, OnEjectYellow, !busy, Modifier.weight(3f)) { asking = Leaving.Eject }
+            }
+            Section("Я")
+            Group {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                    Avatar(me.title, me.id, me.avatarUrl, 56.dp, behind = colors.surface)
+                    Column {
+                        Text(me.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text("@${me.username}", color = colors.muted, fontSize = 14.sp)
+                        me.phone?.let { Text(Phone.display(it), color = colors.muted, fontSize = 14.sp) }
+                    }
                 }
             }
-        }
-        Section("Вход")
-        Group { Item(Icons.Fingerprint, "Вход по отпечатку или лицу", "Без звонков и кодов. На новом телефоне переписка откроется сама.", onPasskeys) }
-        Section("Общение")
-        Group { Item(Icons.Bell, notices.button, notices.hint, notices.onClick) }
-        Section("Вид")
-        Group(Modifier.selectableGroup()) {
-            ThemeChoice.entries.forEach { choice ->
-                Row(
-                    Modifier.fillMaxWidth().selectable(choice == theme, role = Role.RadioButton) { onTheme(choice) }.heightIn(min = 52.dp).padding(horizontal = 20.dp),
-                    Arrangement.spacedBy(20.dp), Alignment.CenterVertically,
-                ) { RadioButton(choice == theme, null); Text(choice.title, fontWeight = FontWeight.Medium) }
+            Section("Вход")
+            Group { Item(Icons.Fingerprint, "Вход по отпечатку или лицу", "Без звонков и кодов. На новом телефоне переписка откроется сама.", onPasskeys) }
+            Section("Общение")
+            Group { Item(Icons.Bell, notices.button, notices.hint, notices.onClick) }
+            Section("Вид")
+            Group(Modifier.selectableGroup()) {
+                ThemeChoice.entries.forEach { choice ->
+                    Row(
+                        Modifier.fillMaxWidth().selectable(choice == theme, role = Role.RadioButton) { onTheme(choice) }.heightIn(min = 52.dp).padding(horizontal = 20.dp),
+                        Arrangement.spacedBy(20.dp), Alignment.CenterVertically,
+                    ) { RadioButton(choice == theme, null); Text(choice.title, fontWeight = FontWeight.Medium) }
+                }
             }
+            Section("Помощь")
+            Group {
+                if (update != null) Item(Icons.Save, update.button, update.hint, update.onClick)
+                Item(Icons.Globe, "Quazar на сайте", "Телескоп, напоминания, итоги встреч, Premium и другое, чего в приложении пока нет.", onSite)
+                Item(Icons.Bug, "Отправить отчёт об ошибке", "Модель телефона, версия и место сбоя. Сообщений, номеров и ключей в отчёте нет.", onReport)
+            }
+            Hint("${BuildConfig.TITLE} $version", Modifier.padding(horizontal = 16.dp, vertical = 20.dp))
         }
-        Section("Помощь")
-        Group {
-            if (update != null) Item(Icons.Save, update.button, update.hint, update.onClick)
-            Item(Icons.Globe, "Quazar на сайте", "Телескоп, напоминания, итоги встреч, Premium и другое, чего в приложении пока нет.", onSite)
-            Item(Icons.Bug, "Отправить отчёт об ошибке", "Модель телефона, версия и место сбоя. Сообщений, номеров и ключей в отчёте нет.", onReport)
-        }
-        Hint("${BuildConfig.TITLE} $version", Modifier.padding(horizontal = 16.dp, vertical = 20.dp))
+        TopFade { scroll.value }
     }
     BottomMenu(Tab.Settings, unread, onTab)
     when (asking) {

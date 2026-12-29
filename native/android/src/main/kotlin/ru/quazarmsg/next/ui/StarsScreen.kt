@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -210,7 +212,10 @@ fun StarsScreen(state: StarsState, act: StarsActs) = Column(Modifier.fillMaxSize
             else -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Header(state, star, act)
                 // Другая Звезда открывается с начала, а не там, где пролистали прежнюю.
-                key(star.id) { Content(state, star, act) }
+                key(star.id) {
+                    val list = rememberLazyListState()
+                    Box(Modifier.fillMaxSize()) { Content(state, star, act, list); TopFade(list::scrolled) }
+                }
             }
         }
     }
@@ -240,7 +245,7 @@ private fun Header(state: StarsState, star: Star, act: StarsActs) = Row(Modifier
 }
 
 @Composable
-private fun Content(state: StarsState, star: Star, act: StarsActs) = LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun Content(state: StarsState, star: Star, act: StarsActs, list: LazyListState) = LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     // Позвать людей в новую Звезду — первое, что в ней нужно.
     if (star.members.size == 1 && star.canInvite) item("alone") {
         Column(Modifier.fillMaxWidth().clip(CardShape).background(colors.surface).padding(16.dp), Arrangement.spacedBy(12.dp)) {

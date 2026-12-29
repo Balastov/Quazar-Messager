@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -183,8 +184,12 @@ private fun Chats(state: ChatListState, act: ChatListActions, onFilter: (ChatFil
             val shown = state.chats.filter(state.filter.match)
             if (shown.isEmpty()) Centered { Hint(state.filter.empty, center = true) }
             else key(state.filter) {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 88.dp)) {
-                    items(shown, { it.id }, { "chat" }) { chat -> ChatRow(chat, state, { act.open(chat) }) }
+                val list = rememberLazyListState()
+                Box(Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(top = 4.dp, bottom = 88.dp)) {
+                        items(shown, { it.id }, { "chat" }) { chat -> ChatRow(chat, state, { act.open(chat) }) }
+                    }
+                    TopFade(list::scrolled)
                 }
             }
         }

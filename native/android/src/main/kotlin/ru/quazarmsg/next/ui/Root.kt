@@ -162,7 +162,7 @@ private fun Home(app: QuazarApp, account: Account) {
     AskForNotices(app, stack.isEmpty() && keys == KeyStatus.Ready)
     val context = LocalContext.current
     var crashed by remember { mutableStateOf(app.reports.fresh) }
-    fun sendReport() { crashed = false; app.reports.share(context, app.messenger.session.value) }
+    fun sendReport() { crashed = false; app.reports.share(context, app.messenger.session.value, app.updates?.note) }
 
     /** Найденное сообщение Звезды, к которому идём. */
     var goal by remember { mutableStateOf<StarMessage?>(null) }
@@ -263,6 +263,7 @@ private fun Home(app: QuazarApp, account: Account) {
                                 onTab = ::go,
                                 onPasskeys = { push(PASSKEYS) },
                                 onSite = { browser.openUri(BuildConfig.SERVER) },
+                                update = app.updates?.let { updateSetting(it) },
                             )
                         }
                         screen.startsWith(CHAT) -> {

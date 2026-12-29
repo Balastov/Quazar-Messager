@@ -53,7 +53,7 @@ enum class Leaving { SignOut, Eject }
 fun SettingsScreen(
     me: User, theme: ThemeChoice, version: String, unread: Int, busy: Boolean, notices: NoticeSetting, hasBackup: Boolean?,
     onTheme: (ThemeChoice) -> Unit, onReport: () -> Unit, onSignOut: (forgetKeys: Boolean) -> Unit, onEject: () -> Unit, onTab: (Tab) -> Unit,
-    onPasskeys: () -> Unit = {}, onSite: () -> Unit = {},
+    onPasskeys: () -> Unit = {}, onSite: () -> Unit = {}, update: NoticeSetting? = null,
 ) = Column(Modifier.fillMaxSize()) {
     var asking by rememberSaveable { mutableStateOf<Leaving?>(null) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 16.dp)) {
@@ -88,6 +88,7 @@ fun SettingsScreen(
         }
         Section("Помощь")
         Group {
+            if (update != null) Item(Icons.Save, update.button, update.hint, update.onClick)
             Item(Icons.Globe, "Quazar на сайте", "Телескоп, напоминания, итоги встреч, Premium и другое, чего в приложении пока нет.", onSite)
             Item(Icons.Bug, "Отправить отчёт об ошибке", "Модель телефона, версия и место сбоя. Сообщений, номеров и ключей в отчёте нет.", onReport)
         }

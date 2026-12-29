@@ -46,11 +46,25 @@ class UpdatesTest {
         offer(30400); updates.check(1)
         assertNull("прежнее приложение в той же ленте — не обновление", updates.available.value)
         offer(); updates.check(2)
-        assertEquals("не чаще раза в шесть часов", 1, asked)
-        updates.check(7 * 60 * 60 * 1000)
+        assertEquals("сами — не чаще раза в час", 1, asked)
+        updates.check(2 * 60 * 60 * 1000)
         assertEquals(Update("4.1.0"), updates.available.value)
-        updates.hide(); updates.check(14 * 60 * 60 * 1000)
-        assertNull("скрыли — до следующего запуска", updates.available.value)
+        updates.hide(); updates.check(4 * 60 * 60 * 1000)
+        assertEquals("полоску скрыли до следующего запуска, в настройках версия осталась", Update("4.1.0", hidden = true), updates.available.value)
+        offer(); feed = feed.replace("4.1.0", "4.2.0").replace("40100", "40200"); updates.check(6 * 60 * 60 * 1000)
+        assertEquals("о следующей версии говорим снова", Update("4.2.0"), updates.available.value)
+    }
+
+    @Test fun failedCheckIsSeenAndRepeated() = runBlocking {
+        val updates = updates()
+        feed = "<html>"; updates.check(1)
+        assertEquals(Lookup.Failed, updates.lookup.value)
+        assertTrue(updates.note, "не проверились" in updates.note)
+        offer(); updates.check(2)
+        assertEquals("после сбоя часа не ждём", Update("4.1.0"), updates.available.value)
+        assertEquals(Lookup.Done, updates.lookup.value)
+        updates.check(3, asked = true)
+        assertEquals("кнопка спрашивает сразу", 3, asked)
     }
 
     @Test fun takesOnlyTheRightFile() = runBlocking {

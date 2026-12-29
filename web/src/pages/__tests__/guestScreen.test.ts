@@ -19,11 +19,21 @@ const lk = vi.hoisted(() => ({
 vi.mock("livekit-client", () => lk);
 vi.mock("../../api/client", () => ({ http: { get: vi.fn(), post: vi.fn(), put: vi.fn(async () => ({})) } }));
 const memory = new Map<string, string>();
-vi.stubGlobal("localStorage", { getItem: (key: string) => memory.get(key) ?? null,
-  setItem: (key: string, value: string) => void memory.set(key, value) });
+const storage = { getItem: (key: string) => memory.get(key) ?? null,
+  setItem: (key: string, value: string) => void memory.set(key, value) };
+vi.stubGlobal("localStorage", storage);
 const auth = vi.hoisted(() => ({ token: null as string | null }));
 vi.mock("../../store/auth", () => ({
   useAuthStore: Object.assign((select: (st: { token: string | null }) => unknown) => select(auth), { getState: () => auth }),
+}));
+// Настоящий микрофон (устройство и шумоподавление) — отдельный модуль: voice/__tests__/guestMic.test.ts.
+vi.mock("../../voice/guestMic", () => ({
+  GuestMic: class {
+    constructor(private r: { localParticipant: { setMicrophoneEnabled: (on: boolean) => Promise<void> } }) {}
+    setEnabled(on: boolean) { return this.r.localParticipant.setMicrophoneEnabled(on); }
+    replace = vi.fn(async () => {}); devicesChanged = vi.fn(async () => {}); setNoise = vi.fn(async () => {});
+    unpublished = vi.fn(); close = vi.fn();
+  },
 }));
 const { http } = await import("../../api/client");
 const { useScreenAudio } = await import("../../store/screenAudio");
@@ -119,11 +129,13 @@ async function enter() {
 beforeEach(() => {
   vi.clearAllMocks(); memory.clear(); auth.token = null;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("localStorage", storage);
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
   listenOnly = false; room = fakeRoom();
   lk.Room.mockImplementation(function () { return room; });
   vi.mocked(http.get).mockImplementation(async () => ({ data: { star_name: "Работа", room_name: "Совещание", listen_only: listenOnly } }));
-  vi.mocked(http.post).mockResolvedValue({ data: { token: "guest-token", url: "wss://media.example", identity: "guest-id" } });
+  vi.mocked(http.post).mockImplementation(async (url: string) => url.endsWith("/chat") ? { data: [] }
+    : { data: { token: "guest-token", url: "wss://media.example", identity: "guest-id" } });
   useScreenAudio.setState({ enabled: true, volume: 1 });
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
@@ -135,6 +147,7 @@ describe("guest camera", () => {
     Object.defineProperty(navigator, "mediaDevices", { configurable: true,
       value: { getUserMedia: vi.fn(async () => ({ getVideoTracks: () => [raw] })) } });
     vi.mocked(http.post).mockImplementation(async (url: string) => {
+      if (url.endsWith("/chat")) return { data: [] };
       if (url.endsWith("/camera")) { setTimeout(() => room.grant([2, 1]), 0); return { data: null }; }
       return { data: { token: "guest-token", url: "wss://media.example", identity: "guest-id", secret: "s3cret" } };
     });
@@ -142,14 +155,14 @@ describe("guest camera", () => {
 
   it("turns the guest's camera on with its key and off again", async () => {
     await enter();
-    await act(async () => button("📷 Включить камеру").click());
+    await act(async () => button("Включить камеру").click());
     await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
     expect(http.post).toHaveBeenCalledWith("/guest/invite-code/camera", { identity: "guest-id", secret: "s3cret", on: true });
     expect(room.localParticipant.publishTrack).toHaveBeenCalledWith(raw, expect.objectContaining({ source: "camera", simulcast: true }));
     expect(host.querySelector('[aria-label="Камеры"]')?.textContent).toContain("Борис (гость) — вы");
     expect(host.querySelector<HTMLVideoElement>('[aria-label="Камеры"] video')!.style.transform).toBe("scaleX(-1)");
 
-    await act(async () => button("📷 Выключить камеру").click());
+    await act(async () => button("Выключить камеру").click());
     expect(http.post).toHaveBeenCalledWith("/guest/invite-code/camera", { identity: "guest-id", secret: "s3cret", on: false });
     expect(host.querySelector('[aria-label="Камеры"]')).toBeNull();
   });
@@ -157,14 +170,14 @@ describe("guest camera", () => {
   it("explains a denied camera without asking the server", async () => {
     vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(new DOMException("x", "NotAllowedError"));
     await enter();
-    await act(async () => button("📷 Включить камеру").click());
+    await act(async () => button("Включить камеру").click());
     expect(http.post).not.toHaveBeenCalledWith("/guest/invite-code/camera", expect.anything());
     expect(host.textContent).toContain("Браузер не дал доступ к камере");
   });
 
   it("tells the guest when a moderator turns the camera off", async () => {
     await enter();
-    await act(async () => button("📷 Включить камеру").click());
+    await act(async () => button("Включить камеру").click());
     await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
     await act(async () => room.grant([2]));
     expect(room.localParticipant.unpublishTrack).toHaveBeenCalled();
@@ -175,7 +188,7 @@ describe("guest camera", () => {
   it("has no camera button in listen-only rooms", async () => {
     listenOnly = true;
     await enter();
-    expect(() => button("📷 Включить камеру")).toThrow();
+    expect(() => button("Включить камеру")).toThrow();
   });
 });
 
@@ -236,7 +249,7 @@ describe("guest screen viewing", () => {
     expect(expanded.querySelector('[aria-label="Опустить руку"]')!.getAttribute("aria-pressed")).toBe("true");
     // Громкость показа и остальные кнопки — в «Ещё» мини-формы.
     await act(async () => (expanded.querySelector('[aria-label^="Ещё"]') as HTMLButtonElement).click());
-    expect(button("🔇 Включить микрофон", expanded)).toBeDefined();
+    expect(button("Включить микрофон", expanded)).toBeDefined();
     expect(expanded.querySelector('[aria-label="Громкость трансляции"]')).not.toBeNull();
     await act(async () => button("Выйти из Комнаты", expanded).click());
     expect(room.disconnect).toHaveBeenCalledOnce();
@@ -282,16 +295,16 @@ describe("guest screen viewing", () => {
     addTrack(mediaTrack("video", "screen_share")); addTrack(screenAudio); addTrack(voice);
     await enter();
     expect(room.localParticipant.isMicrophoneEnabled).toBe(true);
-    await act(async () => Simulate.click(button("🔇 Не слышать собеседников")));
+    await act(async () => Simulate.click(button("Не слышать собеседников")));
     expect(voice.setVolume).toHaveBeenLastCalledWith(0);
     expect(screenAudio.setVolume).toHaveBeenLastCalledWith(0);
     expect(room.localParticipant.isMicrophoneEnabled).toBe(false);
-    expect(button("🔈 Включить звук собеседников").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Включить звук собеседников").getAttribute("aria-pressed")).toBe("true");
     // Новый собеседник, пока гость никого не слышит, тоже молчит.
     const late = mediaTrack("audio", "microphone");
     await act(async () => room.emit("TrackSubscribed", late, { track: late, source: "microphone", isMuted: false }, room.remote));
     expect(late.setVolume).toHaveBeenLastCalledWith(0);
-    await act(async () => Simulate.click(button("🔈 Включить звук собеседников")));
+    await act(async () => Simulate.click(button("Включить звук собеседников")));
     expect(voice.setVolume).toHaveBeenLastCalledWith(1);
     expect(screenAudio.setVolume).toHaveBeenLastCalledWith(1);
     expect(room.localParticipant.isMicrophoneEnabled).toBe(true);
@@ -300,11 +313,11 @@ describe("guest screen viewing", () => {
   it("brings the sound back when the guest turns the microphone on while silenced", async () => {
     const voice = mediaTrack("audio", "microphone");
     addTrack(voice); await enter();
-    await act(async () => Simulate.click(button("🔇 Не слышать собеседников")));
-    await act(async () => Simulate.click(button("🔇 Включить микрофон")));
+    await act(async () => Simulate.click(button("Не слышать собеседников")));
+    await act(async () => Simulate.click(button("Включить микрофон")));
     expect(voice.setVolume).toHaveBeenLastCalledWith(1);
     expect(room.localParticipant.isMicrophoneEnabled).toBe(true);
-    expect(button("🔇 Не слышать собеседников")).toBeDefined();
+    expect(button("Не слышать собеседников")).toBeDefined();
   });
 
   it("allows screen viewing in listen-only rooms without requesting a microphone", async () => {
@@ -367,6 +380,7 @@ describe("guest screen sharing", () => {
       getVideoTracks: () => captured.filter((t) => t.kind === "video"), getAudioTracks: () => captured.filter((t) => t.kind === "audio") }));
     Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getDisplayMedia } });
     vi.mocked(http.post).mockImplementation(async (url: string, body: any) => {
+      if (url.endsWith("/chat")) return { data: [] };
       if (url.endsWith("/screen")) { if (body.on) setTimeout(() => room.grant([2, 3, 4]), 0); return { data: null }; }
       return { data: { token: "guest-token", url: "wss://media.example", identity: "guest-id", secret: "s3cret" } };
     });
@@ -424,8 +438,7 @@ describe("guest screen sharing", () => {
     const pubs = new Map([["screen_share", { track: mediaTrack("video", "screen_share"), source: "screen_share", isMuted: false }]]);
     room.remoteParticipants.set("vera", { ...room.remote, identity: "vera", name: "Вера", trackPublications: pubs, getTrackPublication: (source: string) => pubs.get(source) as Publication });
     await enter();
-    expect(button("Показать экран").disabled).toBe(true);
-    expect(host.textContent).toContain("Экраны показывают Алиса и Вера");
+    expect(button("Экраны показывают Алиса и Вера — одновременно можно не больше двух").disabled).toBe(true);
   });
 });
 
@@ -459,5 +472,82 @@ describe("guest link with a Quazar account", () => {
     await act(async () => button("Войдите").click());
     expect(pending()).toBe("invite-code");
     expect(host.textContent).toBe("вход");
+  });
+});
+
+describe("guest panel", () => {
+  const message = (id: string, extra = {}) => ({ id, author: "Алиса", mine: false, bot: false, text: `текст ${id}`, file: null,
+    reply_to: null, created_at: "2026-12-29T11:00:00Z", edited_at: null, ...extra });
+  let messages: ReturnType<typeof message>[];
+  beforeEach(() => {
+    messages = [];
+    vi.mocked(http.post).mockImplementation(async (url: string, body: any) => {
+      if (url.endsWith("/chat")) return { data: [...messages] };
+      if (url.endsWith("/chat/files")) return { data: { file: { id: "f1", name: "план.txt", mime: "text/plain", size: 5 }, key: "k1" } };
+      if (url.endsWith("/chat/messages")) {
+        const sent = message("mine", { mine: true, author: "Борис (гость)", text: body.text });
+        messages.push(sent); return { data: sent };
+      }
+      return { data: { token: "guest-token", url: "wss://media.example", identity: "guest-id", secret: "s3cret" } };
+    });
+  });
+  const chat = () => document.querySelector('[aria-label="Чат Комнаты"]:not(button)');
+
+  it("groups round buttons in two rows with hover labels", async () => {
+    await enter();
+    const labels = (name: string) => [...host.querySelectorAll(`[role="group"][aria-label="${name}"] button`)].map((el) => el.getAttribute("title"));
+    expect(labels("Разговор")).toEqual(["Выключить микрофон", "Не слышать собеседников", "Включить камеру", "Поднять руку"]);
+    expect(labels("Чат и настройки")).toEqual(["Чат Комнаты", "Светлая тема «Пульсар»", "Микрофон и динамик", "Выйти из Комнаты"]);
+  });
+
+  it("starts dark, remembers the guest's choice and gives the browser owner's theme back", async () => {
+    memory.set("quazar-theme", "aurora");
+    await enter();
+    const theme = () => document.documentElement.getAttribute("data-theme");
+    expect(theme()).toBeNull();
+    await act(async () => button("Светлая тема «Пульсар»").click());
+    expect(theme()).toBe("pulsar");
+    expect(memory.get("quazar-guest-theme")).toBe("pulsar");
+    await act(async () => button("Тёмная тема «Квазар»").click());
+    expect(theme()).toBeNull();
+    expect([...memory].filter(([key, value]) => key !== "quazar-guest-theme" && value === "pulsar")).toEqual([]);
+  });
+
+  it("opens microphone settings without the overlay part", async () => {
+    await enter();
+    await act(async () => button("Микрофон и динамик").click());
+    const dialog = document.querySelector('[role="dialog"][aria-label="Микрофон и динамик"]')!;
+    expect(dialog.textContent).toContain("Шумоподавление");
+    expect(dialog.textContent).not.toMatch(/оверле/i);
+  });
+
+  it("reads and writes the chat with the guest's key and closes it on exit", async () => {
+    messages = [message("a")];
+    await enter();
+    expect(host.querySelector('[aria-label="Непрочитанных: 1"]')).not.toBeNull();
+    await act(async () => button("Чат Комнаты").click());
+    expect(chat()!.textContent).toContain("текст a");
+    expect(host.querySelector('[aria-label^="Непрочитанных"]')).toBeNull();
+    const field = chat()!.querySelector("textarea")!;
+    await act(async () => { field.value = " привет "; Simulate.change(field); });
+    await act(async () => Simulate.keyDown(field, { key: "Enter", nativeEvent: {} } as never));
+    expect(http.post).toHaveBeenCalledWith("/guest/invite-code/chat/messages",
+      { identity: "guest-id", secret: "s3cret", text: "привет", file_id: null, file_key: "" });
+    expect(field.value).toBe("");
+    await act(async () => button("Выйти из Комнаты").click());
+    expect(chat()).toBeNull();
+  });
+
+  it("attaches a file and refuses a huge one", async () => {
+    await enter();
+    await act(async () => button("Чат Комнаты").click());
+    const picker = chat()!.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const pick = (file: object) => act(async () => Simulate.change(picker, { target: { files: [file], value: "" } } as never));
+    await pick({ name: "кино.mp4", size: 51 * 1024 * 1024, type: "video/mp4" });
+    expect(chat()!.textContent).toContain("больше 50 МБ");
+    await pick({ name: "план.txt", size: 5, type: "text/plain" });
+    expect(http.post).toHaveBeenCalledWith("/guest/invite-code/chat/files", expect.anything(),
+      expect.objectContaining({ params: { name: "план.txt" }, headers: expect.objectContaining({ "X-Guest-Secret": "s3cret" }) }));
+    expect(http.post).toHaveBeenCalledWith("/guest/invite-code/chat/messages", expect.objectContaining({ file_id: "f1", file_key: "k1" }));
   });
 });

@@ -182,6 +182,8 @@ export interface StarFileItem extends StarFile {
   channel_id: string;
   message_id: string | null;
   uploader: StarUser | null;
+  /** Загрузил гость Комнаты: как он подписан. */
+  uploader_name?: string | null;
   created_at: string;
   /** Можно удалить: свой файл или есть право удалять чужие сообщения. */
   can_delete?: boolean;
@@ -707,6 +709,7 @@ export interface StarMessageReply {
   id: string;
   sender: StarUser | null;
   text: string;
+  bot_name?: string | null;
 }
 
 export interface StarMessageReaction {

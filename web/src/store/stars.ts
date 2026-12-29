@@ -846,7 +846,7 @@ export const useStarsStore = create<StarsState>((set, get) => {
     if (detail && me && memberWorkState(detail, me)?.working === false) return;
     const where = `#${channel?.name ?? "Спутник"}${message.thread_id ? " · ветка" : ""}`;
     void notifyStarMessage({
-      title: `${displayName(message.sender) ?? "Участник"} · ${where} · ${detail?.name ?? "Звезда"}`,
+      title: `${displayName(message.sender) ?? message.bot_name ?? "Участник"} · ${where} · ${detail?.name ?? "Звезда"}`,
       body: stripMarkup(message.text) || (message.file ? `📎 ${message.file.name}` : ""),
       starId,
       channelId: message.channel_id,

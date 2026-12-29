@@ -660,11 +660,6 @@ button.ackCount:hover {
   color: var(--qz-warn-text);
 }
 
-.mentionedMessage {
-  box-shadow: inset 3px 0 0 var(--qz-warn);
-  background: rgba(251, 191, 36, 0.06);
-}
-
 .suggest {
   position: absolute;
   left: 12px;

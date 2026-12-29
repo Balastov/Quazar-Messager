@@ -1110,7 +1110,7 @@ export function SatelliteMessage({
     <div
       data-mid={msg.id}
       data-own={own || undefined}
-      className={`${s.message} ${own ? s.messageOwn : ""} ${m.menuHost} ${mentionsMe(msg, myId) ? w.mentionedMessage : ""}`}
+      className={`${s.message} ${own ? s.messageOwn : ""} ${m.menuHost} ${mentionsMe(msg, myId) ? s.messageMention : ""}`}
       {...trigger}
     >
       {msg.kind === "bot" ? (

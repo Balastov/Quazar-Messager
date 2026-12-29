@@ -308,8 +308,9 @@ export function cachedTheme(): ThemeId {
   }
 }
 
-/** Включить тему: data-theme (и data-qz-branch у светлых) на <html>, цвет панели браузера, запомнить на устройстве. */
-export function applyTheme(id: ThemeId, doc: Document = document): void {
+/** Включить тему: data-theme (и data-qz-branch у светлых) на <html>, цвет панели браузера, запомнить на устройстве
+ *  (remember: false — только показать: тема гостя не должна менять тему хозяина этого браузера). */
+export function applyTheme(id: ThemeId, doc: Document = document, remember = true): void {
   const root = doc.documentElement;
   if (id === DEFAULT_THEME) root.removeAttribute("data-theme");
   else root.setAttribute("data-theme", id);
@@ -319,6 +320,7 @@ export function applyTheme(id: ThemeId, doc: Document = document): void {
   for (const meta of doc.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
     meta.content = themeInfo(id).chrome;
   }
+  if (!remember) return;
   try {
     localStorage.setItem(CACHE_KEY, id);
   } catch {

@@ -588,9 +588,9 @@ class LiveServerTest {
         suspend fun fedorIs(what: String, ok: (Occupant) -> Boolean) = galya.stars.stars.until(what) { all -> all.getValue(star.id).people(board).any { it.userId == fedor.myId && ok(it) } }.getValue(star.id)
         val seen = fedorIs("Фёдор виден") { true }
         val his = seen.people(board).single { it.userId == fedor.myId }
-        assertTrue(seen.hosts(board, galya.myId) && seen.callsInto(board, galya.myId) && seen.moderates(board, his, galya.myId) && seen.stopsScreen(his))
+        assertTrue(seen.hosts(board, galya.myId) && seen.callsInto(board, galya.myId) && seen.moderates(board, his, galya.myId) && seen.stopsScreen(board, his, galya.myId))
         val mine = fedor.stars.stars.until("Фёдор видит обоих") { it.getValue(star.id).people(board).size == 2 }.getValue(star.id)
-        assertFalse(mine.callsInto(board, fedor.myId) || mine.people(board).any { mine.moderates(board, it, fedor.myId) || mine.stopsScreen(it) })
+        assertFalse(mine.callsInto(board, fedor.myId) || mine.people(board).any { mine.moderates(board, it, fedor.myId) || mine.stopsScreen(board, it, fedor.myId) })
         assertTrue(mine.callsInto(kitchen, fedor.myId))
         // Выключил микрофон или звук сам — видно всем.
         fedorIs("всё включено") { it.micOff == false && !it.soundOff }

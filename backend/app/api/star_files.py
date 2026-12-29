@@ -41,31 +41,23 @@ async def _used(db: AsyncSession, star_id: str) -> int:
     )
 
 
-@router.post("/{star_id}/channels/{channel_id}/files", response_model=StarFileOut, status_code=201)
-async def upload_file(
-    star_id: str,
-    channel_id: str,
-    request: Request,
-    current_user: CurrentUser,
-    db: Db,
-    name: str = Query(..., min_length=1, max_length=1024),
-):
-    """Тело — сам файл, Content-Type — его тип. Потом файл уходит в сообщении (file_id)."""
-    star, me, channel = await _chat(db, star_id, channel_id, current_user.id)
-    assert_can_post(star, me)
+async def store_upload(
+    db: AsyncSession, star: Star, channel: StarChannel, request: Request, name: str, uploader: User | None
+) -> StarFile:
+    """Принимает файл из тела запроса. uploader=None — гость Комнаты без аккаунта (предел — как без Premium)."""
     # Файлы общего Спутника хранятся у Звезды-хозяина и занимают её место.
     owner_star_id = channel.star_id
 
     declared = request.headers.get("content-length")
     declared_size = int(declared) if declared and declared.isdigit() else 0
     # Предел одного файла — по Premium загружающего, место Звезды — по Premium её владельца.
-    max_file = premium.file_bytes(current_user)
+    max_file = premium.file_bytes(uploader)
     if declared_size > max_file:
-        raise HTTPException(status_code=413, detail=premium.file_limit_text(current_user))
+        raise HTTPException(status_code=413, detail=premium.file_limit_text(uploader))
     used = await _used(db, owner_star_id)
     owner = await db.get(User, star.owner_id)
     # Владельцу ресурса — без лимита места Звезды (лимит одного файла остаётся).
-    unlimited = current_user.is_superuser or bool(owner and owner.is_superuser)
+    unlimited = bool(uploader and uploader.is_superuser) or bool(owner and owner.is_superuser)
     quota = _quota(owner)
     if not unlimited and used + declared_size > quota:
         more = "" if premium.active(owner) else " С Quazar Premium владельца — до " + f"{premium.LIMITS['star_files_gb'][1]} ГБ."
@@ -84,7 +76,7 @@ async def upload_file(
             file_id, request.stream(), limit=max_file if unlimited else min(max_file, quota - used)
         )
     except star_files.FileTooLarge:
-        raise HTTPException(status_code=413, detail=premium.file_limit_text(current_user)) from None
+        raise HTTPException(status_code=413, detail=premium.file_limit_text(uploader)) from None
     if size == 0:
         star_files.delete_file(file_id)
         raise HTTPException(status_code=422, detail="Пустой файл")
@@ -92,14 +84,30 @@ async def upload_file(
     file = StarFile(
         id=file_id,
         star_id=owner_star_id,
-        channel_id=channel_id,
-        uploader_id=current_user.id,
+        channel_id=channel.id,
+        uploader_id=uploader.id if uploader else None,
         name=star_files.clean_name(unquote(name)),
         mime=star_files.clean_mime(request.headers.get("content-type")),
         size=size,
     )
     db.add(file)
     await db.commit()
+    return file
+
+
+@router.post("/{star_id}/channels/{channel_id}/files", response_model=StarFileOut, status_code=201)
+async def upload_file(
+    star_id: str,
+    channel_id: str,
+    request: Request,
+    current_user: CurrentUser,
+    db: Db,
+    name: str = Query(..., min_length=1, max_length=1024),
+):
+    """Тело — сам файл, Content-Type — его тип. Потом файл уходит в сообщении (file_id)."""
+    star, me, channel = await _chat(db, star_id, channel_id, current_user.id)
+    assert_can_post(star, me)
+    file = await store_upload(db, star, channel, request, name, current_user)
     return StarFileOut.of(file)
 
 
@@ -199,7 +207,7 @@ async def list_files(
     order — порядок; offset и total — для страниц. q — часть названия."""
     star, me = await _load_membership(db, star_id, current_user.id)
     query = (
-        select(StarFile, User, StarMessage.kind)
+        select(StarFile, User, StarMessage.kind, StarMessage.bot_name)
         .outerjoin(User, User.id == StarFile.uploader_id)
         .outerjoin(StarMessage, StarMessage.id == StarFile.message_id)
         .where(
@@ -235,7 +243,7 @@ async def list_files(
         ordering.append(StarFile.created_at.desc())
     ordering.append(StarFile.id.asc())
     rows = (await db.execute(query.order_by(*ordering).offset(max(0, offset)).limit(limit))).all()
-    roles = await _uploader_roles(db, [f for f, _, _ in rows])
+    roles = await _uploader_roles(db, [f for f, _, _, _ in rows])
     return await pseudonyms.in_star(db, star_id, StarFilesOut(
         files=[
             StarFileListItem(
@@ -247,10 +255,11 @@ async def list_files(
                 channel_id=f.channel_id,
                 message_id=f.message_id,
                 uploader=_user_out(u) if u else None,
+                uploader_name=None if u else author,
                 created_at=f.created_at,
                 can_delete=_can_delete(f, message_kind, star, me, current_user.id, roles),
             )
-            for f, u, message_kind in rows
+            for f, u, message_kind, author in rows
         ],
         used_bytes=await _used(db, star_id),
         quota_bytes=_quota(await db.get(User, star.owner_id)),
@@ -352,13 +361,17 @@ async def _readable_file(db: AsyncSession, star_id: str, file_id: str, user_id: 
     return file
 
 
+def file_url(star_id: str, file_id: str, ttl: int = LINK_TTL_SEC) -> StarFileLinkOut:
+    expires = int(time.time()) + ttl
+    return StarFileLinkOut(url=f"/stars/{star_id}/files/{file_id}/raw?e={expires}&s={_link_sig(file_id, expires)}",
+                           expires_at=expires)
+
+
 @router.get("/{star_id}/files/{file_id}/link", response_model=StarFileLinkOut)
 async def file_link(star_id: str, file_id: str, current_user: CurrentUser, db: Db):
     """Ссылка на час: по ней файл открывается без входа (для <video> с перемоткой и скачивания)."""
     await _readable_file(db, star_id, file_id, current_user.id)
-    expires = int(time.time()) + LINK_TTL_SEC
-    return StarFileLinkOut(url=f"/stars/{star_id}/files/{file_id}/raw?e={expires}&s={_link_sig(file_id, expires)}",
-                           expires_at=expires)
+    return file_url(star_id, file_id)
 
 
 @router.get("/{star_id}/files/{file_id}/raw")

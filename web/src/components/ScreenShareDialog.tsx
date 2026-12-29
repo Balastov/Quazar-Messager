@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { canCaptureScreenAudio, screenAudioHint, type ScreenMode } from "../calls/screenCapture";
+import { useAuthStore } from "../store/auth";
 import Dialog from "./constellation/Dialog";
 import PremiumLockDialog from "./premium/PremiumLockDialog";
 import { usePremiumActive } from "./premium/trial";
@@ -14,6 +15,8 @@ export default function ScreenShareDialog({ onStart, onClose, quality = true, au
   const canShareAudio = audioSupported && canCaptureScreenAudio();
   const [mode, setMode] = useState<ScreenMode>("detail");
   const premium = usePremiumActive();
+  // Гостю по ссылке Premium не предлагаем: аккаунта у него нет.
+  const account = useAuthStore((st) => !!st.token);
   const [locked, setLocked] = useState(false);
   return <Dialog title="Демонстрация экрана" onClose={onClose}>
     {quality && <label className={s.label}>Качество
@@ -25,7 +28,7 @@ export default function ScreenShareDialog({ onStart, onClose, quality = true, au
       }}>
         <option value="detail">Чётко — текст и документы</option>
         <option value="motion">Плавно — игры и видео, 30 к/с</option>
-        <option value="ultra">{premium ? "Максимум — 1440p, 60 к/с" : "★ Максимум — 1440p, 60 к/с (Premium)"}</option>
+        {account && <option value="ultra">{premium ? "Максимум — 1440p, 60 к/с" : "★ Максимум — 1440p, 60 к/с (Premium)"}</option>}
       </select>
     </label>}
     {locked && <PremiumLockDialog

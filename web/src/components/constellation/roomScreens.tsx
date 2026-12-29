@@ -4,14 +4,14 @@ import { useAuthStore } from "../../store/auth";
 import { pointerSharers, useRoomActivities } from "../../store/roomActivities";
 import { useVoiceStore } from "../../store/voice";
 import ScreenAudioControls, { ShareScreenAudioToggle } from "../ScreenAudioControls";
-import { apiError, canStopScreen, presenceName } from "./rules";
+import { apiError, can, canStopScreen, presenceName } from "./rules";
 import type { StageScreen } from "./ScreenStages";
 
 /** Кто показывает экран: в игровой Планете — один, в рабочей Комнате — до двух. */
 export interface RoomSharer {
   userId: string;
   name: string;
-  /** Остановить: свой показ — всегда, чужой — модератор. */
+  /** Остановить: свой показ — всегда, чужой — модератор, у гостя — ещё и главный в комнате. */
   onStop?: () => void;
 }
 
@@ -24,7 +24,10 @@ export function roomSharers(detail: StarDetail, channel: StarChannel, myId: stri
   return (detail.voice?.[channel.id] ?? []).filter((p) => p.screen_sharing).map((p) => {
     const name = presenceName(detail, p);
     const role = detail.members.find((m) => m.user.id === p.user_id)?.role;
-    const canStop = p.user_id !== myId && !!role && canStopScreen(detail, role);
+    // У гостя по ссылке роли нет: его показ, как и микрофон, останавливает модератор или главный в комнате.
+    const canStop = p.user_id !== myId && (p.user_id.startsWith("guest-") || p.visitor
+      ? can(detail, "voice_moderate") || !!detail.voice?.[channel.id]?.some((host) => host.user_id === myId && host.is_host)
+      : !!role && canStopScreen(detail, role));
     return {
       userId: p.user_id,
       name,

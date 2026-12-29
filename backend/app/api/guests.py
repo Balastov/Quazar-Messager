@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.doors import GATHERING, INVITE, PERSONAL, can_admit, door, gathering_admin
 from app.api.stars import _channel, _is_superuser, _load_membership, assert_room_access, passes_changed
+from app.api.voice import screen_busy_detail
 from app.core import floors as floors_svc
 from app.core import livekit, voice
 from app.core import stars as rules
@@ -192,11 +193,17 @@ class GuestJoinOut(BaseModel):
     identity: str
     room_name: str
     star_name: str
-    # Ключ гостя для запросов из комнаты (камера): аккаунта у него нет, а им он доказывает, что он — identity.
+    # Ключ гостя для запросов из комнаты (камера, показ экрана): аккаунта у него нет, а им он доказывает, что он — identity.
     secret: str
 
 
 class GuestCameraIn(BaseModel):
+    identity: str = Field(max_length=120)
+    secret: str = Field(max_length=128)
+    on: bool
+
+
+class GuestScreenIn(BaseModel):
     identity: str = Field(max_length=120)
     secret: str = Field(max_length=128)
     on: bool
@@ -343,6 +350,28 @@ async def guest_camera(code: str, body: GuestCameraIn, db: Db):
         ) from None
     except voice.CameraBlocked:
         raise HTTPException(status_code=403, detail="Камеру здесь сейчас включить нельзя") from None
+    except livekit.LiveKitError as exc:
+        raise HTTPException(status_code=503, detail="Голосовой сервер сейчас недоступен") from exc
+    if not started:
+        raise HTTPException(status_code=409, detail="Сначала войдите в Комнату")
+
+
+@public_router.post("/{code}/screen", status_code=status.HTTP_204_NO_CONTENT)
+async def guest_screen(code: str, body: GuestScreenIn, db: Db):
+    """Гость без аккаунта начинает или заканчивает показ экрана — по тем же правилам, что и участники
+    (в рабочей Комнате показывают не больше двух, модератор или главный может остановить)."""
+    link, star, channel = await _active_link(db, code)
+    _check_guest(link, body.identity, body.secret)
+    if not body.on:
+        await voice.stop_screen(star.id, channel.id, body.identity)
+        return
+    if not livekit.configured():
+        raise HTTPException(status_code=503, detail="Голосовая связь пока не настроена на сервере")
+    try:
+        started = await voice.start_screen(star.id, channel.id, body.identity, voice.screen_limit(star.kind))
+    except voice.ScreenBusy as busy:
+        detail = await screen_busy_detail(db, star.id, channel.id, busy.user_ids)
+        raise HTTPException(status_code=409, detail=detail) from None
     except livekit.LiveKitError as exc:
         raise HTTPException(status_code=503, detail="Голосовой сервер сейчас недоступен") from exc
     if not started:

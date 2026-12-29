@@ -737,7 +737,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
       {replyTo && (
         <ComposerContext
           kind="reply"
-          title={`Ответ ${replyTo.sender?.id === myId ? "себе" : (displayName(replyTo.sender) ?? "участнику")}`}
+          title={`Ответ ${replyTo.sender?.id === myId ? "себе" : (displayName(replyTo.sender) ?? replyTo.bot_name ?? "участнику")}`}
           text={previewText(replyTo.text)}
           onCancel={cancelContext}
         />
@@ -1079,6 +1079,8 @@ export function SatelliteMessage({
         <StarText text={msg.text} emoji={emoji} linkClassName={s.messageLink} mention={mention} />
       </div>
     );
+  // Гость Комнаты по ссылке: обычное сообщение, но профиля за ним нет.
+  const guest = msg.bot_kind === "guest";
   const own = msg.kind !== "bot" && !!myId && msg.sender?.id === myId;
   // Цветной пузырь — только у своего текста: карточки (файл, опрос, запись) рассчитаны на обычный фон.
   const isCard = !!((msg.kind === "file" && msg.file) || msg.poll || msg.recording || msg.lfg || msg.recap || starSticker || packSticker);
@@ -1115,6 +1117,8 @@ export function SatelliteMessage({
     >
       {msg.kind === "bot" ? (
         <BotAvatar kind={msg.bot_kind} />
+      ) : guest ? (
+        <UserAvatar username={msg.bot_name ?? "Гость"} avatarUrl={null} size="sm" />
       ) : !own && (
         <ProfileLink userId={msg.sender?.id} starId={detail.id} hint={msg.sender ?? undefined}>
           <UserAvatar
@@ -1130,7 +1134,7 @@ export function SatelliteMessage({
             <div className={s.messageHead}>
               {!own && (
                 <span className={s.messageAuthor} style={color ? { color } : undefined}>
-                  {msg.kind === "bot" ? (msg.bot_name ?? "Интеграция") : (
+                  {msg.kind === "bot" || guest ? (msg.bot_name ?? "Интеграция") : (
                     <ProfileLink userId={msg.sender?.id} starId={detail.id} hint={msg.sender ?? undefined}>
                       {displayName(msg.sender) ?? "Бывший участник"}
                     </ProfileLink>
@@ -1153,7 +1157,7 @@ export function SatelliteMessage({
             <div className={s.messageExtra}>
               <ReplyQuote
                 tone={tinted ? "own" : "other"}
-                author={displayName(msg.reply_to.sender) ?? "Бывший участник"}
+                author={displayName(msg.reply_to.sender) ?? msg.reply_to.bot_name ?? "Бывший участник"}
                 text={previewText(msg.reply_to.text)}
                 onClick={() => onQuoteClick(msg.reply_to!.id)}
               />

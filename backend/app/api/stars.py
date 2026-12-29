@@ -1628,7 +1628,7 @@ async def _messages_out(
             .where(StarMessage.id.in_(reply_ids))
         )
         replies = {
-            m.id: StarReplyOut(id=m.id, sender=_user_out(u) if u else None, text=m.text)
+            m.id: StarReplyOut(id=m.id, sender=_user_out(u) if u else None, text=m.text, bot_name=m.bot_name)
             for m, u in reply_rows.all()
         }
 

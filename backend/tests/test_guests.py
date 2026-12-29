@@ -138,6 +138,43 @@ class GuestsTest(StarsTestBase):
                 await camera(True)
             self.assertEqual(ctx.exception.status_code, 409)
 
+    async def test_guest_shares_screen_like_members(self):
+        from fastapi import HTTPException
+        link = await self.call(guests.create_guest_link, self.star.id, self.room.id, guests.CreateGuestLink(hours=2), user="alice")
+        out = await self.guest_enters(link.code, "Пётр")
+        screen = lambda on, who=out, secret=None: self.public(  # noqa: E731
+            guests.guest_screen, link.code, guests.GuestScreenIn(identity=who.identity, secret=secret or who.secret, on=on))
+        sharing = lambda: [p.user_id for p in voice.screen_sharers(self.room.id)]  # noqa: E731
+        with self.assertRaises(HTTPException) as ctx:
+            await screen(True, secret="0" * 64)
+        self.assertEqual(ctx.exception.status_code, 403)
+
+        await screen(True)
+        self.assertEqual(sharing(), [out.identity])
+        self.assertEqual(self.lk.sources(out.room, out.identity), ["MICROPHONE", "SCREEN_SHARE", "SCREEN_SHARE_AUDIO"])
+        await screen(False)
+        self.assertEqual(sharing(), [])
+        self.assertEqual(self.lk.sources(out.room, out.identity), ["MICROPHONE"])
+
+        # Показывают двое: третьему — кто именно, гостя тоже называем.
+        for name in ("bob", "alice"):
+            self.lk.rooms[out.room].add(self.users[name].id)
+            await voice.handle_webhook({"event": "participant_joined", "room": {"name": out.room},
+                                        "participant": {"identity": self.users[name].id}})
+        await screen(True)
+        await self.call(voice_api.start_screen, self.star.id, self.room.id, user="alice")
+        other = await self.guest_enters(link.code, "Анна")
+        with self.assertRaises(HTTPException) as ctx:
+            await screen(True, other)
+        self.assertEqual(ctx.exception.status_code, 409)
+        self.assertIn("Пётр (гость)", ctx.exception.detail)
+
+        # Чужой показ гостя простой участник не остановит, а главный в комнате — да.
+        await self.expect_error(403, voice_api.stop_screen_of, self.star.id, self.room.id, out.identity, user="alice")
+        self.assertEqual(voice.host(self.room.id), self.users["bob"].id)
+        await self.call(voice_api.stop_screen_of, self.star.id, self.room.id, out.identity, user="bob")
+        self.assertEqual(sharing(), [self.users["alice"].id])
+
     async def test_listen_only_guest_can_watch_tracks_but_cannot_publish(self):
         from app.models.star import StarChannel
         async with self.Session() as db:

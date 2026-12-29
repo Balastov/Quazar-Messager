@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -231,6 +234,33 @@ fun IconAction(icon: ImageVector, label: String, onClick: () -> Unit, modifier: 
     Box(modifier.size(48.dp).clip(CircleShape).clickable(enabled, onClickLabel = label, role = Role.Button, onClick = onClick), Alignment.Center) {
         Icon(icon, label, Modifier.size(24.dp), if (enabled) tint else colors.muted)
     }
+
+/**
+ * Содержимое плавно гаснет у верхнего края, а не обрывается по линии. Кладётся в Box поверх прокрутки.
+ * Если экран прокручивается под строку состояния, закрывает и её: часы и значки читаются.
+ * scrolled — на сколько пикселей прокрутили: пока список в начале, затемнения нет.
+ */
+@Composable
+fun TopFade(scrolled: () -> Int) {
+    val color = colors.background
+    Box(
+        Modifier.fillMaxWidth().graphicsLayer { alpha = (scrolled() / FadeHeight.toPx()).coerceIn(0f, 1f) }.drawWithCache {
+            // Под строкой состояния почти сплошной цвет, вся плавность — ниже неё.
+            val bar = 1 - FadeHeight.toPx() / size.height
+            fun at(part: Float) = bar + (1 - bar) * part
+            val fade = Brush.verticalGradient(
+                0f to color, bar to color.copy(alpha = 0.94f), at(0.3f) to color.copy(alpha = 0.74f),
+                at(0.6f) to color.copy(alpha = 0.34f), at(0.85f) to color.copy(alpha = 0.08f), 1f to color.copy(alpha = 0f),
+            )
+            onDrawBehind { drawRect(fade) }
+        }.statusBarsPadding().height(FadeHeight),
+    )
+}
+
+private val FadeHeight = 28.dp
+
+/** Для TopFade: дальше первой строки точное расстояние не важно. */
+fun LazyListState.scrolled() = if (firstVisibleItemIndex > 0) Int.MAX_VALUE else firstVisibleItemScrollOffset
 
 /** Верхняя полоса экрана. */
 @Composable

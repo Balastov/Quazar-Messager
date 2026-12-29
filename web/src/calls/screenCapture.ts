@@ -1,3 +1,5 @@
+import { desktop } from "../platform/desktop";
+
 /** detail — чётко, 15 к/с; motion — плавно, 30 к/с; ultra — 1440p и 60 к/с, с Quazar Premium. */
 export type ScreenMode = "detail" | "motion" | "ultra";
 
@@ -12,9 +14,34 @@ type CaptureOptions = DisplayMediaStreamOptions & {
   windowAudio: "window" | "exclude";
   selfBrowserSurface: "exclude";
   surfaceSwitching: "include";
+  audioSelection?: "preferred";
 };
 
-export const NO_SCREEN_AUDIO = "Браузер не передал звук выбранного источника. Если в окне выбора есть пункт передачи звука, включите его; либо выберите другой источник, например вкладку браузера.";
+/** Умеет ли браузер отдавать звук экрана вообще: Safari и Firefox — нет, никакой источник не поможет. */
+export function canCaptureScreenAudio(ua: string = navigator.userAgent ?? ""): boolean {
+  return !/Firefox\//.test(ua) && !(/Safari\//.test(ua) && !/Chrom(e|ium)\//.test(ua));
+}
+
+export const BROWSER_WITHOUT_AUDIO = "Этот браузер не умеет передавать звук показа. Со звуком экран показывают Chrome, Edge, Яндекс Браузер и приложение Quazar для компьютера.";
+
+/** Захват со звуком отказал целиком: без звука показ, скорее всего, пойдёт. */
+export const NO_CAPTURE_WITH_AUDIO = "Не удалось захватить экран со звуком. Попробуйте другой источник или начните показ, выбрав «Поделиться звуком — Нет».";
+
+/** Что будет со звуком — до выбора источника. */
+export function screenAudioHint(): string {
+  if (desktop()) return "Передаётся звук всего компьютера, кроме самого Quazar, даже если вы показываете одно окно." +
+    (desktop()?.platform === "darwin" ? " Когда Mac попросит разрешение на запись звука, согласитесь." : "");
+  if (!canCaptureScreenAudio()) return BROWSER_WITHOUT_AUDIO;
+  return "Далее браузер спросит, что показать. Проверьте, что переключатель звука там включён. Надёжнее всего выбрать вкладку: звук экрана и окон отдаёт не каждая система.";
+}
+
+/** Показ пошёл, а звука нет: почему и что сделать. */
+export function noScreenAudioText(): string {
+  if (desktop()?.platform === "darwin") return "Mac не дал записать звук. Разрешите Quazar запись системного звука: Системные настройки → Конфиденциальность и безопасность → Запись экрана и системного звука. Затем нажмите «Включить звук».";
+  if (desktop()) return "Система не отдала звук. Нажмите «Включить звук» и в окне выбора оставьте галочку «Передавать весь системный звук».";
+  if (!canCaptureScreenAudio()) return BROWSER_WITHOUT_AUDIO;
+  return "Браузер не отдал звук выбранного источника. Нажмите «Включить звук», выберите вкладку или весь экран и проверьте, что в окне браузера включён переключатель звука.";
+}
 
 /** Качество звука трансляции, бит/с: музыка и фильмы, а не голос. То же в Комнатах и на Планетах. */
 export const SCREEN_AUDIO_BITRATE = 128_000;
@@ -48,22 +75,26 @@ export function screenAudioConstraints(nav: Navigator = navigator): ScreenAudioC
 
 /** Только звук выбранного источника — микрофон вместо него никогда не запрашиваем. */
 export async function captureScreen(shareAudio: boolean, mode: ScreenMode = "detail"): Promise<MediaStream> {
+  const withAudio = shareAudio && canCaptureScreenAudio();
   const options: CaptureOptions = {
     video: (() => {
       const q = screenQuality(mode);
       return { width: { ideal: q.width }, height: { ideal: q.height }, frameRate: { ideal: q.fps, max: q.fps } };
     })(),
-    audio: shareAudio ? screenAudioConstraints() : false,
-    systemAudio: shareAudio ? "include" : "exclude",
-    windowAudio: shareAudio ? "window" : "exclude",
+    audio: withAudio ? screenAudioConstraints() : false,
+    systemAudio: withAudio ? "include" : "exclude",
+    windowAudio: withAudio ? "window" : "exclude",
+    // Иначе для экрана и окна Chrome показывает переключатель звука выключенным, и показ уходит немым.
+    ...(withAudio ? { audioSelection: "preferred" as const } : {}),
     selfBrowserSurface: "exclude", surfaceSwitching: "include",
   };
   const stream = await navigator.mediaDevices.getDisplayMedia(options);
   const video = stream.getVideoTracks()[0];
   if (!video) { stream.getTracks().forEach((track) => track.stop()); throw new Error("Экран не выбран"); }
   video.contentHint = mode === "detail" ? "detail" : "motion";
-  if (!shareAudio) {
-    for (const track of stream.getAudioTracks()) { track.stop(); stream.removeTrack(track); }
+  for (const track of stream.getAudioTracks()) {
+    // Без разрешения на запись звука Mac отдаёт дорожку, которая уже закончилась: это не звук.
+    if (!shareAudio || track.readyState === "ended") { track.stop(); stream.removeTrack(track); }
   }
   return stream;
 }

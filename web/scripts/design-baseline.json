@@ -117,7 +117,7 @@
     "colors": 5
   },
   "src/components/constellation/Constellation.module.css": {
-    "buttons": 9,
+    "buttons": 8,
     "colors": 60
   },
   "src/components/constellation/Gaming.module.css": {
@@ -169,7 +169,7 @@
   },
   "src/components/constellation/Work.module.css": {
     "buttons": 1,
-    "colors": 11
+    "colors": 10
   },
   "src/components/devices/Pairing.module.css": {
     "buttons": 3,
@@ -249,7 +249,7 @@
     "colors": 5
   },
   "src/pages/GuestPage.module.css": {
-    "buttons": 4,
-    "colors": 12
+    "buttons": 3,
+    "colors": 6
   }
 }

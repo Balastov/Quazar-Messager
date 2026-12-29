@@ -4,11 +4,13 @@
 и раздел «Обращения» для владельцев ресурса.
 """
 
+import asyncio
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select, update
@@ -17,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.admin import AdminUserOut, _user_out
 from app.api.chats import _load_chat
 from app.api.attachments import AttachmentOut
-from app.core import attachments, premium, support
+from app.core import attachments, premium, support, ticket_export
 from app.core.database import get_db
 from app.core.deps import get_current_user, get_superuser
 from app.models.attachment import Attachment
@@ -139,17 +141,15 @@ async def _tickets_out(db: AsyncSession, tickets: list[SupportTicket]) -> list[A
     ]
 
 
-@admin_router.get("", response_model=list[AdminTicketOut])
-async def list_tickets(
-    me: Super,
-    db: Db,
-    status_filter: Literal["open", "all", "queued", "in_progress", "done", "rejected", "obsolete"] = Query(
-        "open", alias="status"
-    ),
-    kind: TicketKind | None = None,
-    limit: int = Query(100, ge=1, le=200),
-):
-    """Свежие сверху; «open» — всё, что ещё не закрыто (не готово, не отклонено, актуально)."""
+StatusFilter = Annotated[
+    Literal["open", "all", "queued", "in_progress", "done", "rejected", "obsolete"], Query(alias="status")
+]
+# Созданы за последние N дней; None — за всё время.
+DaysFilter = Annotated[int | None, Query(ge=1, le=3660)]
+
+
+def _filtered(status_filter: str, kind: str | None, days: int | None):
+    """Отбор раздела «Обращения» — один и тот же для списка и для выгрузки в файл."""
     query = select(SupportTicket)
     if status_filter == "open":
         query = query.where(SupportTicket.status.not_in(support.CLOSED))
@@ -157,10 +157,80 @@ async def list_tickets(
         query = query.where(SupportTicket.status == status_filter)
     if kind:
         query = query.where(SupportTicket.kind == kind)
-    tickets = list(
-        (await db.execute(query.order_by(SupportTicket.updated_at.desc()).limit(limit))).scalars()
-    )
-    return await _tickets_out(db, tickets)
+    if days:
+        query = query.where(SupportTicket.created_at >= datetime.now(timezone.utc) - timedelta(days=days))
+    return query
+
+
+@admin_router.get("", response_model=list[AdminTicketOut])
+async def list_tickets(
+    me: Super,
+    db: Db,
+    status_filter: StatusFilter = "open",
+    kind: TicketKind | None = None,
+    days: DaysFilter = None,
+    limit: int = Query(100, ge=1, le=200),
+):
+    """Свежие сверху; «open» — всё, что ещё не закрыто (не готово, не отклонено, актуально)."""
+    query = _filtered(status_filter, kind, days).order_by(SupportTicket.updated_at.desc()).limit(limit)
+    return await _tickets_out(db, list((await db.execute(query)).scalars()))
+
+
+def _name(user: User | None) -> str:
+    if not user:
+        return "удалённый аккаунт"
+    return " ".join(filter(None, (user.first_name, user.last_name))) or user.username
+
+
+@admin_router.get("/export")
+async def export_tickets(
+    me: Super,
+    db: Db,
+    status_filter: StatusFilter = "open",
+    kind: TicketKind | None = None,
+    days: DaysFilter = None,
+    tz: str = Query("Europe/Moscow", max_length=64),
+):
+    """Все обращения по фильтру, с перепиской, — файлом Excel. Прочитанными они не становятся."""
+    try:
+        zone = ZoneInfo(tz)
+    except (ValueError, OSError, LookupError):
+        zone = ZoneInfo("Europe/Moscow")
+    query = _filtered(status_filter, kind, days)
+    tickets = list((await db.execute(query.order_by(SupportTicket.number.desc()))).scalars())
+    talks = (
+        await db.execute(
+            select(SupportMessage.ticket_id, SupportMessage.admin_id, Message)
+            .join(Message, Message.id == SupportMessage.message_id)
+            .where(SupportMessage.ticket_id.in_(query.with_only_columns(SupportTicket.id)))
+            .order_by(Message.created_at)
+        )
+    ).all()
+    people_ids = {t.user_id for t in tickets} | {admin_id for _, admin_id, _ in talks if admin_id}
+    people = {u.id: u for u in (await db.execute(select(User).where(User.id.in_(people_ids)))).scalars()}
+
+    rows = {}
+    for t in tickets:
+        author = people.get(t.user_id)
+        rows[t.id] = ticket_export.Row(
+            number=t.number, kind=t.kind, status=t.status, created_at=t.created_at, updated_at=t.updated_at,
+            author=_name(author), username=f"@{author.username}" if author else "", text=t.text,
+            images=len(t.images or []),
+        )
+    first = {t.message_id for t in tickets}
+    for ticket_id, admin_id, message in talks:
+        row = rows.get(ticket_id)
+        # Первое сообщение — само обращение, у него своя колонка.
+        if not row or message.id in first:
+            continue
+        if admin_id:
+            who = f"{support.BOT_USERNAME} · {_name(people.get(admin_id))}"
+        else:
+            author = people.get(message.sender_id)
+            who = _name(author) if author else support.BOT_USERNAME
+        row.lines.append(ticket_export.Line(who=who, at=message.created_at, payload=message.payload))
+    content = await asyncio.to_thread(ticket_export.workbook, list(rows.values()), zone)
+    return Response(content, media_type=ticket_export.MEDIA_TYPE, headers={"Cache-Control": "no-store"})
 
 
 async def _detail(db: AsyncSession, ticket: SupportTicket, me: User | None = None) -> AdminTicketDetail:

@@ -146,6 +146,7 @@ open class QuazarApp : Application() {
             override fun onStart(owner: LifecycleOwner) {
                 val previous = leaving
                 scope.launch { previous?.cancel(); previous?.join(); messenger.wake() }
+                updates?.look()
             }
             override fun onStop(owner: LifecycleOwner) {
                 leaving = scope.launch {
@@ -161,7 +162,7 @@ open class QuazarApp : Application() {
             .registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     // Сеть появилась, пока приложение на экране: переподключаемся сразу, не дожидаясь паузы.
-                    if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) scope.launch { messenger.wake() }
+                    if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { scope.launch { messenger.wake() }; updates?.look() }
                 }
             })
     }

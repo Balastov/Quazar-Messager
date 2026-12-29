@@ -38,6 +38,12 @@ export function clampPane(width: number, min: number, max: number, room = Number
   return Math.round(Math.min(upper, Math.max(min, width)));
 }
 
+/** Ширина «Участников», когда для них есть только room px: сначала уже, не влезает и так — колонка аватаров. */
+export function fitMembers(width: number, room: number): number {
+  if (width <= room) return width;
+  return room >= MEMBERS_MIN ? Math.floor(room) : MEMBERS_COLLAPSED;
+}
+
 interface LayoutState {
   /** null — ширина по умолчанию. */
   chatListWidth: number | null;

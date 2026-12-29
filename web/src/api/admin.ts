@@ -329,8 +329,17 @@ export const adminApi = {
   reports: (status: "open" | "all") =>
     http.get<AdminReport[]>("/admin/reports", { params: { status } }).then((r) => r.data),
   resolve: (reportId: string) => http.post(`/admin/reports/${reportId}/resolve`),
-  tickets: (status: TicketFilter, kind?: TicketKind) =>
-    http.get<AdminTicket[]>("/admin/tickets", { params: { status, kind } }).then((r) => r.data),
+  /** days — созданные за последние N дней; без него — за всё время. */
+  tickets: (status: TicketFilter, kind?: TicketKind, days?: number) =>
+    http.get<AdminTicket[]>("/admin/tickets", { params: { status, kind, days } }).then((r) => r.data),
+  /** Те же обращения, но все и с перепиской — файлом Excel. */
+  exportTickets: (status: TicketFilter, kind?: TicketKind, days?: number) =>
+    http
+      .get<ArrayBuffer>("/admin/tickets/export", {
+        params: { status, kind, days, tz: Intl.DateTimeFormat().resolvedOptions().timeZone },
+        responseType: "arraybuffer",
+      })
+      .then((r) => new Uint8Array(r.data)),
   /** Открыть обращение: сообщения автора становятся прочитанными. */
   ticket: (ticketId: string) => http.get<AdminTicketDetail>(`/admin/tickets/${ticketId}`).then((r) => r.data),
   /** text — ответ или вложение «IMG2:/FILE1:» (attachmentIds — загруженные uploadTicketAttachment). */

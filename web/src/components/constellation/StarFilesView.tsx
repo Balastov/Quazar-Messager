@@ -298,7 +298,7 @@ export default function StarFilesView({
                   {f.name}
                 </span>
                 <span className={w.fileMeta}>
-                  {formatSize(f.size)} · {displayName(f.uploader) ?? "бывший участник"} · {formatWhen(f.created_at)} · #
+                  {formatSize(f.size)} · {displayName(f.uploader) ?? f.uploader_name ?? "бывший участник"} · {formatWhen(f.created_at)} · #
                   {channelName(f.channel_id)}
                 </span>
               </div>

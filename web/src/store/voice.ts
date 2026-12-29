@@ -57,7 +57,8 @@ import { startConnectionLostTone } from "../notifications/sound";
 import { SpeakingMonitor } from "../voice/speaking";
 import { socket } from "../ws/socket";
 import { hotkey, isTyping, loadVoiceKeys, saveVoiceKeys, type VoiceKeyPrefs } from "../voice/keys";
-import { captureScreen, NO_SCREEN_AUDIO, SCREEN_AUDIO_BITRATE, screenQuality, type ScreenMode } from "../calls/screenCapture";
+import { captureScreen, NO_CAPTURE_WITH_AUDIO, noScreenAudioText, type ScreenMode } from "../calls/screenCapture";
+import { addAudioToScreen, canPublishSource, localScreenTracks, publishScreen, unpublishScreen, waitForPermission } from "../voice/roomScreen";
 import { useScreenAudio, screenAudioVolume } from "./screenAudio";
 import { setPresenting } from "../notifications/presenting";
 import { MIC_BACK, MIC_LOST, micNeedsSwitch, serial } from "../calls/micWatch";
@@ -156,6 +157,8 @@ interface VoiceState {
   /** detail — чётко (текст, документы), motion — плавно (игры, видео). */
   startScreenShare: (mode?: ScreenMode, shareAudio?: boolean) => Promise<void>;
   setScreenAudioSharing: (enabled: boolean) => Promise<void>;
+  /** Показ идёт без звука: выбрать источник заново, уже со звуком. */
+  addScreenAudio: () => Promise<void>;
   toggleDeafen: () => Promise<void>;
   setHand: (up: boolean) => void;
   setVoiceKeys: (prefs: VoiceKeyPrefs) => Promise<void>;
@@ -179,24 +182,13 @@ interface Mic {
 
 type LiveKit = typeof import("livekit-client");
 
-/** enum TrackSource протокола LiveKit — в permissions.canPublishSources приходят числа. */
-const PROTO_SOURCE = { camera: 1, microphone: 2, screen_share: 3 } as const;
-
-/** Та же проверка, что делает LiveKit перед публикацией (hasPermissionsToPublish). */
-function canPublishSource(p: Participant, source: keyof typeof PROTO_SOURCE): boolean {
-  const perms = p.permissions;
-  if (!perms) return source === "microphone";
-  const sources = (perms.canPublishSources ?? []) as unknown as number[];
-  return perms.canPublish && (sources.length === 0 || sources.includes(PROTO_SOURCE[source]));
-}
-
 /** Показ экрана есть только в десктопных браузерах. */
 export function canShareScreen(): boolean {
   return typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
 }
 
 /** Почему не удалось начать показ экрана. null — человек сам закрыл выбор экрана. */
-export function screenErrorText(err: unknown): string | null {
+export function screenErrorText(err: unknown, withAudio = false): string | null {
   const name = err instanceof DOMException || err instanceof Error ? err.name : "";
   const message = err instanceof Error ? err.message : "";
   if (name === "NotAllowedError" && /system/i.test(message)) {
@@ -207,7 +199,7 @@ export function screenErrorText(err: unknown): string | null {
     );
   }
   if (name === "NotAllowedError" || name === "AbortError") return null;
-  if (name === "NotReadableError") return "Не удалось захватить экран — попробуйте выбрать другое окно";
+  if (name === "NotReadableError") return withAudio ? NO_CAPTURE_WITH_AUDIO : "Не удалось захватить экран — попробуйте выбрать другое окно";
   return "Не удалось начать показ экрана. Попробуйте ещё раз.";
 }
 
@@ -220,6 +212,8 @@ let mic: Mic | null = null;
 let unwatchPlanet: (() => void) | null = null;
 /** Сами останавливаем показ — не пишем «остановил модератор». */
 let stoppingScreen = false;
+/** Качество идущего показа — чтобы добавить звук, не меняя картинку. */
+let screenMode: ScreenMode = "detail";
 /** Сами выключаем камеру — не пишем «выключил модератор». */
 let stoppingCamera = false;
 /** Мы сами вышли — не показываем «связь прервалась». */
@@ -413,17 +407,6 @@ function localCameraTrack(r: Room): LocalTrack | null {
   return null;
 }
 
-/** Захваченные треки экрана, которые мы публикуем (видео и, если дали, звук). */
-function localScreenTracks(r: Room): LocalTrack[] {
-  const out: LocalTrack[] = [];
-  for (const pub of r.localParticipant.trackPublications.values()) {
-    if (pub.track && (pub.source === "screen_share" || pub.source === "screen_share_audio")) {
-      out.push(pub.track);
-    }
-  }
-  return out;
-}
-
 /** Понятная причина, почему не удалось взять микрофон, и что с этим сделать. */
 export function micErrorText(err: unknown): string {
   const name = err instanceof DOMException || err instanceof Error ? err.name : "";
@@ -538,24 +521,6 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       sharingScreen: !!localScreen?.track,
       screenAudioAvailable: !!localAudio?.track,
       screenAudioSharing: !!localAudio?.track && !localAudio.isMuted,
-    });
-  }
-
-  /** Право на экран или камеру приходит от LiveKit чуть позже ответа бэкенда — ждём его. */
-  function waitForPermission(r: Room, source: "screen_share" | "camera"): Promise<void> {
-    if (canPublishSource(r.localParticipant, source)) return Promise.resolve();
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        r.off(lk!.RoomEvent.ParticipantPermissionsChanged, onChange);
-        reject(new Error(`${source} permission timeout`));
-      }, 5000);
-      function onChange() {
-        if (!canPublishSource(r.localParticipant, source)) return;
-        clearTimeout(timer);
-        r.off(lk!.RoomEvent.ParticipantPermissionsChanged, onChange);
-        resolve();
-      }
-      r.on(lk!.RoomEvent.ParticipantPermissionsChanged, onChange);
     });
   }
 
@@ -1111,12 +1076,13 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       set({ noiseActive: true });
     },
 
-    startScreenShare: async (mode = "detail", shareAudio = useScreenAudio.getState().shareAudio) => {
+    startScreenShare: async (mode = "detail", shareAudio = true) => {
       const r = room;
       const { starId, channelId, status, sharingScreen, screenStarting } = get();
       if (!r || !lk || !starId || !channelId || status !== "connected") return;
       if (sharingScreen || screenStarting) return;
       set({ screenStarting: true });
+      screenMode = mode;
 
       // Сначала выбор экрана: браузер разрешает его только сразу после нажатия кнопки.
       let tracks: MediaStreamTrack[];
@@ -1126,37 +1092,22 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       } catch (err) {
         if (room !== r) return;
         set({ screenStarting: false });
-        const text = screenErrorText(err);
+        const text = screenErrorText(err, shareAudio);
         if (text) set({ notice: text });
         return;
       }
 
-      const published: MediaStreamTrack[] = [];
       try {
         if (room !== r) throw new Error("left the planet");
         await starsApi.startScreen(starId, channelId);
-        await waitForPermission(r, "screen_share");
+        await waitForPermission(lk, r, "screen_share");
         if (room !== r) throw new Error("left the planet");
-        for (const track of tracks) {
-          await r.localParticipant.publishTrack(track, {
-            source: track.kind === "audio" ? lk.Track.Source.ScreenShareAudio : lk.Track.Source.ScreenShare,
-            dtx: track.kind !== "audio",
-            ...(track.kind === "audio" ? { audioPreset: { maxBitrate: SCREEN_AUDIO_BITRATE }, forceStereo: true } : {}),
-            screenShareEncoding:
-              mode === "ultra"
-                ? { maxBitrate: screenQuality("ultra").maxBitrate, maxFramerate: screenQuality("ultra").fps }
-                : (mode === "motion" ? lk.ScreenSharePresets.h1080fps30 : lk.ScreenSharePresets.h1080fps15).encoding,
-            // Текст на экране важнее плавности.
-            // Текст — держим чёткость; игры — держим плавность.
-            degradationPreference: mode === "detail" ? "maintain-resolution" : "maintain-framerate",
-          });
-          published.push(track);
-        }
-        if (shareAudio && !tracks.some((track) => track.kind === "audio")) set({ notice: NO_SCREEN_AUDIO });
-        if (published.some((track) => track.kind === "video")) void playStarSound("screenOn");
+        await publishScreen(lk, r, tracks, mode);
+        if (shareAudio && !tracks.some((track) => track.kind === "audio")) set({ notice: noScreenAudioText() });
+        void playStarSound("screenOn");
       } catch (err) {
         stoppingScreen = true;
-        for (const track of published) await r.localParticipant.unpublishTrack(track).catch(() => {});
+        await unpublishScreen(r);
         stoppingScreen = false;
         tracks.forEach((t) => t.stop());
         if (room === r) {
@@ -1167,16 +1118,27 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       if (room === r) { set({ screenStarting: false }); syncPeers(); }
     },
 
+    // Выключенный посреди показа звук — только про этот показ: следующий снова начнётся со звуком.
     setScreenAudioSharing: async (enabled) => {
       const publication = room?.localParticipant.getTrackPublication(lk!.Track.Source.ScreenShareAudio);
-      if (!publication?.track) {
-        set({ notice: "Для добавления звука начните показ заново с настройкой «Поделиться звуком — да»." });
-        return;
-      }
+      if (!publication?.track) return;
       if (enabled) await publication.unmute();
       else await publication.mute();
-      useScreenAudio.getState().setShareAudio(enabled);
       syncPeers();
+    },
+
+    addScreenAudio: async () => {
+      const r = room;
+      if (!r || !lk || !get().sharingScreen || get().screenAudioAvailable || get().screenStarting) return;
+      set({ screenStarting: true });
+      try {
+        if (!(await addAudioToScreen(lk, r, screenMode, () => room === r))) set({ notice: noScreenAudioText() });
+      } catch (err) {
+        const text = room === r ? screenErrorText(err, true) : null;
+        if (text) set({ notice: text });
+      } finally {
+        if (room === r) { set({ screenStarting: false }); syncPeers(); }
+      }
     },
 
     stopScreenShare: async () => {
@@ -1185,9 +1147,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       stoppingScreen = true;
       try {
         // Слот освобождает onLocalUnpublished (там же гасится захват).
-        for (const track of localScreenTracks(r)) {
-          await r.localParticipant.unpublishTrack(track).catch(() => {});
-        }
+        await unpublishScreen(r);
       } finally {
         stoppingScreen = false;
       }
@@ -1242,7 +1202,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       try {
         if (room !== r) throw new Error("left the planet");
         await starsApi.startCamera(starId, channelId);
-        await waitForPermission(r, "camera");
+        await waitForPermission(lk, r, "camera");
         if (room !== r) throw new Error("left the planet");
         const publication = await r.localParticipant.publishTrack(track, {
           source: lk.Track.Source.Camera,

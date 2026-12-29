@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import HelpButton from "../../help/HelpButton";
 import { openHelp } from "../../help/store";
-import { Armchair, CalendarDays, CircleDot, CircleHelp, Crown, DoorOpen, EyeOff, FileText, Hand, Headphones, KeyRound, Lock, MessageCircle, Monitor, MoreVertical, Music2, Pause, Settings, Square, Ticket, Volume2 } from "lucide-react";
+import { Armchair, CalendarDays, CircleDot, CircleHelp, Crown, DoorOpen, EyeOff, FileText, Hand, Headphones, KeyRound, Lock, LogOut, MessageCircle, Monitor, MoreVertical, Music2, Pause, Settings, Square, Ticket, Volume2 } from "lucide-react";
 import { usePhoneLayout } from "../../navigation/usePhoneLayout";
 import MessageMenu, { type MenuAction } from "../messages/MessageMenu";
 import { starsApi, type StarChannel, type StarDetail } from "../../api/stars";
@@ -13,6 +13,7 @@ import UserAvatar from "../UserAvatar";
 import ProfileLink from "../profile/ProfileLink";
 import { IconBack, IconGear, IconPlanet, IconStarCamera, IconStarCameraOff, IconStarMic, IconStarMicOff, IconScreenShare, IconScreenStop, IconStarAudioSettings, IconStarHeadphones, IconStarHeadphonesOff, IconStarInvite, IconStarVolume, IconPlayerPause, IconPlayerPlay } from "../icons";
 import { ActiveTime, activeSince } from "./ActiveTime";
+import ControlButton from "./ControlButton";
 import Dialog from "./Dialog";
 import AudioDevices from "../AudioDevices";
 import RoomActivities, { RoomToolsDock } from "./RoomActivities";
@@ -46,7 +47,6 @@ import s from "./Constellation.module.css";
 import { usePresence, usePresenceText } from "../../store/presence";
 import { presenceTone } from "../../utils/presence";
 import { compareNames, compareUsers, displayName } from "../../utils/profile";
-import { MEMBERS_COLLAPSED, useLayoutStore } from "../../store/layout";
 import NoiseControls from "../NoiseControls";
 
 interface Props {
@@ -54,8 +54,9 @@ interface Props {
   channel: StarChannel;
   onBack?: () => void;
   onEdit: () => void;
-  /** Панель поверх правого края комнаты (на ПК — «Участники»): кнопки внизу при этом не сдвигаются. */
-  aside?: ReactNode;
+  /** Панель у правого края (на ПК — «Участники»): поверх комнаты, а при открытом чате — рядом с ним.
+   *  Кнопки внизу при этом не сдвигаются. */
+  aside?: (besideChat: boolean) => ReactNode;
 }
 
 export default function PlanetView({ detail, channel, onBack, onEdit, aside }: Props) {
@@ -108,7 +109,6 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
   const chatUnread = useStarsStore((st) => st.unread[channel.id]);
   // Ширина чата на компьютере: тянут за левый край; null — по умолчанию из вёрстки.
   const [chatWidth, setChatWidth] = useState<number | null>(savedChatWidth);
-  const rail = useLayoutStore((st) => st.membersWidth === MEMBERS_COLLAPSED) && !!aside && chatOpen;
   const layoutRef = useRef<HTMLDivElement>(null);
   const chatRef = useRef<HTMLElement>(null);
 
@@ -244,7 +244,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
   /** Комната слева, её чат справа (на телефоне — чат вместо комнаты). */
   const withChat = (room: ReactNode, footer?: ReactNode) => (
     <>
-      <div ref={layoutRef} className={`${w.roomLayout} ${chatOpen ? w.roomLayoutChat : ""} ${rail ? w.roomLayoutRail : ""}`}>
+      <div ref={layoutRef} className={`${w.roomLayout} ${chatOpen ? w.roomLayoutChat : ""} ${aside && chatOpen ? w.roomLayoutAside : ""}`}>
         <div className={w.roomMain}>{room}</div>
         {chatOpen && (
           <aside ref={chatRef} className={w.roomChat} aria-label="Чат"
@@ -256,7 +256,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
               onOpenRecaps={recapAvailable ? () => setRecapsOpen(true) : undefined} />
           </aside>
         )}
-        {aside && <div className={w.roomAside}>{aside}</div>}
+        {aside && <div className={w.roomAside}>{aside(chatOpen)}</div>}
       </div>
       {footer}
       {recapAvailable && recapsOpen && <RoomRecapsDialog key={channel.id} detail={detail} room={channel} onClose={() => setRecapsOpen(false)} />}
@@ -642,7 +642,7 @@ export function RoomControls({ detail, channel, mini = false }: { detail: StarDe
   const presence = detail.voice?.[channel.id] ?? [];
   const door = roomDoor(detail, channel, myId);
   const canInvite = door.kind === "open" || door.canAnswer;
-  // Посетитель по гостевой ссылке: говорит и слушает, но звать людей, показывать экран и
+  // Посетитель по гостевой ссылке: говорит, слушает и показывает экран, но звать людей и
   // включать звуки могут только участники.
   const visitor = detail.my_role === "visitor";
   const words = roomWords(detail.kind, channel.name);
@@ -781,7 +781,7 @@ export function RoomControls({ detail, channel, mini = false }: { detail: StarDe
           disabled={voice.status !== "connected"}
           onClick={() => voice.setHand(!voice.handUp)}
         />
-        {!mini && canShareScreen() && !visitor &&
+        {!mini && canShareScreen() &&
           (voice.sharingScreen || presence.some((p) => p.screen_sharing && p.user_id === myId) ? (
             <ControlButton
               icon={<IconScreenStop />}
@@ -884,10 +884,7 @@ export function RoomControls({ detail, channel, mini = false }: { detail: StarDe
             onClick={() => setInviteOpen(true)}
           />
         )}
-        <button type="button" className={`${s.danger} ${s.leaveBtn}`} onClick={() => void voice.leave()}
-          aria-label={words.leave} title={mini ? words.leave : undefined}>
-          {mini ? "Выйти" : words.leave}
-        </button>
+        <ControlButton icon={<LogOut />} tone="leave" label={words.leave} onClick={() => void voice.leave()} />
       </div>
       {devicesOpen && (
         <Dialog title="Микрофон и динамик" onClose={() => setDevicesOpen(false)}>
@@ -1048,37 +1045,5 @@ function PeerVolume({ userId, name }: { userId: string; name: string }) {
         {percent}%
       </button>
     </div>
-  );
-}
-
-/** Круглая стеклянная кнопка-иконка: подсказка при наведении, подпись — для экранных дикторов. */
-function ControlButton({
-  icon,
-  label,
-  onClick,
-  tone = "default",
-  pressed,
-  disabled,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
-  tone?: "default" | "on" | "off" | "hand";
-  pressed?: boolean;
-  disabled?: boolean;
-}) {
-  const toneClass = tone === "on" ? s.ctrlOn : tone === "off" ? s.ctrlOff : tone === "hand" ? s.ctrlHand : "";
-  return (
-    <button
-      type="button"
-      className={`${s.ctrl} ${toneClass}`}
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={label}
-      aria-pressed={pressed}
-      title={label}
-    >
-      {icon}
-    </button>
   );
 }

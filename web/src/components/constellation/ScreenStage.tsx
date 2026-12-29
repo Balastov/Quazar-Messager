@@ -158,7 +158,7 @@ export default function ScreenStage({ sharerName, placeInside, screen, isMine, o
           <span className={s.screenMineIcon}><Monitor size={32} aria-hidden /></span>
           <span className={s.screenMineTitle}>Вы показываете экран</span>
           <span className={s.hint}>
-            Все {placeInside} видят его. Звук вкладки тоже слышен, если вы его включили.
+            Все {placeInside} видят его.
           </span>
           {pointerToggle}
           {screen?.track && <button type="button" className={`${s.secondary} ${s.small}`} onClick={() => setPreviewMine(true)}>

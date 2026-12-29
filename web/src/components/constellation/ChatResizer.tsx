@@ -17,7 +17,10 @@ interface Props {
 /** Левый край чата комнаты: тянуть мышью, стрелками с клавиатуры; двойной щелчок — ширина по умолчанию. */
 export default function ChatResizer({ layout, panel, width, onChange, onCommit, onReset }: Props) {
   const drag = useRef<{ x: number; width: number; last: number } | null>(null);
-  const layoutWidth = () => layout.current?.getBoundingClientRect().width ?? window.innerWidth;
+  // Без места под «Участников»: оно отведено отступом справа.
+  const layoutWidth = () => layout.current
+    ? layout.current.getBoundingClientRect().width - (parseFloat(getComputedStyle(layout.current).paddingRight) || 0)
+    : window.innerWidth;
   const current = () => width ?? panel.current?.getBoundingClientRect().width ?? CHAT_MIN;
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {

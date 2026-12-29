@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import io.livekit.android.room.track.Track
-import io.livekit.android.room.track.video.VideoSinkVisibility
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +45,15 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.sqrt
 
+/** Первое LiveKit включает сам (RTCModule), второе — наше: зачем, сказано в LiveKitLine.connect. */
+private const val TRIALS = "WebRTC-IceHandshakeDtls/Enabled/WebRTC-Video-DiscardPacketsWithUnknownSsrc/Enabled/"
+
+/**
+ * Настройки WebRTC общие на приложение, и каждая закрытая Комната или звонок их стирает — в том числе когда мы уже в следующей.
+ * Поэтому зовём и перед входом, и сразу после каждого закрытия.
+ */
+@Suppress("DEPRECATION") internal fun tuneWebRtc() = PeerConnectionFactory.initializeFieldTrials(TRIALS)
+
 /** Звук и видео звонков через WebRTC. microphone = false — только слушать: так вторая сторона в проверках не спорит за микрофон. */
 class WebRtc(private val context: Context, private val microphone: Boolean = true) : CallLines {
     override fun open(servers: List<IceServer>, events: LineEvents): WebRtcLine {
@@ -70,14 +78,16 @@ interface Reel {
 }
 
 /** Насколько видно видео на экране: чего не видно, то и по сети не везём. */
-class Sight(private val detailed: Boolean) : VideoSinkVisibility() {
+class Sight(private val detailed: Boolean) {
+    /** Кому сказать, что видно стало иначе. */
+    @Volatile internal var watcher: (() -> Unit)? = null
     @Volatile private var size = Track.Dimensions(0, 0)
     @Volatile private var shown = false
-    override fun isVisible() = shown && size.width > 0
+    val visible get() = shown && size.width > 0
     // Показанный экран увеличивают пальцами: берём его крупнее, чем он виден.
-    override fun size() = if (detailed) Track.Dimensions(maxOf(size.width, 1920), maxOf(size.height, 1080)) else size
-    fun change(width: Int, height: Int) { size = Track.Dimensions(width, height); notifyChanged() }
-    fun change(shown: Boolean) { if (this.shown != shown) { this.shown = shown; notifyChanged() } }
+    fun size() = if (detailed) Track.Dimensions(maxOf(size.width, 1920), maxOf(size.height, 1080)) else size
+    fun change(width: Int, height: Int) { size = Track.Dimensions(width, height); watcher?.invoke() }
+    fun change(shown: Boolean) { if (this.shown != shown) { this.shown = shown; watcher?.invoke() } }
 }
 
 /** Видеопоток, который смотрят сразу несколько экранов или ни одного; переживает замену дорожки. */
@@ -211,6 +221,7 @@ class WebRtcLine(context: Context, servers: List<IceServer>, private val events:
         voice?.dispose()
         source?.dispose()
         factory.dispose()
+        tuneWebRtc()
         device.release()
         egl.release()
     }

@@ -53,6 +53,7 @@ import ru.quazarmsg.core.chat.VoiceRef
 import ru.quazarmsg.core.star.StarInvite
 import ru.quazarmsg.core.star.StarMessage
 import ru.quazarmsg.next.BuildConfig
+import ru.quazarmsg.next.Invite
 import ru.quazarmsg.next.Movie
 import ru.quazarmsg.next.Place
 import ru.quazarmsg.next.QuazarApp
@@ -162,7 +163,7 @@ private fun Home(app: QuazarApp, account: Account) {
     AskForNotices(app, stack.isEmpty() && keys == KeyStatus.Ready)
     val context = LocalContext.current
     var crashed by remember { mutableStateOf(app.reports.fresh) }
-    fun sendReport() { crashed = false; app.reports.share(context, app.messenger.session.value) }
+    fun sendReport() { crashed = false; app.reports.share(context, app.messenger.session.value, app.updates?.note) }
 
     /** Найденное сообщение Звезды, к которому идём. */
     var goal by remember { mutableStateOf<StarMessage?>(null) }
@@ -204,8 +205,11 @@ private fun Home(app: QuazarApp, account: Account) {
             val capped = running != null || stay != null
             val news = doorNews(account)
             if (news.isNotEmpty()) DoorCards(news, account, entrance, if (capped) Modifier else Modifier.statusBarsPadding())
+            // Во время разговора не зовём: дождёмся конца.
+            val invite = app.updates?.let { invite(it) }?.takeIf { running == null && room == null }
+            if (invite != null) UpdateRoute(app.updates!!, invite, if (capped || news.isNotEmpty()) Modifier else Modifier.statusBarsPadding())
             // Полоски уже отступили от строки состояния: экрану под ними отступать не нужно.
-            Box(Modifier.weight(1f).then(if (capped || news.isNotEmpty()) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
+            Box(Modifier.weight(1f).then(if (capped || news.isNotEmpty() || invite == Invite.Strip) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
                 saved.SaveableStateProvider(screen) {
                     when {
                         screen == NEW -> NewChatRoute(account, ::pop) { chat -> stack = listOf(CHAT + chat.id) }
@@ -263,6 +267,7 @@ private fun Home(app: QuazarApp, account: Account) {
                                 onTab = ::go,
                                 onPasskeys = { push(PASSKEYS) },
                                 onSite = { browser.openUri(BuildConfig.SERVER) },
+                                update = app.updates?.let { updateSetting(it) },
                             )
                         }
                         screen.startsWith(CHAT) -> {
@@ -283,7 +288,7 @@ private fun Home(app: QuazarApp, account: Account) {
                             override fun keys() = push(KEYS)
                             override fun report() = sendReport()
                             override fun dismissReport() { crashed = false; app.reports.markSeen() }
-                        }) { app.updates?.let { UpdateRoute(it) }; LiveRoom(account, entrance) }
+                        }) { LiveRoom(account, entrance) }
                     }
                 }
             }

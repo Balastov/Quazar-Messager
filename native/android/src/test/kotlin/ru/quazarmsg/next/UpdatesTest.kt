@@ -46,11 +46,32 @@ class UpdatesTest {
         offer(30400); updates.check(1)
         assertNull("прежнее приложение в той же ленте — не обновление", updates.available.value)
         offer(); updates.check(2)
-        assertEquals("не чаще раза в шесть часов", 1, asked)
-        updates.check(7 * 60 * 60 * 1000)
+        assertEquals("сами — не чаще раза в час", 1, asked)
+        updates.check(2 * 60 * 60 * 1000)
         assertEquals(Update("4.1.0"), updates.available.value)
-        updates.hide(); updates.check(14 * 60 * 60 * 1000)
-        assertNull("скрыли — до следующего запуска", updates.available.value)
+        updates.later(1000)
+        assertEquals("«Позже» помним и после перезапуска", Later("4.1.0", 1000), updates().later.value)
+        assertEquals("в настройках версия осталась", Update("4.1.0"), updates.available.value)
+    }
+
+    @Test fun windowOnceThenStripDaily() {
+        val hour = 60 * 60 * 1000L
+        assertEquals(Invite.Window, Invite.of("4.1.0", null, 0))
+        assertNull(Invite.of("4.1.0", Later("4.1.0", hour), 24 * hour))
+        assertEquals(Invite.Strip, Invite.of("4.1.0", Later("4.1.0", hour), 25 * hour))
+        assertEquals("о следующей версии — снова окном", Invite.Window, Invite.of("4.2.0", Later("4.1.0", hour), 2 * hour))
+    }
+
+    @Test fun failedCheckIsSeenAndRepeated() = runBlocking {
+        val updates = updates()
+        feed = "<html>"; updates.check(1)
+        assertEquals(Lookup.Failed, updates.lookup.value)
+        assertTrue(updates.note, "не проверились" in updates.note)
+        offer(); updates.check(2)
+        assertEquals("после сбоя часа не ждём", Update("4.1.0"), updates.available.value)
+        assertEquals(Lookup.Done, updates.lookup.value)
+        updates.check(3, asked = true)
+        assertEquals("кнопка спрашивает сразу", 3, asked)
     }
 
     @Test fun takesOnlyTheRightFile() = runBlocking {

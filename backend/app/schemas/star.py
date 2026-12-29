@@ -394,6 +394,8 @@ class StarReplyOut(BaseModel):
     id: str
     sender: StarUserOut | None
     text: str
+    # Ответ гостю Комнаты, боту или интеграции: участника за ними нет.
+    bot_name: str | None = None
 
 
 class StarReactionOut(BaseModel):
@@ -505,6 +507,8 @@ class StarFileListItem(StarFileOut):
     channel_id: str
     message_id: str | None
     uploader: StarUserOut | None
+    # Загрузил не участник (гость Комнаты): как он подписан.
+    uploader_name: str | None = None
     created_at: datetime
     # Может ли смотрящий удалить файл (свой или с правом удалять чужие сообщения).
     can_delete: bool = False
@@ -532,6 +536,7 @@ class StarMessageOut(BaseModel):
     mention_all: bool = False
     link_preview: LinkPreview | None = None
     # Сообщение интеграции (kind == "bot"): имя вебхука и сервис (github, grafana…).
+    # bot_kind == "guest" — обычное сообщение гостя Комнаты без аккаунта, bot_name — его имя.
     bot_name: str | None = None
     bot_kind: str | None = None
     # Написал AI-агент от имени отправителя: «через AI-агента «Claude»».

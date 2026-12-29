@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { RecordingAlert, RecordingClock, recordingAlertOff, turnRecordingAlertOff } from "../components/constellation/RecordingAlert";
 import axios from "axios";
@@ -8,17 +8,33 @@ import { rememberGuestLink } from "../api/stars";
 import { useAuthStore } from "../store/auth";
 import { compareNames } from "../utils/profile";
 import ScreenStages from "../components/constellation/ScreenStages";
-import ScreenAudioControls from "../components/ScreenAudioControls";
+import ScreenAudioControls, { ShareScreenAudioToggle } from "../components/ScreenAudioControls";
+import ScreenShareDialog from "../components/ScreenShareDialog";
+import { captureScreen, noScreenAudioText, type ScreenMode } from "../calls/screenCapture";
+import { canShareScreen, micErrorText, screenErrorText } from "../store/voice";
+import { addAudioToScreen, canPublishSource, localScreenTracks, publishScreen, unpublishScreen, waitForPermission } from "../voice/roomScreen";
 import { screenAudioVolume, useScreenAudio } from "../store/screenAudio";
 import PeerVideo from "../components/constellation/PeerVideo";
 import { cameraErrorText } from "../calls/cameraErrors";
-import { IconStarHeadphones, IconStarHeadphonesOff, IconStarMic, IconStarMicOff } from "../components/icons";
-import c from "../components/constellation/Constellation.module.css";
+import { IconStarAudioSettings } from "../components/icons";
+import AudioDevices from "../components/AudioDevices";
+import NoiseControls from "../components/NoiseControls";
+import ControlButton from "../components/constellation/ControlButton";
+import Dialog from "../components/constellation/Dialog";
+import { applyIosRoute, applyOutput } from "../calls/devices";
+import { getNoiseSuppressionPref, setNoiseSuppressionPref } from "../calls/noiseSuppression";
+import { useDevicesStore } from "../store/devices";
+import { applyTheme, cachedTheme, type ThemeId } from "../styles/themes";
+import { GuestMic } from "../voice/guestMic";
+import GuestChat, { useGuestChat } from "./GuestChat";
 import s from "./GuestPage.module.css";
 import QuazarMark from "../components/brand/QuazarMark";
 import { playMicSound } from "../sounds/micSounds";
 import { playStarSound } from "../sounds/starSounds";
-import { Hand } from "lucide-react";
+import { Hand, LogOut, MessageCircle, Mic, MonitorUp, Moon, Sun, Video, Volume2 } from "lucide-react";
+import { createPortal } from "react-dom";
+import StateIcon from "../components/StateIcon";
+import { screenLimit } from "../components/constellation/rules";
 import HandMark from "../components/constellation/HandMark";
 import { LongTalk } from "../voice/longTalk";
 
@@ -58,21 +74,28 @@ function cameraOf(p: Participant): Track | null {
   return null;
 }
 
-/** Сервер разрешил публиковать камеру (enum TrackSource: CAMERA = 1). */
-function cameraAllowed(room: Room): boolean {
-  const perms = room.localParticipant.permissions;
-  const sources = (perms?.canPublishSources ?? []) as unknown as number[];
-  return !!perms?.canPublish && sources.includes(1);
-}
-
 interface GuestScreen {
   userId: string;
   name: string;
   track: Track | null;
   hasAudio: boolean;
+  /** Мой показ: идёт ли его звук (дорожку можно выключить, не прерывая картинку). */
+  mine: boolean;
+  audioOn: boolean;
 }
 
 const NAME_KEY = "quazar-guest-name";
+const THEME_KEY = "quazar-guest-theme";
+type GuestTheme = Extract<ThemeId, "quazar" | "pulsar">;
+
+/** Гостю — тёмный «Квазар», пока он сам не выбрал светлый «Пульсар». */
+function savedTheme(): GuestTheme {
+  try {
+    return localStorage.getItem(THEME_KEY) === "pulsar" ? "pulsar" : "quazar";
+  } catch {
+    return "quazar";
+  }
+}
 
 /** Запись встречи в комнате: сервер пишет в метаданные комнаты, кто записывает и с какого момента. */
 export interface GuestRecording {
@@ -127,8 +150,28 @@ function people(room: Room): Person[] {
 }
 
 /**
+ * «Показать экран» — то же окно и те же правила, что у участников. Окно в портале: стекло карточки
+ * создаёт свой слой; из показа на весь экран — внутри него, иначе окна не видно.
+ */
+function GuestScreenButton({ sharing, busy, full, others, onStart, onStop }: {
+  sharing: boolean; busy: boolean; full: boolean; others: string;
+  onStart: (mode: ScreenMode, shareAudio: boolean) => void; onStop: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  if (sharing) {
+    return <ControlButton icon={<StateIcon icon={MonitorUp} state="on" />} label="Остановить показ экрана" pressed onClick={onStop} />;
+  }
+  return <>
+    <ControlButton icon={<StateIcon icon={MonitorUp} state="idle" />} disabled={busy || full} onClick={() => setOpen(true)}
+      label={full ? `Экраны показывают ${others} — одновременно можно не больше двух` : busy ? "Выбираем экран…" : "Показать экран"} />
+    {open && createPortal(<ScreenShareDialog onStart={onStart} onClose={() => setOpen(false)} />,
+      document.fullscreenElement ?? document.body)}
+  </>;
+}
+
+/**
  * Гость по ссылке: без аккаунта, только эта комната. Видит, кто внутри и кто говорит,
- * смотрит демонстрацию экрана, может выключить микрофон и выйти.
+ * смотрит демонстрацию экрана и показывает свой, может выключить микрофон и выйти.
  * Больше ничего из Звезды гостю не видно.
  *
  * Вошли в аккаунт Quazar — ссылка открывается в приложении: Комната появится там под вашим
@@ -175,8 +218,70 @@ export default function GuestPage() {
   const lkRef = useRef<typeof import("livekit-client") | null>(null);
   const stoppingCamera = useRef(false);
   const [cameraBusy, setCameraBusy] = useState(false);
+  const micRef = useRef<GuestMic | null>(null);
+  const [devicesOpen, setDevicesOpen] = useState(false);
+  const [noise, setNoise] = useState(getNoiseSuppressionPref);
+  const [theme, setTheme] = useState(savedTheme);
+  const [chatOpen, setChatOpen] = useState(false);
+  // Тот же ключ, что в meRef, — чтобы чат начался после входа и закрылся после выхода.
+  const [chatKey, setChatKey] = useState<{ identity: string; secret: string } | null>(null);
+  const chat = useGuestChat(code, chatKey, chatOpen);
+  // Показ экрана гостя: качество (чтобы добавить звук, не меняя картинку) и идёт ли выбор источника.
+  const screenMode = useRef<ScreenMode>("detail");
+  const stoppingScreen = useRef(false);
+  const [screenBusy, setScreenBusy] = useState(false);
+  const syncRef = useRef(() => {});
   // Развёрнутое видео: чьё.
   const [bigCamera, setBigCamera] = useState<string | null>(null);
+
+  // Тема гостя — только на этой странице: хозяину браузера при выходе с неё возвращаем его тему.
+  useLayoutEffect(() => {
+    if (signedIn) return;
+    applyTheme(theme, document, false);
+    return () => applyTheme(cachedTheme(), document, false);
+  }, [theme, signedIn]);
+
+  const switchTheme = () => {
+    const next: GuestTheme = theme === "quazar" ? "pulsar" : "quazar";
+    setTheme(next);
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch {
+      // Приватный режим — тема до конца этой встречи.
+    }
+  };
+
+  // Устройства из окна «Микрофон и динамик» применяем на ходу.
+  const input = useDevicesStore((st) => st.input);
+  const output = useDevicesStore((st) => st.output);
+  const inputUsed = useRef(input);
+  useEffect(() => {
+    if (inputUsed.current === input) return;
+    inputUsed.current = input;
+    void micRef.current?.replace().catch((err) => setError(micErrorText(err)));
+  }, [input]);
+  useEffect(() => {
+    audioRef.current?.querySelectorAll("audio").forEach((el) => void applyOutput(el, output));
+  }, [output]);
+  useEffect(() => {
+    const media = navigator.mediaDevices;
+    if (!media?.addEventListener) return;
+    const changed = () => void micRef.current?.devicesChanged().catch(() => {});
+    media.addEventListener("devicechange", changed);
+    return () => media.removeEventListener("devicechange", changed);
+  }, []);
+
+  const toggleNoise = async () => {
+    const next = !noise;
+    setNoiseSuppressionPref(next);
+    setNoise(next);
+    await micRef.current?.setNoise(next).catch(() => {});
+  };
+
+  const releaseMic = () => {
+    micRef.current?.close();
+    micRef.current = null;
+  };
 
   const clearAudio = () => {
     for (const track of audioTracks.current.keys()) track.detach().forEach((el) => el.remove());
@@ -208,6 +313,7 @@ export default function GuestPage() {
     const room = roomRef.current;
     roomRef.current = null;
     clearAudio();
+    releaseMic();
     void room?.disconnect();
   }, [code]);
 
@@ -244,7 +350,8 @@ export default function GuestPage() {
       meRef.current = { identity: data.identity, secret: data.secret };
       const room = new lk.Room({ adaptiveStream: true, dynacast: true, disconnectOnPageLeave: true });
       roomRef.current = room;
-      const sync = () => {
+      const mic = micRef.current = new GuestMic(room, () => syncRef.current());
+      const sync = syncRef.current = () => {
         if (roomRef.current !== room) return;
         setList(people(room));
         setMicOn(room.localParticipant.isMicrophoneEnabled);
@@ -257,11 +364,12 @@ export default function GuestPage() {
         if (handsSeen.current && !deafenedRef.current && raised.some((id) => !handsSeen.current!.includes(id))) void playStarSound("hand");
         if (room.state === "connected") handsSeen.current = raised;
         setHands((prev) => (prev.join() === raised.join() ? prev : raised));
-        setScreens([...room.remoteParticipants.values()].flatMap((sharer) => {
+        setScreens([room.localParticipant, ...room.remoteParticipants.values()].flatMap((sharer) => {
           const video = sharer.getTrackPublication(lk.Track.Source.ScreenShare);
           const audio = sharer.getTrackPublication(lk.Track.Source.ScreenShareAudio);
           return video ? [{ userId: sharer.identity, name: sharer.name || "Участник",
-            track: video.track ?? null, hasAudio: !!audio?.track && !audio.isMuted }] : [];
+            track: video.track ?? null, hasAudio: !!audio?.track && (sharer === room.localParticipant || !audio.isMuted),
+            mine: sharer === room.localParticipant, audioOn: !!audio?.track && !audio.isMuted }] : [];
         }));
       };
       room
@@ -278,13 +386,26 @@ export default function GuestPage() {
         .on(lk.RoomEvent.Reconnected, sync)
         .on(lk.RoomEvent.RoomMetadataChanged, sync)
         .on(lk.RoomEvent.LocalTrackUnpublished, (pub) => {
+          if (pub.source === "microphone") mic.unpublished();
           // Камеру сняли (сами, модератор или «Только слушать») — место в комнате освобождаем.
           if (pub.source === "camera") void cameraRequest(false).catch(() => {});
+          // Показ закончили (сами, кнопкой браузера или модератор): гасим захват, звук без картинки не нужен.
+          if (pub.source === "screen_share" || pub.source === "screen_share_audio") pub.track?.stop();
+          if (pub.source === "screen_share" && roomRef.current === room) {
+            if (room.state === "connected") void playStarSound("screenOff");
+            void unpublishScreen(room);
+            void screenRequest(false).catch(() => {});
+          }
         })
         .on(lk.RoomEvent.ParticipantPermissionsChanged, (_prev, participant) => {
-          if (participant !== room.localParticipant || stoppingCamera.current) return;
+          if (participant !== room.localParticipant) return;
+          if (localScreenTracks(room).length && !stoppingScreen.current && !canPublishSource(room.localParticipant, "screen_share")) {
+            setError("Модератор остановил ваш показ экрана");
+            void unpublishScreen(room).then(sync);
+          }
+          if (stoppingCamera.current) return;
           const camera = cameraOf(room.localParticipant);
-          if (camera && !cameraAllowed(room)) {
+          if (camera && !canPublishSource(room.localParticipant, "camera")) {
             setError("Модератор выключил вашу камеру");
             void room.localParticipant.unpublishTrack(camera as LocalTrack).then(sync);
           }
@@ -297,7 +418,9 @@ export default function GuestPage() {
               const isScreen = publication.source === lk.Track.Source.ScreenShareAudio || track.source === lk.Track.Source.ScreenShareAudio;
               const sharer = isScreen ? (participant?.identity ?? "") : null;
               audioTracks.current.set(audio, sharer);
-              audioRef.current?.appendChild(audio.attach());
+              const el = audio.attach();
+              audioRef.current?.appendChild(el);
+              void applyOutput(el);
               // После attach: LiveKit переносит на новый элемент только ненулевую громкость,
               // и при «не слышать» новый собеседник звучал бы на полную.
               if (sharer !== null || deafenedRef.current) audio.setVolume(volumeOf(sharer));
@@ -320,16 +443,19 @@ export default function GuestPage() {
           if (roomRef.current !== room) return;
           roomRef.current = null;
           clearAudio();
+          releaseMic();
           meRef.current = null;
+          setChatKey(null); setChatOpen(false); setDevicesOpen(false);
           handsSeen.current = null;
           setHands([]); setHandUp(false);
           deafenedRef.current = false;
-          setScreens([]); setList([]); setMicOn(false); setNeedsUnlock(false); setCameraBusy(false); setDeafened(false); setState("left");
+          setScreens([]); setList([]); setMicOn(false); setNeedsUnlock(false); setCameraBusy(false); setScreenBusy(false); setDeafened(false); setState("left");
         });
+      applyIosRoute(); // iPhone: «у уха» или громкая связь — до того, как пойдёт звук
       await room.connect(data.url, data.token);
       if (attempt !== attemptRef.current || roomRef.current !== room) return;
       if (!info?.listen_only) {
-        await room.localParticipant.setMicrophoneEnabled(true).catch(() => {
+        await mic.setEnabled(true).catch(() => {
           setError("Микрофон не включился — вас не слышно, но вы слышите всех");
         });
       }
@@ -337,12 +463,14 @@ export default function GuestPage() {
       if (attempt !== attemptRef.current || roomRef.current !== room) return;
       setNeedsUnlock(!room.canPlaybackAudio);
       setState("in");
+      setChatKey(meRef.current);
       sync();
     } catch (err) {
       if (attempt !== attemptRef.current) return;
       const room = roomRef.current;
       roomRef.current = null;
       clearAudio();
+      releaseMic();
       void room?.disconnect();
       setScreens([]);
       setState("form");
@@ -363,7 +491,7 @@ export default function GuestPage() {
     playMicSound(enable);
     // Включили микрофон, никого не слыша, — возвращаем и звук.
     if (enable && deafenedRef.current) setDeafen(false);
-    await room.localParticipant.setMicrophoneEnabled(enable).catch(() => {});
+    await micRef.current?.setEnabled(enable).catch((err) => setError(micErrorText(err)));
     if (roomRef.current !== room) return;
     setMicOn(room.localParticipant.isMicrophoneEnabled);
     setList(people(room));
@@ -377,9 +505,9 @@ export default function GuestPage() {
     if (!info?.listen_only) {
       if (on) {
         micBeforeDeafen.current = room.localParticipant.isMicrophoneEnabled;
-        if (micBeforeDeafen.current) await room.localParticipant.setMicrophoneEnabled(false).catch(() => {});
+        if (micBeforeDeafen.current) await micRef.current?.setEnabled(false).catch(() => {});
       } else if (micBeforeDeafen.current) {
-        await room.localParticipant.setMicrophoneEnabled(true).catch(() => {});
+        await micRef.current?.setEnabled(true).catch(() => {});
       }
     }
     if (roomRef.current !== room) return;
@@ -436,20 +564,6 @@ export default function GuestPage() {
     return http.post(`/guest/${encodeURIComponent(code)}/camera`, { ...me, on });
   };
 
-  /** Право на камеру приходит от LiveKit чуть позже ответа сервера — ждём его. */
-  const waitForCamera = (room: Room, lk: typeof import("livekit-client")) =>
-    new Promise<void>((resolve, reject) => {
-      if (cameraAllowed(room)) return resolve();
-      const timer = setTimeout(() => { room.off(lk.RoomEvent.ParticipantPermissionsChanged, check); reject(new Error("timeout")); }, 5000);
-      function check() {
-        if (!cameraAllowed(room)) return;
-        clearTimeout(timer);
-        room.off(lk.RoomEvent.ParticipantPermissionsChanged, check);
-        resolve();
-      }
-      room.on(lk.RoomEvent.ParticipantPermissionsChanged, check);
-    });
-
   const refresh = (room: Room) => {
     if (roomRef.current === room) setList(people(room));
   };
@@ -486,7 +600,7 @@ export default function GuestPage() {
     }
     try {
       await cameraRequest(true);
-      await waitForCamera(room, lk);
+      await waitForPermission(lk, room, "camera");
       if (roomRef.current !== room) throw new Error("left");
       const publication = await room.localParticipant.publishTrack(track, {
         source: lk.Track.Source.Camera,
@@ -510,6 +624,84 @@ export default function GuestPage() {
     refresh(room);
   };
 
+  const screenRequest = (on: boolean) => {
+    const me = meRef.current;
+    if (!me) return Promise.resolve();
+    return http.post(`/guest/${encodeURIComponent(code)}/screen`, { ...me, on });
+  };
+
+  const startScreen = async (mode: ScreenMode, shareAudio: boolean) => {
+    const room = roomRef.current;
+    const lk = lkRef.current;
+    if (!room || !lk || screenBusy) return;
+    setScreenBusy(true);
+    setError(null);
+    screenMode.current = mode;
+    // Сначала выбор экрана: браузер разрешает его только сразу после нажатия кнопки.
+    let tracks: MediaStreamTrack[];
+    try {
+      tracks = (await captureScreen(shareAudio, mode)).getTracks();
+    } catch (err) {
+      if (roomRef.current !== room) return;
+      setScreenBusy(false);
+      setError(screenErrorText(err, shareAudio));
+      return;
+    }
+    try {
+      if (roomRef.current !== room) throw new Error("left");
+      await screenRequest(true);
+      await waitForPermission(lk, room, "screen_share");
+      if (roomRef.current !== room) throw new Error("left");
+      await publishScreen(lk, room, tracks, mode);
+      if (shareAudio && !tracks.some((track) => track.kind === "audio")) setError(noScreenAudioText());
+      void playStarSound("screenOn");
+    } catch (err) {
+      tracks.forEach((track) => track.stop());
+      if (roomRef.current !== room) return;
+      stoppingScreen.current = true;
+      await unpublishScreen(room);
+      stoppingScreen.current = false;
+      void screenRequest(false).catch(() => {});
+      setError(errorText(err, "Не удалось начать показ экрана. Попробуйте ещё раз."));
+    }
+    if (roomRef.current !== room) return;
+    setScreenBusy(false);
+    syncRef.current();
+  };
+
+  const stopScreen = async () => {
+    const room = roomRef.current;
+    if (!room) return;
+    stoppingScreen.current = true;
+    // Место освобождает LocalTrackUnpublished.
+    await unpublishScreen(room);
+    stoppingScreen.current = false;
+    if (roomRef.current === room) syncRef.current();
+  };
+
+  const addScreenAudio = async () => {
+    const room = roomRef.current;
+    const lk = lkRef.current;
+    if (!room || !lk || screenBusy) return;
+    setScreenBusy(true);
+    setError(null);
+    try {
+      if (!(await addAudioToScreen(lk, room, screenMode.current, () => roomRef.current === room))) setError(noScreenAudioText());
+    } catch (err) {
+      if (roomRef.current === room) setError(screenErrorText(err, true));
+    }
+    if (roomRef.current !== room) return;
+    setScreenBusy(false);
+    syncRef.current();
+  };
+
+  const setScreenAudio = async (on: boolean) => {
+    const publication = [...(roomRef.current?.localParticipant.trackPublications.values() ?? [])]
+      .find((pub) => pub.source === "screen_share_audio");
+    await (on ? publication?.unmute() : publication?.mute())?.catch(() => setError("Не удалось изменить передачу звука"));
+    syncRef.current();
+  };
+
   const me = list.find((p) => p.me);
   const cameras = list.filter((p) => p.camera);
   const handOf = (p: Person) => (p.me ? handUp : hands.includes(p.id));
@@ -527,6 +719,19 @@ export default function GuestPage() {
     />
   );
 
+  const othersSharing = screens.filter((screen) => !screen.mine);
+
+  // Кнопки — как в нижней панели Комнаты: круглые значки, подпись при наведении.
+  const micButton = !info?.listen_only && <ControlButton icon={<StateIcon icon={Mic} state={micOn ? "on" : "off"} />}
+    label={micOn ? "Выключить микрофон" : "Включить микрофон"} onClick={() => void toggleMic()} />;
+  const soundButton = <ControlButton icon={<StateIcon icon={Volume2} state={deafened ? "off" : "on"} />} pressed={deafened}
+    label={deafened ? "Включить звук собеседников" : "Не слышать собеседников"} onClick={() => void toggleDeafen()} />;
+  const handButton = <ControlButton icon={<Hand />} tone={handUp ? "hand" : "default"} pressed={handUp}
+    label={handUp ? "Опустить руку" : "Поднять руку"} onClick={() => raiseHand(!handUp)} />;
+  const chatButton = <ControlButton icon={<MessageCircle />} pressed={chatOpen} badge={chat.unread}
+    label={chatOpen ? "Скрыть чат" : "Чат Комнаты"} onClick={() => setChatOpen(!chatOpen)} />;
+  const leaveButton = <ControlButton icon={<LogOut />} tone="leave" label="Выйти из Комнаты" onClick={() => void leave()} />;
+
   const controls = <div className={s.controls}>
     {recording && <div className={s.recording} role="status">
       {recording.pausedAt ? "⏸ Запись встречи на паузе" : "● Идёт запись встречи"}{recorderName ? ` · ${recorderName}` : ""}
@@ -536,38 +741,31 @@ export default function GuestPage() {
     {needsUnlock && <button type="button" className={s.primary} onClick={() => void roomRef.current?.startAudio().then(() => setNeedsUnlock(false))}>
       🔊 Нажмите, чтобы слышать собеседников
     </button>}
-    {!info?.listen_only && <button type="button" className={micOn ? s.secondary : s.danger} onClick={() => void toggleMic()}>
-      {micOn ? "🎙 Выключить микрофон" : "🔇 Включить микрофон"}
-    </button>}
-    <button type="button" className={deafened ? s.danger : s.secondary} aria-pressed={deafened} onClick={() => void toggleDeafen()}>
-      {deafened ? "🔈 Включить звук собеседников" : "🔇 Не слышать собеседников"}
-    </button>
-    {!info?.listen_only && <button type="button" className={s.secondary} disabled={cameraBusy} aria-pressed={!!me?.camera}
-      onClick={() => void toggleCamera()}>
-      {cameraBusy ? "📷 Включаем камеру…" : me?.camera ? "📷 Выключить камеру" : "📷 Включить камеру"}
-    </button>}
-    <button type="button" className={handUp ? s.handUp : s.secondary} aria-pressed={handUp} onClick={() => raiseHand(!handUp)}>
-      {handUp ? "✋ Опустить руку" : "✋ Поднять руку"}
-    </button>
-    <button type="button" className={s.danger} onClick={() => void leave()}>Выйти из Комнаты</button>
+    <div className={s.row} role="group" aria-label="Разговор">
+      {micButton}
+      {soundButton}
+      {!info?.listen_only && <ControlButton icon={<StateIcon icon={Video} state={me?.camera ? "on" : "off"} />}
+        label={cameraBusy ? "Включаем камеру…" : me?.camera ? "Выключить камеру" : "Включить камеру"}
+        pressed={!!me?.camera} disabled={cameraBusy} onClick={() => void toggleCamera()} />}
+      {canShareScreen() && <GuestScreenButton sharing={screens.some((screen) => screen.mine)} busy={screenBusy}
+        full={othersSharing.length >= screenLimit("work")} others={othersSharing.map((screen) => screen.name).join(" и ")}
+        onStart={(mode, shareAudio) => void startScreen(mode, shareAudio)} onStop={() => void stopScreen()} />}
+      {handButton}
+    </div>
+    <div className={s.row} role="group" aria-label="Чат и настройки">
+      {chatButton}
+      <ControlButton icon={theme === "quazar" ? <Sun /> : <Moon />} onClick={switchTheme}
+        label={theme === "quazar" ? "Светлая тема «Пульсар»" : "Тёмная тема «Квазар»"} />
+      <ControlButton icon={<IconStarAudioSettings />} label="Микрофон и динамик" onClick={() => setDevicesOpen(true)} />
+      {leaveButton}
+    </div>
   </div>;
 
-  // То же — для мини-формы поверх показа на весь экран: коротко, значками; полная панель — в «Ещё».
-  const micLabel = micOn ? "Выключить микрофон" : "Включить микрофон";
-  const soundLabel = deafened ? "Включить звук собеседников" : "Не слышать собеседников";
-  const handLabel = handUp ? "Опустить руку" : "Поднять руку";
-  const miniControls = <>
-    {!info?.listen_only && <button type="button" className={`${c.ctrl} ${micOn ? "" : c.ctrlOff}`} aria-label={micLabel} title={micLabel}
-      onClick={() => void toggleMic()}>{micOn ? <IconStarMic /> : <IconStarMicOff />}</button>}
-    <button type="button" className={`${c.ctrl} ${deafened ? c.ctrlOff : ""}`} aria-label={soundLabel} title={soundLabel}
-      onClick={() => void toggleDeafen()}>{deafened ? <IconStarHeadphonesOff /> : <IconStarHeadphones />}</button>
-    <button type="button" className={`${c.ctrl} ${handUp ? c.ctrlHand : ""}`} aria-pressed={handUp} aria-label={handLabel} title={handLabel}
-      onClick={() => raiseHand(!handUp)}><Hand /></button>
-    <button type="button" className={s.danger} aria-label="Выйти из Комнаты" title="Выйти из Комнаты" onClick={() => void leave()}>Выйти</button>
-  </>;
+  // То же — для мини-формы поверх показа на весь экран: самое нужное; полная панель — в «Ещё».
+  const miniControls = <>{micButton}{soundButton}{handButton}{chatButton}{leaveButton}</>;
 
   return (
-    <div className={s.page}>
+    <div className={chatOpen ? `${s.page} ${s.pageWithChat}` : s.page}>
       <div className={`${s.card} ${state === "in" && screens.length ? s.cardWithScreen
         : state === "in" && cameras.length ? s.cardWithCameras : ""}`}>
         <QuazarMark className={s.logo} title="Quazar" />
@@ -617,9 +815,13 @@ export default function GuestPage() {
             {screens.length > 0 && <section aria-label="Демонстрация экрана в комнате">
               <ScreenStages placeInside="в комнате" controls={controls} miniControls={miniControls} people={list.length}
                 screens={screens.map((screen) => ({
-                  userId: screen.userId, name: screen.name, isMine: false, pointersEnabled: false,
-                  screen: screen.track ? { userId: screen.userId, isLocal: false, track: screen.track, hasAudio: screen.hasAudio } : null,
-                  audioControls: <ScreenAudioControls available={screen.hasAudio}
+                  userId: screen.userId, name: screen.name, isMine: screen.mine, pointersEnabled: false,
+                  onStop: screen.mine ? () => void stopScreen() : undefined,
+                  screen: screen.track ? { userId: screen.userId, isLocal: screen.mine, track: screen.track, hasAudio: screen.hasAudio } : null,
+                  audioControls: screen.mine
+                    ? <ShareScreenAudioToggle enabled={screen.audioOn} available={screen.hasAudio}
+                      onChange={(on) => void setScreenAudio(on)} onAdd={() => void addScreenAudio()} />
+                    : <ScreenAudioControls available={screen.hasAudio}
                     sharerId={screens.length > 1 ? screen.userId : undefined} label={screens.length > 1 ? screen.name : undefined} />,
                 }))} />
             </section>}
@@ -646,7 +848,7 @@ export default function GuestPage() {
                     {p.me ? " — вы" : ""}
                   </span>
                   {handOf(p) && <HandMark />}
-                  <span className={s.personState}>{p.micOn ? (p.speaking ? "говорит" : "") : "🔇"}</span>
+                  <span className={s.personState}>{p.micOn ? (p.speaking ? "говорит" : "") : <StateIcon icon={Mic} state="off" size={18} />}</span>
                 </div>
               ))}
             </div>
@@ -664,6 +866,11 @@ export default function GuestPage() {
         )}
       </div>
       <div ref={audioRef} hidden />
+      {chatOpen && chatKey && <GuestChat code={code} me={chatKey} messages={chat.messages} refresh={chat.refresh} onClose={() => setChatOpen(false)} />}
+      {devicesOpen && createPortal(<Dialog title="Микрофон и динамик" onClose={() => setDevicesOpen(false)}>
+        <AudioDevices />
+        {!info?.listen_only && <NoiseControls enabled={noise} toggle={toggleNoise} live collapsible />}
+      </Dialog>, document.fullscreenElement ?? document.body)}
     </div>
   );
 }

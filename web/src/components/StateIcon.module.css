@@ -1,0 +1,22 @@
+.icon {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--qz-accent-text);
+}
+
+.on {
+  color: var(--qz-success-text);
+}
+
+/* Просвет вокруг черты: иначе она сливается с контуром значка. */
+.cut {
+  -webkit-mask: linear-gradient(45deg, #000 calc(50% - 2.4px), transparent calc(50% - 2.4px) calc(50% + 2.4px), #000 calc(50% + 2.4px)); /* своё: маска, не цвет */
+  mask: linear-gradient(45deg, #000 calc(50% - 2.4px), transparent calc(50% - 2.4px) calc(50% + 2.4px), #000 calc(50% + 2.4px)); /* своё: маска, не цвет */
+}
+
+.slash {
+  position: absolute;
+  inset: 0;
+  stroke: var(--qz-danger);
+}

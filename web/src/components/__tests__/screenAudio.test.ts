@@ -4,11 +4,10 @@ import { Simulate } from "react-dom/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const memory = new Map<string, string>();
-const storage = { getItem: (key: string) => memory.get(key) ?? null,
-  setItem: (key: string, value: string) => void memory.set(key, value), removeItem: (key: string) => void memory.delete(key) };
-vi.stubGlobal("localStorage", storage);
+vi.stubGlobal("localStorage", { getItem: (key: string) => memory.get(key) ?? null,
+  setItem: (key: string, value: string) => void memory.set(key, value), removeItem: (key: string) => void memory.delete(key) });
 const { useScreenAudio } = await import("../../store/screenAudio");
-const { default: ScreenAudioControls } = await import("../ScreenAudioControls");
+const { default: ScreenAudioControls, ShareScreenAudioToggle } = await import("../ScreenAudioControls");
 const { default: ScreenShareDialog } = await import("../ScreenShareDialog");
 const { default: ScreenAudioPlayer } = await import("../ScreenAudioPlayer");
 const { default: ScreenStage } = await import("../constellation/ScreenStage");
@@ -16,7 +15,7 @@ const { default: ScreenStage } = await import("../constellation/ScreenStage");
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  useScreenAudio.setState({ shareAudio: false, enabled: true, volume: 1 });
+  useScreenAudio.setState({ enabled: true, volume: 1 });
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
@@ -41,19 +40,17 @@ describe("screen audio settings", () => {
     expect(JSON.parse(memory.get("quazar-screen-audio")!)).toMatchObject({ enabled: true, volume: 0.37 });
   });
 
-  it("shares sound by default, turns it on once for old settings and then keeps the choice", async () => {
-    vi.stubGlobal("localStorage", storage);
-    const reload = async (saved?: object) => {
-      if (saved) memory.set("quazar-screen-audio", JSON.stringify(saved)); else memory.delete("quazar-screen-audio");
-      vi.resetModules();
-      return (await import("../../store/screenAudio")).useScreenAudio;
+  it("starts every share with sound, whatever was chosen last time", async () => {
+    const start = vi.fn();
+    const open = async (choice?: string) => {
+      await act(async () => root.render(createElement(ScreenShareDialog, { key: Math.random(), onStart: start, onClose: vi.fn() })));
+      const select = host.querySelectorAll("select")[1];
+      if (choice) await act(async () => { select.value = choice; Simulate.change(select); });
+      await act(async () => [...host.querySelectorAll("button")].find((el) => el.textContent === "Выбрать источник и начать")!.click());
     };
-    expect((await reload()).getState()).toMatchObject({ shareAudio: true, enabled: true });
-    // Старое «Нет» могло записаться само; выключенный у себя звук и громкость — выбор человека.
-    const store = await reload({ shareAudio: false, enabled: false, volume: 0.4 });
-    expect(store.getState()).toMatchObject({ shareAudio: true, enabled: false, volume: 0.4 });
-    store.getState().setShareAudio(false);
-    expect((await reload(JSON.parse(memory.get("quazar-screen-audio")!))).getState().shareAudio).toBe(false);
+    await open("no");
+    await open();
+    expect(start.mock.calls).toEqual([["detail", false], ["detail", true]]);
   });
 
   it("passes the explicit sharing choice directly from the start button", async () => {
@@ -69,13 +66,24 @@ describe("screen audio settings", () => {
   });
 
   it("disables audio capture for a legacy peer while still allowing silent sharing", async () => {
-    useScreenAudio.setState({ shareAudio: true });
     const start = vi.fn();
     await act(async () => root.render(createElement(ScreenShareDialog, { audioSupported: false, quality: false, onStart: start, onClose: vi.fn() })));
     expect(host.querySelector("select")?.disabled).toBe(true);
     const button = [...host.querySelectorAll("button")].find((el) => el.textContent === "Выбрать источник и начать")!;
     await act(async () => button.click());
     expect(start).toHaveBeenCalledWith("detail", false);
+  });
+
+  it("offers to add sound instead of a locked checkbox", async () => {
+    const add = vi.fn(), change = vi.fn();
+    const show = (available: boolean) => act(async () => root.render(createElement(ShareScreenAudioToggle, { enabled: available, available, onChange: change, onAdd: add })));
+    await show(false);
+    expect(host.querySelector("input")).toBeNull();
+    await act(async () => host.querySelector("button")!.click());
+    expect(add).toHaveBeenCalledOnce();
+    await show(true);
+    await act(async () => host.querySelector("input")!.click());
+    expect(change).toHaveBeenCalledWith(false);
   });
 
   it("applies viewer settings only to the separate screen player", async () => {

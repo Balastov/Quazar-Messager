@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Image as ImageIcon, Paperclip, Pencil, X } from "lucide-react";
+import { Download, Image as ImageIcon, Paperclip, Pencil, X } from "lucide-react";
 import { adminApi, type AdminTicket, type AdminTicketDetail, type AdminUser, type TicketFilter } from "../../api/admin";
 import { socket } from "../../ws/socket";
 import { AttachmentError, decryptFile, parseAlbum } from "../../attachments/image";
-import { formatSize, parseFile, saveBytes, type FileRef } from "../../attachments/file";
+import { formatSize, parseFile, saveBytes, SaveError, type FileRef } from "../../attachments/file";
 import FormattedText from "../messages/FormattedText";
 import { parseVoice } from "../../attachments/voice";
 import { parseSticker } from "../../stickers/format";
@@ -13,6 +13,7 @@ import { messagePreview } from "../../store/stickers";
 import { apiError } from "../constellation/rules";
 import Mark from "../constellation/Mark";
 import ChatImage from "../ChatImage";
+import Button from "../ui/Button";
 import KindIcon from "../support/KindIcon";
 import TicketCard, { TicketStatusChip } from "../support/TicketCard";
 import {
@@ -33,21 +34,45 @@ import { stamp } from "./stamp";
 const who = (u: AdminUser | null) =>
   u ? [u.first_name, u.last_name].filter(Boolean).join(" ") || u.username : "удалённый аккаунт";
 
+/** Когда создано обращение: дней назад, 0 — за всё время. */
+const PERIODS = [
+  { days: 0, label: "За всё время" },
+  { days: 7, label: "За 7 дней" },
+  { days: 30, label: "За 30 дней" },
+  { days: 90, label: "За 90 дней" },
+];
+
 /** «Обращения»: предложения, вопросы и ошибки от людей; ответ уходит им в чат с Quazar_Admin_bot. */
 export default function Tickets({ onChange }: { onChange: () => void }) {
   const [status, setStatus] = useState<TicketFilter>("open");
   const [kind, setKind] = useState<TicketKind | "">("");
+  const [days, setDays] = useState(0);
+  const [exporting, setExporting] = useState(false);
   const [tickets, setTickets] = useState<AdminTicket[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     adminApi
-      .tickets(status, kind || undefined)
+      .tickets(status, kind || undefined, days || undefined)
       .then(setTickets)
       .catch((err) => setError(apiError(err)));
-  }, [status, kind]);
+  }, [status, kind, days]);
   useEffect(load, [load]);
+
+  // В файл уходит всё, что подходит под фильтр, — и то, что не поместилось в список.
+  const exportFile = async () => {
+    setExporting(true);
+    setError(null);
+    try {
+      const bytes = await adminApi.exportTickets(status, kind || undefined, days || undefined);
+      await saveBytes(bytes, `Обращения ${new Date().toLocaleDateString("ru-RU")}.xlsx`);
+    } catch (err) {
+      setError(err instanceof SaveError ? err.message : apiError(err));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   // Новое обращение, дописка или чужой ответ — список обновляется сам.
   useEffect(() => {
@@ -86,6 +111,16 @@ export default function Tickets({ onChange }: { onChange: () => void }) {
             </option>
           ))}
         </select>
+        <select className={s.select} aria-label="Период" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          {PERIODS.map((p) => (
+            <option key={p.days} value={p.days}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+        <Button disabled={exporting || !tickets?.length} onClick={() => void exportFile()}>
+          <Mark icon={Download} size={16} /> {exporting ? "Выгружаем…" : "Выгрузить в Excel"}
+        </Button>
       </div>
       {error && <div className={s.error}>{error}</div>}
       <div className={s.list}>

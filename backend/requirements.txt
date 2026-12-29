@@ -21,3 +21,5 @@ phonenumbers==9.0.43
 webauthn==3.0.1
 # Общее состояние нескольких копий backend (app/core/cluster.py).
 redis==8.2.1
+# Выгрузка обращений в Excel (app/core/ticket_export.py).
+openpyxl==3.1.5

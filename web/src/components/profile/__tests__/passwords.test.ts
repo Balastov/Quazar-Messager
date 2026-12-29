@@ -118,7 +118,7 @@ describe("password recovery and change", () => {
     const done = { ...recovery, status: "done" as const, password_reset_at: "2026-11-02T11:00:00Z" };
     vi.mocked(adminApi.assignPassword).mockResolvedValue({ ticket: done, access_token: null });
     await act(async () => root.render(createElement(Tickets, { onChange: vi.fn() })));
-    await act(async () => host.querySelector<HTMLButtonElement>('button')!.click());
+    await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("№"))!.click());
     expect(host.textContent).toContain("Указанный логин: @alice");
     await input("Новый пароль пользователя", "assigned-password");
     expect(button("Назначить новый пароль").disabled).toBe(true);

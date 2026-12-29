@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useScreenAudio } from "../store/screenAudio";
 import { canCaptureScreenAudio, screenAudioHint, type ScreenMode } from "../calls/screenCapture";
 import { useAuthStore } from "../store/auth";
 import Dialog from "./constellation/Dialog";
@@ -11,8 +10,8 @@ export default function ScreenShareDialog({ onStart, onClose, quality = true, au
   onStart: (mode: ScreenMode, shareAudio: boolean) => void; onClose: () => void;
   quality?: boolean; audioSupported?: boolean;
 }) {
-  const shareAudio = useScreenAudio((st) => st.shareAudio);
-  const setShareAudio = useScreenAudio((st) => st.setShareAudio);
+  // «Нет» — только на этот показ: забытая настройка выглядела бы как поломка.
+  const [shareAudio, setShareAudio] = useState(true);
   const canShareAudio = audioSupported && canCaptureScreenAudio();
   const [mode, setMode] = useState<ScreenMode>("detail");
   const premium = usePremiumActive();

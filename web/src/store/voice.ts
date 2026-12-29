@@ -1076,7 +1076,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       set({ noiseActive: true });
     },
 
-    startScreenShare: async (mode = "detail", shareAudio = useScreenAudio.getState().shareAudio) => {
+    startScreenShare: async (mode = "detail", shareAudio = true) => {
       const r = room;
       const { starId, channelId, status, sharingScreen, screenStarting } = get();
       if (!r || !lk || !starId || !channelId || status !== "connected") return;

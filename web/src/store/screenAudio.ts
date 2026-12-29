@@ -1,19 +1,14 @@
 import { create } from "zustand";
 
 const KEY = "quazar-screen-audio";
-/**
- * 2 — «Поделиться звуком» включено по умолчанию (27.12.2026). До этого по умолчанию было «Нет», и оно
- * записывалось вместе с любой другой настройкой, поэтому старое «Нет» — не выбор человека: один раз включаем всем.
- */
-const VERSION = 2;
-interface Preferences { shareAudio: boolean; enabled: boolean; volume: number }
-const defaults: Preferences = { shareAudio: true, enabled: true, volume: 1 };
+/** Как зритель слышит трансляции. Звук своего показа не запоминаем: каждый показ начинается со звуком. */
+interface Preferences { enabled: boolean; volume: number }
+const defaults: Preferences = { enabled: true, volume: 1 };
 
 function load(): Preferences {
   try {
     const value = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-    return { shareAudio: value.version === VERSION && typeof value.shareAudio === "boolean" ? value.shareAudio : defaults.shareAudio,
-      enabled: typeof value.enabled === "boolean" ? value.enabled : defaults.enabled,
+    return { enabled: typeof value.enabled === "boolean" ? value.enabled : defaults.enabled,
       volume: typeof value.volume === "number" && Number.isFinite(value.volume) ? Math.max(0, Math.min(1, value.volume)) : 1 };
   } catch { return defaults; }
 }
@@ -23,7 +18,6 @@ export interface SharerAudio { enabled: boolean; volume: number }
 
 interface ScreenAudioState extends Preferences {
   bySharer: Record<string, SharerAudio>;
-  setShareAudio: (enabled: boolean) => void;
   setEnabled: (enabled: boolean) => void;
   setVolume: (volume: number) => void;
   setSharerAudio: (userId: string, patch: Partial<SharerAudio>) => void;
@@ -31,11 +25,11 @@ interface ScreenAudioState extends Preferences {
 
 export const useScreenAudio = create<ScreenAudioState>((set) => {
   const update = (patch: Partial<Preferences>) => set((state) => {
-    const next = { shareAudio: state.shareAudio, enabled: state.enabled, volume: state.volume, ...patch };
-    try { localStorage.setItem(KEY, JSON.stringify({ ...next, version: VERSION })); } catch { /* Настройка действует и без хранилища. */ }
+    const next = { enabled: state.enabled, volume: state.volume, ...patch };
+    try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* Настройка действует и без хранилища. */ }
     return next;
   });
-  return { ...load(), bySharer: {}, setShareAudio: (shareAudio) => update({ shareAudio }),
+  return { ...load(), bySharer: {},
     // Общая настройка снова управляет всеми показами: отдельные (от двух показов) сбрасываются.
     setEnabled: (enabled) => { update({ enabled }); set({ bySharer: {} }); },
     setVolume: (volume) => {

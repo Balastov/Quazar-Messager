@@ -13,6 +13,7 @@ import json
 import os
 import secrets
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -136,13 +137,23 @@ def fake_yandex():
     yandex.profile_from_code = profile
 
 
+def own_ip():
+    """Адрес этого компьютера в сети. connect у UDP ничего не шлёт, только выбирает, откуда слать."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.connect(("192.0.2.1", 9))
+        return probe.getsockname()[0]
+
+
 def voice_server():
     """Голос Комнат: настоящий LiveKit с настройками сайта (deploy/livekit), но на этом компьютере."""
+    own = own_ip()
     config = {
         "port": 7880, "logging": {"level": "info"}, "rtc": {
-            # Эмулятор найдёт нас по node_ip, а Chrome на этом же компьютере — по настоящему адресу.
-            "udp_port": 7882, "tcp_port": 7881, "node_ip": LIVEKIT_HOST, "advertise_internal_ip": True,
-            "use_external_ip": False, "enable_loopback_candidate": True,
+            # Адрес ровно один, как у сайта: его видят и эмулятор, и Chrome на этом же компьютере.
+            # С несколькими (10.0.2.2, мосты Docker) приложение и LiveKit иногда выбирали разные:
+            # одно слало на первый, другой отвечал со второго, и связь через полминуты рвалась.
+            "udp_port": 7882, "tcp_port": 7881, "node_ip": own, "ips": {"includes": [f"{own}/32"]},
+            "use_external_ip": False,
         },
         "keys": {settings.LIVEKIT_API_KEY: settings.LIVEKIT_API_SECRET},
         "room": {"auto_create": False, "empty_timeout": 120, "departure_timeout": 20, "max_participants": 25},

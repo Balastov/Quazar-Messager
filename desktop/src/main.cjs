@@ -14,6 +14,7 @@ const { Overlay, displayList } = require('./overlay.cjs');
 const { ScreenWindow, isScreenWindow } = require('./screen-window.cjs');
 const { Games } = require('./games.cjs');
 const { WindowState } = require('./window-state.cjs');
+const { HealthLog, MemoryWatch, PageRecovery } = require('./health.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'quazar-app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 app.setName('Quazar');
@@ -26,6 +27,7 @@ let window = null, tray = null, quitting = false, busy = false, updates = null;
 let startupWindow = null, startup = null, starting = true, opening = false;
 let pendingAuth = null, pendingLink = null, rendererReady = false;
 let launcher = null, pendingLaunch = false, overlay = null, games = null, windowState = null, screenWindow = null;
+const health = new HealthLog({ dir: path.join(profile, 'logs'), fs });
 const notifications = new Map();
 const mainSender = event => !!window && !window.isDestroyed() && trustedMainFrame(event, window.webContents);
 const show = () => { const target = starting ? startupWindow : window; if (target && !target.isDestroyed()) { if (target.isMinimized()) target.restore(); target.show(); target.focus(); } };
@@ -72,6 +74,8 @@ else {
   });
   app.whenReady().then(async () => {
     if (app.isPackaged) app.setAsDefaultProtocolClient('quazar-desktop');
+    health.write('start', { version: app.getVersion(), electron: process.versions.electron, platform: process.platform, arch: process.arch });
+    app.on('child-process-gone', (_event, details) => health.write('process-gone', { type: details.type, reason: details.reason, code: details.exitCode }));
     const root = path.join(app.getAppPath(), 'renderer');
     const ses = session.fromPartition('persist:quazar-v1');
     ses.protocol.handle('quazar-app', createProtocolHandler(root, (url, options) => net.fetch(url, options)));
@@ -108,7 +112,32 @@ else {
       void openExternal(details.url); return { action: 'deny' };
     });
     window.webContents.on('did-create-window', (child, details) => { if (isScreenWindow(details)) screenWindow.attach(child); else child.destroy(); });
-    window.webContents.on('render-process-gone', () => { busy = false; screenWindow.destroy(); overlay?.place(false); overlay?.update(null); });
+    // Процесс страницы упал (например, кончилась память): без перезагрузки окно осталось бы чёрным до перезапуска.
+    const recovery = new PageRecovery({ log: health,
+      reload: () => setImmediate(() => {
+        if (quitting || !window || window.isDestroyed()) return;
+        window.loadURL(APP_URL + '/').catch(error => health.write('page-load-failed', { code: error?.code }));
+      }),
+      giveUp: () => { void dialog.showMessageBox({ type: 'error', message: 'Quazar несколько раз подряд не смог показать страницу.',
+        detail: 'Перезапустите приложение. Если это повторится, пришлите журнал: «Quazar» → «Показать журнал сбоев» в меню или у значка в трее.',
+        buttons: ['Перезапустить', 'Закрыть Quazar'], defaultId: 0, cancelId: 1 }).then(answer => {
+        if (answer.response === 0) app.relaunch();
+        quitting = true; app.quit();
+      }); } });
+    window.webContents.on('render-process-gone', (_event, details) => {
+      busy = false; rendererReady = false; screenWindow.destroy(); overlay?.place(false); overlay?.update(null);
+      // При запуске о неудаче скажет окно запуска, при выходе поднимать нечего.
+      if (starting || quitting) health.write('page-gone', { reason: details.reason, code: details.exitCode }); else recovery.gone(details);
+    });
+    window.on('unresponsive', () => health.write('page-frozen'));
+    window.on('responsive', () => health.write('page-unfrozen'));
+    const memory = new MemoryWatch({ log: health, metrics: () => app.getAppMetrics(), system: () => process.getSystemMemoryInfo(),
+      probe: async () => {
+        if (!rendererReady || !window || window.isDestroyed()) return {};
+        const [heap, nodes] = await window.webContents.executeJavaScript('[performance.memory?.usedJSHeapSize ?? 0, document.getElementsByTagName("*").length]');
+        return { heap: Math.round(heap / 1048576), nodes, busy, visible: window.isVisible() };
+      } });
+    memory.start();
     // Оверлей поверх окон: пока я в комнате, а окно Quazar не впереди.
     overlay = new Overlay({ BrowserWindow, screen, globalShortcut, getMain: () => window, getScreenWindow: () => screenWindow?.window, onHotkey: action => send('desktop:hotkey', action),
       onKeys: taken => send('desktop:overlay-keys', taken), onAction: value => send('desktop:overlay-action', value),
@@ -116,7 +145,7 @@ else {
       onOpen: () => { if (process.platform === 'darwin') app.focus({ steal: true }); show(); } });
     for (const name of ['focus', 'blur', 'show', 'hide', 'minimize', 'restore']) window.on(name, () => overlay?.refresh());
     window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) { screenWindow.destroy(); overlay?.place(false); overlay?.update(null); } });
-    app.on('will-quit', () => { overlay?.dispose(); games?.stop(); });
+    app.on('will-quit', () => { memory.stop(); overlay?.dispose(); games?.stop(); });
     installCapture({ session: ses, BrowserWindow, desktopCapturer, ipcMain, getWindow: () => window });
 
     const { autoUpdater } = require('electron-updater');
@@ -175,17 +204,18 @@ else {
       if (notifications.size > 100) { const first = notifications.keys().next().value; notifications.get(first)?.close(); notifications.delete(first); }
       note.show(); return true;
     }));
+    const showLog = () => { health.write('log-opened'); shell.showItemInFolder(health.file); };
     const menu = Menu.buildFromTemplate([
-      ...(process.platform === 'darwin' ? [{ label: 'Quazar', submenu: [{ label: 'Открыть Quazar', click: show }, { label: 'Проверить обновления', click: checkWithFeedback }, { type: 'separator' }, { label: 'Завершить Quazar', accelerator: 'Cmd+Q', click: quit }] }] : []),
+      ...(process.platform === 'darwin' ? [{ label: 'Quazar', submenu: [{ label: 'Открыть Quazar', click: show }, { label: 'Проверить обновления', click: checkWithFeedback }, { label: 'Показать журнал сбоев', click: showLog }, { type: 'separator' }, { label: 'Завершить Quazar', accelerator: 'Cmd+Q', click: quit }] }] : []),
       { label: 'Правка', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
       { label: 'Вид', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' }, ...(!app.isPackaged ? [{ role: 'toggleDevTools' }] : [])] },
-      ...(process.platform !== 'darwin' ? [{ label: 'Quazar', submenu: [{ label: 'Проверить обновления', click: checkWithFeedback }, { label: 'Завершить Quazar', accelerator: 'Control+Q', click: quit }] }] : []),
+      ...(process.platform !== 'darwin' ? [{ label: 'Quazar', submenu: [{ label: 'Проверить обновления', click: checkWithFeedback }, { label: 'Показать журнал сбоев', click: showLog }, { label: 'Завершить Quazar', accelerator: 'Control+Q', click: quit }] }] : []),
     ]);
     Menu.setApplicationMenu(menu);
     try {
       tray = new Tray(nativeImage.createFromPath(path.join(root, 'icons/icon-48.png')).resize({ width: process.platform === 'darwin' ? 18 : 24, height: process.platform === 'darwin' ? 18 : 24 }));
       tray.setToolTip('Quazar');
-      tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Открыть Quazar', click: show }, { label: 'Проверить обновления', click: checkWithFeedback }, { type: 'separator' }, { label: 'Завершить Quazar', click: quit }]));
+      tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Открыть Quazar', click: show }, { label: 'Проверить обновления', click: checkWithFeedback }, { label: 'Показать журнал сбоев', click: showLog }, { type: 'separator' }, { label: 'Завершить Quazar', click: quit }]));
       tray.on('double-click', show);
       if (process.platform === 'darwin') tray.on('click', show);
     } catch { tray = null; }

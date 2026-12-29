@@ -1,9 +1,9 @@
 import { AxiosError, type AxiosResponse } from "axios";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../store/voice", () => ({ roomMediaForRecording: () => ({ audio: [], screens: [] }) }));
 
-import { baseMime, chooseType, ChunkUploader, fitRect, recordingLabel, type RecordingKind } from "../meetingRecorder";
+import { baseMime, buildMedia, chooseType, ChunkUploader, fitRect, frameGate, recordingLabel, type RecordingKind } from "../meetingRecorder";
 import { durationText, keptUntil, recordingWhen } from "../../components/constellation/recordingText";
 
 function refused(status: number, detail?: unknown) {
@@ -127,5 +127,55 @@ describe("recording helpers", () => {
     expect(durationText(30_000)).toBe("меньше минуты");
     expect(durationText(2 * 3600_000)).toBe("2 ч");
     expect(keptUntil(start.toISOString())).toBe("до 19.02");
+  });
+});
+
+describe("recording canvas", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  // Вне страницы кадры показа экрана копятся в памяти без предела (чёрный экран на Windows 25.12.2026).
+  it("lives on the page while recording and leaves it afterwards", () => {
+    const stream = { getTracks: () => [], getVideoTracks: () => [], getAudioTracks: () => [] };
+    vi.stubGlobal("MediaStream", class {});
+    vi.stubGlobal("Worker", class { postMessage() {} terminate() {} });
+    vi.stubGlobal("AudioContext", class {
+      resume = async () => {};
+      close = async () => {};
+      createMediaStreamDestination = () => ({ stream });
+    });
+    const proto = HTMLCanvasElement.prototype as unknown as Record<string, unknown>;
+    const before = { getContext: proto.getContext, captureStream: proto.captureStream };
+    proto.getContext = () => null;
+    proto.captureStream = () => stream;
+    try {
+      const media = buildMedia("Комната");
+      expect(document.querySelectorAll("canvas")).toHaveLength(1);
+      media.teardown();
+      expect(document.querySelectorAll("canvas")).toHaveLength(0);
+    } finally {
+      Object.assign(proto, before);
+    }
+  });
+
+  it("keeps only a few frames waiting for the graphics card", async () => {
+    let out!: ReadableStreamDefaultController<{ close(): void }>;
+    vi.stubGlobal("MediaStreamTrackProcessor", class { readable = new ReadableStream({ start(c) { out = c; } }); });
+    let now = 0;
+    const close = vi.fn();
+    const gate = frameGate({} as MediaStreamTrack, () => now);
+    const tick = (n: number) => Array.from({ length: n }, () => gate.ready());
+    expect(tick(5)).toEqual([true, true, true, true, false]);
+    out.enqueue({ close });
+    await vi.waitFor(() => expect(close).toHaveBeenCalled());
+    expect(tick(2)).toEqual([true, false]);
+    now = 2000; // кадры пропали — запись не замирает
+    expect(tick(5)).toEqual([true, true, true, true, false]);
+    gate.stop();
+  });
+
+  it("draws every tick where the browser cannot report finished frames", () => {
+    vi.stubGlobal("MediaStreamTrackProcessor", undefined);
+    const gate = frameGate({} as MediaStreamTrack);
+    expect([gate.ready(), gate.ready()]).toEqual([true, true]);
   });
 });

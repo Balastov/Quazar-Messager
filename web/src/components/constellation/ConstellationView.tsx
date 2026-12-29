@@ -218,7 +218,7 @@ export default function ConstellationView() {
         channel={channel}
         onBack={onBack}
         onEdit={() => setChannelDialog({ kind: "planet", channel })}
-        aside={!onBack && detail && membersShown ? <MembersDock detail={detail} overlay onClose={() => setMembersOpen(false)} /> : undefined}
+        aside={!onBack && detail && membersShown ? (besideChat) => <MembersDock detail={detail} overlay besideChat={besideChat} onClose={() => setMembersOpen(false)} /> : undefined}
       />
     );
   };

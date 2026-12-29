@@ -57,7 +57,7 @@ import { startConnectionLostTone } from "../notifications/sound";
 import { SpeakingMonitor } from "../voice/speaking";
 import { socket } from "../ws/socket";
 import { hotkey, isTyping, loadVoiceKeys, saveVoiceKeys, type VoiceKeyPrefs } from "../voice/keys";
-import { captureScreen, NO_SCREEN_AUDIO, SCREEN_AUDIO_BITRATE, screenQuality, type ScreenMode } from "../calls/screenCapture";
+import { captureScreen, NO_CAPTURE_WITH_AUDIO, noScreenAudioText, SCREEN_AUDIO_BITRATE, screenQuality, type ScreenMode } from "../calls/screenCapture";
 import { useScreenAudio, screenAudioVolume } from "./screenAudio";
 import { setPresenting } from "../notifications/presenting";
 import { MIC_BACK, MIC_LOST, micNeedsSwitch, serial } from "../calls/micWatch";
@@ -156,6 +156,8 @@ interface VoiceState {
   /** detail — чётко (текст, документы), motion — плавно (игры, видео). */
   startScreenShare: (mode?: ScreenMode, shareAudio?: boolean) => Promise<void>;
   setScreenAudioSharing: (enabled: boolean) => Promise<void>;
+  /** Показ идёт без звука: выбрать источник заново, уже со звуком. */
+  addScreenAudio: () => Promise<void>;
   toggleDeafen: () => Promise<void>;
   setHand: (up: boolean) => void;
   setVoiceKeys: (prefs: VoiceKeyPrefs) => Promise<void>;
@@ -196,7 +198,7 @@ export function canShareScreen(): boolean {
 }
 
 /** Почему не удалось начать показ экрана. null — человек сам закрыл выбор экрана. */
-export function screenErrorText(err: unknown): string | null {
+export function screenErrorText(err: unknown, withAudio = false): string | null {
   const name = err instanceof DOMException || err instanceof Error ? err.name : "";
   const message = err instanceof Error ? err.message : "";
   if (name === "NotAllowedError" && /system/i.test(message)) {
@@ -207,7 +209,7 @@ export function screenErrorText(err: unknown): string | null {
     );
   }
   if (name === "NotAllowedError" || name === "AbortError") return null;
-  if (name === "NotReadableError") return "Не удалось захватить экран — попробуйте выбрать другое окно";
+  if (name === "NotReadableError") return withAudio ? NO_CAPTURE_WITH_AUDIO : "Не удалось захватить экран — попробуйте выбрать другое окно";
   return "Не удалось начать показ экрана. Попробуйте ещё раз.";
 }
 
@@ -220,6 +222,9 @@ let mic: Mic | null = null;
 let unwatchPlanet: (() => void) | null = null;
 /** Сами останавливаем показ — не пишем «остановил модератор». */
 let stoppingScreen = false;
+/** Качество идущего показа — чтобы добавить звук, не меняя картинку. */
+let screenMode: ScreenMode = "detail";
+const SCREEN_AUDIO_PUBLISH = { dtx: false, audioPreset: { maxBitrate: SCREEN_AUDIO_BITRATE }, forceStereo: true };
 /** Сами выключаем камеру — не пишем «выключил модератор». */
 let stoppingCamera = false;
 /** Мы сами вышли — не показываем «связь прервалась». */
@@ -1117,6 +1122,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       if (!r || !lk || !starId || !channelId || status !== "connected") return;
       if (sharingScreen || screenStarting) return;
       set({ screenStarting: true });
+      screenMode = mode;
 
       // Сначала выбор экрана: браузер разрешает его только сразу после нажатия кнопки.
       let tracks: MediaStreamTrack[];
@@ -1126,7 +1132,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       } catch (err) {
         if (room !== r) return;
         set({ screenStarting: false });
-        const text = screenErrorText(err);
+        const text = screenErrorText(err, shareAudio);
         if (text) set({ notice: text });
         return;
       }
@@ -1140,8 +1146,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
         for (const track of tracks) {
           await r.localParticipant.publishTrack(track, {
             source: track.kind === "audio" ? lk.Track.Source.ScreenShareAudio : lk.Track.Source.ScreenShare,
-            dtx: track.kind !== "audio",
-            ...(track.kind === "audio" ? { audioPreset: { maxBitrate: SCREEN_AUDIO_BITRATE }, forceStereo: true } : {}),
+            ...(track.kind === "audio" ? SCREEN_AUDIO_PUBLISH : { dtx: true }),
             screenShareEncoding:
               mode === "ultra"
                 ? { maxBitrate: screenQuality("ultra").maxBitrate, maxFramerate: screenQuality("ultra").fps }
@@ -1152,7 +1157,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
           });
           published.push(track);
         }
-        if (shareAudio && !tracks.some((track) => track.kind === "audio")) set({ notice: NO_SCREEN_AUDIO });
+        if (shareAudio && !tracks.some((track) => track.kind === "audio")) set({ notice: noScreenAudioText() });
         if (published.some((track) => track.kind === "video")) void playStarSound("screenOn");
       } catch (err) {
         stoppingScreen = true;
@@ -1167,16 +1172,45 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       if (room === r) { set({ screenStarting: false }); syncPeers(); }
     },
 
+    // Выключенный посреди показа звук — только про этот показ: следующий снова начнётся со звуком.
     setScreenAudioSharing: async (enabled) => {
       const publication = room?.localParticipant.getTrackPublication(lk!.Track.Source.ScreenShareAudio);
-      if (!publication?.track) {
-        set({ notice: "Для добавления звука начните показ заново с настройкой «Поделиться звуком — да»." });
-        return;
-      }
+      if (!publication?.track) return;
       if (enabled) await publication.unmute();
       else await publication.mute();
-      useScreenAudio.getState().setShareAudio(enabled);
       syncPeers();
+    },
+
+    addScreenAudio: async () => {
+      const r = room;
+      if (!r || !lk || !get().sharingScreen || get().screenAudioAvailable || get().screenStarting) return;
+      set({ screenStarting: true });
+      let stream: MediaStream | null = null;
+      try {
+        // Источник выбирают заново: отдельно от картинки звук экрана не дают. Прежний показ идёт до самой замены.
+        stream = await captureScreen(true, screenMode);
+        const audio = stream.getAudioTracks()[0];
+        const picture = localScreenTracks(r).find((track) => track.kind === "video");
+        if (room !== r || !picture) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        if (!audio) {
+          stream.getTracks().forEach((track) => track.stop());
+          set({ notice: noScreenAudioText() });
+          return;
+        }
+        await r.localParticipant.publishTrack(audio, { source: lk.Track.Source.ScreenShareAudio, ...SCREEN_AUDIO_PUBLISH });
+        const old = picture.mediaStreamTrack;
+        await picture.replaceTrack(stream.getVideoTracks()[0], true);
+        old.stop();
+      } catch (err) {
+        stream?.getTracks().forEach((track) => track.stop());
+        const text = room === r ? screenErrorText(err, true) : null;
+        if (text) set({ notice: text });
+      } finally {
+        if (room === r) { set({ screenStarting: false }); syncPeers(); }
+      }
     },
 
     stopScreenShare: async () => {

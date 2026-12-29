@@ -2,7 +2,16 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { isAppUrl } = require('./policy.cjs');
 
-function installCapture({ session, BrowserWindow, desktopCapturer, ipcMain, getWindow }) {
+/**
+ * macOS 15+: источник выбирают в системном окне — ему не нужно разрешение «Запись экрана».
+ * Тот же номер источника подставляет сам Electron при useSystemPicker (lib/browser/api/session.ts), но без звука:
+ * показ с Mac всегда шёл немым. Поэтому отвечаем сами. При обновлении Electron номер сверить.
+ */
+const MAC_SYSTEM_PICKER = -4;
+const hasSystemPicker = () => process.platform === 'darwin' && Number.parseInt(process.getSystemVersion(), 10) >= 15;
+
+function installCapture({ session, BrowserWindow, desktopCapturer, ipcMain, getWindow, systemPicker = hasSystemPicker() }) {
+  let systemPick = -1;
   let picker = null;
   let finish = null;
   let sources = [];
@@ -25,6 +34,11 @@ function installCapture({ session, BrowserWindow, desktopCapturer, ipcMain, getW
   session.setDisplayMediaRequestHandler(async (request, callback) => {
     const owner = getWindow();
     if (!owner || request.frame !== owner.webContents.mainFrame || !isAppUrl(request.securityOrigin) || !request.userGesture || pending) { callback(null); return; }
+    if (systemPicker) {
+      // Номер каждый раз новый, иначе система отдаст прежний источник. Звук — всего компьютера, без самого Квазара.
+      callback({ video: { id: `window:${MAC_SYSTEM_PICKER}:${systemPick--}`, name: '' }, ...(request.audioRequested ? { audio: 'loopback' } : {}) });
+      return;
+    }
     pending = true;
     try {
       sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 240, height: 150 }, fetchWindowIcons: false });
@@ -46,6 +60,6 @@ function installCapture({ session, BrowserWindow, desktopCapturer, ipcMain, getW
       picker.webContents.on('will-navigate', event => event.preventDefault());
       await picker.loadFile(pickerFile);
     } catch { if (finish) finish(null); else { pending = false; callback(null); } }
-  }, { useSystemPicker: process.platform === 'darwin' });
+  });
 }
 module.exports = { installCapture };

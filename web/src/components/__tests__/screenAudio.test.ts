@@ -8,7 +8,7 @@ const storage = { getItem: (key: string) => memory.get(key) ?? null,
   setItem: (key: string, value: string) => void memory.set(key, value), removeItem: (key: string) => void memory.delete(key) };
 vi.stubGlobal("localStorage", storage);
 const { useScreenAudio } = await import("../../store/screenAudio");
-const { default: ScreenAudioControls } = await import("../ScreenAudioControls");
+const { default: ScreenAudioControls, ShareScreenAudioToggle } = await import("../ScreenAudioControls");
 const { default: ScreenShareDialog } = await import("../ScreenShareDialog");
 const { default: ScreenAudioPlayer } = await import("../ScreenAudioPlayer");
 const { default: ScreenStage } = await import("../constellation/ScreenStage");
@@ -76,6 +76,18 @@ describe("screen audio settings", () => {
     const button = [...host.querySelectorAll("button")].find((el) => el.textContent === "Выбрать источник и начать")!;
     await act(async () => button.click());
     expect(start).toHaveBeenCalledWith("detail", false);
+  });
+
+  it("offers to add sound instead of a locked checkbox", async () => {
+    const add = vi.fn(), change = vi.fn();
+    const show = (available: boolean) => act(async () => root.render(createElement(ShareScreenAudioToggle, { enabled: available, available, onChange: change, onAdd: add })));
+    await show(false);
+    expect(host.querySelector("input")).toBeNull();
+    await act(async () => host.querySelector("button")!.click());
+    expect(add).toHaveBeenCalledOnce();
+    await show(true);
+    await act(async () => host.querySelector("input")!.click());
+    expect(change).toHaveBeenCalledWith(false);
   });
 
   it("applies viewer settings only to the separate screen player", async () => {

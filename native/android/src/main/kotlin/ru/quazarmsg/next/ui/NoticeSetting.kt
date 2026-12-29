@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.next.QuazarApp
 
-/** Строка об уведомлениях в настройках. */
+/** Строка настроек, у которой меняются слова: уведомления, обновление. */
 class NoticeSetting(val button: String, val hint: String, val onClick: () -> Unit)
 
 @Composable

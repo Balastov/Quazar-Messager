@@ -9,18 +9,21 @@ from zoneinfo import ZoneInfo
 from unittest import mock
 
 import httpx
-from fastapi import HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Response
 from sqlalchemy import select
 
 from app.api import admin, stars
 from app.core import stargazer, stargazer_plan, stargazer_providers
 from app.core.config import settings
+from app.core.database import get_db
+from app.core.deps import get_current_user
 from app.models.server_settings import ServerSettings
 from app.models.meeting_recap import MeetingRecap, RoomMeetingRecap
 from app.models.recording import RecordingParticipant, RoomRecording
 from app.models.room_visit import RoomVisit
 from app.models.star import Star, StarMember, StarMessage
 from app.models.transcription import RecordingTranscript
+from app.models.user import User
 from app.schemas.star import UpdateChannel, UpdateMemberRole
 from tests.stars_base import StarsTestBase
 
@@ -438,6 +441,34 @@ class StargazerHistoryTest(StargazerFactsTest):
         await self.call(stars.update_member_role, self.star.id, self.users["admin"].id,
                         UpdateMemberRole(role="member"), user="owner")
         self.assertEqual(await history("admin"), [closed])
+
+    async def test_real_requests_share_the_session_with_the_user(self):
+        """По HTTP человек загружен в ту же сессию, что и ответ: откаты в ask не должны ронять запрос (500)."""
+        async def session():
+            async with self.Session() as db:
+                yield db
+
+        async def alice(db=Depends(get_db)):
+            return await db.get(User, self.users["alice"].id)
+
+        app = FastAPI()
+        app.include_router(stars.router)
+        app.dependency_overrides = {get_db: session, get_current_user: alice}
+        plan = json.dumps({"steps": [{"tool": "meeting"}]})
+        answers = mock.AsyncMock(side_effect=[plan, "Были alice и bob", plan, "Подробнее"])
+        url = f"{stars.router.prefix}/{self.star.id}/stargazer"
+        with TemporaryDirectory() as media, mock.patch.multiple(
+            settings, MEDIA_ROOT=media, MEDIA_MARKER="", STARGAZER_STAR_ID=self.star.id,
+            STARGAZER_PROVIDER="cloudflare",
+        ), mock.patch.object(stargazer_providers, "routed_completion", answers):
+            transport = httpx.ASGITransport(app=app, raise_app_exceptions=True)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                asked = await client.post(url, json={
+                    "question": "Кто был на последней встрече и о чём договорились?", "tz": "Europe/Moscow"})
+                self.assertEqual((asked.status_code, asked.json()["answer"]), (200, "Были alice и bob"))
+                self.assertEqual(asked.json()["cards"][0]["participants"], ["alice", "bob"])
+                again = await client.post(f"{url}/{asked.json()['id']}/regenerate", json={"mode": "details"})
+                self.assertEqual((again.status_code, again.json()["answer"]), (200, "Подробнее"))
 
     async def test_history_is_capped_and_dropped_on_leave(self):
         async with self.Session() as db:

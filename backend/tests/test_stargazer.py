@@ -22,6 +22,7 @@ from app.models.meeting_recap import MeetingRecap, RoomMeetingRecap
 from app.models.recording import RecordingParticipant, RoomRecording
 from app.models.room_visit import RoomVisit
 from app.models.star import Star, StarMember, StarMessage
+from app.models.star_task import StarTask, StarTaskTime
 from app.models.transcription import RecordingTranscript
 from app.models.user import User
 from app.schemas.star import UpdateChannel, UpdateMemberRole
@@ -84,6 +85,36 @@ class StargazerTest(StarsTestBase):
         self.assertEqual(body["model"], "pilot-model")
         self.assertNotIn("store", body)
         self.assertIn("Решили начать", body["messages"][1]["content"])
+
+    async def test_without_backup_a_failure_is_retried_once(self):
+        stored = {"primary": "brovibe", "backup": None}
+        failed = stargazer_providers.TemporaryProviderError(502, "сбой")
+        silent = stargazer_providers.TemporaryProviderError(502, "нет ответа")
+        silent.no_answer = True
+        limit = stargazer_providers.TemporaryProviderError(429, "лимит")
+        with mock.patch.object(stargazer_providers, "RETRY_DELAY", 0):
+            for answers, calls in (([failed, "ответ"], 2), ([failed, failed], 2), ([silent], 1), ([limit], 1)):
+                provider = mock.AsyncMock(side_effect=answers)
+                with mock.patch.object(stargazer_providers, "complete", provider):
+                    if answers[-1] == "ответ":
+                        self.assertEqual(await stargazer_providers.routed_completion(stored, []), "ответ")
+                    else:
+                        with self.assertRaises(stargazer_providers.TemporaryProviderError):
+                            await stargazer_providers.routed_completion(stored, [])
+                self.assertEqual(provider.await_count, calls)
+
+    async def test_provider_failure_names_the_code_and_logs_the_reason(self):
+        client = httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda _: httpx.Response(503, text="no channel for test-key")))
+        with mock.patch.multiple(settings, STARGAZER_PROVIDER="brovibe", STARGAZER_BROVIBE_MODEL="pilot-model"), \
+                mock.patch.object(stargazer_providers, "brovibe_key", return_value="test-key"), \
+                mock.patch.object(stargazer_providers.httpx, "AsyncClient", return_value=client), \
+                self.assertLogs(stargazer_providers.log, "WARNING") as logs, \
+                self.assertRaises(stargazer_providers.TemporaryProviderError) as failure:
+            await stargazer_providers.complete("brovibe", None, [{"role": "user", "content": "Проверка"}])
+        self.assertIn("BroVibe, код 503", failure.exception.detail)
+        self.assertIn("no channel for ***", logs.output[0])
+        self.assertNotIn("test-key", logs.output[0])
 
     async def test_admin_settings_encrypt_keys_and_preserve_unedited_key(self):
         body = admin.StargazerSettingsIn(revision=0, primary="brovibe", backup="openai", providers={
@@ -267,6 +298,38 @@ class StargazerFactsTest(StarsTestBase):
         self.assertEqual((card["type"], card["count"], card["total"]), ("members", 4, 5))
         self.assertEqual(sent["data"][0]["joined_count"], 4)
 
+    async def test_time_logged_on_tasks(self):
+        now = datetime.now(timezone.utc)
+        other = await self.make_star("work", name="Чужая Звезда")
+        async with self.Session() as db:
+            logs = [(self.star.id, "Отчёт", "alice", 90, 0), (self.star.id, "Отчёт", "bob", 30, 40),
+                    (self.star.id, "Макет", "alice", 15, 0), (other.id, "Секрет", "owner", 600, 0)]
+            tasks = {}
+            for star_id, title, user, minutes, days in logs:
+                if title not in tasks:
+                    tasks[title] = StarTask(id=str(uuid.uuid4()), star_id=star_id, title=title, status="open",
+                                            estimate_hours=8 if title == "Отчёт" else None)
+                    db.add(tasks[title])
+                    await db.flush()
+                db.add(StarTaskTime(id=str(uuid.uuid4()), task_id=tasks[title].id, user_id=self.users[user].id,
+                                    minutes=minutes, comment="Работа", created_at=now - timedelta(days=days)))
+            await db.commit()
+        # Модель не составила план — вопрос разбирают правила.
+        result, sent = await self.ask("bob", "Сколько времени списано на задачи Звезды?", "")
+        card = result["cards"][0]
+        self.assertEqual((card["type"], card["minutes"], card["count"]), ("task_time", 135, 2))
+        self.assertEqual([(i["title"], i["minutes"], i["estimate_hours"]) for i in card["items"]],
+                         [("Отчёт", 120, 8), ("Макет", 15, None)])
+        self.assertEqual([(p["name"], p["minutes"]) for p in card["people"]], [("alice", 105), ("bob", 30)])
+        self.assertNotIn("Секрет", json.dumps(sent, ensure_ascii=False))
+        for question, minutes in (("Сколько я списал?", 30), ("Сколько времени списано за неделю?", 105),
+                                  ("Сколько времени списано на «Отчёт»?", 120)):
+            result, _ = await self.ask("bob", question, "")
+            self.assertEqual(result["cards"][0]["minutes"], minutes, question)
+        plan = json.dumps({"steps": [{"tool": "task_time", "person": "alice", "title": "макет"}]})
+        result, _ = await self.ask("bob", "Сколько alice делала макет?", plan)
+        self.assertEqual(result["cards"][0]["minutes"], 15)
+
     async def test_open_to_every_member_but_not_visitors(self):
         async with self.Session() as db:
             star = await db.get(Star, self.star.id)
@@ -315,10 +378,10 @@ class StargazerFactsTest(StarsTestBase):
         release, started = asyncio.Event(), asyncio.Event()
         plan = json.dumps({"steps": [{"tool": "recordings"}]})
 
-        async def slow(_stored, _messages, max_tokens=0):
+        async def slow(_stored, _messages, max_tokens=0, _timeout=0):
             started.set()
             await release.wait()
-            return plan if max_tokens == 1000 else "Ответ"
+            return plan if max_tokens == stargazer_providers.PLAN_TOKENS else "Ответ"
 
         body = stars.StargazerQuestion(question="Какие записи встреч были?")
         with mock.patch.multiple(settings, STARGAZER_STAR_ID=self.star.id, STARGAZER_PROVIDER="cloudflare"), \

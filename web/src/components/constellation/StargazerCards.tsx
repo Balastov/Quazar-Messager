@@ -1,6 +1,7 @@
-import { CalendarDays, Clock, DoorOpen, FileText, Info, Mic, PlayCircle, UserPlus, Users } from "lucide-react";
+import { CalendarDays, Clock, DoorOpen, FileText, Info, Mic, PlayCircle, Timer, UserPlus, Users } from "lucide-react";
 import type {
-  StargazerCard, StargazerMeetingCard, StargazerMembersCard, StargazerRecordingsCard, StargazerVisitsCard,
+  StargazerCard, StargazerMeetingCard, StargazerMembersCard, StargazerRecordingsCard, StargazerTaskTimeCard,
+  StargazerVisitsCard,
 } from "../../api/stars";
 import { formatMinutes, formatMoment, formatPeriod, plural } from "./stargazer";
 import v from "./StargazerView.module.css";
@@ -159,6 +160,36 @@ function MembersCard({ card }: { card: StargazerMembersCard }) {
   );
 }
 
+function TaskTimeCard({ card }: { card: StargazerTaskTimeCard }) {
+  return (
+    <section className={v.card} aria-label="Списанное время">
+      <CardHead icon={<Timer size={15} />} title={card.count ? `Списано ${formatMinutes(card.minutes)}` : "Списанное время"}
+        meta={formatPeriod(card.since, card.until)} />
+      {card.count ? (
+        <>
+          <ul className={v.rows}>
+            {card.items.map((item, index) => (
+              <li key={`${index}-${item.title}`} className={v.row}>
+                <span className={v.rowMain}><b>{item.title}</b></span>
+                <span className={v.rowSide}>
+                  {formatMinutes(item.minutes)}{item.estimate_hours != null && ` из ${item.estimate_hours} ч`}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className={v.block}>
+            <h5><Users size={13} aria-hidden /> Кто списывал</h5>
+            <ul className={v.people}>
+              {card.people.map((person, index) => <li key={`${index}-${person.name}`}>{person.name} · {formatMinutes(person.minutes)}</li>)}
+            </ul>
+          </div>
+        </>
+      ) : <p className={v.cardEmpty}>Время на задачи не списывали.</p>}
+      {card.more && <p className={v.cardHint}>Показаны {card.items.length} из {plural(card.count, "задачи", "задач", "задач")}.</p>}
+    </section>
+  );
+}
+
 export default function StargazerCards({ cards, actions }: { cards: StargazerCard[]; actions: CardActions }) {
   return (
     <div className={v.cards}>
@@ -168,6 +199,7 @@ export default function StargazerCards({ cards, actions }: { cards: StargazerCar
           case "recordings": return <RecordingsCard key={index} card={card} actions={actions} />;
           case "meeting": return <MeetingCard key={index} card={card} actions={actions} />;
           case "members": return <MembersCard key={index} card={card} />;
+          case "task_time": return <TaskTimeCard key={index} card={card} />;
           case "notice": return <p key={index} className={v.notice}><Info size={14} aria-hidden /> {card.text}</p>;
           default: return null;
         }

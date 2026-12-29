@@ -1472,18 +1472,20 @@ async def _stargazer_member(db: AsyncSession, star_id: str, user_id: str, respon
 
 @router.post("/{star_id}/stargazer")
 async def ask_stargazer(star_id: str, body: StargazerQuestion, current_user: CurrentUser, db: Db, response: Response):
-    star, member = await _stargazer_member(db, star_id, current_user.id, response)
+    # stargazer.ask откатывает транзакцию, и current_user после него просрочен: id берём заранее.
+    user_id = current_user.id
+    star, member = await _stargazer_member(db, star_id, user_id, response)
     assert_can_post(star, member)
     # Для уточнений берём свою историю с сервера; body.history остаётся для старых клиентов.
-    earlier = await stargazer.history(db, star_id, current_user.id, limit=3)
+    earlier = await stargazer.history(db, star_id, user_id, limit=3)
     closed = await stargazer.closed_ids(db, star, member, earlier)
     earlier = [item for item in earlier if item.id not in closed]
     history = [{"question": item.question[:500], "answer": item.answer[:800]} for item in earlier] or [
         {"question": turn.question[:500], "answer": turn.answer[:800]} for turn in body.history]
     result = await stargazer.ask(db, star, member, body.question, body.tz, history)
-    item = await stargazer.remember(db, star_id, current_user.id, body.question, result)
+    item = await stargazer.remember(db, star_id, user_id, body.question, result)
     # Другие устройства и вкладки подтянут новый ответ.
-    await manager.send_to_user(current_user.id, {"type": "stargazer_history", "star_id": star_id, "id": item.id})
+    await manager.send_to_user(user_id, {"type": "stargazer_history", "star_id": star_id, "id": item.id})
     return {**result, "id": item.id, "created_at": item.created_at.isoformat()}
 
 
@@ -1496,13 +1498,14 @@ class StargazerRegenerate(BaseModel):
 async def regenerate_stargazer(star_id: str, exchange_id: str, body: StargazerRegenerate,
                                current_user: CurrentUser, db: Db, response: Response):
     """Заново ответить на свой вопрос из истории: просто ещё раз, подробнее или короче."""
-    star, member = await _stargazer_member(db, star_id, current_user.id, response)
+    user_id = current_user.id  # после stargazer.ask current_user просрочен, как и в ask_stargazer
+    star, member = await _stargazer_member(db, star_id, user_id, response)
     assert_can_post(star, member)
     item = await db.get(StargazerExchange, exchange_id)
-    if not item or item.star_id != star_id or item.user_id != current_user.id:
+    if not item or item.star_id != star_id or item.user_id != user_id:
         raise HTTPException(404, "Ответ не найден — обновите историю")
     question, previous, created_at = item.question, item.answer, item.created_at
-    earlier = [entry for entry in await stargazer.history(db, star_id, current_user.id)
+    earlier = [entry for entry in await stargazer.history(db, star_id, user_id)
                if (entry.created_at, entry.id) < (created_at, exchange_id)][-3:]
     # Ответ, который человеку больше не положен, модели не отдаём — ни в уточнения, ни на переписывание.
     closed = await stargazer.closed_ids(db, star, member, [*earlier, item])
@@ -1516,7 +1519,7 @@ async def regenerate_stargazer(star_id: str, exchange_id: str, body: StargazerRe
     if not item:
         raise HTTPException(404, "История очищена — задайте вопрос заново")
     await stargazer.replace_answer(db, item, result)
-    await manager.send_to_user(current_user.id, {"type": "stargazer_history", "star_id": star_id, "id": item.id})
+    await manager.send_to_user(user_id, {"type": "stargazer_history", "star_id": star_id, "id": item.id})
     return {**result, "id": item.id, "created_at": item.created_at.isoformat()}
 
 

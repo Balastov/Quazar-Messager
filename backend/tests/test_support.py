@@ -3,6 +3,7 @@
 Нужна PostgreSQL (TEST_DATABASE_URL); таблицы — в схеме quazar_test. Без базы тесты пропускаются.
 """
 
+import io
 import json
 import os
 import shutil
@@ -12,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from fastapi import HTTPException
+from openpyxl import load_workbook
 from pydantic import ValidationError
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -298,6 +300,61 @@ class SupportTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([t.author.username for t in open_now], ["bob"])
         done = await self.sup(api.list_tickets, status_filter="done", kind=None, limit=100)
         self.assertEqual([t.id for t in done], [ticket.id])
+
+    async def export(self, **filters) -> list[tuple]:
+        params = {"status_filter": "all", "kind": None, "days": None, "tz": "Europe/Moscow", **filters}
+        response = await self.sup(api.export_tickets, **params)
+        rows = list(load_workbook(io.BytesIO(response.body)).active.iter_rows(values_only=True))
+        self.assertEqual(rows[0][:3], ("№", "Тип", "Статус"))
+        return rows[1:]
+
+    async def test_export_follows_the_filter(self):
+        bug = await self.ticket()
+        await self.ticket(kind="idea", body="Тёмная тема", user="bob")
+        await self.sup(api.set_ticket_status, bug.id, TicketStatusBody(status="done"))
+        async with self.Session() as db:
+            await db.execute(
+                update(SupportTicket)
+                .where(SupportTicket.id == bug.id)
+                .values(created_at=datetime(2026, 1, 31, 22, 30, tzinfo=timezone.utc))
+            )
+            await db.commit()
+
+        self.assertEqual([r[0] for r in await self.export()], [2, 1])
+        self.assertEqual([r[0] for r in await self.export(status_filter="open")], [2])
+        self.assertEqual([r[0] for r in await self.export(kind="bug")], [1])
+        self.assertEqual([r[0] for r in await self.export(days=30)], [2])
+        self.assertEqual(await self.export(status_filter="rejected"), [])
+        listed = await self.sup(api.list_tickets, status_filter="all", kind=None, days=30, limit=100)
+        self.assertEqual([t.number for t in listed], [2])
+
+        (row,) = await self.export(kind="bug")
+        self.assertEqual(row[1:4], ("Ошибка", "Готово", datetime(2026, 2, 1, 1, 30)))
+        self.assertEqual(row[6:9], ("@alice", "Не грузится аватар", 0))
+        # Неизвестный часовой пояс — московское время, а не ошибка.
+        self.assertEqual((await self.export(kind="bug", tz="../nope"))[0][3], datetime(2026, 2, 1, 1, 30))
+
+    async def test_export_keeps_text_as_text_and_hides_keys(self):
+        ticket = await self.ticket(body='=HYPERLINK("http://x")')
+        attachment_id = await self.upload(ticket.chat_id)
+        await self.say(
+            ticket.chat_id, "IMG1:" + json.dumps(self.image(attachment_id)), attachment_ids=[attachment_id]
+        )
+        await self.say(ticket.chat_id, "Вот\x0bтак")
+        await self.sup(api.reply_ticket, ticket.id, TicketReply(text="Поправили"))
+        unread = (await self.sup(admin_api.admin_me)).unread_tickets
+
+        response = await self.sup(api.export_tickets, status_filter="all", kind=None, days=None, tz="Europe/Moscow")
+        cells = next(load_workbook(io.BytesIO(response.body)).active.iter_rows(min_row=2))
+        self.assertEqual((cells[7].value, cells[7].data_type), ('=HYPERLINK("http://x")', "s"))
+        talk = cells[9].value
+        self.assertIn("alice: [картинка]", talk)
+        self.assertIn("alice: Воттак", talk)
+        self.assertIn("Quazar_Admin_bot · carol: Поправили", talk)
+        for secret in (attachment_id, "a2V5", "TKT1:"):
+            self.assertNotIn(secret, talk)
+        # Выгрузка — не чтение: «новое» у обращений остаётся.
+        self.assertEqual((await self.sup(admin_api.admin_me)).unread_tickets, unread)
 
     async def test_team_sees_the_images_until_they_expire(self):
         chat = await self.call(api.open_support_chat, user="alice")

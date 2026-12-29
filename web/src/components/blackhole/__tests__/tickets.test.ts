@@ -9,11 +9,13 @@ vi.mock("../../../store/auth", () => ({ useAuthStore: Object.assign(
   (select: (state: typeof auth) => unknown) => select(auth), { getState: () => auth },
 ) }));
 vi.mock("../../../api/admin", () => ({ adminApi: {
-  tickets: vi.fn(), ticket: vi.fn(), replyTicket: vi.fn(), editTicketReply: vi.fn(), setTicketStatus: vi.fn(),
+  tickets: vi.fn(), exportTickets: vi.fn(), ticket: vi.fn(), replyTicket: vi.fn(), editTicketReply: vi.fn(), setTicketStatus: vi.fn(),
   uploadTicketAttachment: vi.fn(), ticketAttachment: vi.fn(),
 } }));
 vi.mock("../../../ws/socket", () => ({ socket: { on: () => () => {} } }));
 vi.mock("../../constellation/rules", () => ({ apiError: () => "Не удалось выполнить запрос" }));
+const saveBytes = vi.hoisted(() => vi.fn());
+vi.mock("../../../attachments/file", async (original) => ({ ...(await original<object>()), saveBytes }));
 vi.mock("../../ChatImage", () => ({ default: () => null }));
 
 const { adminApi } = await import("../../../api/admin");
@@ -46,7 +48,7 @@ beforeEach(async () => {
   vi.mocked(adminApi.tickets).mockResolvedValue([ticket]);
   vi.mocked(adminApi.ticket).mockResolvedValue(ticket);
   await act(async () => root.render(createElement(Tickets, { onChange: vi.fn() })));
-  await act(async () => host.querySelector<HTMLButtonElement>("button:not([role])")!.click());
+  await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Тёмная тема"))!.click());
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -59,6 +61,20 @@ describe("обращения в «Чёрной дыре»", () => {
     const items = [...host.querySelectorAll("ol li")];
     expect(items.map((li) => li.textContent)).toEqual(["Первое", "Второе", "Третье"]);
     expect(items.map((li) => (li as HTMLLIElement).value)).toEqual([1, 2, 3]);
+  });
+
+  it("выгружаются в файл с тем же фильтром, что на экране", async () => {
+    const bytes = new Uint8Array([80, 75]);
+    vi.mocked(adminApi.exportTickets).mockResolvedValue(bytes);
+    const period = host.querySelector<HTMLSelectElement>('[aria-label="Период"]')!;
+    await act(async () => {
+      period.value = "30";
+      Simulate.change(period);
+    });
+    expect(adminApi.tickets).toHaveBeenLastCalledWith("open", undefined, 30);
+    await act(async () => button("Выгрузить в Excel").click());
+    expect(adminApi.exportTickets).toHaveBeenCalledWith("open", undefined, 30);
+    expect(saveBytes).toHaveBeenCalledWith(bytes, expect.stringMatching(/^Обращения .+\.xlsx$/));
   });
 
   it("дают исправить только свой ответ", async () => {

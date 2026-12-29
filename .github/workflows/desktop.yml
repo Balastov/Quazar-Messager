@@ -232,7 +232,9 @@ jobs:
           - runner: windows-latest
             platform: win
             arch: x64
-          - runner: macos-26
+          # Тоже на Intel: машин с M GitHub часто не выделяет, и сборка через 15 минут отменяется.
+          # Своих собранных модулей у приложения нет, Electron для M electron-builder скачивает готовым.
+          - runner: macos-15-intel
             platform: mac
             arch: arm64
           - runner: macos-15-intel
@@ -242,6 +244,8 @@ jobs:
     timeout-minutes: 30
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # Подписываем и в PR, чтобы проверять ту же сборку, что уйдёт людям. Сертификатов и секретов здесь нет: подпись локальная («-»).
+      CSC_FOR_PULL_REQUEST: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -266,6 +270,16 @@ jobs:
         run: npx electron test/capture-audio.cjs
         working-directory: desktop
       - run: npx electron-builder --${{ matrix.platform }} --${{ matrix.arch }} --publish never
+        working-directory: desktop
+      # Приложение для M здесь не запустить. Без верной подписи Mac его и не откроет, поэтому смотрим хотя бы её.
+      - name: Verify the Mac app architecture and signature
+        if: matrix.platform == 'mac'
+        run: |
+          set -euo pipefail
+          app=$(ls -d release/mac*/Quazar.app)
+          test "$(lipo -archs "$app/Contents/MacOS/Quazar")" = "${{ matrix.arch == 'x64' && 'x86_64' || 'arm64' }}"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --verbose=2 "$app"
         working-directory: desktop
       - name: Verify a real installed Windows upgrade and retained profile
         if: matrix.platform == 'win'

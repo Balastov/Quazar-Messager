@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.content.edit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,8 +30,23 @@ import java.security.MessageDigest
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-/** percent — скачивается; error — не вышло, можно повторить; hidden — полоску над чатами закрыли, в настройках версия видна. */
-data class Update(val version: String, val percent: Int? = null, val error: String? = null, val hidden: Boolean = false)
+/** percent — скачивается; error — не вышло, можно повторить. */
+data class Update(val version: String, val percent: Int? = null, val error: String? = null)
+
+/** Последнее «Позже»: о какой версии и когда. */
+data class Later(val version: String, val at: Long)
+
+/** Как звать обновиться: окном — один раз на версию, после «Позже» — плашкой раз в сутки. */
+enum class Invite { Window, Strip;
+    companion object {
+        private const val DAY_MS = 24 * 60 * 60 * 1000L
+        fun of(version: String, later: Later?, now: Long): Invite? = when {
+            later?.version != version -> Window
+            now - later.at !in 0 until DAY_MS -> Strip
+            else -> null
+        }
+    }
+}
 
 /** Чем кончилась последняя проверка. */
 enum class Lookup { None, Asking, Done, Failed }
@@ -45,6 +61,9 @@ class Updates(private val app: Context, private val scope: CoroutineScope, priva
     private val _available = MutableStateFlow<Update?>(null)
     /** Есть версия новее. */
     val available: StateFlow<Update?> = _available
+    private val prefs = app.getSharedPreferences("updates", Context.MODE_PRIVATE)
+    private val _later = MutableStateFlow(prefs.getString("later", null)?.let { Later(it, prefs.getLong("laterAt", 0)) })
+    val later: StateFlow<Later?> = _later
     private val _lookup = MutableStateFlow(Lookup.None)
     val lookup: StateFlow<Lookup> = _lookup
     @Volatile private var release: Release? = null
@@ -70,7 +89,7 @@ class Updates(private val app: Context, private val scope: CoroutineScope, priva
             checkedAt = now
             val newer = found.takeIf { it.versionCode > installed }
             // Пока спрашивали, могли нажать «Обновить»: то, что уже скачивается, не трогаем.
-            _available.update { old -> if (old?.percent != null) old else { release = newer; newer?.let { Update(it.version, hidden = old?.hidden == true && old.version == it.version) } } }
+            _available.update { old -> if (old?.percent != null) old else { release = newer; newer?.let { Update(it.version) } } }
             if (newer == null) withContext(Dispatchers.IO) { dir.deleteRecursively() }
             note = "${time()} на сервере ${found.version}"
             _lookup.value = Lookup.Done
@@ -80,20 +99,24 @@ class Updates(private val app: Context, private val scope: CoroutineScope, priva
         } finally { asking.unlock() }
     }
 
-    /** До следующего запуска. */
-    fun hide() = _available.update { it?.copy(hidden = true) }
+    /** «Позже»: переживает перезапуск, иначе окно всплывало бы при каждом открытии. */
+    fun later(now: Long = System.currentTimeMillis()) {
+        val version = _available.value?.version ?: return
+        _later.value = Later(version, now)
+        prefs.edit { putString("later", version).putLong("laterAt", now) }
+    }
 
     /** Скачать, проверить и показать системное «Обновить?». */
     fun install() {
         val next = release ?: return
         if (_available.value.let { it == null || it.percent != null }) return
-        _available.update { Update(next.version, 0, hidden = it?.hidden == true) }
+        _available.update { Update(next.version, 0) }
         scope.launch {
             val error = try { val apk = fetch(next); withContext(Dispatchers.Main) { app.startActivity(installer(apk)) }; null }
                 catch (e: CancellationException) { throw e }
                 catch (e: Refused) { e.message }
                 catch (_: Exception) { "Не удалось скачать обновление. Проверьте интернет" }
-            _available.update { Update(next.version, error = error, hidden = it?.hidden == true) }
+            _available.update { Update(next.version, error = error) }
         }
     }
 

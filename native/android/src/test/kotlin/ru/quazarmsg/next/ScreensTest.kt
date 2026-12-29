@@ -293,7 +293,14 @@ class ScreensTest {
 
     @Test fun chatDark() = shot("chat") { ChatScreen(chat(), NoChat) }
     @Test fun chatLight() = shot("chat-light", false) { ChatScreen(chat().let { it.copy(history = it.history.copy(messages = it.history.messages.take(5)), outbox = emptyList()) }.copy(draft = TextFieldValue("Да, в семь"), replyTo = chat().history.messages[3]), NoChat) }
-    @Test fun updates() = shot("updates") { Column { UpdateNotice(Update("4.1.0"), true, {}, {}); UpdateNotice(Update("4.1.0"), false, {}, {}); UpdateNotice(Update("4.1.0", 40), true, {}, {}); UpdateNotice(Update("4.1.0", error = "Не удалось скачать обновление. Проверьте интернет"), true, {}, {}) } }
+    @Composable private fun window(update: Update, allowed: Boolean = true) = Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).padding(24.dp), Alignment.Center) { UpdateWindow(update, allowed, {}, {}) }
+    @Test fun updateWindow() = shot("update-window") { ChatListScreen(list(), NoList, {}, {}); window(Update("4.3.0")) }
+    @Test fun updateWindowLight() = shot("update-window-light", false) { ChatListScreen(list(), NoList, {}, {}); window(Update("4.3.0")) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun updateWindowSmall() = shot("update-window-small") { window(Update("4.3.0"), false) }
+    @Test fun updateWindowLoading() = shot("update-window-loading") { window(Update("4.3.0", 40)) }
+    @Test fun updateStrip() = shot("update-strip") { Column { UpdateStrip(Update("4.3.0"), true, {}, {}, Modifier.padding(top = 32.dp)); ChatListScreen(list(), NoList, {}, {}) } }
+    @Test fun updateStripLight() = shot("update-strip-light", false) { Column { UpdateStrip(Update("4.3.0"), true, {}, {}, Modifier.padding(top = 32.dp)); ChatListScreen(list(), NoList, {}, {}) } }
+    @Test fun updateStrips() = shot("update-strips") { Column { UpdateStrip(Update("4.3.0"), false, {}, {}); UpdateStrip(Update("4.3.0", 40), true, {}, {}); UpdateStrip(Update("4.3.0", error = "Не удалось скачать обновление. Проверьте интернет"), true, {}, {}) } }
     @Test fun chatRekeyed() = shot("chat-rekeyed") { ChatScreen(chat().copy(trust = PeerKey.State.Rekeyed, outbox = emptyList()), NoChat) }
     @Test fun chatKeyChanged() = shot("chat-key-changed", false) { ChatScreen(chat().copy(trust = PeerKey.State.Changed, outbox = emptyList(), draft = TextFieldValue("секрет")), NoChat) }
 
@@ -852,7 +859,7 @@ class ScreensTest {
     @Test fun settings() = shot("settings", false) { Settings(ThemeChoice.Light) }
     @Test fun settingsDark() = shot("settings-dark") { Settings(ThemeChoice.Dark) }
     @Composable private fun Settings(theme: ThemeChoice) =
-        SettingsScreen(me, theme, "4.0.0, сборка 1", 3, false, NoticeSetting("Проверить уведомления", "Включены. Текст сообщений расшифровывает сам телефон.") {}, false, {}, {}, {}, {}, {}, update = updateSetting(Update("4.2.0", hidden = true), Lookup.Done, true) {})
+        SettingsScreen(me, theme, "4.0.0, сборка 1", 3, false, NoticeSetting("Проверить уведомления", "Включены. Текст сообщений расшифровывает сам телефон.") {}, false, {}, {}, {}, {}, {}, update = updateSetting(Update("4.2.0"), Lookup.Done, true) {})
     @Test fun settingsUpdate() = shot("settings-update") {
         Column { listOf(updateSetting(null, Lookup.None, true) {}, updateSetting(null, Lookup.Done, true) {}, updateSetting(null, Lookup.Failed, true) {}, updateSetting(Update("4.2.0"), Lookup.Done, false) {}, updateSetting(Update("4.2.0", 40), Lookup.Done, true) {}).forEach { Hint(it.button); Hint(it.hint) } }
     }

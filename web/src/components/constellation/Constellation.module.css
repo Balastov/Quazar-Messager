@@ -421,6 +421,16 @@
   border-radius: var(--qz-radius-sm);
 }
 
+/* Сообщение, где зовут вас: подсветка шире строки на --mention-pad, чтобы полоска не заезжала под аватар,
+   а сам аватар и пузырь стояли ровно с соседними. Поля ленты — от 16 px, места хватает. */
+.messageMention {
+  --mention-pad: 10px;
+  margin-inline: calc(-1 * var(--mention-pad));
+  padding: 6px var(--mention-pad);
+  box-shadow: inset 3px 0 0 var(--qz-warn);
+  background: color-mix(in srgb, var(--qz-warn) 6%, transparent);
+}
+
 /* Аватар — у имени, а не посередине высокого сообщения. */
 .message > :first-child:not(.messageBody) {
   align-self: flex-start;
@@ -590,6 +600,11 @@
   .messageOwn .messageMenuBtn {
     right: auto;
     left: 2px;
+  }
+
+  .messageMention .messageMenuBtn {
+    top: 8px;
+    right: calc(var(--mention-pad) + 2px);
   }
 }
 

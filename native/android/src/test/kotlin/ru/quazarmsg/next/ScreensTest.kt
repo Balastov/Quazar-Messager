@@ -852,7 +852,10 @@ class ScreensTest {
     @Test fun settings() = shot("settings", false) { Settings(ThemeChoice.Light) }
     @Test fun settingsDark() = shot("settings-dark") { Settings(ThemeChoice.Dark) }
     @Composable private fun Settings(theme: ThemeChoice) =
-        SettingsScreen(me, theme, "4.0.0, сборка 1", 3, false, NoticeSetting("Проверить уведомления", "Включены. Текст сообщений расшифровывает сам телефон.") {}, false, {}, {}, {}, {}, {})
+        SettingsScreen(me, theme, "4.0.0, сборка 1", 3, false, NoticeSetting("Проверить уведомления", "Включены. Текст сообщений расшифровывает сам телефон.") {}, false, {}, {}, {}, {}, {}, update = updateSetting(Update("4.2.0", hidden = true), Lookup.Done, true) {})
+    @Test fun settingsUpdate() = shot("settings-update") {
+        Column { listOf(updateSetting(null, Lookup.None, true) {}, updateSetting(null, Lookup.Done, true) {}, updateSetting(null, Lookup.Failed, true) {}, updateSetting(Update("4.2.0"), Lookup.Done, false) {}, updateSetting(Update("4.2.0", 40), Lookup.Done, true) {}).forEach { Hint(it.button); Hint(it.hint) } }
+    }
 
     /** Прокрученный экран: под часами текст гаснет, а не налезает на них. */
     private fun scrolled(name: String, dark: Boolean, distance: Float = 420f, content: @Composable () -> Unit) {

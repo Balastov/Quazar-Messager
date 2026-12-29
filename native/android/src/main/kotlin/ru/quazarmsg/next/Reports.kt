@@ -37,7 +37,7 @@ class Reports(private val file: File) {
         set(value) { File(file.path + ".seen").apply { writeText("") ; setLastModified(value) } }
     fun markSeen() { seen = maxOf(System.currentTimeMillis(), file.lastModified()) }
 
-    fun text(session: SessionState): String = buildString {
+    fun text(session: SessionState, updates: String? = null): String = buildString {
         appendLine("${BuildConfig.TITLE} ${BuildConfig.VERSION_NAME} (сборка ${BuildConfig.VERSION_CODE})")
         appendLine("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         when (session) {
@@ -53,15 +53,16 @@ class Reports(private val file: File) {
                 appendLine("Связь: ${if (connected.value) "есть" else "нет"}, ключи: $state, чатов: ${chats.value.size}, в очереди: ${outbox.value.size}")
             }
         }
+        updates?.let { appendLine("Обновления: $it") }
         appendLine()
         append(read().ifEmpty { "Ошибок не записано." })
     }
 
-    fun share(context: Context, session: SessionState) {
+    fun share(context: Context, session: SessionState, updates: String? = null) {
         markSeen()
         val send = Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_SUBJECT, "${BuildConfig.TITLE}: отчёт об ошибке")
-            .putExtra(Intent.EXTRA_TEXT, text(session))
+            .putExtra(Intent.EXTRA_TEXT, text(session, updates))
         context.startActivity(Intent.createChooser(send, "Отправить отчёт"))
     }
 

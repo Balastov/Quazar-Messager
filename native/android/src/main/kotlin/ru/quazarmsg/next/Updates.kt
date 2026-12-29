@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -25,9 +26,14 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.security.DigestOutputStream
 import java.security.MessageDigest
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
-/** percent — скачивается; error — не вышло, можно повторить. */
-data class Update(val version: String, val percent: Int? = null, val error: String? = null)
+/** percent — скачивается; error — не вышло, можно повторить; hidden — полоску над чатами закрыли, в настройках версия видна. */
+data class Update(val version: String, val percent: Int? = null, val error: String? = null, val hidden: Boolean = false)
+
+/** Чем кончилась последняя проверка. */
+enum class Lookup { None, Asking, Done, Failed }
 
 /**
  * Обновление без магазина, как в прежнем приложении: сервер объявляет версию, мы скачиваем и проверяем файл, а ставит
@@ -39,39 +45,55 @@ class Updates(private val app: Context, private val scope: CoroutineScope, priva
     private val _available = MutableStateFlow<Update?>(null)
     /** Есть версия новее. */
     val available: StateFlow<Update?> = _available
-    private var release: Release? = null
+    private val _lookup = MutableStateFlow(Lookup.None)
+    val lookup: StateFlow<Lookup> = _lookup
+    @Volatile private var release: Release? = null
     private var checkedAt = 0L
-    private var hidden: String? = null
+    private val asking = Mutex()
+    /** Для отчёта об ошибке: молчаливый сбой проверки иначе не найти. */
+    @Volatile var note: String = "не проверялись"
+        private set
     private val dir = File(app.cacheDir, "updates")
 
     val allowed: Boolean get() = app.packageManager.canRequestPackageInstalls()
 
-    /** Не чаще раза в шесть часов; без связи спросим в следующий раз. */
-    suspend fun check(now: Long = System.currentTimeMillis()) {
-        if (_available.value?.percent != null || checkedAt != 0L && now - checkedAt in 0 until EVERY_MS) return
+    /** Проверка не зависит от экрана: ушли с него — она закончится. */
+    fun look(asked: Boolean = false) { scope.launch { check(asked = asked) } }
+
+    /** Сами — не чаще раза в час, по кнопке (asked) — сразу; без связи спросим в следующий раз. */
+    suspend fun check(now: Long = System.currentTimeMillis(), asked: Boolean = false) {
+        if (!asking.tryLock()) return
         try {
+            if (_available.value?.percent != null || !asked && checkedAt != 0L && now - checkedAt in 0 until EVERY_MS) return
+            _lookup.value = Lookup.Asking
             val found = withContext(Dispatchers.IO) { open("$server$FEED/latest.json").use { release(it.inputStream.reader().readText()) } }
             checkedAt = now
-            release = found.takeIf { it.versionCode > installed }
-            _available.value = release?.takeIf { it.version != hidden }?.let { Update(it.version) }
-            if (release == null) withContext(Dispatchers.IO) { dir.deleteRecursively() }
-        } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+            val newer = found.takeIf { it.versionCode > installed }
+            // Пока спрашивали, могли нажать «Обновить»: то, что уже скачивается, не трогаем.
+            _available.update { old -> if (old?.percent != null) old else { release = newer; newer?.let { Update(it.version, hidden = old?.hidden == true && old.version == it.version) } } }
+            if (newer == null) withContext(Dispatchers.IO) { dir.deleteRecursively() }
+            note = "${time()} на сервере ${found.version}"
+            _lookup.value = Lookup.Done
+        } catch (e: CancellationException) { _lookup.value = Lookup.None; throw e } catch (e: Exception) {
+            note = "${time()} не проверились, ${e.javaClass.name}"
+            _lookup.value = Lookup.Failed
+        } finally { asking.unlock() }
     }
 
     /** До следующего запуска. */
-    fun hide() { hidden = release?.version; _available.value = null }
+    fun hide() = _available.update { it?.copy(hidden = true) }
 
     /** Скачать, проверить и показать системное «Обновить?». */
     fun install() {
         val next = release ?: return
         if (_available.value.let { it == null || it.percent != null }) return
-        _available.update { Update(next.version, 0) }
+        _available.update { Update(next.version, 0, hidden = it?.hidden == true) }
         scope.launch {
             val error = try { val apk = fetch(next); withContext(Dispatchers.Main) { app.startActivity(installer(apk)) }; null }
                 catch (e: CancellationException) { throw e }
                 catch (e: Refused) { e.message }
                 catch (_: Exception) { "Не удалось скачать обновление. Проверьте интернет" }
-            _available.update { Update(next.version, error = error) }
+            _available.update { Update(next.version, error = error, hidden = it?.hidden == true) }
         }
     }
 
@@ -125,7 +147,9 @@ class Updates(private val app: Context, private val scope: CoroutineScope, priva
     companion object {
         /** Та же лента, что у прежнего приложения (web/src/platform/android.ts). */
         private const val FEED = "/desktop-updates/android"
-        private const val EVERY_MS = 6 * 60 * 60 * 1000L
+        private const val EVERY_MS = 60 * 60 * 1000L
+
+        private fun time() = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))
 
         private fun release(text: String): Release {
             val feed = Json.parseToJsonElement(text).jsonObject

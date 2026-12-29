@@ -261,6 +261,10 @@ jobs:
         working-directory: desktop
       - run: npx electron test/startup-visual.cjs
         working-directory: desktop
+      - name: Capture the screen with system sound on Windows
+        if: matrix.platform == 'win'
+        run: npx electron test/capture-audio.cjs
+        working-directory: desktop
       - run: npx electron-builder --${{ matrix.platform }} --${{ matrix.arch }} --publish never
         working-directory: desktop
       - name: Verify a real installed Windows upgrade and retained profile

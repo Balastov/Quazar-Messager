@@ -246,7 +246,7 @@ const { useScreenAudio } = await import("../screenAudio");
 
 beforeEach(async () => {
   await useVoiceStore.getState().leave();
-  useScreenAudio.setState({ shareAudio: false, enabled: true, volume: 1 });
+  useScreenAudio.setState({ enabled: true, volume: 1 });
   vi.mocked(navigator.mediaDevices.getDisplayMedia).mockClear();
   useVoiceStore.setState({ notice: null, error: null, noiseSuppression: true });
   FakeRoom.last = null;

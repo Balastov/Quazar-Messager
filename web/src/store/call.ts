@@ -13,7 +13,6 @@ import { useAuthStore } from "./auth";
 import { useChatStore } from "./chat";
 import { useVoiceStore } from "./voice";
 import { displayName } from "../utils/profile";
-import { useScreenAudio } from "./screenAudio";
 import { NO_CAPTURE_WITH_AUDIO, noScreenAudioText } from "../calls/screenCapture";
 import { hotkey } from "../voice/keys";
 import { playMicSound } from "../sounds/micSounds";
@@ -871,7 +870,7 @@ export const useCallStore = create<CallState>((set, get) => {
       sendMedia("screen");
     },
 
-    toggleScreenShare: async (shareAudio = useScreenAudio.getState().shareAudio) => {
+    toggleScreenShare: async (shareAudio = true) => {
       if (!peer) return;
       const p = peer;
       if (get().localVideo === "screen") {

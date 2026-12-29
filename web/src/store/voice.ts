@@ -57,7 +57,8 @@ import { startConnectionLostTone } from "../notifications/sound";
 import { SpeakingMonitor } from "../voice/speaking";
 import { socket } from "../ws/socket";
 import { hotkey, isTyping, loadVoiceKeys, saveVoiceKeys, type VoiceKeyPrefs } from "../voice/keys";
-import { captureScreen, NO_CAPTURE_WITH_AUDIO, noScreenAudioText, SCREEN_AUDIO_BITRATE, screenQuality, type ScreenMode } from "../calls/screenCapture";
+import { captureScreen, NO_CAPTURE_WITH_AUDIO, noScreenAudioText, type ScreenMode } from "../calls/screenCapture";
+import { addAudioToScreen, canPublishSource, localScreenTracks, publishScreen, unpublishScreen, waitForPermission } from "../voice/roomScreen";
 import { useScreenAudio, screenAudioVolume } from "./screenAudio";
 import { setPresenting } from "../notifications/presenting";
 import { MIC_BACK, MIC_LOST, micNeedsSwitch, serial } from "../calls/micWatch";
@@ -181,17 +182,6 @@ interface Mic {
 
 type LiveKit = typeof import("livekit-client");
 
-/** enum TrackSource протокола LiveKit — в permissions.canPublishSources приходят числа. */
-const PROTO_SOURCE = { camera: 1, microphone: 2, screen_share: 3 } as const;
-
-/** Та же проверка, что делает LiveKit перед публикацией (hasPermissionsToPublish). */
-function canPublishSource(p: Participant, source: keyof typeof PROTO_SOURCE): boolean {
-  const perms = p.permissions;
-  if (!perms) return source === "microphone";
-  const sources = (perms.canPublishSources ?? []) as unknown as number[];
-  return perms.canPublish && (sources.length === 0 || sources.includes(PROTO_SOURCE[source]));
-}
-
 /** Показ экрана есть только в десктопных браузерах. */
 export function canShareScreen(): boolean {
   return typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
@@ -224,7 +214,6 @@ let unwatchPlanet: (() => void) | null = null;
 let stoppingScreen = false;
 /** Качество идущего показа — чтобы добавить звук, не меняя картинку. */
 let screenMode: ScreenMode = "detail";
-const SCREEN_AUDIO_PUBLISH = { dtx: false, audioPreset: { maxBitrate: SCREEN_AUDIO_BITRATE }, forceStereo: true };
 /** Сами выключаем камеру — не пишем «выключил модератор». */
 let stoppingCamera = false;
 /** Мы сами вышли — не показываем «связь прервалась». */
@@ -418,17 +407,6 @@ function localCameraTrack(r: Room): LocalTrack | null {
   return null;
 }
 
-/** Захваченные треки экрана, которые мы публикуем (видео и, если дали, звук). */
-function localScreenTracks(r: Room): LocalTrack[] {
-  const out: LocalTrack[] = [];
-  for (const pub of r.localParticipant.trackPublications.values()) {
-    if (pub.track && (pub.source === "screen_share" || pub.source === "screen_share_audio")) {
-      out.push(pub.track);
-    }
-  }
-  return out;
-}
-
 /** Понятная причина, почему не удалось взять микрофон, и что с этим сделать. */
 export function micErrorText(err: unknown): string {
   const name = err instanceof DOMException || err instanceof Error ? err.name : "";
@@ -543,24 +521,6 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       sharingScreen: !!localScreen?.track,
       screenAudioAvailable: !!localAudio?.track,
       screenAudioSharing: !!localAudio?.track && !localAudio.isMuted,
-    });
-  }
-
-  /** Право на экран или камеру приходит от LiveKit чуть позже ответа бэкенда — ждём его. */
-  function waitForPermission(r: Room, source: "screen_share" | "camera"): Promise<void> {
-    if (canPublishSource(r.localParticipant, source)) return Promise.resolve();
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        r.off(lk!.RoomEvent.ParticipantPermissionsChanged, onChange);
-        reject(new Error(`${source} permission timeout`));
-      }, 5000);
-      function onChange() {
-        if (!canPublishSource(r.localParticipant, source)) return;
-        clearTimeout(timer);
-        r.off(lk!.RoomEvent.ParticipantPermissionsChanged, onChange);
-        resolve();
-      }
-      r.on(lk!.RoomEvent.ParticipantPermissionsChanged, onChange);
     });
   }
 
@@ -1137,31 +1097,17 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
         return;
       }
 
-      const published: MediaStreamTrack[] = [];
       try {
         if (room !== r) throw new Error("left the planet");
         await starsApi.startScreen(starId, channelId);
-        await waitForPermission(r, "screen_share");
+        await waitForPermission(lk, r, "screen_share");
         if (room !== r) throw new Error("left the planet");
-        for (const track of tracks) {
-          await r.localParticipant.publishTrack(track, {
-            source: track.kind === "audio" ? lk.Track.Source.ScreenShareAudio : lk.Track.Source.ScreenShare,
-            ...(track.kind === "audio" ? SCREEN_AUDIO_PUBLISH : { dtx: true }),
-            screenShareEncoding:
-              mode === "ultra"
-                ? { maxBitrate: screenQuality("ultra").maxBitrate, maxFramerate: screenQuality("ultra").fps }
-                : (mode === "motion" ? lk.ScreenSharePresets.h1080fps30 : lk.ScreenSharePresets.h1080fps15).encoding,
-            // Текст на экране важнее плавности.
-            // Текст — держим чёткость; игры — держим плавность.
-            degradationPreference: mode === "detail" ? "maintain-resolution" : "maintain-framerate",
-          });
-          published.push(track);
-        }
+        await publishScreen(lk, r, tracks, mode);
         if (shareAudio && !tracks.some((track) => track.kind === "audio")) set({ notice: noScreenAudioText() });
-        if (published.some((track) => track.kind === "video")) void playStarSound("screenOn");
+        void playStarSound("screenOn");
       } catch (err) {
         stoppingScreen = true;
-        for (const track of published) await r.localParticipant.unpublishTrack(track).catch(() => {});
+        await unpublishScreen(r);
         stoppingScreen = false;
         tracks.forEach((t) => t.stop());
         if (room === r) {
@@ -1185,27 +1131,9 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       const r = room;
       if (!r || !lk || !get().sharingScreen || get().screenAudioAvailable || get().screenStarting) return;
       set({ screenStarting: true });
-      let stream: MediaStream | null = null;
       try {
-        // Источник выбирают заново: отдельно от картинки звук экрана не дают. Прежний показ идёт до самой замены.
-        stream = await captureScreen(true, screenMode);
-        const audio = stream.getAudioTracks()[0];
-        const picture = localScreenTracks(r).find((track) => track.kind === "video");
-        if (room !== r || !picture) {
-          stream.getTracks().forEach((track) => track.stop());
-          return;
-        }
-        if (!audio) {
-          stream.getTracks().forEach((track) => track.stop());
-          set({ notice: noScreenAudioText() });
-          return;
-        }
-        await r.localParticipant.publishTrack(audio, { source: lk.Track.Source.ScreenShareAudio, ...SCREEN_AUDIO_PUBLISH });
-        const old = picture.mediaStreamTrack;
-        await picture.replaceTrack(stream.getVideoTracks()[0], true);
-        old.stop();
+        if (!(await addAudioToScreen(lk, r, screenMode, () => room === r))) set({ notice: noScreenAudioText() });
       } catch (err) {
-        stream?.getTracks().forEach((track) => track.stop());
         const text = room === r ? screenErrorText(err, true) : null;
         if (text) set({ notice: text });
       } finally {
@@ -1219,9 +1147,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       stoppingScreen = true;
       try {
         // Слот освобождает onLocalUnpublished (там же гасится захват).
-        for (const track of localScreenTracks(r)) {
-          await r.localParticipant.unpublishTrack(track).catch(() => {});
-        }
+        await unpublishScreen(r);
       } finally {
         stoppingScreen = false;
       }
@@ -1276,7 +1202,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => {
       try {
         if (room !== r) throw new Error("left the planet");
         await starsApi.startCamera(starId, channelId);
-        await waitForPermission(r, "camera");
+        await waitForPermission(lk, r, "camera");
         if (room !== r) throw new Error("left the planet");
         const publication = await r.localParticipant.publishTrack(track, {
           source: lk.Track.Source.Camera,

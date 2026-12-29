@@ -8,6 +8,7 @@ const lk = vi.hoisted(() => ({
   Room: vi.fn(),
   Track: { Source: { Camera: "camera", ScreenShare: "screen_share", ScreenShareAudio: "screen_share_audio" } },
   VideoPresets: { h180: {}, h360: {}, h720: { encoding: { maxBitrate: 1 } } },
+  ScreenSharePresets: { h1080fps15: { encoding: { maxBitrate: 15 } }, h1080fps30: { encoding: { maxBitrate: 30 } } },
   RoomEvent: Object.fromEntries([
     "ParticipantConnected", "ParticipantDisconnected", "ActiveSpeakersChanged", "TrackMuted", "TrackUnmuted",
     "LocalTrackPublished", "LocalTrackUnpublished", "TrackPublished", "TrackUnpublished", "ParticipantNameChanged",
@@ -57,9 +58,12 @@ function fakeRoom() {
   const local = { identity: "guest-id", name: "Борис (гость)", isSpeaking: false, isMicrophoneEnabled: false,
     setMicrophoneEnabled: vi.fn(async (enabled: boolean) => { local.isMicrophoneEnabled = enabled; }),
     trackPublications: own,
+    getTrackPublication: (source: string) => own.get(source),
     permissions: { canPublish: true, canPublishSources: [2] },
     publishTrack: vi.fn(async (_raw: unknown, opts: { source: string }) => {
-      const pub = { track: mediaTrack("video", opts.source), source: opts.source, isMuted: false };
+      const pub = { track: { ...mediaTrack(opts.source === "screen_share_audio" ? "audio" : "video", opts.source), stop: vi.fn() },
+        source: opts.source, isMuted: false,
+        mute: vi.fn(async () => { pub.isMuted = true; }), unmute: vi.fn(async () => { pub.isMuted = false; }) };
       own.set(opts.source, pub); return pub;
     }),
     unpublishTrack: vi.fn(async (track: FakeTrack) => {
@@ -176,7 +180,7 @@ describe("guest camera", () => {
 });
 
 describe("guest screen viewing", () => {
-  it("shows an existing screen and cameras when joining without exposing screen publishing or moderation", async () => {
+  it("shows an existing screen and cameras when joining without exposing moderation", async () => {
     const screen = mediaTrack("video", "screen_share"); addTrack(screen);
     const camera = mediaTrack("video", "camera"); addTrack(camera);
     await enter();
@@ -348,6 +352,80 @@ describe("guest screen viewing", () => {
     expect(host.querySelector("video")).toBeNull();
     expect(button("Войти в Комнату").disabled).toBe(false);
     expect(host.textContent).toContain("Не удалось войти");
+  });
+});
+
+describe("guest screen sharing", () => {
+  const raw = (kind: string) => ({ kind, readyState: "live", contentHint: "", stop: vi.fn() });
+  let captured: ReturnType<typeof raw>[];
+  let getDisplayMedia: ReturnType<typeof vi.fn>;
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+  const screenCalls = () => vi.mocked(http.post).mock.calls.filter(([url]) => String(url).endsWith("/screen")).map(([, body]) => (body as { on: boolean }).on);
+  beforeEach(() => {
+    captured = [raw("video"), raw("audio")];
+    getDisplayMedia = vi.fn(async () => ({ getTracks: () => captured,
+      getVideoTracks: () => captured.filter((t) => t.kind === "video"), getAudioTracks: () => captured.filter((t) => t.kind === "audio") }));
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getDisplayMedia } });
+    vi.mocked(http.post).mockImplementation(async (url: string, body: any) => {
+      if (url.endsWith("/screen")) { if (body.on) setTimeout(() => room.grant([2, 3, 4]), 0); return { data: null }; }
+      return { data: { token: "guest-token", url: "wss://media.example", identity: "guest-id", secret: "s3cret" } };
+    });
+  });
+  afterEach(() => { Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: undefined }); });
+  async function share() {
+    await act(async () => button("Показать экран").click());
+    // Тот же диалог, что у участников, но без Premium: аккаунта у гостя нет.
+    expect(document.querySelector('[role="dialog"]')!.textContent).not.toContain("Premium");
+    await act(async () => button("Выбрать источник и начать").click());
+    await settle();
+  }
+
+  it("shares the screen with its sound using the guest's key and stops it", async () => {
+    await enter(); await share();
+    expect(http.post).toHaveBeenCalledWith("/guest/invite-code/screen", { identity: "guest-id", secret: "s3cret", on: true });
+    expect(room.localParticipant.publishTrack.mock.calls.map(([, opts]) => opts.source)).toEqual(["screen_share", "screen_share_audio"]);
+    expect(host.textContent).toContain("Вы показываете экран");
+    const sound = [...host.querySelectorAll("label")].find((el) => el.textContent?.includes("Поделиться звуком"))!.querySelector("input")!;
+    expect(sound.checked).toBe(true);
+    await act(async () => sound.click());
+    expect(host.textContent).toContain("Поделиться звуком: нет");
+    await act(async () => button("Остановить показ экрана").click());
+    expect(host.textContent).not.toContain("Вы показываете экран");
+    expect(screenCalls()).toEqual([true, false]);
+    expect(button("Показать экран").disabled).toBe(false);
+  });
+
+  it("stays quiet when the guest closes the picker", async () => {
+    getDisplayMedia.mockRejectedValueOnce(new DOMException("x", "NotAllowedError"));
+    await enter(); await share();
+    expect(screenCalls()).toEqual([]);
+    expect(button("Показать экран").disabled).toBe(false);
+    expect(host.textContent).not.toContain("Не удалось");
+  });
+
+  it("stops the capture when the server refuses", async () => {
+    await enter();
+    vi.mocked(http.post).mockRejectedValueOnce(new Error("busy"));
+    await share();
+    expect(captured.every((track) => track.stop.mock.calls.length > 0)).toBe(true);
+    expect(room.localParticipant.publishTrack).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Не удалось начать показ экрана");
+  });
+
+  it("tells the guest when a moderator stops the screen", async () => {
+    await enter(); await share();
+    await act(async () => room.grant([2]));
+    expect(host.textContent).toContain("Модератор остановил ваш показ экрана");
+    expect(host.textContent).not.toContain("Вы показываете экран");
+  });
+
+  it("does not offer a third screen", async () => {
+    addTrack(mediaTrack("video", "screen_share"));
+    const pubs = new Map([["screen_share", { track: mediaTrack("video", "screen_share"), source: "screen_share", isMuted: false }]]);
+    room.remoteParticipants.set("vera", { ...room.remote, identity: "vera", name: "Вера", trackPublications: pubs, getTrackPublication: (source: string) => pubs.get(source) as Publication });
+    await enter();
+    expect(button("Показать экран").disabled).toBe(true);
+    expect(host.textContent).toContain("Экраны показывают Алиса и Вера");
   });
 });
 

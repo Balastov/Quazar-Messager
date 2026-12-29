@@ -90,7 +90,7 @@ fun PersonBody(star: Star, room: Channel, who: Occupant, myId: String, volume: F
             Deed(if (who.silenced) Icons.Mic else Icons.MicOff, if (who.silenced) "Вернуть микрофон" else "Выключить микрофон") { act.silence(!who.silenced); onDone() }
             if (who.camera || who.unfilmed) Deed(if (who.unfilmed) Icons.Camera else Icons.CameraOff, if (who.unfilmed) "Разрешить камеру" else "Выключить камеру") { act.unfilm(!who.unfilmed); onDone() }
         }
-        if (sharing && star.stopsScreen(who)) Deed(Icons.Close, "Остановить показ экрана") { act.stopScreen(); onDone() }
+        if (sharing && star.stopsScreen(room, who, myId)) Deed(Icons.Close, "Остановить показ экрана") { act.stopScreen(); onDone() }
         if (star.hosts(room, myId) && !who.isGuest) Deed(Icons.Person, "Сделать главным") { sure = Sure.Crown }
         if (may) Deed(Icons.Exit, if (star.isWork) "Вывести из Комнаты" else "Вывести с Планеты", danger = true) { sure = Sure.Expel }
         sure?.let { what ->

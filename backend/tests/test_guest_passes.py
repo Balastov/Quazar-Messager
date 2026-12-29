@@ -124,6 +124,21 @@ class GuestPassTest(StarsTestBase):
         out = await self.call(voice_api.join_planet, self.star.id, self.room.id, user="carol")
         self.assertIs(self.token_metadata(out.token)["visitor"], True)
 
+    async def test_visitor_shares_screen_and_moderator_stops_it(self):
+        # Без пропуска в Комнату показа нет.
+        await self.expect_error(404, voice_api.start_screen, self.star.id, self.room.id, user="carol")
+        await self.claim("carol")
+        await self.expect_error(409, voice_api.start_screen, self.star.id, self.room.id, user="carol")
+        voice._add(self.star.id, self.room.id, self.uid("carol"), name="Карол", metadata=json.dumps({"visitor": True}))
+        await self.call(voice_api.start_screen, self.star.id, self.room.id, user="carol")
+        self.assertTrue(voice.is_screen_sharer(self.room.id, self.uid("carol")))
+        await self.call(voice_api.stop_my_screen, self.star.id, self.room.id, user="carol")
+        self.assertFalse(voice.is_screen_sharer(self.room.id, self.uid("carol")))
+        await self.call(voice_api.start_screen, self.star.id, self.room.id, user="carol")
+        await self.expect_error(403, voice_api.stop_screen_of, self.star.id, self.room.id, self.uid("carol"), user="alice")
+        await self.call(voice_api.stop_screen_of, self.star.id, self.room.id, self.uid("carol"), user="mod")
+        self.assertFalse(voice.is_screen_sharer(self.room.id, self.uid("carol")))
+
     async def test_visitor_presence_reaches_room_audience_and_carries_names(self):
         await self.claim("carol")
         voice._add(self.star.id, self.room.id, self.uid("owner"), name="Хозяин")

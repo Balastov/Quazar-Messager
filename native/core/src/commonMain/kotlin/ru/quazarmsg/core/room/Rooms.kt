@@ -535,8 +535,9 @@ fun Star.moderates(room: Planet, who: Occupant, myId: String): Boolean {
     return who.userId != myId && !who.hidden && if (who.isGuest) may || hosts(room, myId) else may && role != null && rank(myRole) > rank(role)
 }
 
-/** Остановить чужой показ экрана может модератор и старше. */
-fun Star.stopsScreen(who: Occupant): Boolean {
+/** Остановить чужой показ экрана может модератор и старше, а у гостя по ссылке — тот же, кто выключает ему микрофон. */
+fun Star.stopsScreen(room: Planet, who: Occupant, myId: String): Boolean {
+    if (who.isGuest) return moderates(room, who, myId)
     val role = members.firstOrNull { it.user.id == who.userId }?.role ?: return false
     return isStaff && rank(myRole) > rank(role)
 }

@@ -118,11 +118,15 @@ async def join_planet(star_id: str, channel_id: str, current_user: CurrentUser, 
     return PlanetJoinOut(url=settings.LIVEKIT_PUBLIC_URL, token=token, room=room)
 
 
+def _came_by_link(channel_id: str, user_id: str) -> bool:
+    """Гость без аккаунта или посетитель по гостевой ссылке: роли в Звезде у него нет."""
+    return voice.is_guest(user_id) or any(p.user_id == user_id and p.visitor for p in voice.participants(channel_id))
+
+
 async def _moderation_target(db: AsyncSession, star_id: str, channel_id: str, user: User, target_id: str):
     star, me = await _load_membership(db, star_id, user.id)
     await _planet(db, star_id, channel_id)
-    visitor = any(p.user_id == target_id and p.visitor for p in voice.participants(channel_id))
-    if voice.is_guest(target_id) or visitor:
+    if _came_by_link(channel_id, target_id):
         # Гостя (и посетителя по ссылке) выключает и выводит модератор или главный в комнате.
         allowed = rules.has_perm(me.role, Perm.VOICE_MODERATE, star.role_permissions) or voice.host(channel_id) == user.id
     else:
@@ -177,25 +181,30 @@ async def remove_participant(
     await voice.remove_from_planet(star_id, channel_id, user_id)
 
 
+async def screen_busy_detail(db: AsyncSession, star_id: str, channel_id: str, user_ids: list[str]) -> str:
+    """Почему показать экран нельзя: кто его сейчас показывает."""
+    guests = {p.user_id: p.guest_name for p in voice.participants(channel_id) if p.guest_name}
+    names = []
+    for user_id in user_ids:
+        name = guests.get(user_id) or await pseudonyms.name_in_star(db, star_id, await db.get(User, user_id))
+        names.append(name or "другой участник")
+    if len(names) == 1:
+        return f"Сейчас экран показывает {names[0]}"
+    return f"Сейчас экраны показывают {' и '.join(names)} — одновременно можно не больше двух"
+
+
 @router.post("/{star_id}/planets/{channel_id}/screen", status_code=status.HTTP_204_NO_CONTENT)
 async def start_screen(star_id: str, channel_id: str, current_user: CurrentUser, db: Db):
     """Занять слот показа экрана: на Планете показывает один человек, в рабочей Комнате — двое."""
-    star, _ = await _load_membership(db, star_id, current_user.id)
+    # Посетитель по гостевой ссылке показывает экран в своей Комнате, как и участники.
+    star, _ = await _load_viewer(db, star_id, current_user.id)
     await _planet(db, star_id, channel_id)
     if not livekit.configured():
         raise _unavailable()
     try:
         started = await voice.start_screen(star_id, channel_id, current_user.id, voice.screen_limit(star.kind))
     except voice.ScreenBusy as busy:
-        names = []
-        for user_id in busy.user_ids:
-            name = await pseudonyms.name_in_star(db, star_id, await db.get(User, user_id))
-            names.append(name or "другой участник")
-        detail = (
-            f"Сейчас экран показывает {names[0]}"
-            if len(names) == 1
-            else f"Сейчас экраны показывают {' и '.join(names)} — одновременно можно не больше двух"
-        )
+        detail = await screen_busy_detail(db, star_id, channel_id, busy.user_ids)
         raise HTTPException(status_code=409, detail=detail) from None
     except livekit.LiveKitError as exc:
         raise _unavailable("Голосовой сервер сейчас недоступен.") from exc
@@ -208,7 +217,7 @@ async def start_screen(star_id: str, channel_id: str, current_user: CurrentUser,
 
 @router.delete("/{star_id}/planets/{channel_id}/screen", status_code=status.HTTP_204_NO_CONTENT)
 async def stop_my_screen(star_id: str, channel_id: str, current_user: CurrentUser, db: Db):
-    await _load_membership(db, star_id, current_user.id)
+    await _load_viewer(db, star_id, current_user.id)
     await voice.stop_screen(star_id, channel_id, current_user.id)
 
 
@@ -219,7 +228,11 @@ async def stop_my_screen(star_id: str, channel_id: str, current_user: CurrentUse
 async def stop_screen_of(
     star_id: str, channel_id: str, user_id: str, current_user: CurrentUser, db: Db
 ):
-    """Модератор, админ или владелец останавливает чужой показ экрана."""
+    """Модератор, админ или владелец останавливает чужой показ экрана, у гостя по ссылке — ещё и главный в комнате."""
+    if _came_by_link(channel_id, user_id):
+        await _moderation_target(db, star_id, channel_id, current_user, user_id)
+        await voice.stop_screen(star_id, channel_id, user_id)
+        return
     _, me = await _load_membership(db, star_id, current_user.id)
     await _planet(db, star_id, channel_id)
     target = await _target_member(db, star_id, user_id)

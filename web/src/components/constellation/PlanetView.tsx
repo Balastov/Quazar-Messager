@@ -641,7 +641,7 @@ export function RoomControls({ detail, channel, mini = false }: { detail: StarDe
   const presence = detail.voice?.[channel.id] ?? [];
   const door = roomDoor(detail, channel, myId);
   const canInvite = door.kind === "open" || door.canAnswer;
-  // Посетитель по гостевой ссылке: говорит и слушает, но звать людей, показывать экран и
+  // Посетитель по гостевой ссылке: говорит, слушает и показывает экран, но звать людей и
   // включать звуки могут только участники.
   const visitor = detail.my_role === "visitor";
   const words = roomWords(detail.kind, channel.name);
@@ -780,7 +780,7 @@ export function RoomControls({ detail, channel, mini = false }: { detail: StarDe
           disabled={voice.status !== "connected"}
           onClick={() => voice.setHand(!voice.handUp)}
         />
-        {!mini && canShareScreen() && !visitor &&
+        {!mini && canShareScreen() &&
           (voice.sharingScreen || presence.some((p) => p.screen_sharing && p.user_id === myId) ? (
             <ControlButton
               icon={<IconScreenStop />}

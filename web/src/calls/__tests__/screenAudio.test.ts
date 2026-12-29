@@ -105,7 +105,7 @@ describe("screen capture sound", () => {
   });
   it("offers sound for supported screen, window and tab sources without requesting a microphone", async () => {
     const stream = await captureScreen(true, "motion");
-    expect(display).toHaveBeenCalledWith(expect.objectContaining({ audio: expect.any(Object), systemAudio: "include", windowAudio: "window" }));
+    expect(display).toHaveBeenCalledWith(expect.objectContaining({ audio: expect.any(Object), systemAudio: "include", windowAudio: "window", audioSelection: "preferred" }));
     expect(stream.getAudioTracks()[0]).toBe(sound);
     expect(video.contentHint).toBe("motion");
     expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();

@@ -14,6 +14,7 @@ type CaptureOptions = DisplayMediaStreamOptions & {
   windowAudio: "window" | "exclude";
   selfBrowserSurface: "exclude";
   surfaceSwitching: "include";
+  audioSelection?: "preferred";
 };
 
 /** Умеет ли браузер отдавать звук экрана вообще: Safari и Firefox — нет, никакой источник не поможет. */
@@ -31,7 +32,7 @@ export function screenAudioHint(): string {
   if (desktop()) return "Передаётся звук всего компьютера, кроме самого Quazar, даже если вы показываете одно окно." +
     (desktop()?.platform === "darwin" ? " Когда Mac попросит разрешение на запись звука, согласитесь." : "");
   if (!canCaptureScreenAudio()) return BROWSER_WITHOUT_AUDIO;
-  return "Далее браузер спросит, что показать. Включите там передачу звука. Надёжнее всего выбрать вкладку: звук экрана и окон отдаёт не каждая система.";
+  return "Далее браузер спросит, что показать. Проверьте, что переключатель звука там включён. Надёжнее всего выбрать вкладку: звук экрана и окон отдаёт не каждая система.";
 }
 
 /** Показ пошёл, а звука нет: почему и что сделать. */
@@ -39,7 +40,7 @@ export function noScreenAudioText(): string {
   if (desktop()?.platform === "darwin") return "Mac не дал записать звук. Разрешите Quazar запись системного звука: Системные настройки → Конфиденциальность и безопасность → Запись экрана и системного звука. Затем нажмите «Включить звук».";
   if (desktop()) return "Система не отдала звук. Нажмите «Включить звук» и в окне выбора оставьте галочку «Передавать весь системный звук».";
   if (!canCaptureScreenAudio()) return BROWSER_WITHOUT_AUDIO;
-  return "Браузер не отдал звук выбранного источника. Нажмите «Включить звук», выберите вкладку или весь экран и включите передачу звука в окне браузера.";
+  return "Браузер не отдал звук выбранного источника. Нажмите «Включить звук», выберите вкладку или весь экран и проверьте, что в окне браузера включён переключатель звука.";
 }
 
 /** Качество звука трансляции, бит/с: музыка и фильмы, а не голос. То же в Комнатах и на Планетах. */
@@ -83,6 +84,8 @@ export async function captureScreen(shareAudio: boolean, mode: ScreenMode = "det
     audio: withAudio ? screenAudioConstraints() : false,
     systemAudio: withAudio ? "include" : "exclude",
     windowAudio: withAudio ? "window" : "exclude",
+    // Иначе для экрана и окна Chrome показывает переключатель звука выключенным, и показ уходит немым.
+    ...(withAudio ? { audioSelection: "preferred" as const } : {}),
     selfBrowserSurface: "exclude", surfaceSwitching: "include",
   };
   const stream = await navigator.mediaDevices.getDisplayMedia(options);

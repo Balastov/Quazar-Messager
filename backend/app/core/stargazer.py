@@ -146,7 +146,7 @@ async def gather(db: AsyncSession, star: Star, member: StarMember, terms: str,
 
 ANSWER_PROMPT = (
     "Ты Звездочёт — помощник рабочего пространства (Звезды). Ответь по-русски на вопрос только по переданным "
-    "данным: data — точные выборки из базы Звезды (посещения комнат, записи и итоги встреч, участники), "
+    "данным: data — точные выборки из базы Звезды (посещения комнат, записи и итоги встреч, участники, списанное на задачи время), "
     "sources — найденные фрагменты переписки и расшифровок. Числа и списки бери из data как есть, не пересчитывай "
     "и не додумывай. Время уже в часовом поясе пользователя. Если данных нет или доступ закрыт, так и скажи и "
     "подскажи, как уточнить вопрос. Пиши кратко: сначала прямой ответ, потом детали; для списков людей и встреч "
@@ -191,7 +191,8 @@ async def plan(question: str, today: date, tz: ZoneInfo, rooms: list[str], histo
     """План от модели, а если она недоступна или ответила не по схеме — по правилам."""
     messages = stargazer_plan.planner_messages(question, today, tz.key, rooms, history)
     try:
-        raw = await stargazer_providers.routed_completion(stored, messages, max_tokens=1000)
+        raw = await stargazer_providers.routed_completion(
+            stored, messages, stargazer_providers.PLAN_TOKENS, stargazer_providers.PLAN_TIMEOUT)
     except HTTPException:
         raw = ""
     return stargazer_plan.parse_plan(raw, today, rooms) or stargazer_plan.rules_plan(question, today, rooms)

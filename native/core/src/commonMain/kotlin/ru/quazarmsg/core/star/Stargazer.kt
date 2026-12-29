@@ -20,7 +20,7 @@ data class StargazerSource(
     val date: String? = null,
 )
 
-/** Точные данные под ответом. Поля зависят от type: visits, recordings, meeting, members, notice. */
+/** Точные данные под ответом. Поля зависят от type: visits, recordings, meeting, members, task_time, notice. */
 @Serializable
 data class StargazerCard(
     val type: String,
@@ -51,13 +51,14 @@ data class StargazerCard(
         val now: Boolean = false, val rooms: List<String> = emptyList(),
     )
 
-    /** Запись встречи (title, room…) или новый участник (name, joinedAt). */
+    /** Запись встречи (title, room…), новый участник (name, joinedAt) или задача (title, minutes, estimateHours). */
     @Serializable
     data class Item(
         val title: String = "", val room: String = "",
         @SerialName("channel_id") val channelId: String? = null, @SerialName("message_id") val messageId: String? = null,
         @SerialName("started_at") val startedAt: String? = null, val minutes: Int? = null, val participants: List<String> = emptyList(),
         val name: String = "", @SerialName("joined_at") val joinedAt: String? = null,
+        @SerialName("estimate_hours") val estimateHours: Int? = null,
     )
 
     @Serializable

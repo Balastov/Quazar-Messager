@@ -211,7 +211,7 @@ function GeneralTab({ detail, onClose }: { detail: StarDetail; onClose: () => vo
   return (
     <div className={s.list}>
       <p className={s.hint}>
-        {KIND_LABEL[detail.kind]} · участников: {detail.member_count}
+        {KIND_LABEL[detail.kind]}{detail.kind !== "guide" && <> · участников: {detail.member_count}
         {detail.limits?.star_members != null
           ? ` из ${detail.limits.star_members}`
           : limits && !detail.limits
@@ -219,7 +219,7 @@ function GeneralTab({ detail, onClose }: { detail: StarDetail; onClose: () => vo
             : ""}
         {detail.limits?.star_members != null && !detail.owner_premium && detail.my_role === "owner"
           ? " (с Quazar Premium — до 200)"
-          : ""}{" "}
+          : ""}</>}{" "}
         · ваша роль:{" "}
         {ROLE_LABEL[detail.my_role]}
       </p>

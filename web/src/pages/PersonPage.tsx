@@ -18,6 +18,7 @@ import p from "./PersonPage.module.css";
 
 const POLL_MS = 3000;
 const BOARD_MS = 2500;
+const FOLLOW_MS = 20_000;
 
 const roomName = (room: PersonRoom) => (room.others.length ? `Вместе с: ${room.others.join(", ")}` : "Личная Комната");
 
@@ -48,6 +49,8 @@ export default function PersonPage() {
   // Нажал «Войти» и ещё не вышел сам: пропало место в Очереди или связь — просимся снова без вопросов.
   const wants = useRef(false);
   const joining = useRef(false);
+  // Встречу закончил учитель. Если он тут же впустил в другую Комнату («Новая Комната на всех») — идём следом.
+  const endedAt = useRef(0);
   // Комната, в которой уже говорим: сервер узнаёт о входе чуть позже и ещё секунду отвечает «впустили».
   const joined = useRef<string | null>(null);
   const keyNow = useRef(key);
@@ -65,6 +68,7 @@ export default function PersonPage() {
     onLeft: (why) => {
       joined.current = null;
       wants.current = why === "lost";
+      if (why === "ended") endedAt.current = Date.now();
       setNote(why === "ended" ? "Встреча закончилась." : why === "lost" ? "Связь прервалась — возвращаемся…" : null);
       if (why === "me" && keyNow.current) void personApi.leave(code, keyNow.current).catch(() => {});
       void poll();
@@ -114,7 +118,7 @@ export default function PersonPage() {
       if (keyNow.current === me) accept(next);
     } catch (err) {
       if (keyNow.current !== me || !axios.isAxiosError(err)) return;
-      if (err.response?.status === 401) {
+      if (err.response?.status === 410) {
         // Ссылку заменили или человека убрали: ключ больше ничего не значит.
         saveKey(code, null);
         setKey(null);
@@ -156,6 +160,8 @@ export default function PersonPage() {
     if (!key || joining.current) return;
     joining.current = true;
     joined.current = admitted;
+    endedAt.current = 0;
+    wants.current = true;
     setNote(null);
     const ok = await call.join(() => http.post<GuestJoin>(`/person/${encodeURIComponent(code)}/join`, key).then((r) => r.data));
     // Не вышло — ждём нажатия, а не стучимся по кругу.
@@ -169,7 +175,7 @@ export default function PersonPage() {
   // Впустили: сразу, из Очереди или в другую Комнату прямо посреди встречи.
   const admitted = state?.status === "admitted" ? state.channel_id : null;
   useEffect(() => {
-    if (admitted && admitted !== joined.current && (wants.current || call.state === "in")) void goIn();
+    if (admitted && admitted !== joined.current && (wants.current || call.state === "in" || Date.now() - endedAt.current < FOLLOW_MS)) void goIn();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [admitted, state]);
 

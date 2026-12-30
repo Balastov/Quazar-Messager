@@ -209,8 +209,8 @@ class GuideTest(StarsTestBase):
 
     async def test_keys_are_personal(self):
         forged = person.Key(identity=self.borya.id, secret=self.anya.key.secret)
-        await self.refused(401, self.public(person.state, self.borya.code, forged))
-        await self.refused(401, self.public(person.state, self.borya.code, person.Key(identity="guest-p" + str(uuid.uuid4()), secret="x")))
+        await self.refused(410, self.public(person.state, self.borya.code, forged))
+        await self.refused(410, self.public(person.state, self.borya.code, person.Key(identity="guest-p" + str(uuid.uuid4()), secret="x")))
         # По ссылке Бори со своим ключом Аня остаётся Аней.
         out = await self.public(person.state, self.borya.code, self.anya.key)
         self.assertEqual((out.name, out.code), ("Аня", self.anya.code))
@@ -391,7 +391,7 @@ class GuideTest(StarsTestBase):
         out = await self.call(teacher.replace_link, self.sid, self.anya_room.people[0].id, user="owner")
         self.assertNotIn(self.anya.id, [p.user_id for p in voice.participants(self.a)])
         await self.refused(404, self.public(person.info, self.anya.code))
-        await self.refused(401, self.anya.state())
+        await self.refused(410, self.anya.state())
         code = next(r for r in out.rooms if r.channel_id == self.a).people[0].code
         self.assertTrue((await self.public(person.info, code)).fresh)
 

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { ChevronRight, Folder, UserPlus } from "lucide-react";
 import type { QueueEntry } from "../../../api/guide";
 import type { StarChannel, StarDetail } from "../../../api/stars";
@@ -59,7 +60,8 @@ export function QueueRow({ detail, entry, onError, plain = false }: {
       </span>
       {!entry.known ? <Button look="primary" onClick={() => setDeciding(true)}>Решить</Button>
         : !plain && <Button disabled={busy} onClick={() => void admit()}>Впустить</Button>}
-      {deciding && <DecideDialog detail={detail} entry={entry} onClose={() => setDeciding(false)} />}
+      {/* В портале: стекло колонки — свой слой, окно внутри него сжалось бы до её ширины. */}
+      {deciding && createPortal(<DecideDialog detail={detail} entry={entry} onClose={() => setDeciding(false)} />, document.body)}
     </div>
   );
 }
@@ -135,7 +137,7 @@ export default function Cabinet({ detail, activeChannelId, filesActive, onOpenFi
           <UserPlus size={16} aria-hidden /> Добавить ученика
         </Button>
       </div>
-      {adding && <AddPupilDialog detail={detail} onOpenChannel={onOpenChannel} onClose={() => setAdding(false)} />}
+      {adding && createPortal(<AddPupilDialog detail={detail} onOpenChannel={onOpenChannel} onClose={() => setAdding(false)} />, document.body)}
     </div>
   );
 }

@@ -8,6 +8,7 @@
 
 .waiting {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin: 4px 0;
@@ -18,9 +19,9 @@
   text-align: left;
 }
 
-/* Не по графику или неизвестно кто — видно сразу. */
+/* Не по графику или неизвестно кто — видно сразу: ярко-жёлтая и в светлых темах, где «внимание» — оранжевое. */
 .offSchedule {
-  border: 2px solid var(--qz-warn);
+  border: 2px solid #facc15; /* своё: ярко-жёлтая рамка во всех темах */
 }
 
 .face {
@@ -35,8 +36,9 @@
   font-weight: 600;
 }
 
+/* В узкой колонке кнопка уходит под имя, а не сжимает его. */
 .who {
-  flex: 1;
+  flex: 1 1 150px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -50,6 +52,7 @@
 }
 
 .waiting > button {
+  flex-grow: 1;
   padding-inline: 12px;
 }
 
@@ -67,6 +70,9 @@
 }
 
 .meeting {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   width: 100%;
   max-width: 560px;
   box-sizing: border-box;

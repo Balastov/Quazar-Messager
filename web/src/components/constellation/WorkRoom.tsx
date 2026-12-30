@@ -630,7 +630,7 @@ export function BookingDialog({
       >
         <label className={s.label}>
           Тема
-          <input className={s.input} value={title} maxLength={100} autoFocus placeholder="Планёрка" onChange={(e) => setTitle(e.target.value)} />
+          <input className={s.input} value={title} maxLength={100} autoFocus placeholder={detail.kind === "guide" ? channel.name : "Планёрка"} onChange={(e) => setTitle(e.target.value)} />
         </label>
         {editing?.series_id && (
           <div className={s.label}>
@@ -858,7 +858,7 @@ export function BookingDialog({
           </p>
         )}
         <p className={s.hint}>
-          Напоминания придут всем участникам, а на время встречи статус станет «на встрече» (кроме
+          {detail.kind === "guide" ? "Напоминания придут вам. Ученик увидит время по своей ссылке" : "Напоминания придут всем участникам"}, а на время встречи {detail.kind === "guide" ? "ваш " : ""}статус станет «на встрече» (кроме
           тех, кто сам поставил «не беспокоить»). До 8 часов, не дальше чем на 60 дней вперёд.
           {rule && " Повторяющиеся встречи бронируются на 60 дней вперёд, следующие — сами по мере приближения."}
         </p>

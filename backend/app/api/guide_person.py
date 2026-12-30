@@ -137,7 +137,8 @@ class Me:
 async def _me(db: AsyncSession, identity: str, secret: str, *, approved: bool = True) -> Me:
     device = await db.get(StarPersonDevice, guide.device_of(identity) or "")
     if not device or not guide.same_key(device, secret):
-        raise HTTPException(status_code=401, detail="Откройте свою ссылку ещё раз")
+        # Не 401: по нему сайт выходит из аккаунта, а ссылку мог открыть и вошедший.
+        raise HTTPException(status_code=410, detail="Откройте свою ссылку ещё раз")
     if approved and not device.approved_at:
         raise HTTPException(status_code=403, detail="Подождите: учитель ещё не впустил вас")
     person = await db.get(StarPerson, device.person_id)

@@ -115,13 +115,19 @@ async def complete(provider_id: str, stored: dict | None, messages: list[dict],
         raise TemporaryProviderError(502, f"Провайдер Звездочёта временно недоступен ({code})")
     if not response.is_success:
         raise HTTPException(502, f"Провайдер отклонил запрос ({code}). Проверьте ключ и модель")
+    finish = usage = None
     try:
-        answer = response.json()["choices"][0]["message"]["content"]
+        data = response.json()
+        usage, choice = data.get("usage"), data["choices"][0]
+        finish = choice.get("finish_reason")
+        answer = choice["message"]["content"]
         if isinstance(answer, str) and answer.strip():
             return answer
-    except (ValueError, TypeError, KeyError, IndexError):
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError):
         pass
-    raise TemporaryProviderError(502, "Провайдер Звездочёта вернул пустой или непонятный ответ")
+    # finish_reason=length при пустом тексте: рассуждения съели весь лимит токенов. Сам ответ в журнал не пишем.
+    log.warning("Звездочёт: %s (%s) — пустой ответ, finish_reason=%s, usage=%s", code, model, finish, usage)
+    raise TemporaryProviderError(502, f"Провайдер Звездочёта вернул пустой ответ ({code}, {finish or 'без причины'})")
 
 
 async def routed_completion(stored: dict | None, messages: list[dict],

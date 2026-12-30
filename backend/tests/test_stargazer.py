@@ -116,6 +116,18 @@ class StargazerTest(StarsTestBase):
         self.assertIn("no channel for ***", logs.output[0])
         self.assertNotIn("test-key", logs.output[0])
 
+    async def test_empty_answer_names_the_finish_reason(self):
+        client = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, json={
+            "choices": [{"finish_reason": "length", "message": {"content": ""}}], "usage": {"completion_tokens": 4000}})))
+        with mock.patch.multiple(settings, STARGAZER_PROVIDER="brovibe", STARGAZER_BROVIBE_MODEL="pilot-model"), \
+                mock.patch.object(stargazer_providers, "brovibe_key", return_value="test-key"), \
+                mock.patch.object(stargazer_providers.httpx, "AsyncClient", return_value=client), \
+                self.assertLogs(stargazer_providers.log, "WARNING") as logs, \
+                self.assertRaises(stargazer_providers.TemporaryProviderError) as failure:
+            await stargazer_providers.complete("brovibe", None, [{"role": "user", "content": "Проверка"}])
+        self.assertIn("код 200, length", failure.exception.detail)
+        self.assertIn("finish_reason=length", logs.output[0])
+
     async def test_admin_settings_encrypt_keys_and_preserve_unedited_key(self):
         body = admin.StargazerSettingsIn(revision=0, primary="brovibe", backup="openai", providers={
             "brovibe": {"model": "pilot", "api_key": "test-key-one"},
@@ -237,7 +249,7 @@ class StargazerFactsTest(StarsTestBase):
                           identity=uid("alice"), user_id=uid("alice"), joined_at=yesterday + timedelta(hours=2),
                           left_at=yesterday + timedelta(hours=2, minutes=15)),
                 RoomVisit(star_id=self.star.id, channel_id=self.room.id, channel_name=self.room.name,
-                          identity="guest-1", guest_name="Пётр", joined_at=yesterday,
+                          identity="guest-1", guest_name="Пётр (гость)", joined_at=yesterday,
                           left_at=yesterday + timedelta(minutes=5)),
                 RoomVisit(star_id=self.star.id, channel_id=self.room.id, channel_name=self.room.name,
                           identity=uid("bob"), user_id=uid("bob"), joined_at=now - timedelta(days=5),
@@ -330,6 +342,27 @@ class StargazerFactsTest(StarsTestBase):
         result, _ = await self.ask("bob", "Сколько alice делала макет?", plan)
         self.assertEqual(result["cards"][0]["minutes"], 15)
 
+    async def test_logged_time_is_spelled_out_when_the_model_fails(self):
+        """Приложения 4.2.1 не знают карточку task_time: без пересказа цифры должны быть в тексте."""
+        async def ask():
+            failed = mock.AsyncMock(side_effect=stargazer_providers.TemporaryProviderError(502, "сбой (BroVibe, код 504)"))
+            with mock.patch.multiple(settings, STARGAZER_STAR_ID=self.star.id, STARGAZER_PROVIDER="cloudflare"), \
+                    mock.patch.object(stargazer_providers, "routed_completion", failed):
+                body = stars.StargazerQuestion(question="Сколько времени списано на задачи Звезды?")
+                return (await self.call(stars.ask_stargazer, self.star.id, body, user="bob", response=Response()))["answer"]
+
+        self.assertIn("Время на задачи не списывали.", await ask())
+        async with self.Session() as db:
+            task = StarTask(id=str(uuid.uuid4()), star_id=self.star.id, title="Отчёт", status="open")
+            db.add(task)
+            await db.flush()
+            db.add(StarTaskTime(id=str(uuid.uuid4()), task_id=task.id, user_id=self.users["alice"].id,
+                                minutes=135, comment="Работа"))
+            await db.commit()
+        answer = await ask()
+        for part in ("BroVibe, код 504", "Всего списано 2 ч 15 мин.", "- Отчёт: 2 ч 15 мин", "Списывали: alice (2 ч 15 мин)."):
+            self.assertIn(part, answer)
+
     async def test_open_to_every_member_but_not_visitors(self):
         async with self.Session() as db:
             star = await db.get(Star, self.star.id)
@@ -407,7 +440,7 @@ class StargazerFactsTest(StarsTestBase):
         ), mock.patch.object(stargazer_providers, "routed_completion", answers):
             body = stars.StargazerQuestion(question="Какие записи встреч были за неделю?")
             result = await self.call(stars.ask_stargazer, self.star.id, body, user="alice", response=Response())
-        self.assertTrue(result["answer"].startswith("Не удалось получить пересказ"))
+        self.assertTrue(result["answer"].startswith("Не удалось получить пересказ от модели: нет."))
         self.assertEqual(result["cards"][0]["type"], "recordings")
 
 

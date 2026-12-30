@@ -48,6 +48,8 @@ class Finding:
     tool: str
     facts: dict
     card: dict | None = None
+    # То же словами — для ответа без модели, если карточку знают не все выпущенные приложения.
+    text: str = ""
 
 
 def can_see_visits(member: StarMember) -> bool:
@@ -151,7 +153,9 @@ async def room_visits(db: AsyncSession, sc: Scope, step: Step) -> Finding:
     now = datetime.now(timezone.utc)
     people: dict[str, dict] = {}
     for visit in visits:
-        name = people_names.get(visit.user_id) if visit.user_id else f"{visit.guest_name or 'Гость'} (гость)"
+        # Гостю по ссылке пометку «(гость)» ставят уже при входе (app/api/guests.py).
+        guest = (visit.guest_name or "Гость").removesuffix(" (гость)")
+        name = people_names.get(visit.user_id) if visit.user_id else f"{guest} (гость)"
         if step.person and normalize(step.person) not in normalize(name or ""):
             continue
         key = visit.user_id or f"guest:{visit.guest_name}"
@@ -372,6 +376,22 @@ async def members_joined(db: AsyncSession, sc: Scope, step: Step) -> Finding:
 
 # --- списанное время ---
 
+def spell_minutes(minutes: int) -> str:
+    hours, rest = divmod(minutes, 60)
+    return " ".join([*([f"{hours} ч"] if hours else []), *([f"{rest} мин"] if rest or not hours else [])])
+
+
+def _task_time_text(total: int, tasks: list[dict], people: list[dict]) -> str:
+    if not tasks:
+        return "Время на задачи не списывали."
+    lines = [f"Всего списано {spell_minutes(total)}.", "",
+             *(f"- {task['title']}: {spell_minutes(task['minutes'])}" for task in tasks[:10])]
+    if len(tasks) > 10:
+        lines.append(f"- и ещё задач: {len(tasks) - 10}")
+    who = ", ".join(f"{person['name']} ({spell_minutes(person['minutes'])})" for person in people[:10])
+    return "\n".join([*lines, "", f"Списывали: {who}{' и другие' if len(people) > 10 else ''}."])
+
+
 async def task_time(db: AsyncSession, sc: Scope, step: Step) -> Finding:
     """Задачи и списанное на них время видны всем участникам Звезды, как в разделе «Задачи»."""
     start, end = utc_range(step, sc.tz)
@@ -415,7 +435,7 @@ async def task_time(db: AsyncSession, sc: Scope, step: Step) -> Finding:
              "note": "Период — по дате, когда время списали. Задачи без списаний сюда не входят."}
     card = {"type": "task_time", **period_card(step), "minutes": total, "count": len(by_task),
             "more": len(by_task) > MAX_ITEMS, "items": by_task[:MAX_ITEMS], "people": by_person[:MAX_ITEMS]}
-    return Finding(step.tool, facts, card)
+    return Finding(step.tool, facts, card, _task_time_text(total, by_task, by_person))
 
 
 EXECUTORS = {"room_visits": room_visits, "recordings": recordings, "meeting": meeting,

@@ -12,6 +12,7 @@ import { useUiStore } from "../store/ui";
 import { useCallStore } from "../store/call";
 import { useVoiceStore } from "../store/voice";
 import Dialog from "./constellation/Dialog";
+import { PhoneAppCodes } from "./PhoneApps";
 import { DesktopDownloadContext } from "./DesktopDownloadContext";
 import s from "./DesktopDownload.module.css";
 
@@ -134,7 +135,7 @@ export function DesktopDownloads({ children }: { children: ReactNode }) {
 
   const open = () => { setNever(read()?.never ?? false); setMode({ kind: "choose", automatic: false }); };
   const titleId = useId();
-  const context = insideDesktop ? null : { os, installers, open, downloaded: () => answer("yes") };
+  const context = insideDesktop ? null : { os, open };
   return <DesktopDownloadContext.Provider value={context}>{children}
     {!insideDesktop && mode?.kind === "offer" && createPortal(
       <aside className={s.offer} role="dialog" aria-labelledby={titleId}>
@@ -168,7 +169,7 @@ export function DesktopDownloads({ children }: { children: ReactNode }) {
       os === "android" && androidVersion ? <AndroidDownload version={androidVersion} started={!!mode.started}
         onDownload={() => mode.started || answer("yes")} onClose={() => setMode(null)} />
         : os === "mobile" || os === "android" ? <MobileDownloadNotice onClose={() => setMode(null)} />
-        : <DownloadChoices os={os} installers={installers} never={never} onNever={setNever} onDownload={() => answer("yes")} onClose={() => answer("later")} />,
+        : <DownloadChoices os={os} installers={installers} never={never} onNever={mode.automatic ? setNever : undefined} onDownload={() => answer("yes")} onClose={() => answer("later")} />,
       document.body)}
   </DesktopDownloadContext.Provider>;
 }
@@ -203,8 +204,9 @@ function AndroidDownload({ version, started = false, onDownload, onClose }: {
   </Dialog>;
 }
 
+/** Общее окно на компьютере: сюда ведут и значок в меню, и зелёная кнопка на входе и в настройках. */
 function DownloadChoices({ os, installers: all, never, onNever, onDownload, onClose }: {
-  os: DownloadOS; installers: DesktopInstallers; never: boolean; onNever(value: boolean): void; onDownload(): void; onClose(): void;
+  os: DownloadOS; installers: DesktopInstallers; never: boolean; onNever?(value: boolean): void; onDownload(): void; onClose(): void;
 }) {
   const content = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -221,16 +223,19 @@ function DownloadChoices({ os, installers: all, never, onNever, onDownload, onCl
     dialog?.addEventListener("keydown", trap);
     return () => { dialog?.removeEventListener("keydown", trap); if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
   }, []);
-  const installers = os === "mac" ? [all.macArm, all.macIntel] : Object.values(all);
-  return <Dialog title="Скачать десктоп версию" onClose={onClose}>
+  const installers = os === "windows" ? [all.windows] : os === "mac" ? [all.macArm, all.macIntel] : Object.values(all);
+  return <Dialog title="Скачать приложение" onClose={onClose}>
     <div className={s.choices} ref={content}>
-      <p>{os === "mac" ? "Выберите процессор вашего Mac. Его можно посмотреть в меню Apple → «Об этом Mac»."
-        : "Сборки доступны для Windows и macOS. Выберите версию для своего компьютера."}</p>
+      <h4 className={s.group}>На компьютер</h4>
+      {os === "mac" && <p>Процессор вашего Mac указан в меню Apple → «Об этом Mac».</p>}
       {installers.map(installer => <a key={installer.url} className={s.installer} href={installer.url} target="_blank" rel="noopener noreferrer" onClick={onDownload}>
         <MonitorDown size={20} aria-hidden /><span>{installer.name}</span><span aria-hidden>↓</span>
       </a>)}
-      <p className={s.hint}>Скачивание без регистрации.</p>
-      <label className={s.checkbox}><input type="checkbox" checked={never} onChange={event => onNever(event.target.checked)} />Больше не спрашивать</label>
+      <h4 className={s.group}>На телефон</h4>
+      <p>Наведите камеру телефона на код для своей системы.</p>
+      <PhoneAppCodes />
+      {/* Только после автоматического предложения: кто открыл окно сам, того ни о чём не спрашивали. */}
+      {onNever && <label className={s.checkbox}><input type="checkbox" checked={never} onChange={event => onNever(event.target.checked)} />Больше не спрашивать</label>}
     </div>
   </Dialog>;
 }

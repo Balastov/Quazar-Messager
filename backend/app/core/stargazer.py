@@ -266,11 +266,12 @@ async def _answer(db: AsyncSession, star: Star, member: StarMember, question: st
     context = {"today": today.strftime("%d.%m.%Y"), "timezone": tz.key}
     try:
         answer = await complete(question, parts, stored, data, context, rewrite)
-    except HTTPException:
+    except HTTPException as failure:
         if not cards:
             raise
         # Точные данные уже есть — покажем их и без пересказа.
-        answer = "Не удалось получить пересказ от модели, но вот что нашлось в данных Звезды:"
+        answer = "\n\n".join([f"Не удалось получить пересказ от модели: {failure.detail}. Вот что нашлось в данных Звезды:",
+                              *(finding.text for finding in findings if finding.text)])
     return {"answer": answer, "sources": sources, "cards": cards,
             "plan": [step.tool for step in the_plan.steps]}
 

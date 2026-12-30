@@ -33,6 +33,8 @@
   border: 1px solid var(--qz-border); border-radius: 12px; background: var(--qz-bg-soft); color: var(--qz-text); text-decoration: none; font-size: calc(14px * var(--qz-text-scale)); }
 .installer span:first-of-type { flex: 1; }
 .installer:hover { color: var(--qz-online); border-color: var(--qz-online); }
+.group { margin: 0; font-size: calc(14px * var(--qz-text-scale)); font-weight: 600; color: var(--qz-text); }
+.installer + .group { margin-top: 6px; }
 .choices .hint { font-size: calc(12px * var(--qz-text-scale)); }
 .mobileNotice { display:flex; flex-direction:column; align-items:center; gap:16px; padding:8px 0; text-align:center; }
 .mobileNotice p { margin:0; font-size: calc(14px * var(--qz-text-scale)); line-height:1.5; color:var(--qz-text); }

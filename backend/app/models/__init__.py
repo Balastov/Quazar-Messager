@@ -6,6 +6,7 @@ from app.models.key_archive import KeyArchive
 from app.models.connection_check import ConnectionCheck
 from app.models.news import NewsDelivery, NewsInbox, NewsNotice, NewsRelease
 from app.models.room_activity import RoomActivity, RoomVideo, RoomVideoLink
+from app.models.guide import StarPerson, StarPersonDevice, StarQueueEntry, StarRoomAccess
 from app.models.room_visit import RoomVisit
 from app.models.agent import AgentClient, AgentCode, AgentGrant
 from app.models.message import (
@@ -82,6 +83,10 @@ __all__ = [
     "TrustedPhoneCode",
     "RoomActivity",
     "RoomVisit",
+    "StarPerson",
+    "StarPersonDevice",
+    "StarQueueEntry",
+    "StarRoomAccess",
     "AgentCode",
     "AgentClient",
     "AgentGrant",

@@ -324,6 +324,7 @@ async def run_forever(session_factory: async_sessionmaker) -> None:
     from app.core.room_visits import sweep as sweep_room_visits
     from app.core.agents import cleanup as cleanup_agents
     from app.core.auto_record import tick as auto_record_tick
+    from app.core.guide import sweep as sweep_guide
     while True:
         for job in (
             room_activities_tick,
@@ -352,6 +353,7 @@ async def run_forever(session_factory: async_sessionmaker) -> None:
             sweep_recordings,
             sweep_room_visits,
             cleanup_agents,
+            sweep_guide,
         ):
             try:
                 async with session_factory() as db:

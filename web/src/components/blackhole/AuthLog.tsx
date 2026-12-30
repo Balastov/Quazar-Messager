@@ -211,7 +211,7 @@ function VisitRow({ v }: { v: AdminRoomVisit }) {
       <div className={s.main}>
         <span className={s.name}>
           <span className={visitEndedBadly(v.end_reason) ? `${s.badge} ${s.badgeDanger}` : s.badge}>Комната</span>{" "}
-          «{v.channel_name || "без названия"}» · {v.star_kind === "work" ? "рабочая" : "игровая"} Звезда «{v.star_name}»
+          «{v.channel_name || "без названия"}» · {{ work: "рабочая", gaming: "игровая", guide: "«Путеводная»" }[v.star_kind]} Звезда «{v.star_name}»
           {v.visitor ? " · по гостевой ссылке" : ""}
         </span>
         <span className={s.meta}>

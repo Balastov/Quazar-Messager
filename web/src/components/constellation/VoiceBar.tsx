@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Hand, Headphones } from "lucide-react";
 import { useAuthStore } from "../../store/auth";
+import { useGuideStore } from "../../store/guide";
 import { useStarsStore } from "../../store/stars";
 import { useUiStore } from "../../store/ui";
 import { useVoiceStore } from "../../store/voice";
@@ -114,7 +115,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         <button
           type="button"
           className={`${s.danger} ${s.voiceBarBtn}`}
-          onClick={() => void leave()}
+          onClick={() => void (detail?.kind === "guide" ? useGuideStore.getState().end(starId, channelId).catch(() => {}) : leave())}
           aria-label={words.leave}
           title={words.leave}
         >

@@ -487,7 +487,7 @@ export function BookingDialog({
   const agendaInput = useRef<ComposerHandle | null>(null);
   const [attendees, setAttendees] = useState<Set<string>>(new Set(editing?.attendees ?? []));
   // «Записывать встречу»: новая бронь — с записью, у старых брони (до автозаписи) — без.
-  const [record, setRecord] = useState(editing ? !!editing.record : true);
+  const [record, setRecord] = useState(editing ? !!editing.record : detail.kind !== "guide");
   const [remind, setRemind] = useState<Remind>(editing?.remind ?? null);
   const [scope, setScope] = useState<CancelScope>("one");
   // У нескольких встреч серии меняется время, а день у каждой остаётся свой.
@@ -577,7 +577,7 @@ export function BookingDialog({
         await updateBooking(
           editing,
           {
-            title: title.trim() || "Встреча",
+            title: title.trim() || (detail.kind === "guide" ? channel.name : "Встреча"),
             starts_at: startsAt.toISOString(),
             ends_at: endsAt.toISOString(),
             attendees: [...attendees],
@@ -597,7 +597,7 @@ export function BookingDialog({
     }
     try {
       await book(channel.id, {
-        title: title.trim() || "Встреча",
+        title: title.trim() || (detail.kind === "guide" ? channel.name : "Встреча"),
         starts_at: startsAt.toISOString(),
         ends_at: endsAt.toISOString(),
         attendees: [...attendees],
@@ -822,7 +822,7 @@ export function BookingDialog({
             </span>
           </div>
         )}
-        <div className={s.label}>
+        {detail.kind !== "guide" && <div className={s.label}>
           Позвать · {attendees.size}
           <input className={s.input} value={query} placeholder="Найти участника" onChange={(e) => setQuery(e.target.value)} />
           <div className={w.peopleList}>
@@ -844,12 +844,12 @@ export function BookingDialog({
               </label>
             ))}
           </div>
-        </div>
+        </div>}
         <RemindPicker value={remind} usual={BOOKING_REMIND} startsAt={first.getTime()} onChange={setRemind} />
-        <label className={g.check}>
+        {detail.kind !== "guide" && <label className={g.check}>
           <input type="checkbox" checked={record} onChange={(e) => setRecord(e.target.checked)} />
           Записывать встречу
-        </label>
+        </label>}
         {record && (
           <p className={s.hint}>
             Запись включится сама, когда встреча начнётся и в комнате кто-то будет, — её ведёт приложение

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Briefcase, Gamepad2, type LucideIcon } from "lucide-react";
+import { Briefcase, Gamepad2, Sparkles, type LucideIcon } from "lucide-react";
 import Mark from "./Mark";
 import type { StarKind, StarLimits } from "../../api/stars";
 import { useStarsStore } from "../../store/stars";
@@ -39,6 +39,17 @@ function kinds(limits: StarLimits | null): { kind: StarKind; Icon: LucideIcon; t
         "Спутников и Комнат без ограничений",
       ],
     },
+    ...(limits?.can_create_guide ? [{
+      kind: "guide" as const,
+      Icon: Sparkles,
+      title: "Путеводная",
+      points: [
+        "Для репетитора или врача",
+        "У каждого ученика своя Комната и ссылка",
+        "Следующий не видит предыдущего",
+        "Очередь, расписание, «Следующий»",
+      ],
+    }] : []),
   ];
 }
 

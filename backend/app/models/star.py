@@ -29,7 +29,7 @@ class Star(Base):
     avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Фон Звезды для всех участников (/media/backgrounds/…) — ставят владелец и админы.
     background_url: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # "gaming" | "work" — задаётся при создании и не меняется.
+    # "gaming" | "work" | "guide" («Путеводная», app/core/guide.py) — задаётся при создании и не меняется.
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
     owner_id: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
@@ -181,6 +181,10 @@ class StarMessage(Base):
     )
     sender_id: Mapped[str | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    # Написал человек без аккаунта из «Путеводной» (app/models/guide.py).
+    person_id: Mapped[str | None] = mapped_column(
+        ForeignKey("star_people.id", ondelete="SET NULL"), nullable=True, index=True
     )
     text: Mapped[str] = mapped_column(Text, nullable=False)
     # text | system (приветствие) | poll | lfg — у poll и lfg ref_id указывает на опрос или сбор.

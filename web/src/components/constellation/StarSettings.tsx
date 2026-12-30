@@ -59,6 +59,9 @@ export type SettingsTab =
   | "workflows"
   | "star";
 
+/** В «Путеводной» участник один — учитель: приглашения, роли и этажи ей не нужны. */
+const GUIDE_TABS: SettingsTab[] = ["general", "assets", "audit", "star"];
+
 interface Props {
   detail: StarDetail;
   initialTab?: SettingsTab;
@@ -112,7 +115,7 @@ export default function StarSettings({ detail, initialTab = "general", onClose }
     },
   ];
   const shown = groups
-    .map((gr) => ({ ...gr, tabs: gr.tabs.filter((t) => t.show) }))
+    .map((gr) => ({ ...gr, tabs: gr.tabs.filter((t) => t.show && (detail.kind !== "guide" || GUIDE_TABS.includes(t.id))) }))
     .filter((gr) => gr.tabs.length > 0);
   const visible = shown.flatMap((gr) => gr.tabs);
   const [tab, setTab] = useState<SettingsTab>(

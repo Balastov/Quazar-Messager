@@ -291,6 +291,7 @@ function Users({ onChange }: { onChange: () => void }) {
                     <PremiumBadge size={11} /> {premiumLabel(u)}
                   </span>
                 )}
+                {u.guide_enabled && <span className={s.badge}>Путеводная</span>}
                 {u.blocked_at && <span className={`${s.badge} ${s.badgeDanger}`}>заблокирован</span>}
               </span>
               <span className={s.meta}>
@@ -338,6 +339,12 @@ function Users({ onChange }: { onChange: () => void }) {
                       </button>
                     )
                   ))}
+                {!u.is_superuser && !u.blocked_at && (
+                  <button type="button" className={s.btn} onClick={() => void act(() => adminApi.setGuide(u.id, !u.guide_enabled))}
+                    title="Может ли этот человек создавать Звёзды «Путеводная»: для учителей и врачей">
+                    {u.guide_enabled ? "Выключить «Путеводную»" : "Включить «Путеводную»"}
+                  </button>
+                )}
                 {!u.blocked_at &&
                   (u.is_superuser ? (
                     <button
@@ -448,7 +455,7 @@ function Stars() {
           <div key={st.id} className={s.row}>
             <div className={s.main}>
               <span className={s.name}>
-                {st.name} <span className={s.nick}>{st.kind === "work" ? "работа" : "игры"}</span>
+                {st.name} <span className={s.nick}>{{ work: "работа", gaming: "игры", guide: "путеводная" }[st.kind]}</span>
                 {st.i_am_member && <span className={s.badge}>вы участник</span>}
               </span>
               <span className={s.meta}>

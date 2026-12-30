@@ -14,12 +14,13 @@ import hmac
 import re
 import time
 from collections import defaultdict, deque
+from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.guests import Db, _active_link, _check_guest, _now
@@ -130,6 +131,14 @@ async def _out(
     db: AsyncSession, star: Star, channel: StarChannel, visits: list[RoomVisit], rows: list[tuple[StarMessage, User | None]]
 ) -> list[GuestMessageOut]:
     mine = {v.id for v in visits}
+    return await render(db, star, _visible(channel, visits), rows, lambda m: m.ref_id in mine)
+
+
+async def render(
+    db: AsyncSession, star: Star, visible: Select, rows: list[tuple[StarMessage, User | None]],
+    mine: Callable[[StarMessage], bool],
+) -> list[GuestMessageOut]:
+    """Лента для того, кто не участник Звезды. visible — запрос всех сообщений, которые ему видны."""
     names: dict[str, str] = {}
 
     async def author(message: StarMessage, user: User | None) -> str:
@@ -143,7 +152,7 @@ async def _out(
     quoted_ids = {m.reply_to_id for m, _ in rows if m.reply_to_id}
     quotes: dict[str, GuestQuote] = {}
     if quoted_ids:
-        for m, u in (await db.execute(_visible(channel, visits).where(StarMessage.id.in_(quoted_ids)))).all():
+        for m, u in (await db.execute(visible.where(StarMessage.id.in_(quoted_ids)))).all():
             quotes[m.id] = GuestQuote(author=await author(m, u), text=_text(m)[:300])
     files = {}
     ids = [m.id for m, _ in rows if m.kind == "file"]
@@ -154,7 +163,7 @@ async def _out(
                 files[f.message_id] = StarFileOut.of(f)
     return [
         GuestMessageOut(
-            id=m.id, author=await author(m, u), mine=m.bot_kind == KIND and m.ref_id in mine, bot=m.kind == "bot",
+            id=m.id, author=await author(m, u), mine=m.bot_kind == KIND and mine(m), bot=m.kind == "bot",
             text=_text(m), file=files.get(m.id), reply_to=quotes.get(m.reply_to_id) if m.reply_to_id else None,
             created_at=m.created_at, edited_at=m.edited_at,
         )
@@ -192,9 +201,13 @@ async def guest_upload(
 async def guest_file_link(code: str, file_id: str, body: GuestKey, db: Db):
     """Короткая ссылка на файл из видимой гостю части чата."""
     star, channel, visits = await _enter(db, code, body.identity, body.secret)
+    return await link_to(db, star, _visible(channel, visits), file_id)
+
+
+async def link_to(db: AsyncSession, star: Star, visible: Select, file_id: str) -> StarFileLinkOut:
     file = await db.get(StarFile, file_id)
     seen = file and file.message_id and file.id not in await meeting_privacy.hidden_file_ids(db, star.id, None) and (
-        await db.execute(_visible(channel, visits).where(StarMessage.id == file.message_id))
+        await db.execute(visible.where(StarMessage.id == file.message_id))
     ).first()
     if not seen:
         raise HTTPException(status_code=404, detail="Файл не найден")
@@ -204,16 +217,28 @@ async def guest_file_link(code: str, file_id: str, body: GuestKey, db: Db):
 @router.post("/{code}/chat/messages", response_model=GuestMessageOut, status_code=201)
 async def guest_send(code: str, body: GuestSend, db: Db):
     star, channel, visits = await _enter(db, code, body.identity, body.secret)
+    visit = next(v for v in reversed(visits) if v.left_at is None)
+    message = await post(
+        db, star, channel, body, author=(visit.guest_name or "Гость")[:48], ref_id=visit.id,
+        own=StarMessage.ref_id.in_([v.id for v in visits]),
+    )
+    return (await _out(db, star, channel, visits, [(message, None)]))[0]
+
+
+async def post(
+    db: AsyncSession, star: Star, channel: StarChannel, body: GuestSend, *, author: str, own,
+    ref_id: str | None = None, person_id: str | None = None,
+) -> StarMessage:
+    """Сообщение от того, кто не участник Звезды: в базу, всем в ленту и в уведомления. own — «это его сообщения»."""
     text = body.text.strip()
     if not text and not body.file_id:
         raise HTTPException(status_code=422, detail="Сообщение не может быть пустым")
     if rules.find_banned_word(text, star.banned_words):
         raise HTTPException(status_code=422, detail="В сообщении есть запрещённое в этой Звезде слово")
-    visit = next(v for v in reversed(visits) if v.left_at is None)
     if channel.slow_mode_sec:
         last = (await db.execute(select(func.max(StarMessage.created_at)).where(
             StarMessage.channel_id == channel.id, StarMessage.bot_kind == KIND,
-            StarMessage.ref_id.in_([v.id for v in visits]),
+            own,
         ))).scalar_one_or_none()
         wait = channel.slow_mode_sec - (_now() - last).total_seconds() if last else 0
         if wait > 0:
@@ -227,10 +252,9 @@ async def guest_send(code: str, body: GuestSend, db: Db):
             ).with_for_update())).scalar_one_or_none()
         if not file:
             raise HTTPException(status_code=422, detail="Файл не найден — загрузите его снова")
-    author = (visit.guest_name or "Гость")[:48]
     message = StarMessage(
         star_id=star.id, channel_id=channel.id, sender_id=None, text=text, kind="file" if file else "text",
-        bot_name=author, bot_kind=KIND, ref_id=visit.id,
+        bot_name=author, bot_kind=KIND, ref_id=ref_id, person_id=person_id,
     )
     db.add(message)
     await db.flush()
@@ -246,4 +270,4 @@ async def guest_send(code: str, body: GuestSend, db: Db):
         "star_id": star.id, "channel_id": channel.id, "message_id": message.id,
         "tag": f"quazar-star-message-{message.id}",
     })
-    return (await _out(db, star, channel, visits, [(message, None)]))[0]
+    return message

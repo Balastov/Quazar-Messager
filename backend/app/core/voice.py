@@ -120,7 +120,7 @@ MAX_SCREENS = 2
 
 
 def screen_limit(star_kind: str) -> int:
-    return MAX_SCREENS if star_kind == "work" else 1
+    return 1 if star_kind == "gaming" else MAX_SCREENS
 
 
 # Сколько камер одновременно в одной комнате: каждая уходит всем остальным (до 25 человек),
@@ -462,13 +462,41 @@ async def set_host(star_id: str, channel_id: str, user_id: str) -> bool:
     return True
 
 
+async def _let_in(channel_id: str, identity: str) -> bool:
+    """Человека из «Путеводной» впускает учитель: подключился без этого (старым токеном) — выводим."""
+    from app.core import guide
+
+    if not guide.device_of(identity):
+        return True
+    async with session_factory() as db:
+        if await guide.may_stay(db, channel_id, identity):
+            return True
+    if livekit.configured():
+        try:
+            await livekit.room_service.remove_participant(room_name(channel_id), identity)
+        except livekit.LiveKitError as exc:
+            logger.warning("turn out %s from %s failed: %s", identity, channel_id, exc)
+    return False
+
+
+async def _after_join(star_id: str, channel_id: str, identity: str) -> None:
+    from app.core import guide
+
+    try:
+        async with session_factory() as db:
+            await guide.on_joined(db, star_id, channel_id, identity)
+    except Exception:  # noqa: BLE001 — Очередь не должна ломать голос
+        logger.exception("guide: join of %s to %s failed", identity, channel_id)
+
+
 async def _after_leave(star_id: str, channel_id: str, user_id: str | None) -> None:
     """Зал ожидания, стуки и новый главный (импорт здесь: иначе цикл модулей)."""
     from app.api.doors import on_participant_left
-    from app.core import recordings
+    from app.core import guide, recordings
 
     async with session_factory() as db:
         await on_participant_left(db, star_id, channel_id, user_id)
+        await guide.on_left(db, star_id, channel_id, user_id)
         # Включивший запись вышел — запись завершается тем, что успело прийти.
         await recordings.on_participant_left(db, channel_id, user_id)
 
@@ -824,6 +852,8 @@ async def handle_webhook(event: dict) -> None:
             return
         star_id, listen_only = info
         participant = event.get("participant") or {}
+        if not await _let_in(channel_id, identity):
+            return
         started = await _join(star_id, channel_id, identity, listen_only, participant.get("name"), participant.get("metadata"))
         await doors.consume_pass(identity, channel_id)
         joined = _participant(channel_id, identity)
@@ -837,6 +867,7 @@ async def handle_webhook(event: dict) -> None:
         await broadcast(star_id, channel_id)
         if started:
             await _remember_start(channel_id)
+        await _after_join(star_id, channel_id, identity)
     elif kind in ("participant_left", "participant_connection_aborted"):
         reason, detail = room_visits.departure(kind, livekit.field(event.get("participant") or {}, "disconnect_reason"))
         if detail == room_visits.DUPLICATE:

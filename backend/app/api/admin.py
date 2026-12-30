@@ -319,6 +319,8 @@ class AdminUserOut(BaseModel):
     # Quazar Premium: trial / purchase / gift / superuser; None — нет. premium_until None при активном — бессрочный.
     premium_kind: str | None = None
     premium_until: datetime | None = None
+    # Может создавать Звёзды «Путеводная» (суперпользователь — всегда).
+    guide_enabled: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -591,6 +593,27 @@ async def revoke_premium(user_id: str, me: Super, db: Db):
     user = await _target(db, user_id)
     await premium.revoke(db, user, me)
     await premium.announce(db, user)
+    return _user_out(user)
+
+
+@router.put("/users/{user_id}/guide", response_model=AdminUserOut)
+async def allow_guide(user_id: str, me: Super, db: Db):
+    """Разрешить создавать Звёзды «Путеводная»."""
+    return await _set_guide(db, user_id, True)
+
+
+@router.delete("/users/{user_id}/guide", response_model=AdminUserOut)
+async def disallow_guide(user_id: str, me: Super, db: Db):
+    """Новых не создать; уже созданные Звёзды работают."""
+    return await _set_guide(db, user_id, False)
+
+
+async def _set_guide(db: AsyncSession, user_id: str, on: bool) -> AdminUserOut:
+    user = await _target(db, user_id)
+    if on and user.is_official:
+        raise HTTPException(status_code=400, detail="Служебным аккаунтам «Путеводная» не нужна")
+    user.guide_enabled = on
+    await db.commit()
     return _user_out(user)
 
 

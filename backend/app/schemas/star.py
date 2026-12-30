@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from app.core.reactions import REACTIONS
 from app.core.stars import MAX_MESSAGE_LENGTH, PLANET_MAX_CAPACITY, ROOM_KINDS, SLOW_MODE_SECONDS
 
-StarKind = Literal["gaming", "work"]
+StarKind = Literal["gaming", "work", "guide"]
 ChannelKind = Literal["satellite", "planet"]
 Role = Literal["owner", "admin", "moderator", "member"]
 # Роль в ответах о Звезде: visitor — не участник, открыл гостевую ссылку в Комнату под своим аккаунтом.
@@ -604,6 +604,8 @@ class StarLimitsOut(BaseModel):
     owned_stars: int
     # Звёзды «Работа» — только с Premium (и пробным).
     can_create_work: bool = True
+    # «Путеводные» — тем, кому их включили в «Чёрной дыре».
+    can_create_guide: bool = False
     max_star_members: int
     gaming_max_satellites: int
     gaming_max_planets: int

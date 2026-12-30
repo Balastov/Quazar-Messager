@@ -263,7 +263,8 @@ async def create_temporary_planet(
 ) -> StarChannel:
     """gathering — (записавшиеся, организаторы): комната сбора с дверью «gathering».
     floor_id — этаж рабочей Звезды, на который поставить комнату (иначе — первый, при открытии карты)."""
-    await db.execute(select(Star.id).where(Star.id == star_id).with_for_update())
+    if (await db.execute(select(Star.kind).where(Star.id == star_id).with_for_update())).scalar_one_or_none() == "guide":
+        raise HTTPException(status_code=400, detail="В «Путеводной» временных Комнат нет")
     count, top = (
         await db.execute(
             select(func.count(), func.max(StarChannel.position)).where(

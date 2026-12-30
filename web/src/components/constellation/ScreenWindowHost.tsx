@@ -55,7 +55,7 @@ function ScreenWindowView({ target, container, detail, channel }: {
     <>
       <ScreenStages
         screens={one.length ? one : all}
-        placeInside={detail.kind === "work" ? "в Комнате" : "на Планете"}
+        placeInside={detail.kind !== "gaming" ? "в Комнате" : "на Планете"}
         people={detail.voice?.[channel.id]?.length}
         pointers={Object.values(pointers ?? {})}
         miniControls={<RoomControls detail={detail} channel={channel} mini />}

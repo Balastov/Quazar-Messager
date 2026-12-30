@@ -67,6 +67,8 @@ class User(Base):
     premium_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
     premium_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_superuser: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    # Может создавать «Путеводные» Звёзды: включают в «Чёрной дыре», пока нет подписки «Бизнес».
+    guide_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     # Официальный аккаунт Квазара (Quazar_Admin_bot): зелёный значок, в поиске его нет,
     # написать ему можно только через «Обратную связь».
     is_official: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")

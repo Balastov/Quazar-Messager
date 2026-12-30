@@ -11,11 +11,11 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, true
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import agents
+from app.core import agents, guide
 from app.core import stars as rules
 from app.core.avatars import MAX_AVATAR_BYTES, delete_star_avatar_files, detect_image, save_star_avatar
 from app.core.backgrounds import (
@@ -100,6 +100,12 @@ Db = Annotated[AsyncSession, Depends(get_db)]
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def not_in_guide(star: Star) -> None:
+    """В «Путеводной» один участник — учитель, а Комнаты заводит «Кабинет»: иначе правила доступа не удержать."""
+    if star.kind == guide.KIND:
+        raise HTTPException(status_code=400, detail="В «Путеводной» этого нет — людей и Комнаты добавляют в «Кабинете»")
 
 
 def _forbid(detail: str = "Недостаточно прав") -> HTTPException:
@@ -617,6 +623,8 @@ async def _remove_member(db: AsyncSession, star_id: str, user_id: str, reason: s
 
 
 def _default_channels(star: Star) -> list[StarChannel]:
+    if star.kind == guide.KIND:
+        return []  # Комнаты появляются вместе с учениками (app/api/guide.py).
     if star.kind == "work":
         planets = [
             StarChannel(
@@ -658,6 +666,7 @@ async def get_limits(current_user: CurrentUser, db: Db):
         max_owned_stars=premium.star_limit(current_user),
         owned_stars=await _owned_count(db, current_user.id),
         can_create_work=premium.can_create_work_star(current_user),
+        can_create_guide=guide.can_create(current_user),
         # Для своих новых Звёзд — по своему Quazar Premium.
         max_star_members=premium.star_limits(current_user)["star_members"] or 0,
         gaming_max_satellites=premium.star_limits(current_user)["gaming_satellites"] or 0,
@@ -668,7 +677,8 @@ async def get_limits(current_user: CurrentUser, db: Db):
 
 
 @router.get("", response_model=list[StarSummaryOut])
-async def list_stars(current_user: CurrentUser, db: Db):
+async def list_stars(current_user: CurrentUser, db: Db, with_guide: Annotated[bool, Query(alias="guide")] = False):
+    """guide — приложение умеет показывать «Путеводную». Старым её не отдаём: без «Кабинета» там пустой экран."""
     counts = (
         select(StarMember.star_id, func.count().label("n"))
         .group_by(StarMember.star_id)
@@ -679,7 +689,7 @@ async def list_stars(current_user: CurrentUser, db: Db):
             select(Star, StarMember.role, counts.c.n)
             .join(StarMember, StarMember.star_id == Star.id)
             .join(counts, counts.c.star_id == Star.id)
-            .where(StarMember.user_id == current_user.id)
+            .where(StarMember.user_id == current_user.id, true() if with_guide else Star.kind != guide.KIND)
             .order_by(StarMember.joined_at)
         )
     ).all()
@@ -701,6 +711,8 @@ async def create_star(body: CreateStar, current_user: CurrentUser, db: Db):
     if body.kind == "work" and not premium.can_create_work_star(owner):
         raise _forbid("Звёзды «Работа» создаются с Quazar Premium — попробуйте бесплатный пробный месяц. "
                       "Игровую Звезду можно создать и без него.")
+    if body.kind == guide.KIND and not guide.can_create(owner):
+        raise _forbid("«Путеводную» пока включаем по одному — напишите в поддержку")
 
     star = Star(
         name=body.name,
@@ -878,6 +890,7 @@ async def join_as_superuser(star_id: str, current_user: CurrentUser, db: Db):
         await db.commit()
         star, me = await _load_membership(db, star.id, current_user.id)
         return await _detail(db, star, me)
+    not_in_guide(star)
     return await _add_member(db, star, current_user)
 
 
@@ -1044,7 +1057,8 @@ def _invite_usable(invite: StarInvite) -> bool:
 
 @router.post("/{star_id}/invites", response_model=StarInviteOut, status_code=status.HTTP_201_CREATED)
 async def create_invite(star_id: str, body: CreateInvite, current_user: CurrentUser, db: Db):
-    await _require_perm(db, star_id, current_user, Perm.INVITE)
+    star, _ = await _require_perm(db, star_id, current_user, Perm.INVITE)
+    not_in_guide(star)
     invite = StarInvite(
         code=secrets.token_urlsafe(9),
         star_id=star_id,
@@ -1221,6 +1235,7 @@ def _channel_event(channel: StarChannel) -> dict:
 @router.post("/{star_id}/channels", response_model=StarChannelOut, status_code=status.HTTP_201_CREATED)
 async def create_channel(star_id: str, body: CreateChannel, current_user: CurrentUser, db: Db):
     star, me = await _require_perm(db, star_id, current_user, Perm.MANAGE_CHANNELS)
+    not_in_guide(star)
     # Блокируем Звезду: два одновременных запроса не превысят лимит каналов.
     await db.execute(select(Star.id).where(Star.id == star_id).with_for_update())
 
@@ -1295,6 +1310,8 @@ async def update_channel(
     channel = await _channel(db, star_id, channel_id)
     await assert_room_access(db, star, me, channel)
     # Кому видно, кто в комнате, зависит и от настройки, и от двери — если поменялось, пересчитываем у всех.
+    if star.kind == guide.KIND and body.model_fields_set - {"name"}:
+        not_in_guide(star)
     before_hidden = voice.hides_people(channel, star.kind)
     if body.name is not None:
         channel.name = body.name
@@ -1383,6 +1400,8 @@ async def delete_channel(star_id: str, channel_id: str, current_user: CurrentUse
         await _broadcast(db, star_id, floors_event(await floors_svc.list_floors(db, star_id)))
     if is_planet:
         await voice.close_planet(star_id, channel_id)
+    if star.kind == guide.KIND:
+        await guide.forget_strays(db, star_id)
     await passes_changed(db, star, holders)
 
 

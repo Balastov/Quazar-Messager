@@ -69,7 +69,8 @@ export default function RoomActivities({ detail, channel, sharers, controls, min
     <div className={s.activities}>
       <div className={s.tabs} role="group" aria-label="Активности комнаты">
         {([ [null, "Участники"], ["screen", "Экран"], ["board", "Доска"], ["video", "Видео"] ] as const)
-          .filter(([id]) => !visitor || id === null || id === "screen").map(([id, label]) =>
+          // Ученик в «Путеводной» общего видео не видит — там его и не предлагаем.
+          .filter(([id]) => (!visitor || id === null || id === "screen") && (detail.kind !== "guide" || id !== "video")).map(([id, label]) =>
           <button key={id ?? "people"} type="button" className={view === id ? s.activeButton : s.button}
             aria-pressed={view === id} onClick={() => setView(id)}>{label}{id === "screen" && sharers.length > 1 ? " · идут 2 показа" : id === "screen" && sharerId ? " · идёт показ"
               : id === "video" && room?.video?.playing ? " · смотрим" : ""}</button>)}
@@ -81,7 +82,7 @@ export default function RoomActivities({ detail, channel, sharers, controls, min
           .catch((err) => setError(apiError(err, "Не удалось загрузить активности")))}>Повторить</button>
       </div>}
       {view === "screen" && (sharers.length ? <ScreenStages
-        placeInside={detail.kind === "work" ? "в Комнате" : "на Планете"}
+        placeInside={detail.kind !== "gaming" ? "в Комнате" : "на Планете"}
         controls={fullscreenControls}
         pointers={Object.values(room?.pointers ?? {})}
         people={present.length}

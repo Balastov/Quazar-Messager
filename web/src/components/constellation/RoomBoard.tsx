@@ -10,11 +10,29 @@ import s from "./RoomActivities.module.css";
 type Tool = "pen" | "select" | "eraser";
 const bodyOf = ({ id: _id, updated_by: _by, ...body }: BoardItem): BoardItemBody => body;
 
+/** Как менять доску: у участника Звезды и у ученика «Путеводной» это разные запросы. */
+export interface BoardActions {
+  me: string | undefined;
+  put: (id: string, body: BoardItemBody) => Promise<unknown>;
+  remove: (item: BoardItem) => Promise<unknown>;
+  clear?: () => Promise<unknown>;
+}
+
 export default function RoomBoard({ starId, channelId, room, readOnly, canClear }: {
-  starId: string; channelId: string; room: RoomCache; readOnly: boolean; canClear: boolean;
+  starId: string; channelId: string; room: Pick<RoomCache, "board">; readOnly: boolean; canClear: boolean;
 }) {
-  const myId = useAuthStore((st) => st.user?.id);
+  const me = useAuthStore((st) => st.user?.id);
   const { putItem, deleteItem, clearBoard } = useRoomActivities();
+  return <Board board={room.board} readOnly={readOnly} actions={{
+    me,
+    put: (id, body) => putItem(starId, channelId, id, body),
+    remove: (item) => deleteItem(starId, channelId, item),
+    clear: canClear ? () => clearBoard(starId, channelId) : undefined,
+  }} />;
+}
+
+export function Board({ board, readOnly, actions }: { board: Record<string, BoardItem>; readOnly: boolean; actions: BoardActions }) {
+  const { me: myId, put, remove, clear } = actions;
   const [tool, setTool] = useState<Tool>("pen");
   const [color, setColor] = useState<BoardColor>("green");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -24,12 +42,12 @@ export default function RoomBoard({ starId, channelId, room, readOnly, canClear 
   const [draft, setDraft] = useState<BoardItem | null>(null);
   const drag = useRef<{ pointerId: number; start: BoardPoint; item: BoardItem } | null>(null);
   const svg = useRef<SVGSVGElement>(null);
-  const items = Object.values(room.board).sort((a, b) => a.revision - b.revision);
-  const selected = selectedId ? room.board[selectedId] : undefined;
+  const items = Object.values(board).sort((a, b) => a.revision - b.revision);
+  const selected = selectedId ? board[selectedId] : undefined;
   const mine = [...items].reverse().find((item) => item.updated_by === myId && item.kind === "stroke");
   useEffect(() => { setText(selected?.text ?? ""); if (selected) setColor(selected.color); }, [selectedId]);
 
-  const run = async (fn: () => Promise<void>) => {
+  const run = async (fn: () => Promise<unknown>) => {
     setBusy(true); setError(null);
     try { await fn(); }
     catch (err) { setError(apiError(err, "Не удалось сохранить изменение доски")); }
@@ -41,9 +59,9 @@ export default function RoomBoard({ starId, channelId, room, readOnly, canClear 
     const position = point(event);
     if (!position) return;
     const id = (event.target as Element).closest("[data-item]")?.getAttribute("data-item");
-    const item = id ? room.board[id] : null;
+    const item = id ? board[id] : null;
     if (tool === "eraser") {
-      if (item) void run(() => deleteItem(starId, channelId, item));
+      if (item) void run(() => remove(item));
       return;
     }
     event.preventDefault();
@@ -83,14 +101,14 @@ export default function RoomBoard({ starId, channelId, room, readOnly, canClear 
     drag.current = null;
     if (!draft || (draft.kind === "stroke" && draft.points.length < 2)) { setDraft(null); return; }
     if (draft.kind !== "stroke" && draft.x === selected?.x && draft.y === selected?.y) { setDraft(null); return; }
-    void run(() => putItem(starId, channelId, draft.id, bodyOf(draft)));
+    void run(() => put(draft.id, bodyOf(draft)));
   };
   const addText = (kind: "note" | "card") => {
     if (!text.trim()) return;
     const item: BoardItemBody = { revision: 0, kind, color, points: [], width: 3,
       x: 40 + (items.length % 6) * 35, y: 40 + (items.length % 6) * 28, text: text.trim() };
     const id = crypto.randomUUID();
-    void run(async () => { await putItem(starId, channelId, id, item); setSelectedId(id); setTool("select"); });
+    void run(async () => { await put(id, item); setSelectedId(id); setTool("select"); });
   };
   const download = () => {
     if (!svg.current) return;
@@ -127,10 +145,10 @@ export default function RoomBoard({ starId, channelId, room, readOnly, canClear 
             .map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
         <button type="button" className={s.button} disabled={busy || readOnly || !mine}
-          onClick={() => mine && void run(() => deleteItem(starId, channelId, mine))}>Отменить мой рисунок</button>
+          onClick={() => mine && void run(() => remove(mine))}>Отменить мой рисунок</button>
         <button type="button" className={s.button} disabled={busy || !!draft} onClick={download}>Скачать SVG</button>
-        {canClear && <button type="button" className={s.danger} disabled={busy || readOnly || !items.length}
-          onClick={() => { if (window.confirm("Очистить общую доску для всех участников?")) void run(() => clearBoard(starId, channelId)); }}>Очистить</button>}
+        {clear && <button type="button" className={s.danger} disabled={busy || readOnly || !items.length}
+          onClick={() => { if (window.confirm("Очистить общую доску для всех участников?")) void run(() => clear()); }}>Очистить</button>}
       </div>
       <svg ref={svg} viewBox="0 0 1200 700" className={`${s.boardCanvas} ${tool === "pen" ? s.draw : ""}`}
         aria-label="Общая доска комнаты" tabIndex={0} onPointerDown={start} onPointerMove={move}
@@ -148,12 +166,12 @@ export default function RoomBoard({ starId, channelId, room, readOnly, canClear 
           placeholder="Текст заметки или карточки" aria-label="Текст заметки или карточки" onChange={(e) => setText(e.target.value)} />
         <div className={s.tools}>
           {selected && selected.kind !== "stroke" ? <button type="button" className={s.primary} disabled={busy || readOnly || !text.trim()}
-            onClick={() => void run(() => putItem(starId, channelId, selected.id, { ...bodyOf(selected), text: text.trim(), color }))}>Сохранить текст</button> : <>
+            onClick={() => void run(() => put(selected.id, { ...bodyOf(selected), text: text.trim(), color }))}>Сохранить текст</button> : <>
             <button type="button" className={s.button} disabled={busy || readOnly || !text.trim()} onClick={() => addText("note")}>Добавить заметку</button>
             <button type="button" className={s.button} disabled={busy || readOnly || !text.trim()} onClick={() => addText("card")}>Добавить карточку</button>
           </>}
           {selected && <button type="button" className={s.danger} disabled={busy || readOnly}
-            onClick={() => void run(async () => { await deleteItem(starId, channelId, selected); setSelectedId(null); })}>Удалить объект</button>}
+            onClick={() => void run(async () => { await remove(selected); setSelectedId(null); })}>Удалить объект</button>}
           {selected && <button type="button" className={s.button} onClick={() => { setSelectedId(null); setText(""); }}>Новый объект</button>}
         </div>
       </div>

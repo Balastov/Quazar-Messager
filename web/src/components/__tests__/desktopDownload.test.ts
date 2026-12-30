@@ -38,10 +38,19 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); delete window.quazarDesktop; vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-it("keeps the Windows installer button visible and offers the three answers after a delay", async () => {
+it("opens one window with the installer and phone codes from the permanent button", async () => {
   await render();
-  expect(host.querySelector("a")?.textContent).toBe("Скачать десктоп версию");
-  expect(host.querySelector("a")?.href).toMatch(/-win-x64\.exe$/);
+  await act(async () => button("Скачать приложение").click());
+  const dialog = document.querySelector('[role="dialog"][aria-label="Скачать приложение"]')!;
+  expect([...dialog.querySelectorAll("a")].map(link => link.href)).toEqual([expect.stringMatching(/-win-x64\.exe$/)]);
+  expect(dialog.querySelectorAll('[role="img"]')).toHaveLength(2);
+  expect(dialog.querySelector('input[type="checkbox"]')).toBeNull();
+  await act(async () => Simulate.click(dialog.querySelector("a")!));
+  expect(document.querySelector('[role="dialog"]')).toBeNull(); expect(preference().never).toBe(true);
+});
+
+it("offers the three answers after a delay", async () => {
+  await render();
   await tick(DOWNLOAD_OFFER_DELAY - 1); expect(offer()).toBeNull();
   await tick(1);
   expect(offer()?.textContent).toContain("Скачать десктоп версию?");
@@ -58,9 +67,7 @@ it("takes the links from the update server, so new builds need no site deploy", 
     "/desktop-updates/android/latest.json": JSON.stringify({ version: "9.0.5", url: "https://evil.example/x.apk" }),
   };
   vi.stubGlobal("fetch", vi.fn(async (url: string) => url in feeds ? new Response(feeds[url]) : new Response("", { status: 404 })));
-  await render();
-  expect(host.querySelector("a")?.getAttribute("href")).toBe("/desktop-updates/win-x64/Quazar-9.1.0-win-x64.exe");
-  await tick();
+  await render(); await tick();
   expect(offer()?.querySelector("a")?.getAttribute("href")).toBe("/desktop-updates/win-x64/Quazar-9.1.0-win-x64.exe");
 });
 
@@ -93,7 +100,7 @@ it("honors 'do not ask again' while leaving the permanent download button availa
   expect(preference().never).toBe(true);
   await act(async () => root.render(null)); vi.setSystemTime(Date.now() + 366 * 86_400_000);
   await render(); await tick(); expect(offer()).toBeNull();
-  expect(host.querySelector("a")?.textContent).toBe("Скачать десктоп версию");
+  expect(button("Скачать приложение")).toBeDefined();
 });
 
 it("accepting downloads the Windows link without leaving the web app and stops future prompts", async () => {
@@ -109,7 +116,7 @@ it("does not infer an Intel processor from the generic Mac browser platform", as
   vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", platform: "MacIntel", maxTouchPoints: 0 });
   await render(); await tick();
   await act(async () => button("Да").click());
-  const dialog = document.querySelector('[role="dialog"][aria-label="Скачать десктоп версию"]')!;
+  const dialog = document.querySelector('[role="dialog"][aria-label="Скачать приложение"]')!;
   const links = [...dialog.querySelectorAll("a")];
   expect(links).toHaveLength(2);
   expect(links.map(link => link.href)).toEqual(expect.arrayContaining([expect.stringMatching(/-mac-arm64\.dmg$/), expect.stringMatching(/-mac-x64\.dmg$/)]));
@@ -121,8 +128,7 @@ it("does not undo a permanent opt-out when manually opening and closing the Mac 
   memory.set(DOWNLOAD_PROMPT_KEY, JSON.stringify({ never: true, nextAt: 0 }));
   vi.stubGlobal("navigator", { userAgent: "Macintosh", platform: "MacIntel" });
   await render();
-  await act(async () => button("Скачать десктоп версию").click());
-  expect(document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')?.checked).toBe(true);
+  await act(async () => button("Скачать приложение").click());
   await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Закрыть"]')!.click());
   expect(preference().never).toBe(true);
 });
@@ -196,7 +202,7 @@ it("preserves existing desktop preferences when dismissing the mobile notice wit
 it("still offers computer downloads manually on an unsupported desktop OS", async () => {
   vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (X11; Linux x86_64)", platform: "Linux x86_64" });
   await render(); await tick(60_000); expect(offer()).toBeNull();
-  await act(async () => button("Скачать десктоп версию").click());
+  await act(async () => button("Скачать приложение").click());
   expect(document.querySelectorAll('[role="dialog"] a')).toHaveLength(3);
 });
 

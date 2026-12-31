@@ -15,6 +15,17 @@ object TestLogin {
         return Regex(""""access_token":\s*"([^"]+)"""").find(call.inputStream.reader().readText())!!.groupValues[1]
     }
 
+    /** Ученик на странице «Путеводной»: /api/person/<код>/<what>. */
+    fun pupil(server: String, code: String, what: String, body: String): String {
+        val call = URI("$server/api/person/$code/$what").toURL().openConnection() as HttpURLConnection
+        call.requestMethod = "POST"
+        call.doOutput = true
+        call.setRequestProperty("Content-Type", "application/json")
+        call.outputStream.use { it.write(body.encodeToByteArray()) }
+        check(call.responseCode in 200..299) { "Ученик, $what: ${call.responseCode}" }
+        return call.inputStream?.reader()?.readText().orEmpty()
+    }
+
     /** Человек вошёл в Комнату или вышел из неё, а голоса у него нет. */
     fun room(server: String, roomId: String, userId: String, inside: Boolean) {
         val call = URI("$server/test/rooms/${if (inside) "joined" else "left"}/$roomId/$userId").toURL().openConnection() as HttpURLConnection

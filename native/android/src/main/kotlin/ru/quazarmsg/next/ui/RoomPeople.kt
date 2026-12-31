@@ -92,12 +92,12 @@ fun PersonBody(star: Star, room: Channel, who: Occupant, myId: String, volume: F
         }
         if (sharing && star.stopsScreen(room, who, myId)) Deed(Icons.Close, "Остановить показ экрана") { act.stopScreen(); onDone() }
         if (star.hosts(room, myId) && !who.isGuest) Deed(Icons.Person, "Сделать главным") { sure = Sure.Crown }
-        if (may) Deed(Icons.Exit, if (star.isWork) "Вывести из Комнаты" else "Вывести с Планеты", danger = true) { sure = Sure.Expel }
+        if (may) Deed(Icons.Exit, if (star.hasRooms) "Вывести из Комнаты" else "Вывести с Планеты", danger = true) { sure = Sure.Expel }
         sure?.let { what ->
             val crown = what == Sure.Crown
             AlertDialog(
                 { sure = null },
-                title = { Text(if (crown) "Сделать главным?" else if (star.isWork) "Вывести из Комнаты?" else "Вывести с Планеты?") },
+                title = { Text(if (crown) "Сделать главным?" else if (star.hasRooms) "Вывести из Комнаты?" else "Вывести с Планеты?") },
                 text = { Text(if (crown) "Впускать и звать сюда сможет $name, а вы уже нет." else "$name больше не будет в разговоре.") },
                 confirmButton = { TextButton({ if (crown) act.crown() else act.expel(); sure = null; onDone() }) { Text(if (crown) "Сделать главным" else "Вывести", color = if (crown) colors.accentText else colors.danger) } },
                 dismissButton = { TextButton({ sure = null }) { Text("Отмена", color = colors.accentText) } },

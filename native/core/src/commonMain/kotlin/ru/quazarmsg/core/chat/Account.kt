@@ -30,6 +30,7 @@ import ru.quazarmsg.core.call.CallLines
 import ru.quazarmsg.core.call.Calls
 import ru.quazarmsg.core.crypto.PasskeyBackup
 import ru.quazarmsg.core.room.RoomLines
+import ru.quazarmsg.core.guide.Guides
 import ru.quazarmsg.core.room.Rooms
 import ru.quazarmsg.core.star.Stars
 import ru.quazarmsg.core.api.Passkey
@@ -110,6 +111,8 @@ class Account internal constructor(
     val stars = Stars(user.id, api, scope, ::saveSoon) { name -> attempt { store.read("$SNAPSHOTS$myId/$name")?.decodeToString() } }
     val noticeRules = NoticeRules(api)
     val rooms = Rooms(user.id, api, stars, calls.now, roomLines, scope, ::saveSoon) { name -> attempt { store.read("$SNAPSHOTS$myId/$name")?.decodeToString() } }
+    /** «Путеводные», где мы учитель. */
+    val guides = Guides(api, stars, rooms, scope)
 
     private val _keys = MutableStateFlow<KeyStatus>(KeyStatus.Checking)
     val keys: StateFlow<KeyStatus> = _keys
@@ -191,6 +194,7 @@ class Account internal constructor(
         for ((chatId, history) in histories.value) if (history.value.messages.isNotEmpty() || activeChat.value == chatId) refreshLatest(chatId)
         flushOutbox()
         stars.refresh()
+        guides.refresh()
         rooms.refresh()
         noticeRules.refresh()
     }
@@ -721,7 +725,7 @@ class Account internal constructor(
             }
             else -> when {
                 type.startsWith("call_") -> calls.onEvent(type, e)
-                type.startsWith("star_") || type == "stargazer_history" -> stars.onEvent(type, e)
+                type.startsWith("star_") || type == "stargazer_history" -> { stars.onEvent(type, e); guides.onEvent(type, e.string("star_id")) }
                 type.startsWith("planet_") || type == "blocks_changed" || type == "room_activity_state" -> rooms.onEvent(type, e)
             }
         }

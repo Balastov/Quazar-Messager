@@ -344,7 +344,7 @@ async def knock(code: str, body: KnockIn, response: Response, db: Db):
     if fresh:
         notify.push_later([me.star.owner_id], {
             "type": "star_message", "title": f"{me.name} ждёт в Очереди", "body": me.star.name,
-            "star_id": me.star.id, "channel_id": channel_id,
+            "star_id": me.star.id, "channel_id": channel_id, "queue": True,
             # О незнакомых — одна сменяющаяся карточка: ссылка открыта всем.
             "tag": f"quazar-queue-{device.id if me.person else me.star.id}",
         })

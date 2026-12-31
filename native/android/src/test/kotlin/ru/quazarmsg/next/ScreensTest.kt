@@ -61,6 +61,24 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import ru.quazarmsg.next.ui.Dates
+import ru.quazarmsg.next.ui.NewPupilScreen
+import ru.quazarmsg.next.ui.MeetingStrip
+import ru.quazarmsg.next.ui.GuideRoomScreen
+import ru.quazarmsg.next.ui.GuideRoomBody
+import ru.quazarmsg.next.ui.GuideRoomActs
+import ru.quazarmsg.next.ui.GuideLinkBody
+import ru.quazarmsg.next.ui.DecideBody
+import ru.quazarmsg.next.ui.CabinetView
+import ru.quazarmsg.next.ui.CabinetActs
+import ru.quazarmsg.next.ui.Cabinet
+import ru.quazarmsg.core.star.StarKind
+import ru.quazarmsg.core.guide.QueueEntry
+import ru.quazarmsg.core.guide.GuideState
+import ru.quazarmsg.core.guide.GuideRoom
+import ru.quazarmsg.core.guide.GuidePerson
+import ru.quazarmsg.core.guide.GuideMeeting
+import ru.quazarmsg.core.guide.GuideDevice
 import ru.quazarmsg.core.api.CallRecord
 import ru.quazarmsg.core.api.Chat
 import ru.quazarmsg.core.api.ChatMember
@@ -368,9 +386,50 @@ class ScreensTest {
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun starsSmall() = shot("stars-small") { StarsScreen(sky(), NoStars) }
     private val own = office.copy(myRole = "owner", permissions = listOf("invite", "manage_channels"))
     @Test fun starsOwn() = shot("stars-own") { StarsScreen(sky().copy(star = own.copy(members = own.members.take(1), voice = emptyMap())), NoStars) }
+    private object NoCabinet : CabinetActs {
+        override fun enter(channelId: String) {}
+        override fun decide(entry: QueueEntry) {}
+        override fun room(room: Channel) {}
+        override fun link() {}
+        override fun add() {}
+    }
+    private fun at(minutes: Long) = java.time.OffsetDateTime.now(Dates.MOSCOW).withHour(12).withMinute(0).plusMinutes(minutes).toString()
+    private val lessons = Star("g1", "Уроки английского", kind = "guide", myRole = "owner", permissions = listOf("manage_channels"), members = listOf(StarMember(me, "owner")),
+        channels = listOf("Соня и Ирина", "Петя", "Аня Соколова", "Прежние уроки").mapIndexed { i, name -> Channel("k$i", "planet", name) })
+    private val guide = GuideState("abc123", listOf(
+        GuideRoom("k0", listOf(GuidePerson("p0", "Соня", listOf(GuideDevice("d0", "Соня Петрова", "Safari · iPhone", since = "2026-12-20T10:00:00Z")), true), GuidePerson("p1", "Ирина"))),
+        GuideRoom("k1", listOf(GuidePerson("p2", "Петя", history = true)), GuideMeeting("b", "Петя", "2026-12-20T10:00:00Z", at(60))),
+        GuideRoom("k2", listOf(GuidePerson("p3", "Аня"))), GuideRoom("k3"),
+    ), listOf(
+        QueueEntry("q0", "Соня", "k0", true, "schedule", "2026-12-20T11:00:00Z"), QueueEntry("q1", "Аня", "k2", true, "again"), QueueEntry("q2", "Сонечка"),
+    ), "q0")
+    private fun cabinet(here: String? = null, state: GuideState? = guide) = CabinetView(lessons, state, here, mapOf("k0" to 3))
+    private fun lessonsSky() = StarsState(listOf(StarInfo("g1", lessons.name, "guide")), lessons, silent = false)
+    @Test fun guideCabinet() = shot("guide-cabinet") { StarsScreen(lessonsSky(), NoStars) { _, list -> Cabinet(cabinet(), NoCabinet, list) } }
+    @Test fun guideCabinetLight() = shot("guide-cabinet-light", false) { StarsScreen(lessonsSky(), NoStars) { _, list -> Cabinet(cabinet("k1"), NoCabinet, list) } }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun guideCabinetSmall() = shot("guide-cabinet-small") { StarsScreen(lessonsSky(), NoStars) { _, list -> Cabinet(cabinet(), NoCabinet, list) } }
+    @Test fun guideDecide() = shot("guide-decide") { DecideBody(lessons, guide, guide.queue[2].copy(name = "Соня"), null, false, null, {}) {} }
+    @Test fun guideDecideGuest() = shot("guide-decide-guest", false) { DecideBody(lessons, guide, QueueEntry("q3", "Бабушка", "k0"), "k0", false, null, {}) {} }
+    @Test fun guideRoomSheet() = shot("guide-room-sheet") { GuideRoomBody(cabinet("k1"), lessons.rooms.first(), {}, {}, {}, {}) }
+    @Test fun guideLink() = shot("guide-link") { GuideLinkBody("https://quazar-msg.ru/visit/abc123", false, null, {}, {}) }
+    @Test fun guidePupil() = shot("guide-pupil") { NewPupilScreen("", listOf("Соня", "Ирина"), "https://quazar-msg.ru/visit/abc123", false, null, {}, {}, {}, {}) }
+    @Test fun guideDevices() = shot("guide-devices") { GuideRoomScreen(lessons.rooms.first(), guide.rooms.first().people, false, null, object : GuideRoomActs {
+        override fun back() {}
+        override fun rename(name: String) {}
+        override fun add(name: String, history: Boolean) {}
+        override fun rename(person: GuidePerson, name: String) {}
+        override fun remove(person: GuidePerson) {}
+        override fun unlink(device: GuideDevice) {}
+        override fun delete() {}
+    }) }
+    @Test fun guideMeeting() = shot("guide-meeting") {
+        val live = lessons.copy(voice = mapOf("k1" to listOf(Occupant(me.id), Occupant("guest-p2", guestName = "Петя"))))
+        RoomScreen(RoomView(Stay("g1", "k1", "Петя", phase = StayPhase.Inside), live, me, setOf(me.id, "guest-p2")), MutableStateFlow(emptyMap()), NoRoom, { MeetingStrip(guide, "k1", NoCabinet) }, ::Picturesque)
+    }
+    @Test fun newStarGuide() = shot("new-star-guide") { NewStarScreen("Уроки", StarKind.Guide, limits(true).copy(guide = false), false, null, {}, {}, {}, {}) }
     private fun limits(work: Boolean) = StarLimits(2, 1, work, 50)
-    @Test fun newStar() = shot("new-star") { NewStarScreen("Отдел продаж", true, limits(true), false, null, {}, {}, {}, {}) }
-    @Test fun newStarLocked() = shot("new-star-locked", false) { NewStarScreen("Отдел продаж", true, limits(false), false, null, {}, {}, {}, {}) }
+    @Test fun newStar() = shot("new-star") { NewStarScreen("Отдел продаж", StarKind.Work, limits(true), false, null, {}, {}, {}, {}) }
+    @Test fun newStarLocked() = shot("new-star-locked", false) { NewStarScreen("Отдел продаж", StarKind.Work, limits(false), false, null, {}, {}, {}, {}) }
     @Test fun newStarFull() = shot("new-star-full") { NewStarScreen("", null, StarLimits(2, 2, true, 50), false, null, {}, {}, {}, {}) }
     @Test fun joinStar() = shot("join-star") { JoinStarScreen("https://quazar-msg.ru/invite/abc", InvitePreview("abc", "s1", office.name, members = 3), true, false, null, {}, {}, {}) }
     @Test fun invites() = shot("invites", false) {
@@ -543,7 +602,7 @@ class ScreensTest {
         val names = listOf("Игорь Петров", "Ольга Ким", "Константин Александровский", "Мария Соколова", "Павел Ежов", "Нина Белова", "Глеб Котов", "Анна Лис")
         val all = listOf(Occupant(boris.id), Occupant(vera.id, silenced = true, soundOff = true)) + List(16) { Occupant("p$it", names[it % names.size]) }
         val star = office.copy(voice = mapOf("r1" to (all.take(people - 1) + Occupant(me.id)).map { it.copy(hand = it.userId in hands) }))
-        RoomScreen(RoomView(Stay("s1", "r1", "Переговорная", phase = StayPhase.Inside).change(), star, me, setOf(boris.id) + List(16) { "p$it" }, unread = 2, pictures = pictures, watching = watching), MutableStateFlow(loud), NoRoom, ::Picturesque)
+        RoomScreen(RoomView(Stay("s1", "r1", "Переговорная", phase = StayPhase.Inside).change(), star, me, setOf(boris.id) + List(16) { "p$it" }, unread = 2, pictures = pictures, watching = watching), MutableStateFlow(loud), NoRoom, film = ::Picturesque)
     }
     @Test fun roomVoices() = shot("room-voices", content = voices(4))
     @Test fun roomWatch() = shot("room-watch", content = voices(4, watching = films))

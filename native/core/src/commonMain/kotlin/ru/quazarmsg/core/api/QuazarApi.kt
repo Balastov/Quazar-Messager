@@ -36,6 +36,10 @@ import ru.quazarmsg.core.call.IceServers
 import ru.quazarmsg.core.chat.NoticeLevel
 import ru.quazarmsg.core.chat.NoticeRule
 import ru.quazarmsg.core.chat.NoticeScope
+import ru.quazarmsg.core.guide.Decided
+import ru.quazarmsg.core.guide.GuideRoom
+import ru.quazarmsg.core.guide.GuideState
+import ru.quazarmsg.core.guide.QueueDecision
 import ru.quazarmsg.core.room.Knock
 import ru.quazarmsg.core.room.RoomTicket
 import ru.quazarmsg.core.room.Watching
@@ -206,9 +210,10 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
 
     // --- Звёзды ---
 
-    suspend fun stars() = get<List<StarInfo>>("/stars")
+    /** guide — «Путеводные» показывать умеем: старым приложениям сервер их не отдаёт. */
+    suspend fun stars() = get<List<StarInfo>>("/stars") { parameter("guide", true) }
     suspend fun star(id: String) = get<Star>("/stars/${seg(id)}")
-    suspend fun starUnread() = get<List<StarUnread>>("/stars/unread")
+    suspend fun starUnread() = get<List<StarUnread>>("/stars/unread") { parameter("guide", true) }
     suspend fun acceptStarRules(id: String) { call(HttpMethod.Post, "/stars/${seg(id)}/rules/accept") }
     suspend fun starLimits() = get<StarLimits>("/stars/limits")
     suspend fun createStar(name: String, kind: String) = post<Star>("/stars") { put("name", name); put("kind", kind) }
@@ -224,6 +229,8 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
         if (kind != null) put("room_kind", kind.wire)
         if (floorId != null) put("floor_id", floorId)
     }
+    suspend fun renameChannel(starId: String, channelId: String, name: String): Channel = decode(call(HttpMethod.Patch, channel(starId, channelId), json { put("name", name) }))
+    suspend fun deleteChannel(starId: String, channelId: String) { call(HttpMethod.Delete, channel(starId, channelId)) }
     suspend fun starMessages(starId: String, channelId: String, beforeId: String? = null) =
         get<List<StarMessage>>("${channel(starId, channelId)}/messages") { if (beforeId != null) parameter("before_id", beforeId) }
     suspend fun sendStarMessage(starId: String, channelId: String, text: String, replyToId: String? = null, threadId: String? = null, fileId: String? = null) =
@@ -294,6 +301,28 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
             if (before != null) parameter("before", before)
         }
     suspend fun starFile(starId: String, fileId: String): ByteArray = call(HttpMethod.Get, "/stars/${seg(starId)}/files/${seg(fileId)}", timeoutMs = TRANSFER_MS).readRawBytes()
+
+    // --- «Путеводная» ---
+
+    private fun guide(starId: String, tail: String = "") = "/stars/${seg(starId)}/guide$tail"
+    suspend fun guide(starId: String) = get<GuideState>(guide(starId, ""))
+    suspend fun guideEnter(starId: String, channelId: String) = post<GuideState>(guide(starId, "/enter")) { put("channel_id", channelId) }
+    suspend fun guideEnd(starId: String, channelId: String) = post<GuideState>(guide(starId, "/end")) { put("channel_id", channelId) }
+    /** Второе — Комната, куда теперь идти учителю. */
+    suspend fun guideDecide(starId: String, entryId: String, decision: QueueDecision): Pair<GuideState, String?> {
+        val out = call(HttpMethod.Post, guide(starId, "/queue/${seg(entryId)}/decide"), json {
+            put("choice", decision.choice)
+            decision.personId?.let { put("person_id", it) }; decision.channelId?.let { put("channel_id", it) }
+        }).bodyAsText()
+        return QuazarJson.decodeFromString<GuideState>(out) to QuazarJson.decodeFromString<Decided>(out).channelId
+    }
+    suspend fun guideAddRoom(starId: String, names: List<String>) = post<GuideRoom>(guide(starId, "/rooms")) { put("names", JsonArray(names.map(::JsonPrimitive))) }
+    suspend fun guideAddPerson(starId: String, channelId: String, name: String, history: Boolean) =
+        post<GuideState>(guide(starId, "/rooms/${seg(channelId)}/people")) { put("name", name); put("history", history) }
+    suspend fun guideRename(starId: String, personId: String, name: String): GuideState = decode(call(HttpMethod.Patch, guide(starId, "/people/${seg(personId)}"), json { put("name", name) }))
+    suspend fun guideRemove(starId: String, channelId: String, personId: String): GuideState = decode(call(HttpMethod.Delete, guide(starId, "/rooms/${seg(channelId)}/people/${seg(personId)}")))
+    suspend fun guideUnlink(starId: String, deviceId: String): GuideState = decode(call(HttpMethod.Delete, guide(starId, "/devices/${seg(deviceId)}")))
+    suspend fun guideReplaceLink(starId: String) = post<GuideState>(guide(starId, "/link")) {}
 
     // --- Звездочёт ---
 

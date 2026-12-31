@@ -69,6 +69,7 @@ import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.NoticeLevel
 import ru.quazarmsg.core.chat.channel
 import ru.quazarmsg.core.chat.star
+import ru.quazarmsg.core.guide.QueueEntry
 import ru.quazarmsg.core.room.isFull
 import ru.quazarmsg.core.room.opens
 import ru.quazarmsg.core.star.Booking
@@ -131,7 +132,7 @@ private fun starsState(account: Account): StarsState {
 @Composable
 fun StarsRoute(
     account: Account, app: CoroutineScope, entrance: Entrance, onNew: () -> Unit, onJoin: () -> Unit, onInvite: (starId: String) -> Unit, onBuild: (starId: String, room: Boolean) -> Unit,
-    onOpen: (starId: String, channel: Channel) -> Unit, onTasks: (starId: String) -> Unit, onStargazer: (starId: String) -> Unit, onCalendar: (starId: String, room: Channel) -> Unit, onTab: (Tab) -> Unit,
+    onOpen: (starId: String, channel: Channel) -> Unit, onTasks: (starId: String) -> Unit, onStargazer: (starId: String) -> Unit, onCalendar: (starId: String, room: Channel) -> Unit, onGuideRoom: (starId: String, channelId: String) -> Unit, onPupil: (starId: String) -> Unit, onShare: (String) -> Unit, onTab: (Tab) -> Unit,
 ) {
     val state = starsState(account)
     val presence by account.presence.collectAsStateWithLifecycle()
@@ -154,12 +155,12 @@ fun StarsRoute(
         override fun tasks() { state.star?.let { onTasks(it.id) } }
         override fun stargazer() { state.star?.let { onStargazer(it.id) } }
         override fun tab(tab: Tab) = onTab(tab)
-    })
+    }) { star, scroll -> CabinetRoute(account, app, star, state.unread, entrance, scroll, { onOpen(star.id, it) }, { onCalendar(star.id, it) }, { onGuideRoom(star.id, it) }, { onPupil(star.id) }, onShare) }
     val star = state.star
     if (picking) Sheet({ picking = false }) { StarPicker(state.list.orEmpty(), star?.id, state.unread, { picking = false; onNew() }, { picking = false; onJoin() }) { picking = false; account.stars.choose(it) } }
     if (tuning && star != null) NoticeSheet(account, star, null) { tuning = false }
     if (listing && star != null) Sheet({ listing = false }) { Members(star, presence) { listing = false; onInvite(star.id) } }
-    RoomSheet(account, app, star, shown, state.unread, entrance, { shown = null }, { room -> star?.let { onCalendar(it.id, room) } }) { star?.let { s -> onOpen(s.id, it) } }
+    if (star?.isGuide != true) RoomSheet(account, app, star, shown, state.unread, entrance, { shown = null }, { room -> star?.let { onCalendar(it.id, room) } }) { star?.let { s -> onOpen(s.id, it) } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -196,8 +197,37 @@ private fun RoomSheet(account: Account, app: CoroutineScope, star: Star?, id: St
     }
 }
 
+/** «Кабинет» и то, что из него открывается. */
 @Composable
-fun StarsScreen(state: StarsState, act: StarsActs) = Column(Modifier.fillMaxSize()) {
+private fun CabinetRoute(
+    account: Account, app: CoroutineScope, star: Star, unread: Map<String, StarUnread>, entrance: Entrance, scroll: LazyListState,
+    onChat: (Channel) -> Unit, onCalendar: (Channel) -> Unit, onSetup: (channelId: String) -> Unit, onPupil: () -> Unit, onShare: (String) -> Unit,
+) {
+    FollowGuide(account, star)
+    val guides by account.guides.all.collectAsStateWithLifecycle()
+    val stay by account.rooms.now.collectAsStateWithLifecycle()
+    val guide = guides[star.id]
+    var shown by rememberSaveable { mutableStateOf<String?>(null) }
+    var deciding by rememberSaveable { mutableStateOf<String?>(null) }
+    var linking by remember { mutableStateOf(false) }
+    val view = CabinetView(star, guide, stay?.takeIf { it.starId == star.id }?.channelId, unread.mapValues { it.value.count })
+    Cabinet(view, object : CabinetActs {
+        override fun enter(channelId: String) = entrance.enter(star.id, channelId)
+        override fun decide(entry: QueueEntry) { deciding = entry.id }
+        override fun room(room: Channel) { shown = room.id }
+        override fun link() { linking = true }
+        override fun add() = onPupil()
+    }, scroll)
+    if (guide != null) deciding?.let { DecideSheet(account, app, star, guide, it, view.here, entrance) { deciding = null } }
+    if (guide != null && linking) GuideLinkSheet(account, app, star, guide, { linking = false }, onShare)
+    star.rooms.firstOrNull { it.id == shown }?.let { room ->
+        fun then(go: () -> Unit) = { shown = null; go() }
+        Sheet({ shown = null }) { GuideRoomBody(view, room, then { entrance.enter(star.id, room.id) }, then { onChat(room) }, then { onCalendar(room) }, then { onSetup(room.id) }) }
+    }
+}
+
+@Composable
+fun StarsScreen(state: StarsState, act: StarsActs, cabinet: @Composable (Star, LazyListState) -> Unit = { _, _ -> }) = Column(Modifier.fillMaxSize()) {
     Box(Modifier.weight(1f)) {
         val star = state.star
         when {
@@ -214,7 +244,7 @@ fun StarsScreen(state: StarsState, act: StarsActs) = Column(Modifier.fillMaxSize
                 // Другая Звезда открывается с начала, а не там, где пролистали прежнюю.
                 key(star.id) {
                     val list = rememberLazyListState()
-                    Box(Modifier.fillMaxSize()) { Content(state, star, act, list); TopFade(list::scrolled) }
+                    Box(Modifier.fillMaxSize()) { if (star.isGuide) cabinet(star, list) else Content(state, star, act, list); TopFade(list::scrolled) }
                 }
             }
         }
@@ -235,13 +265,14 @@ private fun Header(state: StarsState, star: Star, act: StarsActs) = Row(Modifier
                 Text(star.name, Modifier.weight(1f, fill = false), fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Icon(Icons.Down, null, Modifier.size(18.dp), colors.muted)
             }
-            Text(if (state.connected) "${star.members.size} ${plural(star.members.size, "участник", "участника", "участников")}" else "соединяемся…", color = colors.muted, fontSize = 13.sp, lineHeight = 17.sp)
+            Text(if (state.connected && star.isGuide) "Кабинет" else if (state.connected) "${star.members.size} ${plural(star.members.size, "участник", "участника", "участников")}" else "соединяемся…", color = colors.muted, fontSize = 13.sp, lineHeight = 17.sp)
         }
         // В другой Звезде что-то новое: иначе об этом не узнать, не открыв список.
         if (many && state.unread.values.any { it.starId != star.id && it.count > 0 }) Box(Modifier.size(9.dp).background(colors.online, CircleShape).semantics { contentDescription = "Новое в другой Звезде" })
     }
     state.silent?.let { IconAction(if (it) Icons.BellOff else Icons.Bell, "О чём уведомлять", act::notices, tint = if (it) colors.accentText else colors.text) }
-    IconAction(Icons.People, "Участники", act::people)
+    // В «Путеводной» участник один, а ученики — в «Кабинете».
+    if (!star.isGuide) IconAction(Icons.People, "Участники", act::people)
 }
 
 @Composable
@@ -434,16 +465,16 @@ fun RoomBody(star: Star, room: Channel, unread: Int, way: Way, onChat: () -> Uni
     Box(Modifier.padding(horizontal = 24.dp)) {
         MainButton(
             when (way) {
-                Way.Open -> if (star.isWork) "Войти в Комнату" else "Отправиться на Планету"
+                Way.Open -> if (star.hasRooms) "Войти в Комнату" else "Отправиться на Планету"
                 Way.Knock -> "Постучаться"
                 Way.Knocking -> "Отменить стук"
-                Way.Full -> if (star.isWork) "Комната заполнена" else "Планета заполнена"
-                Way.Inside -> if (star.isWork) "Вернуться в Комнату" else "Вернуться на Планету"
+                Way.Full -> if (star.hasRooms) "Комната заполнена" else "Планета заполнена"
+                Way.Inside -> if (star.hasRooms) "Вернуться в Комнату" else "Вернуться на Планету"
             }, onEnter, enabled = way != Way.Full,
         )
     }
     if (!room.isLobby) Box(Modifier.padding(horizontal = 24.dp, vertical = 10.dp)) {
-        val chat = if (star.isWork) "Чат Комнаты" else "Чат Планеты"
+        val chat = if (star.hasRooms) "Чат Комнаты" else "Чат Планеты"
         SecondButton(if (unread > 0) "$chat, новых: $unread" else chat, onChat)
     }
 }
@@ -458,7 +489,7 @@ private fun StarPicker(list: List<StarInfo>, chosen: String?, unread: Map<String
             StarFace(star.name, star.id, star.avatarUrl, 44.dp)
             Column(Modifier.weight(1f)) {
                 Text(star.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (star.kind == "work") "Работа" else "Игры", color = colors.muted, fontSize = 13.sp)
+                Text(when { star.isGuide -> "Путеводная"; star.kind == "work" -> "Работа"; else -> "Игры" }, color = colors.muted, fontSize = 13.sp)
             }
             val fresh = unread.values.sumOf { if (it.starId == star.id) it.count else 0 }
             if (fresh > 0) Counter(fresh)

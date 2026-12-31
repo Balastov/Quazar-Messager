@@ -53,6 +53,7 @@ import ru.quazarmsg.core.star.InvitePreview
 import ru.quazarmsg.core.star.RoomKind
 import ru.quazarmsg.core.star.Star
 import ru.quazarmsg.core.star.StarInvite
+import ru.quazarmsg.core.star.StarKind
 import ru.quazarmsg.core.star.StarLimits
 
 /** Одно дело за раз. Запрос доводим до конца, даже если экран закрыли; then зовём, только если человек ещё здесь. */
@@ -82,23 +83,23 @@ fun NewStarRoute(account: Account, app: CoroutineScope, onBack: () -> Unit, onDo
     val doing = rememberDoing(app)
     var limits by remember { mutableStateOf<StarLimits?>(null) }
     var name by rememberSaveable { mutableStateOf("") }
-    var work by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var kind by rememberSaveable { mutableStateOf<StarKind?>(null) }
     // Не узнали пределы — не беда: их всё равно проверит сервер.
     // Premium выдали, пока экран открыт, или связь вернулась (сходили за ним на сайт) — спрашиваем заново.
     val premium by account.premium.collectAsStateWithLifecycle()
     val connected by account.connected.collectAsStateWithLifecycle()
     LaunchedEffect(premium, connected) { try { limits = account.stars.limits() } catch (_: ApiException) {} }
-    NewStarScreen(name, work, limits, doing.busy, doing.error, { name = it }, { work = it; doing.error = null }, onBack) { doing.run({ account.stars.create(name, work == true) }) { onDone() } }
+    NewStarScreen(name, kind, limits, doing.busy, doing.error, { name = it }, { kind = it; doing.error = null }, onBack) { kind?.let { chosen -> doing.run({ account.stars.create(name, chosen) }) { onDone() } } }
 }
 
 @Composable
 fun NewStarScreen(
-    name: String, work: Boolean?, limits: StarLimits?, busy: Boolean, error: String?,
-    onName: (String) -> Unit, onWork: (Boolean) -> Unit, onBack: () -> Unit, onCreate: () -> Unit,
+    name: String, kind: StarKind?, limits: StarLimits?, busy: Boolean, error: String?,
+    onName: (String) -> Unit, onKind: (StarKind) -> Unit, onBack: () -> Unit, onCreate: () -> Unit,
 ) {
     val full = limits?.reached == true
-    val locked = work == true && limits?.work == false
-    FormScreen("Новая Звезда", onBack, "Создать Звезду", name.isNotBlank() && work != null && !locked && !full, busy, error, onCreate) {
+    val locked = kind == StarKind.Work && limits?.work == false || kind == StarKind.Guide && limits?.guide == false
+    FormScreen("Новая Звезда", onBack, "Создать Звезду", name.isNotBlank() && kind != null && !locked && !full, busy, error, onCreate) {
         if (full) {
             Hint("У вас уже ${limits!!.owned} ${plural(limits.owned, "своя Звезда", "свои Звезды", "своих Звёзд")}, больше пока нельзя. Удалите одну, передайте её другому участнику или подключите Quazar Premium: всё это есть на сайте quazar-msg.ru.")
             return@FormScreen
@@ -111,13 +112,19 @@ fun NewStarScreen(
             Kind("Игры", listOf(
                 "Для друзей и сообществ", "Голосовые Планеты простым списком", "Временные Планеты на один вечер",
                 if (most.satellites > 0 && most.planets > 0) "До ${most.satellites} Спутников и ${most.planets} Планет" else "Спутников и Планет без ограничений",
-            ), work == false) { onWork(false) }
+            ), kind == StarKind.Gaming) { onKind(StarKind.Gaming) }
             Kind("Работа", listOfNotNull(
                 "Для команды и компании", "Карта офиса: этажи и Комнаты", "Брони, запись встреч, задачи", "Спутников и Комнат без ограничений",
                 "Нужен Quazar Premium".takeIf { limits?.work == false },
-            ), work == true) { onWork(true) }
+            ), kind == StarKind.Work) { onKind(StarKind.Work) }
+            // Прежний сервер о «Путеводной» не знает.
+            if (limits?.guide != null) Kind("Путеводная", listOfNotNull(
+                "Для репетитора или врача", "У каждого ученика своя Комната, а ссылка одна на всех", "Следующий не видит предыдущего", "Очередь, расписание, «Следующий»",
+                "Нужна подписка «Бизнес»".takeIf { limits.guide == false },
+            ), kind == StarKind.Guide) { onKind(StarKind.Guide) }
         }
-        if (locked) Hint("Звёзды «Работа» создаются с Quazar Premium, в пробном месяце тоже. Подключить его можно на сайте quazar-msg.ru.")
+        if (locked && kind == StarKind.Guide) Hint("«Путеводную» можно создать только с подпиской «Бизнес». Подробнее о ней на сайте quazar-msg.ru.")
+        else if (locked) Hint("Звёзды «Работа» создаются с Quazar Premium, в пробном месяце тоже. Подключить его можно на сайте quazar-msg.ru.")
         else Hint("Выбирайте сразу: сменить тип потом нельзя.")
         if (limits != null) Hint("${limits.most?.let { "Создано ${limits.owned} из $it. " }.orEmpty()}В одной Звезде до ${limits.members} ${plural(limits.members, "участника", "участников", "участников")}.")
     }

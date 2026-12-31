@@ -165,13 +165,16 @@ class Rooms internal constructor(
         _volumes.compareAndSet(emptyMap(), saved)
     }
 
+    /** Идёт или начинается личный звонок: с Комнатой его не совместить. */
+    val calling get() = call.value?.let { it.ours || it.phase == CallPhase.Incoming } == true
+
     // --- что делает человек ---
 
     /** speak — микрофон разрешён; без него входим слушать. */
     fun enter(starId: String, channelId: String, speak: Boolean = true) { scope.launch {
         if (lines == null) return@launch
         if (_now.value?.channelId == channelId) return@launch
-        if (call.value?.let { it.ours || it.phase == CallPhase.Incoming } == true) { _notice.value = "Сначала завершите звонок"; return@launch }
+        if (calling) { _notice.value = "Сначала завершите звонок"; return@launch }
         close()
         _doors.update { all -> all.filterNot { it.channelId == channelId } }
         if (_knock.value?.channelId == channelId) settle()
@@ -517,7 +520,8 @@ fun Star.opens(room: Planet, myId: String): Boolean {
 
 /** Впускаем ли мы сюда и можно ли звать (backend/app/api/doors.py, can_answer); в открытую зовёт кто угодно. */
 fun Star.callsInto(room: Planet, myId: String): Boolean = when {
-    myRole == "visitor" -> false
+    // В «Путеводной» учитель один, а учеников зовёт Очередь.
+    myRole == "visitor" || isGuide -> false
     room.isLobby -> true
     room.access == "personal" -> room.cabinetOwnerId == myId || isAdmin
     room.access == "gathering" -> "admit" in permissions || myId in room.gatheringAdmins.orEmpty()

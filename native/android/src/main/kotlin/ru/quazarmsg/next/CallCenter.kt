@@ -83,6 +83,8 @@ class CallCenter(private val app: QuazarApp) {
                 launch(Dispatchers.Main) { account.calls.now.collect(::show) }
                 launch(Dispatchers.Main) { account.rooms.now.collect(::sit) }
                 launch(Dispatchers.Main) { account.rooms.raised.collect { audio.tone(ToneGenerator.TONE_PROP_BEEP2, 250) } }
+                // Кто-то новый в Очереди «Путеводной».
+                launch(Dispatchers.Main) { account.guides.arrived.collect { audio.tone(ToneGenerator.TONE_PROP_BEEP2, 250) } }
                 launch { account.calls.unanswered.collect { missed(account, it) } }
             }
         } finally { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) { show(null); sit(null) } }
@@ -257,7 +259,7 @@ class CallCenter(private val app: QuazarApp) {
 class CallActions : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as QuazarApp
-        if (intent.action == LEAVE) { app.account?.rooms?.leave(); return }
+        if (intent.action == LEAVE) { app.account?.guides?.leave(); return }
         val id = intent.getStringExtra("callId") ?: return
         val pending = goAsync()
         app.scope.launch {

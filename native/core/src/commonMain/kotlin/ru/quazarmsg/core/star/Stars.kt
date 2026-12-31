@@ -99,6 +99,8 @@ class Stars internal constructor(
 
     fun isWork(starId: String) = (_stars.value[starId]?.kind ?: _list.value?.firstOrNull { it.id == starId }?.kind) != "gaming"
 
+    fun isGuide(starId: String) = (_stars.value[starId]?.kind ?: _list.value?.firstOrNull { it.id == starId }?.kind) == GUIDE
+
     internal fun watch(starId: String?) {
         watched.value = starId
         if (starId != null && starId !in _stars.value) scope.launch { refreshStar(starId) }
@@ -137,6 +139,8 @@ class Stars internal constructor(
         catch (e: ApiException) { if (e.status == 404 || e.status == 403) forget(id) else _error.value = e.message }
     }
 
+    internal suspend fun reload(id: String) = refreshStar(id)
+
     private suspend fun fetch(id: String) { val star = settled { api.star(id) }.sorted(); _stars.update { it + (id to star) } }
 
     /** Пока шёл запрос, могло прийти событие: тогда спрашиваем снова. */
@@ -151,8 +155,8 @@ class Stars internal constructor(
 
     suspend fun limits() = api.starLimits()
 
-    /** work — «Работа» с Комнатами на этажах, иначе «Игры» с Планетами. Потом тип не сменить. */
-    suspend fun create(name: String, work: Boolean): Star = adopt(api.createStar(name.trim(), if (work) "work" else "gaming"))
+    /** kind — «Работа» с Комнатами на этажах, «Игры» с Планетами или «Путеводная». */
+    suspend fun create(name: String, kind: StarKind): Star = adopt(api.createStar(name.trim(), kind.wire))
 
     suspend fun invites(starId: String) = api.starInvites(starId)
     /** hours и uses — null, если без срока и без счёта. */
@@ -162,6 +166,13 @@ class Stars internal constructor(
 
     suspend fun preview(code: String) = api.invitePreview(code)
     suspend fun join(code: String): Star = adopt(api.joinStar(code))
+
+    suspend fun rename(starId: String, channelId: String, name: String) = placed(starId, api.renameChannel(starId, channelId, name.trim()))
+    /** Вместе с перепиской и файлами. */
+    suspend fun delete(starId: String, channelId: String) {
+        api.deleteChannel(starId, channelId)
+        change(starId) { s -> s.copy(channels = s.channels.filterNot { it.id == channelId }) }
+    }
 
     suspend fun createSatellite(starId: String, name: String, announcement: Boolean): Channel =
         api.createSatellite(starId, name.trim(), announcement).also { placed(starId, it) }
@@ -444,6 +455,8 @@ class Stars internal constructor(
             "star_member_removed" -> { val gone = e.string("user_id"); change(starId) { s -> s.copy(members = s.members.filterNot { it.user.id == gone }) } }
             // Закрытые этажи, их Комнаты и люди в них приходят только целиком.
             "star_permissions", "star_floor_access", "star_community" -> if (starId in _stars.value) scope.launch { refreshStar(starId) }
+            // Другой вид Звезды: каналы, участники и права — все заново.
+            "star_converted" -> scope.launch { refresh() }
             "star_channel_upsert" -> placed(starId, QuazarJson.decodeFromJsonElement<Channel>(e.getValue("channel")))
             "star_channel_deleted" -> {
                 change(starId) { s -> s.copy(channels = s.channels.filterNot { it.id == channelId }) }

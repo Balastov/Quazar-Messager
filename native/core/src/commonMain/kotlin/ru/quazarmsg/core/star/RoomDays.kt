@@ -94,5 +94,5 @@ object RoomDays {
     }
 
     /** Комнату можно бронировать: не зал ожидания и не личный кабинет. */
-    fun bookable(star: Star, room: Channel) = star.isWork && star.myRole != "visitor" && room.isRoom && !room.isLobby && room.access != "personal"
+    fun bookable(star: Star, room: Channel) = star.hasRooms && star.myRole != "visitor" && room.isRoom && !room.isLobby && room.access != "personal"
 }

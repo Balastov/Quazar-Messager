@@ -111,7 +111,31 @@ data class LoginProviders(
 
 /** status: login — вот вход; register — аккаунта с этой учётной записью ещё нет. */
 @Serializable
-data class OAuthResult(val status: String, @SerialName("access_token") val accessToken: String? = null)
+data class OAuthResult(val status: String, @SerialName("access_token") val accessToken: String? = null, val profile: OAuthProfile? = null)
+
+/** Что о новичке рассказали Яндекс или Битрикс24. */
+@Serializable
+data class OAuthProfile(
+    val username: String? = null,
+    val phone: String? = null,
+    /** Номер уже подтвердил Яндекс: звонить не нужно, если его оставить. */
+    @SerialName("phone_confirmed") val phoneConfirmed: Boolean = false,
+    /** С этим номером аккаунт Quazar уже есть. */
+    @SerialName("phone_taken") val phoneTaken: Boolean = false,
+    val email: String? = null,
+    @SerialName("first_name") val firstName: String? = null,
+    @SerialName("last_name") val lastName: String? = null,
+)
+
+/** Можно ли взять никнейм, а если нет — почему. */
+@Serializable
+data class NicknameCheck(val available: Boolean, val reason: String? = null)
+
+/** Анкета нового аккаунта. Пустые имя, фамилия и почта — не указаны. */
+data class NewAccount(
+    val phone: String, val nickname: String, val discoverable: Boolean,
+    val firstName: String = "", val lastName: String = "", val email: String = "",
+)
 
 @Serializable
 data class PublicKey(@SerialName("public_key") val publicKey: String? = null)

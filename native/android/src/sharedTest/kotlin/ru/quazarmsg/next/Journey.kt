@@ -247,12 +247,62 @@ class Journey(
             shot("8-eject")
             tap(hasText("Да"))
             see("Войти по звонку")
+            signUp()
         } catch (e: Throwable) {
             // Снимок из CI не всегда под рукой; что было на экране, говорит и само сообщение.
             val screen = runCatching { ui.onAllNodes(isRoot()).printToString(Int.MAX_VALUE) }.getOrElse { "экран не прочитан: $it" }
             runCatching { shot("failure") }
             throw AssertionError("${e.message}\nНа экране:\n$screen", e)
         } finally { scope.cancel() }
+    }
+
+    /** Два новых человека: один по номеру, другой через Яндекс. Звонок сервер считает состоявшимся. */
+    private fun signUp() {
+        // Анкета выше экрана.
+        fun reach(what: SemanticsMatcher) { ui.appears(what, LONG); ui.onNode(what).performScrollTo() }
+        fun fill(label: String, text: String) { val field = hasText(label) and hasSetTextAction(); reach(field); ui.onNode(field).performTextReplacement(text) }
+        fun finish(answer: String) {
+            reach(hasText("Никнейм свободен"))
+            reach(hasText(answer))
+            tap(hasText(answer))
+            noKeyboard(hide = true)
+            reach(hasText("Создать аккаунт"))
+            tap(hasText("Создать аккаунт"))
+            see("Чаты")
+        }
+
+        reach(hasText("Создать аккаунт"))
+        tap(hasText("Создать аккаунт"))
+        val phone = hasText("Номер телефона") and hasSetTextAction()
+        ui.appears(phone, LONG)
+        ui.onNode(phone).performTextReplacement("9990000001")
+        tap(hasText("Подтвердить звонком"))
+        see("Этот номер уже зарегистрирован")
+        ui.onNode(phone).performTextReplacement("9990000020")
+        tap(hasText("Подтвердить звонком"))
+        fill("Никнейм, обязательно", "alice")
+        see("Этот никнейм уже занят")
+        shot("9-signup")
+        fill("Никнейм, обязательно", "nina")
+        fill("Имя", "Нина")
+        finish("Нет")
+        val nina = (app.messenger.session.value as SessionState.SignedIn).account
+        check(nina.user.let { it.username == "nina" && it.displayName == "Нина" }) { "анкета: ${nina.user}" }
+        wait("ключ переписки нового аккаунта") { nina.keys.first { it == KeyStatus.Ready } }
+        tap(hasText("Настройки"))
+        signOut()
+
+        val link = AtomicReference<String>()
+        app.openPage = { _, url, _ -> thread { link.set(redirects(url) { it.replace("code=ya-alice", "code=ya-new") }) } }
+        tap(hasText("Яндекс ID"))
+        ui.waitUntil(20_000) { link.get() != null }
+        comeBack(link.get())
+        see("подтверждён в Яндекс ID")
+        finish("Да")
+        check((app.messenger.session.value as SessionState.SignedIn).account.user.displayName == "Лев Новиков")
+        // Следующая проверка на эмуляторе входит Алисой в это же приложение, а поверх чужого входа не войти.
+        tap(hasText("Настройки"))
+        signOut()
     }
 
     private fun signOut() {
@@ -1235,12 +1285,12 @@ class Journey(
     }
 
     /** Идёт по перенаправлениям, как браузер, до адреса приложения. */
-    private fun redirects(from: String): String {
+    private fun redirects(from: String, change: (String) -> String = { it }): String {
         var url = from
         repeat(5) {
             if (!url.startsWith("http")) return url
             val call = (URI(url).toURL().openConnection() as HttpURLConnection).apply { instanceFollowRedirects = false }
-            url = call.getHeaderField("Location")?.let { URI(url).resolve(it).toString() } ?: error("Нет перенаправления: ${call.responseCode} $url")
+            url = call.getHeaderField("Location")?.let { change(URI(url).resolve(it).toString()) } ?: error("Нет перенаправления: ${call.responseCode} $url")
         }
         return url
     }

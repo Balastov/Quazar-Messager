@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
@@ -19,6 +20,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import ru.quazarmsg.core.guide.Visits
+import ru.quazarmsg.core.guide.Visit
 import ru.quazarmsg.core.api.*
 import ru.quazarmsg.core.call.*
 import ru.quazarmsg.core.chat.*
@@ -27,6 +30,11 @@ import ru.quazarmsg.core.room.*
 import ru.quazarmsg.core.star.Occupant
 import ru.quazarmsg.core.star.RoomKind
 import ru.quazarmsg.core.star.StarInvite
+import ru.quazarmsg.core.star.StarKind
+import ru.quazarmsg.core.star.RoomDays
+import ru.quazarmsg.core.guide.QueueDecision
+import ru.quazarmsg.core.guide.sameName
+import ru.quazarmsg.core.guide.splitNames
 import ru.quazarmsg.core.star.Stars
 import ru.quazarmsg.core.star.TaskDraft
 import java.util.concurrent.ConcurrentHashMap
@@ -41,7 +49,7 @@ import kotlin.time.Duration.Companion.hours
 class LiveServerTest {
     private val server = System.getenv("QUAZAR_TEST_SERVER")
     private val password = "quazar-test-1"
-    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003", "dasha" to "+79990000004", "egor" to "+79990000005", "zoya" to "+79990000006", "galya" to "+79990000007", "fedor" to "+79990000008", "ira" to "+79990000009", "kirill" to "+79990000010")
+    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003", "dasha" to "+79990000004", "egor" to "+79990000005", "zoya" to "+79990000006", "galya" to "+79990000007", "fedor" to "+79990000008", "ira" to "+79990000009", "kirill" to "+79990000010", "lena" to "+79990000011")
 
     private class MemoryStore : SecretStore {
         val files = ConcurrentHashMap<String, ByteArray>()
@@ -442,13 +450,13 @@ class LiveServerTest {
         listOf(zoya, egor).forEach { it.connected.until("соединение") { on -> on } }
 
         assertFalse(egor.stars.limits().work)
-        assertTrue("Premium" in assertFailsWith<ApiException> { egor.stars.create("Контора", work = true) }.message!!)
+        assertTrue("Premium" in assertFailsWith<ApiException> { egor.stars.create("Контора", StarKind.Work) }.message!!)
         // Premium подключили на сайте: телефон узнаёт сразу, входить заново не нужно.
         TestLogin.trial(server, TestLogin.token(server, phones.getValue("egor")))
         egor.premium.until("Premium") { it?.active == true && it.kind == "trial" }
         assertTrue(egor.stars.limits().work)
         assertTrue(zoya.stars.limits().let { it.work && it.owned == 0 && !it.reached })
-        val made = zoya.stars.create(" Обсерватория ", work = true)
+        val made = zoya.stars.create(" Обсерватория ", StarKind.Work)
         assertEquals("Обсерватория", made.name)
         assertEquals(made.id, zoya.stars.current)
         assertEquals(1, zoya.stars.limits().owned)
@@ -481,10 +489,168 @@ class LiveServerTest {
         assertEquals(1, zoya.stars.stars.value.getValue(made.id).channels.count { it.id == dome.id })
 
         // «Игры» доступны всем: вместо Комнат на этажах — Планеты.
-        val game = egor.stars.create("Вечерний рейд", work = false)
+        val game = egor.stars.create("Вечерний рейд", StarKind.Gaming)
         val planet = egor.stars.createRoom(game.id, "Рейд", null, byInvite = false, null)
         assertTrue(!game.isWork && planet.roomKind == null)
         phone.kill(); laptop.kill()
+    }
+
+    /** «Путеводная»: ученики приходят по общей ссылке, а учитель решает, кто это, и никто не видит чужого. */
+    @Test fun guideStar() = runBlocking {
+        if (server == null) return@runBlocking
+        val phone = Device()
+        val teacher = phone.signIn("lena")
+        teacher.connected.until("соединение") { it }
+        assertEquals(true, teacher.stars.limits().guide)
+        val star = teacher.stars.create("Уроки", StarKind.Guide)
+        assertTrue(star.isGuide && star.hasRooms && !star.isWork)
+        // Без нашей просьбы сервер такие Звёзды не показывает.
+        teacher.stars.refresh()
+        assertTrue(teacher.stars.list.value!!.single { it.id == star.id }.isGuide)
+
+        val guides = teacher.guides
+        val sonya = guides.add(star.id, splitNames("Соня, Ирина"))
+        assertEquals(listOf("Соня", "Ирина"), sonya.people.map { it.name })
+        val room = teacher.stars.stars.value.getValue(star.id).rooms.single { it.id == sonya.channelId }
+        assertTrue(RoomDays.bookable(teacher.stars.stars.value.getValue(star.id), room))
+        fun state() = guides.all.value.getValue(star.id)
+        val code = state().code
+        assertEquals("$server/visit/$code", guides.link(state()))
+
+        fun come(name: String): String {
+            val key = TestLogin.pupil(server, code, "device", """{"name":"$name","other":false}""")
+            TestLogin.pupil(server, code, "knock", key)
+            return key
+        }
+        suspend fun waits(name: String) = guides.all.until("$name в Очереди") { all -> all[star.id]?.queue?.any { it.name == name } == true }.getValue(star.id).queue.single { it.name == name }
+
+        // Незнакомое устройство: учитель узнаёт Соню.
+        val arrived = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { guides.arrived.first() } }
+        val phoneOfSonya = come("Соня Петрова")
+        val first = waits("Соня Петрова")
+        assertEquals("Соня Петрова", arrived.await().name)
+        assertTrue(first.offSchedule && !first.known && first.channelId == null)
+        val person = state().pupils().single { sameName(it.first.name, first.name) }.first
+        assertNull(guides.decide(star.id, first, QueueDecision.Same(person)))
+        assertEquals("Соня Петрова", state().room(room.id)!!.people.single { it.name == "Соня" }.devices.single().guestName)
+        // Дальше её устройство знаем: ждёт в свою Комнату, а учитель туда входит.
+        TestLogin.pupil(server, code, "knock", phoneOfSonya.dropLast(1) + ""","channel_id":"${room.id}"}""")
+        val again = guides.all.until("Соня узнана") { all -> all[star.id]?.queue?.any { it.known && it.channelId == room.id } == true }.getValue(star.id)
+        assertEquals("Соня", again.next!!.name)
+        guides.enter(star.id, room.id)
+        assertTrue(state().queue.isEmpty())
+        assertTrue("admitted" in TestLogin.pupil(server, code, "state", phoneOfSonya))
+
+        // Новый ученик получает свою пустую Комнату.
+        come("Петя")
+        guides.decide(star.id, waits("Петя"), QueueDecision.Pupil)
+        val petya = state().rooms.single { r -> r.people.any { it.name == "Петя" } }
+        assertTrue(petya.channelId != room.id && teacher.stars.stars.value.getValue(star.id).rooms.any { it.id == petya.channelId })
+        // Незнакомцу отказали.
+        come("Некто")
+        guides.decide(star.id, waits("Некто"), QueueDecision.No)
+        assertTrue(state().queue.none { it.name == "Некто" })
+        guides.end(star.id, room.id)
+        eventually("встреча кончилась") { "admitted" !in TestLogin.pupil(server, code, "state", phoneOfSonya) }
+
+        val irina = state().room(room.id)!!.people.single { it.name == "Ирина" }
+        guides.rename(star.id, irina, " Ирина Петрова ")
+        guides.addPerson(star.id, room.id, "Папа", history = true)
+        assertEquals(setOf("Соня", "Ирина Петрова", "Папа"), state().room(room.id)!!.people.map { it.name }.toSet())
+        guides.unlink(star.id, state().room(room.id)!!.people.single { it.name == "Соня" }.devices.single())
+        assertTrue(state().room(room.id)!!.people.all { it.devices.isEmpty() })
+        state().room(petya.channelId)!!.people.forEach { guides.remove(star.id, petya.channelId, it) }
+        assertTrue(state().isArchive(petya.channelId))
+        guides.replaceLink(star.id)
+        assertTrue(state().code != code)
+        teacher.stars.rename(star.id, room.id, " Соня и мама ")
+        assertEquals("Соня и мама", teacher.stars.stars.value.getValue(star.id).rooms.single { it.id == room.id }.name)
+        teacher.stars.delete(star.id, petya.channelId)
+        assertEquals(listOf(room.id), teacher.stars.stars.value.getValue(star.id).rooms.map { it.id })
+        phone.kill()
+    }
+
+    /** «Путеводная» глазами ученика. Нужен ещё и LiveKit (QUAZAR_LIVEKIT). */
+    @Test fun guidePupil() = runBlocking {
+        if (server == null) return@runBlocking
+        val desk = Device(); val phone = Device()
+        val teacher = desk.signIn("lena"); val pupil = phone.signIn("fedor")
+        listOf(teacher, pupil).forEach { it.connected.until("соединение") { on -> on } }
+        val star = teacher.stars.create("Занятия", StarKind.Guide)
+        val guides = teacher.guides
+        guides.load(star.id)
+        val code = Visits.code(guides.link(guides.all.value.getValue(star.id)))!!
+        val visits = pupil.visits
+        suspend fun now(what: String, test: (Visit) -> Boolean) = visits.all.until(what) { all -> all[code]?.let(test) == true }.getValue(code)
+
+        val screen = launch { visits.follow(code) }
+        assertEquals("Занятия", now("ссылка открылась") { it.info != null }.info!!.starName)
+        assertTrue(visits.visit(code).familiar.isEmpty())
+        visits.introduce(code, " Соня ", false)
+        val waiting = now("в Очереди") { it.state?.waiting == true }
+        assertTrue(!waiting.state!!.approved && waiting.state!!.rooms.isEmpty())
+        val entry = guides.all.until("Соня в Очереди") { it[star.id]?.queue?.any { q -> q.name == "Соня" } == true }.getValue(star.id).queue.single()
+
+        // Учитель завёл ей Комнату и впустил: приглашение видно, а входим, когда ответили о микрофоне.
+        val room = guides.decide(star.id, entry, QueueDecision.Pupil) ?: guides.all.value.getValue(star.id).rooms.single { r -> r.people.any { it.name == "Соня" } }.channelId
+        guides.enter(star.id, room)
+        assertEquals(code, visits.admitted.until("впустили") { it != null })
+        visits.taken(); visits.join(code, true)
+        val stay = pupil.rooms.now.until("Соня в Комнате") { it?.phase == StayPhase.Inside || pupil.rooms.notice.value != null }
+        assertNotNull(stay, pupil.rooms.notice.value)
+        val me = visits.visit(code).me!!
+        assertEquals(RoomGuest(code, me.identity, "Соня"), stay.guest)
+        assertEquals(room, stay.channelId)
+        val line = phone.rooms.opened.single()
+        eventually("микрофон включён") { line.speaks == true }
+        TestLogin.room(server, room, me.identity, inside = true)
+        now("сервер знает, что она внутри") { it.state?.status == "inside" }
+        pupil.rooms.deaf(true); pupil.rooms.hand(true)
+        teacher.stars.stars.until("учитель видит руку") { all -> all[star.id]?.voice?.get(room)?.any { it.userId == me.identity && it.hand == true && it.soundOff } == true }
+
+        // Чат и файлы.
+        teacher.stars.send(star.id, room, "Прочитайте главу")
+        val feed = visits.feed(code, room)
+        feed.until("письмо учителя") { f -> f.messages.any { it.text == "Прочитайте главу" } }
+        assertEquals(1, now("непрочитанное") { it.unread > 0 }.unread)
+        visits.reads(code, room, true)
+        now("прочитано") { it.unread == 0 }
+        visits.send(code, room, "Хорошо")
+        assertTrue(visits.pending.value.isEmpty())
+        visits.sendFile(code, room, "ответ".encodeToByteArray(), "Ответ.txt", "text/plain", "Готово")
+        val mine = feed.value.messages.takeLast(2)
+        assertEquals(listOf("Хорошо", "Готово"), mine.map { it.text })
+        assertTrue(mine.all { it.sender?.id == me.identity })
+        val file = (Payloads.open(mine.last().asMessage().payload).content as Content.File).ref
+        assertEquals("ответ", pupil.attachment(room, file.id, file.key)?.decodeToString())
+
+        // Учитель закончил: ученица снаружи и сама обратно не просится.
+        guides.end(star.id, room)
+        eventually("сервер закончил встречу") { "admitted" !in TestLogin.pupil(server, code, "state", """{"identity":"${me.identity}","secret":"${me.secret}"}""") }
+        line.events.ended(RoomEnd.Removed)
+        pupil.rooms.now.until("встреча кончилась") { it == null }
+        assertEquals("Встреча закончилась", pupil.rooms.notice.until("сказали об этом") { it != null })
+        TestLogin.room(server, room, me.identity, inside = false)
+        now("ждать нечего") { it.state?.status == "idle" }
+        assertNull(visits.admitted.value)
+        // Просится снова — теперь её знают; передумала.
+        visits.enter(code)
+        assertTrue(now("снова в Очереди") { it.state?.waiting == true }.state!!.approved)
+        visits.giveUp(code)
+        now("ушла из Очереди") { it.state?.status == "idle" }
+
+        // «Я не Соня», а потом всё-таки она.
+        visits.notMe(code)
+        now("не она") { it.me == null }
+        assertEquals(listOf("Соня"), visits.visit(code).familiar)
+        visits.choose(code, "Соня")
+        now("она") { it.me == me && it.state?.approved == true }
+        assertEquals(listOf(star.id), visits.saved.value.map { it.starId })
+        // Устройство отвязали: знакомимся заново.
+        guides.unlink(star.id, guides.all.value.getValue(star.id).room(room)!!.people.single().devices.single())
+        now("ключ больше не подходит") { it.me == null && it.profiles.isEmpty() }
+        screen.cancel()
+        listOf(desk, phone).forEach { it.kill() }
     }
 
     /** Голос в Комнатах: вход, микрофон, звонок вместо Комнаты и закрытая дверь. Нужен ещё и LiveKit (QUAZAR_LIVEKIT). */

@@ -67,6 +67,8 @@ data class Satellite(
     val pollable: Boolean = false,
     /** Уведомления отсюда выключены; null — пока не знаем или это ветка. */
     val silent: Boolean? = null,
+    /** Кто видит эту переписку: одной строкой над ней. */
+    val note: String? = null,
 ) {
     enum class Kind { Talk, News, Room, Thread }
 }
@@ -151,7 +153,7 @@ fun SatelliteRoute(
         search = remember(finder.query, finder.found, finder.busy, finder.error, finder.everywhere, star, goal) { starSearch(finder, star, goal != null) },
         // Лента могла ещё не показать то, до чего уже долистали.
         target = model.target?.takeIf { id -> feed.messages.any { it.id == id } },
-    ).let { s -> if (root != null) s else s.copy(satellite = s.satellite!!.copy(silent = rules?.channel(starId, channelId, channel.isRoom)?.let { it == NoticeLevel.None })) }
+    ).let { s -> if (root != null) s else s.copy(satellite = s.satellite!!.copy(silent = rules?.channel(starId, channelId, channel.isRoom && !star.isGuide)?.let { it == NoticeLevel.None })) }
     BackHandler(finder.query != null) { finder.ask(null) }
     BackHandler(finder.query == null && (model.replyTo != null || model.editing != null)) { model.cancelExtra() }
 

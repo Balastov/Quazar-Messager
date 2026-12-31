@@ -12,7 +12,7 @@ import ru.quazarmsg.core.chat.LinkPreview
 import ru.quazarmsg.core.chat.Payloads
 import ru.quazarmsg.core.chat.VideoMeta
 
-/** Звезда в списке. kind: work — с этажами и Комнатами, gaming — с Планетами. */
+/** Звезда в списке. kind: work — с этажами и Комнатами, gaming — с Планетами, guide — «Путеводная»: учитель и Комнаты учеников. */
 @Serializable
 data class StarInfo(
     val id: String, val name: String, val kind: String = "work",
@@ -20,7 +20,11 @@ data class StarInfo(
     @SerialName("member_count") val memberCount: Int = 0,
     /** owner, admin, moderator, member, visitor — вошёл по гостевой ссылке. */
     @SerialName("my_role") val myRole: String = "member",
-)
+) {
+    val isGuide get() = kind == GUIDE
+}
+
+internal const val GUIDE = "guide"
 
 @Serializable
 data class StarMember(val user: User, val role: String = "member")
@@ -101,6 +105,9 @@ data class Star(
     @SerialName("stargazer_enabled") val stargazer: Boolean = false,
 ) {
     val isWork get() = kind == "work"
+    val isGuide get() = kind == GUIDE
+    /** Голосовые места — Комнаты, а не Планеты. */
+    val hasRooms get() = kind != "gaming"
     val rooms get() = channels.filter { it.isRoom }
     val satellites get() = channels.filterNot { it.isRoom }
     /** Спутники, к которым можно привязать задачу: только внутренние. */
@@ -122,6 +129,9 @@ data class Star(
     fun faceOf(person: Occupant): String? = person.avatarUrl ?: members.firstOrNull { it.user.id == person.userId }?.user?.avatarUrl
 }
 
+/** Какой бывает Звезда. Рабочую владелец может на сайте сделать «Путеводной», других превращений нет. */
+enum class StarKind(internal val wire: String) { Gaming("gaming"), Work("work"), Guide(GUIDE) }
+
 /** Сколько Звёзд можно создать. */
 @Serializable
 data class StarLimits(
@@ -134,6 +144,8 @@ data class StarLimits(
     /** Сколько Спутников и Планет в игровой Звезде; 0 — без ограничения. */
     @SerialName("gaming_max_satellites") val satellites: Int = 3,
     @SerialName("gaming_max_planets") val planets: Int = 5,
+    /** «Путеводная» — с подпиской «Бизнес»; null — сервер о ней ещё не знает. */
+    @SerialName("can_create_guide") val guide: Boolean? = null,
 ) {
     val reached get() = most != null && owned >= most
 }

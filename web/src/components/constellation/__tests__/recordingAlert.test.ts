@@ -13,7 +13,7 @@ vi.mock("../../../ws/socket", () => ({ socket: { on: () => () => {}, onStatus: (
 
 const { recordingElapsed, RecordingAlertHost, resetRecordingAlertsForTests } = await import("../RecordingAlert");
 const { VoiceBar } = await import("../VoiceBar");
-const { roomRecording } = await import("../../../pages/GuestPage");
+const { roomRecording } = await import("../../../pages/GuestCall");
 const { useStarsStore } = await import("../../../store/stars");
 const { useUiStore } = await import("../../../store/ui");
 const { useVoiceStore } = await import("../../../store/voice");

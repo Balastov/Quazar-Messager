@@ -22,8 +22,9 @@ export function unreadTotals(
   const chats = Object.entries(chatCounts).reduce(
     (sum, [chatId, n]) => (chatLevel(settings, chatId) === "none" ? sum : sum + n), 0);
   const stars = Object.entries(starUnread).reduce((sum, [channelId, u]) => {
-    const channel = details[u.starId]?.channels.find((c) => c.id === channelId);
-    return channelLevel(settings, u.starId, channelId, now, channel?.kind === "planet") === "none" ? sum : sum + u.count;
+    const star = details[u.starId];
+    const room = star?.kind !== "guide" && star?.channels.find((c) => c.id === channelId)?.kind === "planet";
+    return channelLevel(settings, u.starId, channelId, now, room) === "none" ? sum : sum + u.count;
   }, 0);
   return { chats, stars };
 }

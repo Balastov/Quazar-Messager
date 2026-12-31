@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuthStore } from "../store/auth";
 import StatusPicker from "./StatusPicker";
@@ -27,8 +27,7 @@ import { displayName } from "../utils/profile";
 import AppVersion from "./AppVersion";
 import InboxBell from "./InboxBell";
 import { PhoneAppsDialog, phoneQrUseful } from "./PhoneApps";
-import DesktopDownloadButton from "./DesktopDownloadButton";
-import { DesktopDownloadContext } from "./DesktopDownloadContext";
+import NavDownload from "./NavDownload";
 import { useBackButton } from "../platform/backButton";
 import QuazarMark from "./brand/QuazarMark";
 import ExitButtons, { ExitDialog, type ExitKind } from "./exit/ExitButtons";
@@ -44,7 +43,6 @@ const ITEMS: { id: AppTab; label: string; Icon: typeof IconChat }[] = [
 const BLACK_HOLE = { id: "blackhole" as AppTab, label: "Чёрная дыра", Icon: Orbit as unknown as typeof IconChat };
 
 export default function AppNav() {
-  const downloads = useContext(DesktopDownloadContext);
   const tab = useUiStore((st) => st.tab);
   const setTab = useUiStore((st) => st.setTab);
   const mobileChatOpen = useUiStore((st) => st.mobileChatOpen);
@@ -157,7 +155,7 @@ export default function AppNav() {
         </div>
         <InboxBell variant="side" />
         <nav className={s.navItems} data-tour="nav">{renderItems("side")}</nav>
-        {downloads && downloads.os !== "windows" && downloads.os !== "mac" && <DesktopDownloadButton variant="nav" />}
+        <NavDownload />
         <button
           type="button"
           className={f.navButton}

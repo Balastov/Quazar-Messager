@@ -66,6 +66,8 @@ class NoticeActions : BroadcastReceiver() {
             when (place) {
                 is Place.Chat -> data["messageId"]?.let { account.markRead(place.id, it) }
                 is Place.Star -> account.stars.markRead(place.starId, place.channelId, place.root, data["sentAt"])
+                // У Очереди нет ни «Ответить», ни «Прочитано».
+                is Place.Cabinet -> {}
             }
         } catch (e: CancellationException) { throw e } catch (_: Exception) {}
     }

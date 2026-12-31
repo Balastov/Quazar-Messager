@@ -22,6 +22,7 @@ import { FloorsTab } from "./FloorsSettings";
 import { IntegrationsTab } from "./Integrations";
 import { BotsTab } from "./Bots";
 import { WorkflowsTab } from "./Workflows";
+import { createPortal } from "react-dom";
 import StarAvatar from "./StarAvatar";
 import {
   apiError,
@@ -35,6 +36,8 @@ import {
   PERM_ORDER,
   ROLE_LABEL,
 } from "./rules";
+import Button from "../ui/Button";
+import ConvertDialog from "./guide/ConvertDialog";
 import s from "./Constellation.module.css";
 import ss from "./StarSettings.module.css";
 import { usePresenceText } from "../../store/presence";
@@ -58,6 +61,9 @@ export type SettingsTab =
   | "bots"
   | "workflows"
   | "star";
+
+/** В «Путеводной» участник один — учитель: приглашения, роли и этажи ей не нужны. */
+const GUIDE_TABS: SettingsTab[] = ["general", "assets", "audit", "star"];
 
 interface Props {
   detail: StarDetail;
@@ -112,7 +118,7 @@ export default function StarSettings({ detail, initialTab = "general", onClose }
     },
   ];
   const shown = groups
-    .map((gr) => ({ ...gr, tabs: gr.tabs.filter((t) => t.show) }))
+    .map((gr) => ({ ...gr, tabs: gr.tabs.filter((t) => t.show && (detail.kind !== "guide" || GUIDE_TABS.includes(t.id))) }))
     .filter((gr) => gr.tabs.length > 0);
   const visible = shown.flatMap((gr) => gr.tabs);
   const [tab, setTab] = useState<SettingsTab>(
@@ -202,13 +208,15 @@ function GeneralTab({ detail, onClose }: { detail: StarDetail; onClose: () => vo
   const backgroundRef = useRef<HTMLInputElement>(null);
   const limits = useStarsStore((st) => st.limits);
   const [name, setName] = useState(detail.name);
+  const [converting, setConverting] = useState(false);
+  const myId = useAuthStore((st) => st.user?.id);
   const { busy, run, status } = useAction();
   const canRename = detail.my_role === "owner" || detail.my_role === "admin";
 
   return (
     <div className={s.list}>
       <p className={s.hint}>
-        {KIND_LABEL[detail.kind]} · участников: {detail.member_count}
+        {KIND_LABEL[detail.kind]}{detail.kind !== "guide" && <> · участников: {detail.member_count}
         {detail.limits?.star_members != null
           ? ` из ${detail.limits.star_members}`
           : limits && !detail.limits
@@ -216,7 +224,7 @@ function GeneralTab({ detail, onClose }: { detail: StarDetail; onClose: () => vo
             : ""}
         {detail.limits?.star_members != null && !detail.owner_premium && detail.my_role === "owner"
           ? " (с Quazar Premium — до 200)"
-          : ""}{" "}
+          : ""}</>}{" "}
         · ваша роль:{" "}
         {ROLE_LABEL[detail.my_role]}
       </p>
@@ -367,6 +375,15 @@ function GeneralTab({ detail, onClose }: { detail: StarDetail; onClose: () => vo
         </button>
       )}
       {status}
+      {detail.kind === "work" && detail.owner_id === myId && limits?.can_create_guide !== undefined && <>
+        <h4 className={s.dialogTitle} style={{ fontSize: "calc(15px * var(--qz-text-scale))" }}>Сделать «Путеводной»</h4>
+        <p className={s.hint}>
+          Для репетитора или врача: у каждого ученика своя Комната, а следующий не видит предыдущего. Сначала покажем, что
+          переедет, а что нет.
+        </p>
+        <Button onClick={() => setConverting(true)}>Посмотреть и перевести…</Button>
+        {converting && createPortal(<ConvertDialog detail={detail} onClose={() => setConverting(false)} onDone={onClose} />, document.body)}
+      </>}
     </div>
   );
 }

@@ -19,6 +19,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -36,6 +37,16 @@ import ru.quazarmsg.core.call.IceServers
 import ru.quazarmsg.core.chat.NoticeLevel
 import ru.quazarmsg.core.chat.NoticeRule
 import ru.quazarmsg.core.chat.NoticeScope
+import ru.quazarmsg.core.guide.Decided
+import ru.quazarmsg.core.guide.GuideRoom
+import ru.quazarmsg.core.guide.GuideState
+import ru.quazarmsg.core.guide.QueueDecision
+import ru.quazarmsg.core.guide.VisitInfo
+import ru.quazarmsg.core.guide.VisitMessage
+import ru.quazarmsg.core.guide.VisitPage
+import ru.quazarmsg.core.guide.VisitProfile
+import ru.quazarmsg.core.guide.VisitState
+import ru.quazarmsg.core.guide.VisitUpload
 import ru.quazarmsg.core.room.Knock
 import ru.quazarmsg.core.room.RoomTicket
 import ru.quazarmsg.core.room.Watching
@@ -107,6 +118,30 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun startCodeLogin(phone: String) = post<CodeLogin>("/auth/code-login/start", anonymous = true) { put("phone", phone) }
     suspend fun completeCodeLogin(token: String, code: String) =
         post<Token>("/auth/code-login/complete", anonymous = true) { put("login_token", token); put("code", code) }.accessToken
+    // Новый аккаунт: номер подтверждают так же, как при входе, но другими адресами.
+    suspend fun startPhoneCheck(phone: String) = post<PhoneCheck>("/auth/phone-verification/start", anonymous = true) { put("phone", phone) }
+    suspend fun phoneCheckStatus(token: String, code: String? = null) = post<PhoneCheck>("/auth/phone-verification/status", anonymous = true) {
+        put("verification_token", token)
+        if (code != null) put("code", code)
+    }
+    suspend fun checkNickname(name: String) =
+        decode<NicknameCheck>(call(HttpMethod.Get, "/auth/username-available", anonymous = true) { parameter("username", name) })
+    /** proof — подтверждение номера. Вернёт вход в новый аккаунт. */
+    suspend fun register(person: NewAccount, proof: String) = post<Token>("/auth/register", anonymous = true) {
+        put(person); put("phone_verification_token", proof)
+        if (person.email.isNotBlank()) put("email", person.email.trim())
+    }.accessToken
+    /** Новичок пришёл через Яндекс ID или Битрикс24; proof не нужен, если номер подтвердил Яндекс. Почту сервер берёт у них сам. */
+    suspend fun oauthRegister(provider: OAuthProvider, code: String, verifier: String, person: NewAccount, proof: String?) =
+        post<Token>("/auth/${provider.id}/complete", anonymous = true) {
+            put("code", code); put("verifier", verifier); put(person)
+            if (proof != null) put("phone_verification_token", proof)
+        }.accessToken
+    private fun JsonObjectBuilder.put(person: NewAccount) {
+        put("phone", person.phone); put("username", person.nickname); put("phone_discoverable", person.discoverable)
+        if (person.firstName.isNotBlank()) put("first_name", person.firstName)
+        if (person.lastName.isNotBlank()) put("last_name", person.lastName)
+    }
     suspend fun passkeyLoginOptions() = post<PasskeyOptions>("/auth/passkeys/login/options", anonymous = true) {}
     suspend fun passkeyLogin(challengeId: String, credential: JsonObject) =
         post<PasskeyLogin>("/auth/passkeys/login", anonymous = true) { put("challenge_id", challengeId); put("credential", credential) }
@@ -206,9 +241,10 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
 
     // --- Звёзды ---
 
-    suspend fun stars() = get<List<StarInfo>>("/stars")
+    /** guide — «Путеводные» показывать умеем: старым приложениям сервер их не отдаёт. */
+    suspend fun stars() = get<List<StarInfo>>("/stars") { parameter("guide", true) }
     suspend fun star(id: String) = get<Star>("/stars/${seg(id)}")
-    suspend fun starUnread() = get<List<StarUnread>>("/stars/unread")
+    suspend fun starUnread() = get<List<StarUnread>>("/stars/unread") { parameter("guide", true) }
     suspend fun acceptStarRules(id: String) { call(HttpMethod.Post, "/stars/${seg(id)}/rules/accept") }
     suspend fun starLimits() = get<StarLimits>("/stars/limits")
     suspend fun createStar(name: String, kind: String) = post<Star>("/stars") { put("name", name); put("kind", kind) }
@@ -224,6 +260,8 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
         if (kind != null) put("room_kind", kind.wire)
         if (floorId != null) put("floor_id", floorId)
     }
+    suspend fun renameChannel(starId: String, channelId: String, name: String): Channel = decode(call(HttpMethod.Patch, channel(starId, channelId), json { put("name", name) }))
+    suspend fun deleteChannel(starId: String, channelId: String) { call(HttpMethod.Delete, channel(starId, channelId)) }
     suspend fun starMessages(starId: String, channelId: String, beforeId: String? = null) =
         get<List<StarMessage>>("${channel(starId, channelId)}/messages") { if (beforeId != null) parameter("before_id", beforeId) }
     suspend fun sendStarMessage(starId: String, channelId: String, text: String, replyToId: String? = null, threadId: String? = null, fileId: String? = null) =
@@ -294,6 +332,61 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
             if (before != null) parameter("before", before)
         }
     suspend fun starFile(starId: String, fileId: String): ByteArray = call(HttpMethod.Get, "/stars/${seg(starId)}/files/${seg(fileId)}", timeoutMs = TRANSFER_MS).readRawBytes()
+
+    // --- «Путеводная» ---
+
+    private fun guide(starId: String, tail: String = "") = "/stars/${seg(starId)}/guide$tail"
+    suspend fun guide(starId: String) = get<GuideState>(guide(starId, ""))
+    suspend fun guideEnter(starId: String, channelId: String) = post<GuideState>(guide(starId, "/enter")) { put("channel_id", channelId) }
+    suspend fun guideEnd(starId: String, channelId: String) = post<GuideState>(guide(starId, "/end")) { put("channel_id", channelId) }
+    /** Второе — Комната, куда теперь идти учителю. */
+    suspend fun guideDecide(starId: String, entryId: String, decision: QueueDecision): Pair<GuideState, String?> {
+        val out = call(HttpMethod.Post, guide(starId, "/queue/${seg(entryId)}/decide"), json {
+            put("choice", decision.choice)
+            decision.personId?.let { put("person_id", it) }; decision.channelId?.let { put("channel_id", it) }
+        }).bodyAsText()
+        return QuazarJson.decodeFromString<GuideState>(out) to QuazarJson.decodeFromString<Decided>(out).channelId
+    }
+    suspend fun guideAddRoom(starId: String, names: List<String>) = post<GuideRoom>(guide(starId, "/rooms")) { put("names", JsonArray(names.map(::JsonPrimitive))) }
+    suspend fun guideAddPerson(starId: String, channelId: String, name: String, history: Boolean) =
+        post<GuideState>(guide(starId, "/rooms/${seg(channelId)}/people")) { put("name", name); put("history", history) }
+    suspend fun guideRename(starId: String, personId: String, name: String): GuideState = decode(call(HttpMethod.Patch, guide(starId, "/people/${seg(personId)}"), json { put("name", name) }))
+    suspend fun guideRemove(starId: String, channelId: String, personId: String): GuideState = decode(call(HttpMethod.Delete, guide(starId, "/rooms/${seg(channelId)}/people/${seg(personId)}")))
+    suspend fun guideUnlink(starId: String, deviceId: String): GuideState = decode(call(HttpMethod.Delete, guide(starId, "/devices/${seg(deviceId)}")))
+    suspend fun guideReplaceLink(starId: String) = post<GuideState>(guide(starId, "/link")) {}
+
+    // --- «Путеводная» глазами ученика: он не участник, его знают по ключу устройства ---
+
+    private fun visit(code: String, tail: String = "") = "/person/${seg(code)}$tail"
+    private fun JsonObjectBuilder.key(me: VisitProfile) { put("identity", me.identity); put("secret", me.secret) }
+    suspend fun visitInfo(code: String) = get<VisitInfo>(visit(code))
+    suspend fun visitOpen(code: String, name: String, other: Boolean) = post<VisitProfile>(visit(code, "/device")) { put("name", name); put("other", other) }
+    suspend fun visitState(code: String, me: VisitProfile) = post<VisitState>(visit(code, "/state")) { key(me) }
+    suspend fun visitKnock(code: String, me: VisitProfile, channelId: String?) = post<VisitState>(visit(code, "/knock")) { key(me); if (channelId != null) put("channel_id", channelId) }
+    suspend fun visitLeave(code: String, me: VisitProfile) { call(HttpMethod.Post, visit(code, "/leave"), json { key(me) }) }
+    suspend fun visitJoin(code: String, me: VisitProfile) = post<RoomTicket>(visit(code, "/join")) { key(me) }
+    suspend fun visitCamera(code: String, me: VisitProfile, on: Boolean) { call(HttpMethod.Post, visit(code, "/camera"), json { key(me); put("on", on) }) }
+    suspend fun visitQuiet(code: String, me: VisitProfile, micOff: Boolean, soundOff: Boolean) {
+        call(HttpMethod.Put, visit(code, "/quiet"), json { key(me); put("mic_off", micOff); put("sound_off", soundOff) })
+    }
+    suspend fun visitHand(code: String, me: VisitProfile, up: Boolean) { call(HttpMethod.Put, visit(code, "/hand"), json { key(me); put("up", up) }) }
+    internal suspend fun visitChat(code: String, me: VisitProfile, channelId: String, before: String?) =
+        post<VisitPage>(visit(code, "/chat")) { key(me); put("channel_id", channelId); if (before != null) put("before", before) }
+    internal suspend fun visitSend(code: String, me: VisitProfile, channelId: String, text: String, file: VisitUpload?) = post<VisitMessage>(visit(code, "/chat/messages")) {
+        key(me); put("channel_id", channelId); put("text", text)
+        if (file != null) { put("file_id", file.file.id); put("file_key", file.key) }
+    }
+    internal suspend fun visitUpload(code: String, me: VisitProfile, channelId: String, name: String, mime: String, bytes: ByteArray): VisitUpload =
+        decode(call(HttpMethod.Post, visit(code, "/chat/files"), bytes, timeoutMs = TRANSFER_MS) {
+            parameter("channel_id", channelId); parameter("name", name); header("X-Guest-Identity", me.identity); header("X-Guest-Secret", me.secret)
+            if (mime.isNotEmpty()) headers[HttpHeaders.ContentType] = mime
+        })
+    /** Файл — по ссылке на несколько минут. */
+    suspend fun visitFile(code: String, me: VisitProfile, channelId: String, fileId: String): ByteArray {
+        val link = post<FileLink>(visit(code, "/chat/files/${seg(fileId)}/link")) { key(me); put("channel_id", channelId) }
+        return call(HttpMethod.Get, link.url, timeoutMs = TRANSFER_MS).readRawBytes()
+    }
+    @Serializable private data class FileLink(val url: String)
 
     // --- Звездочёт ---
 

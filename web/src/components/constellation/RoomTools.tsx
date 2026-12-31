@@ -39,7 +39,7 @@ export default function RoomTools({ detail, channel, focus, focusNote, docked = 
   useEffect(() => { if (calendarOpen && docked) setOpen(false); }, [calendarOpen, docked]);
   const countGuests = useCallback((count: number) => setGuests(count), []);
 
-  const work = detail.kind === "work" && channel.kind === "planet" && channel.room_kind !== "lobby";
+  const work = detail.kind !== "gaming" && channel.kind === "planet" && channel.room_kind !== "lobby";
   const tools: Tool[] = [];
   if (work && channel.access === "personal") {
     if (hasDoorSign(detail, channel, myId)) tools.push({ id: "sign", icon: DoorOpen, title: "Табличка на двери", short: "табличка",
@@ -48,7 +48,7 @@ export default function RoomTools({ detail, channel, focus, focusNote, docked = 
     tools.push({ id: "bookings", icon: CalendarDays, title: "Брони", short: "брони",
       note: <BookingsNote detail={detail} channel={channel} />, body: <RoomBookings detail={detail} channel={channel} /> });
   }
-  if (work && canInviteGuests(detail, channel, myId)) tools.push({ id: "guests", icon: Link, title: "Гости", short: "гости",
+  if (work && detail.kind === "work" && canInviteGuests(detail, channel, myId)) tools.push({ id: "guests", icon: Link, title: "Гости", short: "гости",
     note: guests ? `${guests} ${plural(guests, "ссылка", "ссылки", "ссылок")}` : "Позвать по ссылке",
     body: <GuestLinks detail={detail} channel={channel} onCount={countGuests} /> });
   if (focus) tools.push({ id: "focus", icon: Timer, title: "Орбита фокуса", short: "фокус", note: focusNote, body: focus });

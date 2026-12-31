@@ -3,6 +3,7 @@ import { useAuthStore } from "./store/auth";
 import AuthPage from "./pages/AuthPage";
 import MessengerPage from "./pages/MessengerPage";
 import GuestPage from "./pages/GuestPage";
+import PersonPage from "./pages/PersonPage";
 import GetAppPage from "./pages/GetAppPage";
 import HelpPage from "./pages/HelpPage";
 import YandexAuthPage from "./pages/YandexAuthPage";
@@ -48,6 +49,8 @@ export default function App() {
         <Route path="/oauth/agent" element={<AgentAuthorizePage />} />
         {/* Гость по ссылке в комнату — без входа в аккаунт. */}
         <Route path="/guest/:code" element={<GuestPage />} />
+        {/* Личная ссылка ученика «Путеводной»: его Комната, переписка и Очередь — тоже без аккаунта. */}
+        <Route path="/visit/:code" element={<PersonPage />} />
         {/* Справка — открытая: ссылку на статью можно отправить тому, кто ещё не вошёл. */}
         {/* Сюда ведут QR-коды «Quazar на телефон»: скачать для Android, поставить на iPhone. */}
         <Route path="/get/:os?" element={<GetAppPage />} />

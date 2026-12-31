@@ -99,6 +99,7 @@ class Notices(private val app: QuazarApp) {
     private fun isOpen(account: Account, place: Place) = when (place) {
         is Place.Chat -> account.openChat == place.id
         is Place.Star -> account.stars.isOpen(place.channelId, place.root)
+        is Place.Cabinet -> false
     }
 
     /** Готовое уведомление, пришедшее, пока приложение на экране: в фоне такое показывает сама система. */
@@ -221,6 +222,7 @@ class Notices(private val app: QuazarApp) {
             is Place.Chat -> account.chats.value.firstOrNull { it.id == place.id }?.members?.firstOrNull { it.user.id == data["senderId"] }?.user
             // Кто именно написал, сервер в Звёздах не сообщает, только имя. Однофамильцев не путаем: лучше без лица.
             is Place.Star -> account.stars.stars.value[place.starId]?.members?.singleOrNull { it.user.title == data["sender"] }?.user
+            is Place.Cabinet -> null
         }?.avatarUrl ?: return null
         val picture = app.pictures.avatar(account, path) as? Picture.Ready ?: return null
         return IconCompat.createWithBitmap(round(picture.image.asAndroidBitmap()))

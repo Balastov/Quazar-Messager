@@ -161,7 +161,7 @@ def _native_message(payload: dict[str, Any]) -> dict[str, Any] | None:
                 # Текст личных сообщений зашифрован — серверу он не виден.
                 "body": payload.get("body") or "Новое сообщение", "sentAt": payload.get("sent_at"),
                 "title": payload.get("title"), "tag": f"quazar-chat-{payload.get('chat_id')}"}
-    elif kind == "star_message" and payload.get("star_id") and payload.get("channel_id"):
+    elif kind == "star_message" and not payload.get("queue") and payload.get("star_id") and payload.get("channel_id"):
         data = {"kind": "star", "starId": payload.get("star_id"), "channelId": payload.get("channel_id"),
                 "messageId": payload.get("message_id"), "threadId": payload.get("thread_id"),
                 "sender": payload.get("sender_name"), "channelName": payload.get("channel_name"),
@@ -236,9 +236,11 @@ def message_for(payload: dict[str, Any], app_version: str | None = None) -> dict
         data = {"kind": "inbox", "starId": payload.get("star_id"), "channelId": payload.get("channel_id"),
                 "messageId": payload.get("notification_id")}
     elif kind == "star_message":
-        tag = f"quazar-star-{payload.get('channel_id') or 'x'}"
+        tag = payload.get("tag") if payload.get("queue") else f"quazar-star-{payload.get('channel_id') or 'x'}"
         data = {"kind": "star", "starId": payload.get("star_id"), "channelId": payload.get("channel_id"),
-                "messageId": payload.get("message_id"), "threadId": payload.get("thread_id")}
+                "messageId": payload.get("message_id"), "threadId": payload.get("thread_id"),
+                # Не сообщение, а Очередь «Путеводной»: отвечать тут не на что, нажатие ведёт в «Кабинет».
+                "queue": "1" if payload.get("queue") else None}
         channel = CHANNEL_MESSAGES
     elif kind == "chat_message":
         # Текст личных сообщений зашифрован — серверу он не виден.

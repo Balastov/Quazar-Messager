@@ -1,6 +1,6 @@
 /**
  * Как называть голосовые каналы: в игровых Звёздах — Планеты («Отправиться на Планету» /
- * «Покинуть Планету»), в рабочих — Комнаты («Войти в Комнату» / «Выйти из Комнаты»).
+ * «Покинуть Планету»), в рабочих и «Путеводной» — Комнаты («Войти в Комнату» / «Выйти из Комнаты»).
  * Других формулировок входа и выхода быть не должно — все кнопки берут слова отсюда.
  * Без импортов сторов: модуль берут и стор голоса, и компоненты.
  */
@@ -27,7 +27,7 @@ export interface PlaceNouns {
 }
 
 export function placeNouns(kind: StarKind | undefined): PlaceNouns {
-  if (kind === "work") {
+  if (kind === "work" || kind === "guide") {
     return {
       one: "Комната",
       acc: "Комнату",
@@ -77,12 +77,12 @@ export interface RoomWords {
 export function roomWords(kind: StarKind | undefined, name: string): RoomWords {
   const n = placeNouns(kind);
   const named = name ? ` «${name}»` : "";
-  if (kind === "work") {
+  if (kind === "work" || kind === "guide") {
     return {
       enter: "Войти в Комнату",
       entering: `Входим в Комнату${named}…`,
       here: "Вы в Комнате",
-      leave: "Выйти из Комнаты",
+      leave: kind === "guide" ? "Закончить встречу" : "Выйти из Комнаты",
       full: "Комната заполнена",
       removed: "Вас вывели из Комнаты",
       closed: "Комнату закрыли",

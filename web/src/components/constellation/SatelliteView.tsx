@@ -230,7 +230,7 @@ export default function SatelliteView({ detail, channel, onBack, onEdit, room = 
     allowAll: isStaff(detail.my_role),
     options: starMentions.options,
   });
-  const level = channelLevel(notifySettings, detail.id, channel.id, Date.now(), room);
+  const level = channelLevel(notifySettings, detail.id, channel.id, Date.now(), room && detail.kind !== "guide");
   const inheritedLevel = room ? roomDefaultLevel(starLevel(notifySettings, detail.id)) : starLevel(notifySettings, detail.id);
   const composerPreview = useComposerPreview(text, !editing);
   // Закрепляют те, кто может удалять чужие сообщения (модераторы и выше).

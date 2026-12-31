@@ -1,4 +1,4 @@
-"""Настоящий сервер Quazar для проверки нативных клиентов: пустая база, восемь аккаунтов с паролем и одна Звезда.
+"""Настоящий сервер Quazar для проверки нативных клиентов: пустая база, аккаунты с паролем и одна Звезда.
 
 Запуск из корня репозитория (нужны PostgreSQL и Redis, адреса — в DATABASE_URL и REDIS_URL):
     python native/tools/test_server.py [порт]
@@ -17,6 +17,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -40,7 +41,8 @@ PEOPLE = [("alice", "+79990000001", "Алиса", "Волкова"), ("bob", "+7
           ("carol", "+79990000003", "Вера", "Седова"), ("dasha", "+79990000004", "Дарья", "Лунина"),
           ("egor", "+79990000005", "Егор", "Зимин"), ("zoya", "+79990000006", "Зоя", "Орлова"),
           ("galya", "+79990000007", "Галина", "Ветрова"), ("fedor", "+79990000008", "Фёдор", "Мельник"),
-          ("ira", "+79990000009", "Ирина", "Лапина"), ("kirill", "+79990000010", "Кирилл", "Дубов")]
+          ("ira", "+79990000009", "Ирина", "Лапина"), ("kirill", "+79990000010", "Кирилл", "Дубов"),
+          ("lena", "+79990000011", "Елена", "Маркова")]
 PASSWORD = "quazar-test-1"
 
 
@@ -93,6 +95,8 @@ async def seed():
         db.add(UserIdentity(user_id=people["alice"].id, provider="yandex", subject="ya-alice"))
         # Рабочие Звёзды создают только с Quazar Premium.
         people["zoya"].premium_kind = "gift"
+        # А «Путеводные» — с подпиской «Бизнес».
+        people["lena"].business_kind = "gift"
         await star(db, people)
         await db.commit()
 
@@ -124,12 +128,29 @@ async def star(db, people):
     db.add(StarTask(id=str(uuid4()), star_id=office.id, title="Подготовить презентацию", created_by=people["galya"].id, assignee_id=people["fedor"].id, status="open", estimate_hours=20))
 
 
+def fake_calls():
+    """Проверка номера без звонка: робот сразу отвечает, что с этого номера позвонили."""
+    from app.core import zvonok
+
+    async def create(phone):
+        return zvonok.Confirmation(call_id=str(secrets.randbelow(10**15)), call_phone="+78001234567", created_at=datetime.now(timezone.utc))
+
+    async def result(call_id, phone):
+        return "verified"
+
+    zvonok.configured = lambda: True
+    zvonok.create, zvonok.result = create, result
+
+
 def fake_yandex():
-    """Яндекс без Яндекса: страница входа сразу возвращает Алису. Остальной путь — настоящий."""
+    """Яндекс без Яндекса: страница входа сразу возвращает Алису, а с code=ya-new — новичка. Остальной путь — настоящий."""
     from app.core import yandex
     from app.core.oauth_common import Profile
 
     async def profile(code, verifier):
+        if code == "ya-new":
+            return Profile(id=code, login="lev.new", email="lev@example.com", first_name="Лев", last_name="Новиков", phone="+79990000021", avatar_id=None,
+                           phone_confirmed=True)
         return Profile(id=code, login="alice", email=None, first_name="Алиса", last_name="Волкова", phone=None, avatar_id=None)
 
     yandex.enabled = lambda: True
@@ -171,6 +192,7 @@ async def main():
     from app.main import app
 
     fake_yandex()
+    fake_calls()
     # uvicorn, остановившись, повторяет сигнал: без этого он убил бы нас раньше, чем мы остановим LiveKit.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     livekit = voice_server() if LIVEKIT else None

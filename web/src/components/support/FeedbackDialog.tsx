@@ -33,14 +33,17 @@ const PLACEHOLDER: Record<TicketKind, string> = {
 export default function FeedbackDialog({
   onClose,
   editing,
+  initial,
 }: {
   onClose: () => void;
   editing?: { chatId: string; ticket: TicketCard };
+  /** С чего начать новое обращение. */
+  initial?: { kind: TicketKind; text: string };
 }) {
   const createTicket = useChatStore((st) => st.createTicket);
   const editTicket = useChatStore((st) => st.editTicket);
-  const [kind, setKind] = useState<TicketKind>(editing?.ticket.kind ?? "idea");
-  const [text, setText] = useState(editing?.ticket.text ?? "");
+  const [kind, setKind] = useState<TicketKind>(editing?.ticket.kind ?? initial?.kind ?? "idea");
+  const [text, setText] = useState(editing?.ticket.text ?? initial?.text ?? "");
   // Прежние картинки обращения, которые человек оставил.
   const [kept, setKept] = useState<ImageRef[]>(editing?.ticket.images ?? []);
   const [files, setFiles] = useState<File[]>([]);

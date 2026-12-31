@@ -53,6 +53,8 @@ function auditLine(e: AuditEntry, nameOf: typeof displayName): string {
       return `${who} создал(а) канал ${channel}`;
     case "channel_update":
       return `${who} изменил(а) канал ${channel}`;
+    case "to_guide":
+      return `${who} перевёл(а) Звезду в «Путеводную»`;
     case "channel_delete":
       return `${who} удалил(а) канал ${channel}`;
     case "workflow": {

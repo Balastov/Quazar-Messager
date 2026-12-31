@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Paperclip, X } from "lucide-react";
-import { guestChatApi, type GuestKey, type GuestMessage } from "../api/guestChat";
+import { type ChatSource, type GuestMessage } from "../api/guestChat";
 import { MAX_FILE_BYTES, saveLink } from "../attachments/file";
 import { MAX_IMAGE_BYTES } from "../attachments/image";
 import ImageViewer from "../components/ImageViewer";
 import LinkifiedText from "../components/LinkifiedText";
 import { IconSend } from "../components/icons";
 import { apiError, formatTime } from "../components/constellation/rules";
+import Button from "../components/ui/Button";
 import FileCard from "../components/messages/FileCard";
 import FormattedText from "../components/messages/FormattedText";
 import c from "../components/constellation/Constellation.module.css";
@@ -17,33 +18,68 @@ const OPEN_MS = 3000;
 const CLOSED_MS = 6000;
 const IMAGES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 
+function readSeen(key?: string): string {
+  try {
+    return (key && localStorage.getItem(key)) || "";
+  } catch {
+    return "";
+  }
+}
+
+/** Новая последняя страница поверх показанного: удалённое исчезает, загруженное раньше остаётся. */
+export function mergePage(shown: GuestMessage[], page: GuestMessage[], more: boolean): GuestMessage[] {
+  const from = page[0]?.created_at;
+  const next = more && from ? [...shown.filter((m) => m.created_at < from), ...page] : page;
+  return JSON.stringify(shown) === JSON.stringify(next) ? shown : next;
+}
+
 /**
  * Переписка гостя: у него нет ни аккаунта, ни своего канала событий, поэтому спрашиваем сервер
  * раз в несколько секунд. Новые считаем непрочитанными, пока панель закрыта.
  */
-export function useGuestChat(code: string, me: GuestKey | null, open: boolean) {
+export function useGuestChat(source: ChatSource | null, open: boolean) {
   const [messages, setMessages] = useState<GuestMessage[]>([]);
-  const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
-  const meNow = useRef(me);
-  meNow.current = me;
+  const [more, setMore] = useState(false);
+  // Прочитано по это время включительно.
+  const [seen, setSeen] = useState("");
+  const now = useRef(source);
+  now.current = source;
+  const paged = useRef(false);
 
   const refresh = useCallback(async () => {
-    if (!me) return;
+    if (!source) return;
     try {
-      const next = await guestChatApi.list(code, me);
-      if (meNow.current === me) setMessages((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      const page = await source.list();
+      if (now.current !== source) return;
+      setMessages((shown) => mergePage(shown, page.messages, page.more));
+      if (!paged.current || !page.more) setMore(page.more);
     } catch {
       // Нет сети или сервер ещё не узнал о входе — спросим в следующий раз.
     }
-  }, [code, me]);
+  }, [source]);
+
+  const earlier = async () => {
+    if (!source || !messages.length) return;
+    const page = await source.list(messages[0].created_at);
+    if (now.current !== source) return;
+    paged.current = true;
+    setMore(page.more);
+    setMessages((shown) => {
+      const ids = new Set(shown.map((m) => m.id));
+      return [...page.messages.filter((m) => !ids.has(m.id)), ...shown];
+    });
+  };
 
   useEffect(() => {
-    if (!me) {
-      // Вышел — переписка закрыта и у него на экране.
-      setMessages([]);
-      setSeen(new Set());
-      return;
-    }
+    // Вышел или открыл другую Комнату — прежняя переписка закрыта и на экране.
+    setMessages([]);
+    setMore(false);
+    paged.current = false;
+    setSeen(readSeen(source?.seenKey));
+  }, [source]);
+
+  useEffect(() => {
+    if (!source) return;
     let timer: ReturnType<typeof setTimeout>;
     let stopped = false;
     const tick = async () => {
@@ -55,14 +91,21 @@ export function useGuestChat(code: string, me: GuestKey | null, open: boolean) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [me, open, refresh]);
+  }, [source, open, refresh]);
 
+  const last = messages[messages.length - 1]?.created_at;
   useEffect(() => {
-    if (open) setSeen(new Set(messages.map((m) => m.id)));
-  }, [open, messages]);
+    if (!open || !last) return;
+    setSeen(last);
+    try {
+      if (source?.seenKey) localStorage.setItem(source.seenKey, last);
+    } catch {
+      // Приватный режим — помним, пока открыта страница.
+    }
+  }, [open, last, source]);
 
-  const unread = open ? 0 : messages.filter((m) => !m.mine && !seen.has(m.id)).length;
-  return { messages, unread, refresh };
+  const unread = open ? 0 : messages.filter((m) => !m.mine && m.created_at > seen).length;
+  return { messages, unread, refresh, more, earlier };
 }
 
 /** Во весь экран показывают один элемент — панель чата должна быть внутри него. */
@@ -76,13 +119,14 @@ function usePortalRoot(): Element {
   return root;
 }
 
-export default function GuestChat({ code, me, messages, refresh, onClose }: {
-  code: string;
-  me: GuestKey;
-  messages: GuestMessage[];
-  refresh: () => Promise<void>;
+export default function GuestChat({ source, chat, note, onClose }: {
+  source: ChatSource;
+  chat: ReturnType<typeof useGuestChat>;
+  /** Что здесь видно — одной строкой над перепиской. */
+  note: string;
   onClose: () => void;
 }) {
+  const { messages, refresh, more, earlier } = chat;
   const root = usePortalRoot();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -97,24 +141,34 @@ export default function GuestChat({ code, me, messages, refresh, onClose }: {
     if (atBottom.current && feed.current) feed.current.scrollTop = feed.current.scrollHeight;
   }, [last, root]);
 
-  const run = async (job: () => Promise<unknown>, fallback: string) => {
+  const run = async (job: () => Promise<unknown>, fallback: string, sent = true) => {
     setBusy(true);
     setError(null);
     try {
       await job();
-      atBottom.current = true;
-      void refresh();
+      if (sent) {
+        atBottom.current = true;
+        void refresh();
+      }
     } catch (err) {
       setError(apiError(err, fallback));
     }
     setBusy(false);
   };
 
+  // Подгрузили раньшее — читаемое остаётся на месте.
+  const showEarlier = () => void run(async () => {
+    const el = feed.current;
+    const below = el ? el.scrollHeight - el.scrollTop : 0;
+    await earlier();
+    requestAnimationFrame(() => { if (el) el.scrollTop = el.scrollHeight - below; });
+  }, "Не удалось загрузить. Попробуйте ещё раз.", false);
+
   const send = () => {
     const clean = text.trim();
     if (!clean || busy) return;
     void run(async () => {
-      await guestChatApi.send(code, me, clean);
+      await source.send(clean);
       setText("");
     }, "Сообщение не отправилось. Попробуйте ещё раз.");
   };
@@ -130,8 +184,8 @@ export default function GuestChat({ code, me, messages, refresh, onClose }: {
       try {
         for (const file of files) {
           setUpload({ name: file.name, share: 0 });
-          const done = await guestChatApi.upload(code, me, file, (share) => setUpload({ name: file.name, share }));
-          await guestChatApi.send(code, me, "", done);
+          const done = await source.upload(file, (share) => setUpload({ name: file.name, share }));
+          await source.send("", done);
         }
       } finally {
         setUpload(null);
@@ -152,12 +206,12 @@ export default function GuestChat({ code, me, messages, refresh, onClose }: {
           const el = e.currentTarget;
           atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
         }}>
-        <p className={s.note}>Здесь видно только то, что написали, пока вы в Комнате.</p>
+        {more ? <Button look="quiet" disabled={busy} onClick={showEarlier}>Показать раньше</Button> : <p className={s.note}>{note}</p>}
         {messages.map((m) => (
           <div key={m.id} className={m.mine ? `${s.message} ${s.mine}` : s.message}>
             {!m.mine && <span className={s.author}>{m.author}</span>}
             {m.reply_to && <span className={s.quote}><b>{m.reply_to.author}</b> {m.reply_to.text}</span>}
-            {m.file && <GuestFile code={code} me={me} message={m} />}
+            {m.file && <GuestFile source={source} message={m} />}
             {m.text && <div className={s.text}>
               <FormattedText text={m.text} leaf={(chunk, key) => <LinkifiedText key={key} text={chunk} linkClassName={s.link} />} />
             </div>}
@@ -190,7 +244,7 @@ export default function GuestChat({ code, me, messages, refresh, onClose }: {
   );
 }
 
-function GuestFile({ code, me, message }: { code: string; me: GuestKey; message: GuestMessage }) {
+function GuestFile({ source, message }: { source: ChatSource; message: GuestMessage }) {
   const file = message.file!;
   const image = IMAGES.includes(file.mime) && file.size <= MAX_IMAGE_BYTES;
   const [url, setUrl] = useState<string | null>(null);
@@ -199,13 +253,13 @@ function GuestFile({ code, me, message }: { code: string; me: GuestKey; message:
   useEffect(() => {
     if (!image) return;
     let active = true;
-    guestChatApi.fileLink(code, me, file.id).then((link) => { if (active) setUrl(link); }).catch(() => { if (active) setBroken(true); });
+    source.fileLink(file.id).then((link) => { if (active) setUrl(link); }).catch(() => { if (active) setBroken(true); });
     return () => { active = false; };
-  }, [code, me, file.id, image]);
+  }, [source, file.id, image]);
 
   if (!image || broken) {
     return <FileCard name={file.name} size={file.size} tone={message.mine ? "own" : "other"}
-      onDownload={async () => saveLink(await guestChatApi.fileLink(code, me, file.id), file.name)} />;
+      onDownload={async () => saveLink(await source.fileLink(file.id), file.name)} />;
   }
   return <>
     <button type="button" className={s.image} disabled={!url}

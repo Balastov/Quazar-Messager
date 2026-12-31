@@ -90,7 +90,7 @@ def departure(event_kind: str, raw_reason) -> tuple[str, str | None]:
 async def opened(db: AsyncSession, *, star_id: str, channel_id: str, identity: str, user_id: str | None,
                  guest_name: str | None = None, visitor: bool = False, at: datetime | None = None) -> None:
     """Вошёл в комнату. Уже есть открытый визит (переподключение) — он продолжается."""
-    from app.core import recordings
+    from app.core import guide, recordings
 
     try:
         await recordings.on_attendee_joined(db, channel_id, identity, user_id, guest_name)
@@ -102,6 +102,7 @@ async def opened(db: AsyncSession, *, star_id: str, channel_id: str, identity: s
         name = (await db.execute(select(StarChannel.name).where(StarChannel.id == channel_id))).scalar_one_or_none()
         db.add(RoomVisit(star_id=star_id, channel_id=channel_id, channel_name=(name or "")[:100], identity=identity[:80],
                          user_id=user_id, guest_name=(guest_name or None) and guest_name[:80], visitor=visitor,
+                         person_id=await guide.person_id_of(db, identity),
                          joined_at=at or now()))
         await db.commit()
     except Exception:  # noqa: BLE001 — история не должна ломать голос

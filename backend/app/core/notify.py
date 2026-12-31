@@ -166,6 +166,8 @@ async def star_push_targets(
             star_of[uid] = sid
     member_ids = list(star_of)
     room = channel.kind == "planet"
+    # В «Путеводной» Комната — это переписка с учеником: о ней сообщаем, как о Спутнике.
+    quiet_room = room and star.kind != "guide"
     if room:
         # Чат комнаты — только тем, кто может в неё войти.
         from app.core import room_chat
@@ -191,7 +193,7 @@ async def star_push_targets(
     replied = set(also_mentioned)
     wanted = []
     for uid in member_ids:
-        level = star_level(by_user.get(uid, {}).get("star"), by_user.get(uid, {}).get("channel"), now, room=room)
+        level = star_level(by_user.get(uid, {}).get("star"), by_user.get(uid, {}).get("channel"), now, room=quiet_room)
         if wants(level, message.mention_all or uid in mentioned, uid in replied):
             wanted.append(uid)
     # WebSocket может оставаться подключённым в свёрнутой/замороженной PWA.

@@ -224,6 +224,8 @@ export interface User {
   is_premium?: boolean;
   /** Только у себя: состояние Quazar Premium. */
   premium?: PremiumState | null;
+  /** Подписка «Бизнес»: с ней создают «Путеводные». Отдельная от Premium. */
+  business?: PremiumState | null;
 }
 
 export interface PremiumState {

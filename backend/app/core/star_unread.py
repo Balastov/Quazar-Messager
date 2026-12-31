@@ -52,10 +52,11 @@ async def _visible_channels(db: AsyncSession, star: Star, member: StarMember) ->
     return ids
 
 
-async def unread_for(db: AsyncSession, user_id: str) -> list[ChannelUnread]:
+async def unread_for(db: AsyncSession, user_id: str, *, with_guide: bool = True) -> list[ChannelUnread]:
     """Непрочитанное во всех Звёздах человека: только каналы, где что-то есть."""
     rows = (await db.execute(
-        select(Star, StarMember).join(StarMember, StarMember.star_id == Star.id).where(StarMember.user_id == user_id)
+        select(Star, StarMember).join(StarMember, StarMember.star_id == Star.id).where(
+            StarMember.user_id == user_id, *([] if with_guide else [Star.kind != "guide"]))
     )).all()
     reply = aliased(StarMessage)
     mine = or_(StarMessage.mention_all.is_(True), cast(StarMessage.mentions, JSONB).contains([user_id]),

@@ -60,7 +60,7 @@ val NoticeLevel.label get() = when (this) {
 private val MAIN = listOf(NoticeLevel.All, NoticeLevel.Mentions, NoticeLevel.None)
 private val EXACT = listOf(NoticeLevel.MentionsOnly, NoticeLevel.Replies)
 
-/** rooms — «Комнат» или «Планет», если настройка для всей Звезды. */
+/** rooms — «Комнат» или «Планет», если настройка для всей Звезды; в «Путеводной» чаты учеников обычные. */
 private fun NoticeLevel.hint(rooms: String?) = when (this) {
     NoticeLevel.All -> if (rooms != null) "Каждое сообщение в Спутниках. В чатах $rooms — только упоминания и ответы вам" else "Каждое новое сообщение"
     NoticeLevel.Mentions -> "Когда вас упомянули, написали @все или ответили вам"
@@ -89,7 +89,7 @@ fun NoticeSheet(account: Account, star: Star, channel: Channel?, onClose: () -> 
     val known = rules
     if (known == null) Hint("Настройки появятся, когда будет связь", Modifier.navigationBarsPadding().padding(24.dp))
     else NoticeBody(
-        if (channel == null) star.name else channel.name, known[kind to id], channel?.let { known.inherited(star.id, it.isRoom) }, channel?.isRoom == true, if (star.isWork) "Комнат" else "Планет", error,
+        if (channel == null) star.name else channel.name, known[kind to id], channel?.let { known.inherited(star.id, it.isRoom && !star.isGuide) }, channel?.isRoom == true, if (star.isGuide) null else if (star.isWork) "Комнат" else "Планет", error,
         // Тишину, которая ещё идёт, выбор уровня не прерывает.
         { level -> save(level, null, known[kind to id]?.takeIf { it.muted() }?.mutedUntil?.let(Instant::parse)) },
         { quiet -> save(known[kind to id]?.level, quiet) },
@@ -98,7 +98,7 @@ fun NoticeSheet(account: Account, star: Star, channel: Channel?, onClose: () -> 
 
 /** inherited — что будет без своей настройки; null — это сама Звезда, выше ничего нет. */
 @Composable
-fun NoticeBody(name: String, rule: NoticeRule?, inherited: NoticeLevel?, room: Boolean, rooms: String, error: String?, onLevel: (NoticeLevel?) -> Unit, onQuiet: (Duration?) -> Unit) =
+fun NoticeBody(name: String, rule: NoticeRule?, inherited: NoticeLevel?, room: Boolean, rooms: String?, error: String?, onLevel: (NoticeLevel?) -> Unit, onQuiet: (Duration?) -> Unit) =
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
         Text("Как часто вас отвлекать?", Modifier.padding(horizontal = 24.dp), fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
         Hint("Настройка для сообщений в «$name», общая для всех ваших устройств. Видите и меняете её только вы.", Modifier.padding(horizontal = 24.dp).padding(top = 2.dp, bottom = 8.dp))

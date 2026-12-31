@@ -97,6 +97,7 @@ class RoomReel internal constructor(internal val track: VideoTrack, private val 
 class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
     override val voices = MutableStateFlow(emptyMap<String, Float>())
     override val open = MutableStateFlow(emptySet<String>())
+    override val people = MutableStateFlow(emptyMap<String, String>())
     override val pictures = MutableStateFlow(emptySet<Picture>())
     @Volatile private var reels: Map<Picture, RoomReel> = emptyMap()
     /** По одному на дорожку: старый экран прощается с видео, когда новый его уже показывает. */
@@ -142,8 +143,11 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
         // отменяет своё же неотправленное предложение. Ответа на него ждут вечно, и новых голосов уже не слышно.
         room.connect(ticket.url, ticket.token, ConnectOptions(autoSubscribe = false, singlePeerConnection = false))
         listen()
+        meet()
         tellAllowed()
     }
+
+    private fun meet() { people.value = room.remoteParticipants.values.mapNotNull { who -> who.identity?.value?.let { it to who.name.orEmpty().ifEmpty { "Участник" } } }.toMap() }
 
     private fun on(event: RoomEvent) {
         when (event) {
@@ -164,6 +168,7 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
             else -> {}
         }
         look()
+        meet()
         open.value = room.remoteParticipants.values.filter { it.isMicrophoneEnabled }.mapNotNullTo(HashSet()) { it.identity?.value }
     }
 

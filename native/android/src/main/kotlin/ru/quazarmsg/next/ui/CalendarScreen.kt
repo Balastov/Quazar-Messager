@@ -116,9 +116,13 @@ private fun monthDays(day: Long): List<Long> {
 class CalendarView(
     val star: Star, val room: Channel, val myId: String, val day: Long, val mode: CalendarMode, val now: Instant,
     val bookings: List<Booking>?, val busy: Set<String> = emptySet(), val error: String? = null,
+    /** Встречи в других Комнатах, если они мешают: в «Путеводной» учитель один на все. */
+    val elsewhere: List<Booking> = emptyList(),
 ) {
     val today = RoomDays.day(now)
     fun slots(day: Long) = RoomDays.slots(bookings.orEmpty(), day)
+    /** Когда бронировать уже нельзя. */
+    fun taken(day: Long) = RoomDays.slots(bookings.orEmpty() + elsewhere, day)
     fun author(b: Booking) = if (b.createdBy == myId) "Вы" else star.members.firstOrNull { it.user.id == b.createdBy }?.user?.title ?: "бывший участник"
     fun live(b: Booking) = b.starts.let { it != null && it <= now } && !past(b)
     fun past(b: Booking) = b.ends.let { it != null && it <= now }
@@ -168,7 +172,7 @@ fun CalendarRoute(account: Account, starId: String, roomId: String, app: Corouti
     var tuned by remember { mutableStateOf<Booking?>(null) }
     var doomed by remember { mutableStateOf<Booking?>(null) }
     val list = loaded?.takeIf { it.first == range }?.second
-    val view = CalendarView(star, room, account.myId, day, mode, now, list?.filter { it.channelId == room.id }, near.filter { b -> b.starts.let { it != null && it <= now } && b.ends.let { it != null && it > now } }.mapTo(HashSet()) { it.channelId }, error)
+    val view = CalendarView(star, room, account.myId, day, mode, now, list?.filter { it.channelId == room.id }, near.filter { b -> b.starts.let { it != null && it <= now } && b.ends.let { it != null && it > now } }.mapTo(HashSet()) { it.channelId }, error, if (star.isGuide) list.orEmpty().filter { it.channelId != room.id } else emptyList())
     CalendarScreen(view, object : CalendarActs {
         override fun back() = onBack()
         override fun room(id: String) { shownRoom = id }

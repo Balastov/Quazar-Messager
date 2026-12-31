@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,9 +30,9 @@ class ChannelUnreadOut(BaseModel):
 
 
 @router.get("/unread", response_model=list[ChannelUnreadOut])
-async def list_unread(current_user: CurrentUser, db: Db):
+async def list_unread(current_user: CurrentUser, db: Db, with_guide: Annotated[bool, Query(alias="guide")] = False):
     """Непрочитанное во всех моих Звёздах — только каналы, где оно есть."""
-    return [ChannelUnreadOut(**vars(u)) for u in await star_unread.unread_for(db, current_user.id)]
+    return [ChannelUnreadOut(**vars(u)) for u in await star_unread.unread_for(db, current_user.id, with_guide=with_guide)]
 
 
 class ReadBody(BaseModel):

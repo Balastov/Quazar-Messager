@@ -25,6 +25,10 @@ class RoomVisit(Base):
     # identity в LiveKit: id пользователя или guest-… у гостя по ссылке.
     identity: Mapped[str] = mapped_column(String(80), nullable=False)
     user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    # Человек из «Путеводной» (app/models/guide.py).
+    person_id: Mapped[str | None] = mapped_column(
+        ForeignKey("star_people.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     guest_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
     # Вошёл по гостевой ссылке под своим аккаунтом, не будучи участником Звезды.
     visitor: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

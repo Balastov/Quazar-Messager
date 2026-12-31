@@ -59,14 +59,14 @@ export function bookingRange(b: StarBooking, now = new Date()): string {
   return `${day} ${hhmm(b.starts_at)}–${hhmm(b.ends_at)}`;
 }
 
-/** Брони Звезды «Работа»: грузятся при открытии и пересчитываются раз в минуту (кто сейчас «занят»). */
+/** Брони рабочей Звезды и «Путеводной»: грузятся при открытии и пересчитываются раз в минуту (кто сейчас «занят»). */
 export function useBookings(detail: StarDetail): { bookings: StarBooking[]; now: number } {
   const bookings = useStarsStore((st) => st.bookings[detail.id] ?? NO_BOOKINGS);
   const loaded = useStarsStore((st) => detail.id in st.bookings);
   const loadBookings = useStarsStore((st) => st.loadBookings);
   const [now, setNow] = useState(() => Date.now());
   // Посетителю по гостевой ссылке брони не показываем — он не участник.
-  const isWork = detail.kind === "work" && detail.my_role !== "visitor";
+  const isWork = detail.kind !== "gaming" && detail.my_role !== "visitor";
 
   useEffect(() => {
     if (isWork && !loaded) void loadBookings(detail.id).catch(() => {});

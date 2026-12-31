@@ -22,6 +22,7 @@ import { FloorsTab } from "./FloorsSettings";
 import { IntegrationsTab } from "./Integrations";
 import { BotsTab } from "./Bots";
 import { WorkflowsTab } from "./Workflows";
+import { createPortal } from "react-dom";
 import StarAvatar from "./StarAvatar";
 import {
   apiError,
@@ -35,6 +36,8 @@ import {
   PERM_ORDER,
   ROLE_LABEL,
 } from "./rules";
+import Button from "../ui/Button";
+import ConvertDialog from "./guide/ConvertDialog";
 import s from "./Constellation.module.css";
 import ss from "./StarSettings.module.css";
 import { usePresenceText } from "../../store/presence";
@@ -205,6 +208,8 @@ function GeneralTab({ detail, onClose }: { detail: StarDetail; onClose: () => vo
   const backgroundRef = useRef<HTMLInputElement>(null);
   const limits = useStarsStore((st) => st.limits);
   const [name, setName] = useState(detail.name);
+  const [converting, setConverting] = useState(false);
+  const myId = useAuthStore((st) => st.user?.id);
   const { busy, run, status } = useAction();
   const canRename = detail.my_role === "owner" || detail.my_role === "admin";
 
@@ -370,6 +375,15 @@ function GeneralTab({ detail, onClose }: { detail: StarDetail; onClose: () => vo
         </button>
       )}
       {status}
+      {detail.kind === "work" && detail.owner_id === myId && limits?.can_create_guide !== undefined && <>
+        <h4 className={s.dialogTitle} style={{ fontSize: "calc(15px * var(--qz-text-scale))" }}>Сделать «Путеводной»</h4>
+        <p className={s.hint}>
+          Для репетитора или врача: у каждого ученика своя Комната, а следующий не видит предыдущего. Сначала покажем, что
+          переедет, а что нет.
+        </p>
+        <Button onClick={() => setConverting(true)}>Посмотреть и перевести…</Button>
+        {converting && createPortal(<ConvertDialog detail={detail} onClose={() => setConverting(false)} onDone={onClose} />, document.body)}
+      </>}
     </div>
   );
 }

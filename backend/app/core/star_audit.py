@@ -21,6 +21,7 @@ ACTIONS = (
     "settings",
     "tag",
     "transfer",
+    "to_guide",
     "webhook",
     "bot",
     "workflow",

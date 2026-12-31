@@ -76,6 +76,8 @@ export default function GuideRoomDialog({ detail, channel, onClose }: { detail: 
       ))}
       <form className={s.list} onSubmit={(e) => {
         e.preventDefault();
+        // Архив: здесь могли писать все прежние ученики сразу.
+        if (history && !people.length && !window.confirm(`${adding.trim()} увидит всё, что писали в «${channel.name}», в том числе другие люди. Показать?`)) return;
         void run(async () => { await guideApi.addPerson(detail.id, channel.id, { name: adding.trim(), history }); setAdding(""); });
       }}>
         <div className={g.link}>

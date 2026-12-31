@@ -18,7 +18,7 @@ const NO_ROOMS: GuideRoom[] = [];
  */
 export default function DecideDialog({ detail, entry, onClose }: { detail: StarDetail; entry: QueueEntry; onClose: () => void }) {
   const decide = useGuideStore((st) => st.decide);
-  const rooms = useGuideStore((st) => st.byStar[detail.id]?.rooms ?? NO_ROOMS);
+  const rooms = useGuideStore((st) => st.byStar[detail.id]?.rooms ?? NO_ROOMS).filter((r) => r.people.length || r.channel_id === entry.channel_id);
   const at = useVoiceStore((st) => (st.status !== "idle" && st.starId === detail.id ? st.channelId : null));
   // Комната, куда просится гость; пусто — ещё решаем, кто это.
   const [room, setRoom] = useState(entry.channel_id);

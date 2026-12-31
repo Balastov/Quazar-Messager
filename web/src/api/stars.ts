@@ -831,7 +831,8 @@ export type StarEvent =
       avatar_url: string | null;
       background_url: string | null;
     }
-  | { type: "star_removed"; star_id: string; reason: "kick" | "ban" | "leave" | "deleted" | "guest_link" }
+  | { type: "star_removed"; star_id: string; reason: "kick" | "ban" | "leave" | "deleted" | "guest_link" | "to_guide" }
+  | { type: "star_converted"; star_id: string }
   | { type: "star_member_upsert"; star_id: string; member: StarMember }
   | { type: "star_member_removed"; star_id: string; user_id: string; reason: string }
   | { type: "star_permissions"; star_id: string; role_permissions: RolePermissions }

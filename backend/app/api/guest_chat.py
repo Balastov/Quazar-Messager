@@ -131,7 +131,7 @@ async def _out(
     db: AsyncSession, star: Star, channel: StarChannel, visits: list[RoomVisit], rows: list[tuple[StarMessage, User | None]]
 ) -> list[GuestMessageOut]:
     mine = {v.id for v in visits}
-    return await render(db, star, _visible(channel, visits), rows, lambda m: m.ref_id in mine)
+    return await render(db, star, _visible(channel, visits), rows, lambda m: m.bot_kind == KIND and m.ref_id in mine)
 
 
 async def render(
@@ -163,7 +163,7 @@ async def render(
                 files[f.message_id] = StarFileOut.of(f)
     return [
         GuestMessageOut(
-            id=m.id, author=await author(m, u), mine=m.bot_kind == KIND and mine(m), bot=m.kind == "bot",
+            id=m.id, author=await author(m, u), mine=mine(m), bot=m.kind == "bot",
             text=_text(m), file=files.get(m.id), reply_to=quotes.get(m.reply_to_id) if m.reply_to_id else None,
             created_at=m.created_at, edited_at=m.edited_at,
         )

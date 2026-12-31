@@ -84,7 +84,29 @@ export default function Cabinet({ detail, activeChannelId, filesActive, onOpenFi
   const [error, setError] = useState<string | null>(null);
   const queue = guide?.queue ?? [];
   const rooms = sortChannels(detail.channels).filter((c) => c.kind === "planet");
+  // Комната, где из учеников никого, — архив: её видит только учитель.
+  const people = new Map(guide?.rooms.map((r) => [r.channel_id, r.people.length]));
+  const archive = rooms.filter((c) => people.get(c.id) === 0);
+  const pupils = rooms.filter((c) => !archive.includes(c));
   const label = (text: ReactNode) => <h3 className={g.label}>{text}</h3>;
+  const roomRow = (c: StarChannel, plan: string) => {
+    const active = c.id === activeChannelId && !filesActive;
+    const count = unread[c.id]?.count ?? 0;
+    const live = c.id === here;
+    return (
+      <button key={c.id} type="button" className={`${m.item} ${m.room} ${active ? m.active : ""}`}
+        aria-current={active ? "page" : undefined} onClick={() => onOpenChannel(c)}>
+        <span className={g.face} style={{ background: avatarColors(c.name) }} aria-hidden>{initials(c.name)}</span>
+        <span className={m.text}>
+          <span className={m.title}><span className={count ? `${m.name} ${m.nameUnread}` : m.name}>{c.name}</span></span>
+          <span className={live ? `${m.sub} ${m.subLive}` : m.sub}>
+            <span className={m.subText}>{live ? "Вы сейчас здесь" : plan}</span>
+          </span>
+        </span>
+        <UnreadBadge count={count} mentions={0} />
+      </button>
+    );
+  };
 
   return (
     <div className={s.sidebar}>
@@ -106,26 +128,13 @@ export default function Cabinet({ detail, activeChannelId, filesActive, onOpenFi
         </section>
         <section aria-label="Ученики">
           {label("Ученики")}
-          {rooms.map((c) => {
-            const active = c.id === activeChannelId && !filesActive;
-            const count = unread[c.id]?.count ?? 0;
-            const live = c.id === here;
-            return (
-              <button key={c.id} type="button" className={`${m.item} ${m.room} ${active ? m.active : ""}`}
-                aria-current={active ? "page" : undefined} onClick={() => onOpenChannel(c)}>
-                <span className={g.face} style={{ background: avatarColors(c.name) }} aria-hidden>{initials(c.name)}</span>
-                <span className={m.text}>
-                  <span className={m.title}><span className={count ? `${m.name} ${m.nameUnread}` : m.name}>{c.name}</span></span>
-                  <span className={live ? `${m.sub} ${m.subLive}` : m.sub}>
-                    <span className={m.subText}>{live ? "Вы сейчас здесь" : roomPlan(guide?.rooms.find((r) => r.channel_id === c.id))}</span>
-                  </span>
-                </span>
-                <UnreadBadge count={count} mentions={0} />
-              </button>
-            );
-          })}
-          {!rooms.length && <p className={m.none}>Добавьте первого ученика или отправьте ссылку: кто придёт, появится в Очереди.</p>}
+          {pupils.map((c) => roomRow(c, roomPlan(guide?.rooms.find((r) => r.channel_id === c.id))))}
+          {!pupils.length && <p className={m.none}>Добавьте первого ученика или отправьте ссылку: кто придёт, появится в Очереди.</p>}
         </section>
+        {!!archive.length && <section aria-label="Архив">
+          {label("Архив")}
+          {archive.map((c) => roomRow(c, "Видите только вы"))}
+        </section>}
         <div className={m.card}>
           <button type="button" className={m.item} onClick={() => setLinking(true)}>
             <Link2 size={18} aria-hidden /><span className={m.text}>Ссылка для учеников</span><ChevronRight size={16} aria-hidden />
@@ -138,7 +147,7 @@ export default function Cabinet({ detail, activeChannelId, filesActive, onOpenFi
       </div>
       <div className={`${s.sidebarFooter} ${g.footer}`}>
         <VoiceBar />
-        <Button className={s.wide} look={rooms.length ? "secondary" : "primary"} onClick={() => setAdding(true)}>
+        <Button className={s.wide} look={pupils.length ? "secondary" : "primary"} onClick={() => setAdding(true)}>
           <UserPlus size={16} aria-hidden /> Добавить ученика
         </Button>
       </div>

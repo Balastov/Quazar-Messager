@@ -93,6 +93,7 @@ const REMOVED_NOTICE: Record<string, (name: string) => string> = {
   kick: (n) => `Вас исключили из Звезды «${n}»`,
   ban: (n) => `Вас заблокировали в Звезде «${n}»`,
   deleted: (n) => `Звезда «${n}» удалена`,
+  to_guide: (n) => `Звезда «${n}» стала «Путеводной»: теперь туда приходят по ссылке учителя`,
   guest_link: (n) => `Гостевая ссылка в Звезду «${n}» больше не действует`,
 };
 
@@ -476,6 +477,10 @@ export const useStarsStore = create<StarsState>((set, get) => {
         void get().refreshLimits();
         break;
       }
+      case "star_converted":
+        // Другой вид Звезды: каналы, участники и права — все заново.
+        void get().refreshStar(starId);
+        break;
       case "star_updated": {
         const patch = {
           name: event.name,

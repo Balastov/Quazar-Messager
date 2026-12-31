@@ -32,6 +32,9 @@ export default function MeetingBar({ detail, channel }: { detail: StarDetail; ch
     await job().catch((err) => setError(problem(err, "Не получилось. Попробуйте ещё раз.")));
     setBusy(false);
   };
+  // Учеников в Комнате нет: переписка осталась учителю, встречаться здесь не с кем.
+  const archive = !here && !queue.some((q) => q.channel_id === channel.id)
+    && guide?.rooms.find((r) => r.channel_id === channel.id)?.people.length === 0;
   const off = busy || status === "connecting";
   return (
     <div className={g.meeting}>
@@ -44,13 +47,14 @@ export default function MeetingBar({ detail, channel }: { detail: StarDetail; ch
         )}
         {here ? <Button disabled={busy} onClick={() => void run(() => end(detail.id, channel.id))}>Закончить встречу</Button> : <>
           {at && <Button onClick={() => void run(() => enter(detail.id, at))} disabled={off}>Вернуться: {nameOf(at)}</Button>}
-          <Button look="primary" disabled={off} onClick={() => void run(() => enter(detail.id, channel.id))}>
+          {!archive && <Button look="primary" disabled={off} onClick={() => void run(() => enter(detail.id, channel.id))}>
             {next && nextRoom === channel.id ? `Впустить: ${next.name}` : "Войти в Комнату"}
-          </Button>
+          </Button>}
         </>}
       </div>
-      {!here && at && <p className={s.hint}>Сейчас вы в Комнате «{nameOf(at)}». Здесь можно писать: там этого не увидят. Войдёте сюда — та встреча закончится.</p>}
-      {!here && !at && !next && <p className={s.hint}>Можно войти заранее и подождать: ученик войдёт к вам сразу.</p>}
+      {!archive && !here && at && <p className={s.hint}>Сейчас вы в Комнате «{nameOf(at)}». Здесь можно писать: там этого не увидят. Войдёте сюда — та встреча закончится.</p>}
+      {archive && <p className={s.hint}>Это архив: его видите только вы. Чтобы открыть его ученику, нажмите «Комната и устройства» сверху.</p>}
+      {!archive && !here && !at && !next && <p className={s.hint}>Можно войти заранее и подождать: ученик войдёт к вам сразу.</p>}
       {here && next && <p className={s.hint}>«Следующий» закончит эту встречу: все, кроме вас, выйдут.</p>}
       {error && <div className={s.error} role="alert">{error}</div>}
     </div>

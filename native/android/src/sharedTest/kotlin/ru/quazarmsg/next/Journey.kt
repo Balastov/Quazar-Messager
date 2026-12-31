@@ -52,6 +52,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import ru.quazarmsg.core.star.StarKind
 import ru.quazarmsg.core.api.ClientInfo
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.call.CallLines
@@ -946,7 +947,7 @@ class Journey(
         wait("сообщение у Бориса") { boris.stars.feed(loot.id).first { f -> f.messages.any { it.text == "Делим поровну" } } }
 
         // В чужую зовут ссылкой: нажали на неё в переписке, и вступление открылось здесь же, а не в браузере.
-        val theirs = runBlocking { boris.stars.create("Гараж", work = false) }
+        val theirs = runBlocking { boris.stars.create("Гараж", StarKind.Gaming) }
         val invite = runBlocking { boris.stars.link(boris.stars.invite(theirs.id, null, null)) }
         runBlocking { boris.stars.send(mine.id, loot.id, invite) }
         see(invite)

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -61,10 +62,11 @@ data class BookingForm(
     companion object {
         /** Время не выбрали — первое свободное в этот день, а если его нет, завтра утром. */
         fun new(view: CalendarView, day: Long, span: Span?): BookingForm {
-            if (span != null) return BookingForm(day = day, from = span.from, length = span.length)
+            val record = !view.star.isGuide
+            if (span != null) return BookingForm(record = record, day = day, from = span.from, length = span.length)
             val near = day.coerceIn(view.today, view.today + RoomDays.AHEAD)
-            val free = RoomDays.free(view.slots(near), near, view.now).firstOrNull()
-            return if (free != null) BookingForm(day = near, from = free.from, length = minOf(free.length, 60)) else BookingForm(day = minOf(near + 1, view.today + RoomDays.AHEAD), from = 10 * 60, length = 60)
+            val free = RoomDays.free(view.taken(near), near, view.now).firstOrNull()
+            return if (free != null) BookingForm(record = record, day = near, from = free.from, length = minOf(free.length, 60)) else BookingForm(record = record, day = minOf(near + 1, view.today + RoomDays.AHEAD), from = 10 * 60, length = 60)
         }
 
         fun of(b: Booking): BookingForm {
@@ -76,11 +78,11 @@ data class BookingForm(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TallSheet(onClose: () -> Unit, content: @Composable () -> Unit) =
+internal fun TallSheet(onClose: () -> Unit, content: @Composable () -> Unit) =
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surface) { content() }
 
 @Composable
-private fun SheetBody(content: @Composable () -> Unit) =
+internal fun SheetBody(content: @Composable ColumnScope.() -> Unit) =
     Column(Modifier.verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 16.dp), Arrangement.spacedBy(10.dp)) { content() }
 
 /** Карточка встречи: что, когда, кто — и действия тем, кому можно. */
@@ -116,7 +118,8 @@ internal fun BookingFormSheet(account: Account, view: CalendarView, start: Booki
     val doing = rememberDoing(app)
     var form by remember { mutableStateOf(start) }
     BookingFormBody(view, form, doing.busy, doing.error, { form = it; doing.error = null }) {
-        val f = form
+        // В «Путеводной» хватит имени ученика.
+        val f = if (view.star.isGuide && form.title.isBlank()) form.copy(title = view.room.name) else form
         val old = f.editing
         doing.run({
             if (old == null) account.stars.book(view.star.id, view.room.id, f.title, f.starts, f.ends, f.attendees, f.record)
@@ -135,7 +138,7 @@ fun BookingFormBody(view: CalendarView, form: BookingForm, busy: Boolean, error:
     val context = LocalContext.current
     Text(if (form.editing == null) "Новая бронь" else "Изменить бронь", fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
     Hint("${view.room.name}, время московское")
-    Field(form.title, { onChange(form.copy(title = it.take(100))) }, "О чём встреча", keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+    Field(form.title, { onChange(form.copy(title = it.take(100))) }, "О чём встреча", keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences), placeholder = view.room.name.takeIf { view.star.isGuide })
     if (form.editing?.seriesId != null) SeriesChoice("Каким встречам серии", listOf("Только этой", "Этой и следующим", "Всем"), form.scope) {
         // У нескольких встреч серии меняется только время, день у каждой свой.
         onChange(form.copy(scope = it, day = if (it == SeriesScope.One) form.day else BookingForm.of(form.editing).day))
@@ -148,14 +151,15 @@ fun BookingFormBody(view: CalendarView, form: BookingForm, busy: Boolean, error:
     FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         (LENGTHS + form.length).distinct().sorted().forEach { m -> Chip(RoomDays.duration(m), form.length == m) { onChange(form.copy(length = m)) } }
     }
-    val clash = (view.slots(form.day) + view.slots(form.day + 1)).map { it.booking }.firstOrNull { b -> b.id != form.editing?.id && b.starts!! < form.ends && b.ends!! > form.starts }
+    val clash = (view.taken(form.day) + view.taken(form.day + 1)).map { it.booking }.firstOrNull { b -> b.id != form.editing?.id && b.starts!! < form.ends && b.ends!! > form.starts }
     val late = form.ends <= view.now
     when {
         late -> Hint("Это время уже прошло", color = colors.danger)
-        clash != null -> Hint("Комната занята: «${clash.title}», ${view.author(clash)}", color = colors.danger)
+        clash != null -> Hint(if (view.star.isGuide) "У вас в это время встреча: «${clash.title}»" else "Комната занята: «${clash.title}», ${view.author(clash)}", color = colors.danger)
     }
     People(view, form.attendees) { onChange(form.copy(attendees = it)) }
-    Row(
+    if (view.star.isGuide) Hint("Напоминания придут вам. Ученик увидит время на своей странице.")
+    else Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).toggleable(form.record, role = Role.Switch) { onChange(form.copy(record = it)) }.heightIn(min = 56.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
@@ -164,7 +168,7 @@ fun BookingFormBody(view: CalendarView, form: BookingForm, busy: Boolean, error:
     }
     if (form.editing == null) Hint("Повторяющуюся встречу пока можно создать на сайте quazar-msg.ru.")
     if (error != null) Hint(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = colors.danger)
-    GreenButton(if (form.editing == null) "Забронировать" else "Сохранить", onSave, form.title.isNotBlank() && !late && clash == null, busy)
+    GreenButton(if (form.editing == null) "Забронировать" else "Сохранить", onSave, (form.title.isNotBlank() || view.star.isGuide) && !late && clash == null, busy)
 }
 
 /** Значение и стрелки по бокам; нажатие на само значение — точный выбор, если он есть. */
@@ -202,13 +206,13 @@ private fun People(view: CalendarView, chosen: List<String>, onChange: (List<Str
 internal fun CancelSheet(account: Account, starId: String, booking: Booking, app: CoroutineScope, onClose: () -> Unit) = TallSheet(onClose) {
     val doing = rememberDoing(app)
     var scope by remember { mutableStateOf(SeriesScope.One) }
-    CancelBody(booking, scope, doing.busy, doing.error, { scope = it }) { doing.run({ account.stars.cancel(starId, booking, scope) }) { onClose() } }
+    CancelBody(booking, scope, doing.busy, doing.error, { scope = it }, account.stars.isGuide(starId)) { doing.run({ account.stars.cancel(starId, booking, scope) }) { onClose() } }
 }
 
 @Composable
-fun CancelBody(booking: Booking, scope: SeriesScope, busy: Boolean, error: String?, onScope: (SeriesScope) -> Unit, onCancel: () -> Unit) = SheetBody {
+fun CancelBody(booking: Booking, scope: SeriesScope, busy: Boolean, error: String?, onScope: (SeriesScope) -> Unit, guide: Boolean = false, onCancel: () -> Unit) = SheetBody {
     Text("Отменить бронь?", fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
-    Hint("«${booking.title}», ${Dates.ahead(booking.startsAt, Dates.MOSCOW)} по Москве. Участникам придёт уведомление.")
+    Hint("«${booking.title}», ${Dates.ahead(booking.startsAt, Dates.MOSCOW)} по Москве. ${if (guide) "Со страницы ученика она исчезнет." else "Участникам придёт уведомление."}")
     if (booking.seriesId != null) SeriesChoice("Какие встречи отменить", listOf("Только эту", "Эту и следующие", "Все"), scope, onScope)
     if (error != null) Hint(error, color = colors.danger)
     SecondButton("Отменить бронь", onCancel, enabled = !busy, danger = true)

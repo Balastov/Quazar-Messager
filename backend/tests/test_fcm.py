@@ -134,6 +134,16 @@ class NativeMessagesTest(unittest.TestCase):
         for message in (chat, star):
             self.assertTrue(all(isinstance(v, str) for v in message["data"].values()))
 
+    def test_guide_queue_is_not_a_message(self):
+        """«Соня ждёт в Очереди»: отвечать не на что, нажатие ведёт в «Кабинет»."""
+        waiting = {"type": "star_message", "title": "Соня ждёт в Очереди", "body": "Уроки", "star_id": "s",
+                   "channel_id": "c", "queue": True, "tag": "quazar-queue-d"}
+        for payload in (waiting, {**waiting, "channel_id": None}):
+            message = fcm.message_for(payload, "4.3.0")
+            self.assertEqual(message["notification"]["title"], "Соня ждёт в Очереди")
+            self.assertEqual((message["data"]["queue"], message["data"]["starId"]), ("1", "s"))
+            self.assertEqual(message["android"]["notification"]["tag"], "quazar-queue-d")
+
     def test_older_apps_keep_the_ready_notification(self):
         for old in ("2.20.0", "2.6.0", None, "x"):
             self.assertIn("notification", fcm.message_for(self.CHAT, old), old)

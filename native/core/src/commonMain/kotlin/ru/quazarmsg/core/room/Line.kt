@@ -18,6 +18,8 @@ interface RoomLine {
     val voices: StateFlow<Map<String, Float>>
     /** У кого из остальных включён микрофон. */
     val open: StateFlow<Set<String>>
+    /** Кто ещё внутри и как его зовут: нужно тем, кому состав Комнаты не присылает сервер. */
+    val people: StateFlow<Map<String, String>>
     /** Что можно посмотреть, вместе со своей камерой. */
     val pictures: StateFlow<Set<Picture>>
     /** Возвращается, когда мы внутри; не вышло — исключение. */
@@ -38,6 +40,22 @@ interface RoomLine {
     /** Не слышать этих людей: мы их заблокировали. */
     fun hush(people: Set<String>)
     fun close()
+}
+
+/** Мы в Комнате не участник Звезды, а ученик «Путеводной»: code — по какой ссылке, id — под каким именем нас знает связь. */
+data class RoomGuest(val code: String, val id: String, val name: String)
+
+/** Пропуск ученика: всё, что участник просит у сервера как участник, он просит по ключу своего устройства. */
+internal interface RoomPass {
+    val guest: RoomGuest
+    suspend fun ticket(): RoomTicket
+    suspend fun camera(on: Boolean)
+    suspend fun quiet(micOff: Boolean, soundOff: Boolean)
+    suspend fun hand(up: Boolean)
+    /** Войти не вышло. */
+    fun failed()
+    /** null — вышли сами. */
+    fun left(why: RoomEnd?)
 }
 
 /** Что сообщает связь; зовут с любого потока. */

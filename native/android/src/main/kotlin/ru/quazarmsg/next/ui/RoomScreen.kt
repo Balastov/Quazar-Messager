@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -71,9 +72,12 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
+import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.User
 import ru.quazarmsg.core.chat.Account
+import ru.quazarmsg.core.guide.QueueEntry
 import ru.quazarmsg.core.room.DoorKind
 import ru.quazarmsg.core.room.KnockReply
 import ru.quazarmsg.core.room.MyKnock
@@ -97,27 +101,37 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** Вход в Комнаты с любого экрана: сначала спрашивает микрофон. */
-class Entrance(val enter: (starId: String, channelId: String) -> Unit, val knock: (starId: String, channelId: String) -> Unit)
+class Entrance(val enter: (starId: String, channelId: String) -> Unit, val knock: (starId: String, channelId: String) -> Unit, val visit: (code: String) -> Unit)
 
 @Composable
 fun rememberEntrance(account: Account, onInside: () -> Unit): Entrance {
     val context = LocalContext.current
     // Строкой, чтобы пережить выгрузку, пока открыт вопрос Android.
     var waiting by rememberSaveable { mutableStateOf<String?>(null) }
-    fun go(starId: String, channelId: String, speak: Boolean) { account.rooms.enter(starId, channelId, speak); onInside() }
+    val scope = rememberCoroutineScope()
+    fun go(starId: String, channelId: String, speak: Boolean) {
+        fun inside() { account.rooms.enter(starId, channelId, speak); onInside() }
+        // В «Путеводной» сначала кончается прежняя встреча, а ждущие эту Комнату входят. То же и для Комнаты, где мы уже есть.
+        if (account.stars.isGuide(starId)) scope.launch {
+            try { account.guides.enter(starId, channelId); inside() } catch (e: ApiException) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
+        } else inside()
+    }
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         // Не разрешили — слушать это не мешает.
-        waiting?.split('/')?.let { (star, channel) -> go(star, channel, granted) }
+        waiting?.split('/')?.let { (star, channel) -> if (star == VISIT) { account.visits.join(channel, granted); onInside() } else go(star, channel, granted) }
         waiting = null
     }
     return Entrance({ star, channel ->
         val quiet = account.stars.stars.value[star]?.channels?.firstOrNull { it.id == channel }?.listenOnly == true
         when {
-            account.rooms.now.value?.channelId == channel -> onInside()
+            account.rooms.now.value?.channelId == channel -> if (account.stars.isGuide(star)) go(star, channel, true) else onInside()
             quiet || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> go(star, channel, true)
             else -> { waiting = "$star/$channel"; microphone.launch(Manifest.permission.RECORD_AUDIO) }
         }
-    }, account.rooms::knock)
+    }, account.rooms::knock) { code ->
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { account.visits.join(code, true); onInside() }
+        else { waiting = "$VISIT/$code"; microphone.launch(Manifest.permission.RECORD_AUDIO) }
+    }
 }
 
 /** Новости о Комнатах, пока Quazar на экране: что случилось — словами, а впустили — сразу входим. */
@@ -126,6 +140,9 @@ fun RoomNews(account: Account, entrance: Entrance) {
     val context = LocalContext.current
     val notice by account.rooms.notice.collectAsStateWithLifecycle()
     LaunchedEffect(notice) { notice?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show(); account.rooms.noted() } }
+    LaunchedEffect(account) { account.guides.arrived.collect { Toast.makeText(context, "${it.name}: ждёт в Очереди", Toast.LENGTH_LONG).show() } }
+    val admitted by account.visits.admitted.collectAsStateWithLifecycle()
+    LaunchedEffect(admitted) { admitted?.let { account.visits.taken(); entrance.visit(it) } }
     val doors by account.rooms.doors.collectAsStateWithLifecycle()
     val asked = doors.firstOrNull { it.kind == DoorKind.Admitted || it.kind == DoorKind.Lobby }
     LaunchedEffect(asked) { if (asked != null) { account.rooms.dismiss(asked); entrance.enter(asked.starId, asked.channelId) } }
@@ -151,7 +168,7 @@ interface RoomActs {
 }
 
 @Composable
-fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onCalendar: (starId: String, channelId: String) -> Unit, onChat: (starId: String, channelId: String) -> Unit) {
+fun RoomRoute(app: QuazarApp, account: Account, entrance: Entrance, onBack: () -> Unit, onCalendar: (starId: String, channelId: String) -> Unit, onVisitChat: (code: String, channelId: String) -> Unit, onChat: (starId: String, channelId: String) -> Unit) {
     val rooms = account.rooms
     val stay by rooms.now.collectAsStateWithLifecycle()
     var seen by remember { mutableStateOf(false) }
@@ -183,6 +200,9 @@ fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onCalendar: 
         onStopOrDispose { if (context.findActivity()?.isChangingConfigurations != true) rooms.hidden(true) }
     }
     KeepScreenOn(pictures.isNotEmpty())
+    val guides by account.guides.all.collectAsStateWithLifecycle()
+    /** О ком в Очереди решаем. */
+    var deciding by rememberSaveable { mutableStateOf<String?>(null) }
     /** О ком спросили подробности; зовём ли кого-то. */
     var asked by rememberSaveable { mutableStateOf<String?>(null) }
     var calling by rememberSaveable { mutableStateOf(false) }
@@ -195,7 +215,14 @@ fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onCalendar: 
     QuazarTheme(true) {
         Box(Modifier.fillMaxSize().background(colors.background)) {
             val now = stay ?: return@Box
-            RoomScreen(RoomView(now, stars[now.starId], account.user, open, speaker, unread[now.channelId]?.count ?: 0, pictures, together), rooms.voices, object : RoomActs {
+            // Ученик в этой Комнате не участник Звезды: себя, остальных и чат он знает от другой двери.
+            val guest = now.guest
+            val names by rooms.people.collectAsStateWithLifecycle()
+            val visits by account.visits.all.collectAsStateWithLifecycle()
+            val me = if (guest != null) account.user.copy(id = guest.id) else account.user
+            val shown = if (guest != null) remember(now, guest, names) { visitStar(now, guest, names) } else stars[now.starId]
+            val fresh = if (guest != null) visits[guest.code]?.unread else unread[now.channelId]?.count
+            RoomScreen(RoomView(now, shown, me, open, speaker, fresh ?: 0, pictures, together), rooms.voices, object : RoomActs {
                 override fun mute(on: Boolean) = mute(on)
                 override fun camera(on: Boolean) {
                     if (!on || context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) rooms.camera(on)
@@ -208,16 +235,27 @@ fun RoomRoute(app: QuazarApp, account: Account, onBack: () -> Unit, onCalendar: 
                 override fun callIn() { calling = true }
                 override fun watch() { watchingNow = true }
                 override fun person(userId: String) { asked = userId }
-                override fun chat() = onChat(now.starId, now.channelId)
+                override fun chat() = if (guest != null) onVisitChat(guest.code, now.channelId) else onChat(now.starId, now.channelId)
                 override fun calendar() = onCalendar(now.starId, now.channelId)
-                override fun leave() = rooms.leave()
+                override fun leave() = account.guides.leave()
                 override fun minimize() = onBack()
+            }, {
+                val guide = guides[now.starId]
+                if (guide != null) MeetingStrip(guide, now.channelId, object : CabinetActs {
+                    override fun enter(channelId: String) = entrance.enter(now.starId, channelId)
+                    override fun decide(entry: QueueEntry) { deciding = entry.id }
+                    override fun room(room: Channel) {}
+                    override fun link() {}
+                    override fun add() {}
+                })
             }) { picture, fit, modifier ->
                 val reel = line?.reel(picture) ?: return@RoomScreen
                 val front by line.mirror.collectAsStateWithLifecycle()
-                key(reel) { FilmView(reel, line.graphics, fit, front && picture == Picture(account.myId), modifier) }
+                key(reel) { FilmView(reel, line.graphics, fit, front && picture == Picture(me.id), modifier) }
             }
-            val star = stars[now.starId]
+            val star = stars[now.starId].takeIf { guest == null }
+            FollowGuide(account, star)
+            deciding?.let { id -> guides[now.starId]?.let { g -> if (star != null) DecideSheet(account, app.scope, star, g, id, now.channelId, entrance) { deciding = null } } }
             val room = star?.rooms?.firstOrNull { it.id == now.channelId } ?: return@Box
             val volumes by rooms.volumes.collectAsStateWithLifecycle()
             // Человек вышел — и карточке не о ком говорить.
@@ -272,7 +310,7 @@ private fun LightStatusIcons() {
 }
 
 @Composable
-fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomActs, film: RoomFilms) = Column(Modifier.fillMaxSize().sky(70)) {
+fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomActs, above: @Composable () -> Unit = {}, film: RoomFilms) = Column(Modifier.fillMaxSize().sky(70)) {
     val stay = view.stay
     val levels by voices.collectAsStateWithLifecycle()
     val star = view.star
@@ -282,7 +320,7 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
         val level = if (here) levels[who.userId] ?: 0f else 0f
         // Кто с выключенным микрофоном, знаем только внутри.
         val quiet = who.silenced || here && view.open?.contains(who.userId) == false
-        Soul(who.userId, star.nameOf(who), star.faceOf(who), level, quiet, when { level > SPEAKS -> "говорит"; who.soundOff -> "не слышит"; who.guestName != null -> "гость"; else -> "слушает" }, deaf = who.soundOff, hand = who.hand == true)
+        Soul(who.userId, star.nameOf(who), star.faceOf(who), level, quiet, when { level > SPEAKS -> "говорит"; who.soundOff -> "не слышит"; who.guestName != null && !star.isGuide -> "гость"; else -> "слушает" }, deaf = who.soundOff, hand = who.hand == true)
     }
     val me = Soul(view.me.id, "Вы", view.me.avatarUrl, if (stay.speaks) levels[view.me.id] ?: 0f else 0f, !stay.speaks, when {
         !here -> ""
@@ -349,6 +387,7 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
         trouble, Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 16.dp).background(colors.surfaceHigh, RoundedCornerShape(18.dp)).padding(horizontal = 18.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
         center = true,
     )
+    above()
     if ((hands || watch) && !low) FlowRow(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 12.dp).padding(top = 8.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) {
         if (hands) Pill(Icons.Hand, if (stay.hand) "Опустить руку" else "Поднять руку", EjectYellow.takeIf { stay.hand }, OnEjectYellow) { act.hand(!stay.hand) }
         if (watch) Pill(Icons.Watch, if (watched) "Идёт просмотр" else WATCH, colors.online.takeIf { watched }, colors.onOnline, onClick = act::watch)
@@ -364,7 +403,9 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
         Dock(if (stay.camera) Icons.Camera else Icons.CameraOff, "Камера", if (stay.camera) "Выключить камеру" else "Включить камеру", if (stay.camera) colors.selected else colors.surfaceHigh, if (stay.camera) colors.onSelected else if (unfilmed) colors.muted else colors.text, Modifier.weight(1f), enabled = !unfilmed) { act.camera(!stay.camera) }
         Dock(if (stay.deaf) Icons.SoundOff else Icons.Sound, "Звук", if (stay.deaf) "Включить звук" else "Выключить звук", if (stay.deaf) off else colors.surfaceHigh, if (stay.deaf) colors.background else colors.text, Modifier.weight(1f)) { act.deaf(!stay.deaf) }
         Dock(Icons.Speaker, "Динамик", if (view.speaker) "Выключить динамик" else "Включить динамик", if (view.speaker) colors.selected else colors.surfaceHigh, if (view.speaker) colors.onSelected else colors.text, Modifier.weight(1f)) { act.speaker(!view.speaker) }
-        Dock(Icons.Exit, "Выйти", if (stay.work) "Выйти из Комнаты" else "Покинуть Планету", EndRed, Color.White, Modifier.weight(1f), onClick = act::leave)
+        // Встречу заканчивает учитель, ученик просто выходит.
+        val hosts = star?.isGuide == true && star.myRole != "visitor"
+        Dock(Icons.Exit, if (hosts) "Закончить" else "Выйти", if (hosts) "Закончить встречу" else if (stay.work) "Выйти из Комнаты" else "Покинуть Планету", EndRed, Color.White, Modifier.weight(1f), onClick = act::leave)
     }
 }
 
@@ -479,7 +520,7 @@ internal fun Star.liveliest(myId: String): Channel? =
 @Composable
 fun LiveRoomCard(star: Star, room: Channel, onEnter: () -> Unit) = Row(
     Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).clip(RoundedCornerShape(20.dp)).background(colors.surface).border(1.dp, colors.line, RoundedCornerShape(20.dp))
-        .clickable(onClickLabel = if (star.isWork) "Войти в Комнату" else "Отправиться на Планету", role = Role.Button, onClick = onEnter).padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+        .clickable(onClickLabel = if (star.hasRooms) "Войти в Комнату" else "Отправиться на Планету", role = Role.Button, onClick = onEnter).padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
     Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
 ) {
     Planet(room.id, 52.dp, true)

@@ -12,6 +12,7 @@ class SoftRooms : RoomLines {
     class Line(val events: RoomEvents) : RoomLine {
         override val voices = MutableStateFlow(emptyMap<String, Float>())
         override val open = MutableStateFlow(emptySet<String>())
+        override val people = MutableStateFlow(emptyMap<String, String>())
         override val pictures = MutableStateFlow(emptySet<Picture>())
         @Volatile var films = false
         @Volatile var ticket: RoomTicket? = null

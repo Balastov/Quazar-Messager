@@ -311,6 +311,7 @@ private fun rows(state: ChatState): List<Row> {
     val out = ArrayList<Row>()
     var day: LocalDate? = null
     var previous: Message? = null
+    state.satellite?.note?.let { out += Row.Note("note", it) }
     for (m in state.history.messages) {
         val at = Dates.parse(m.createdAt)
         if (at != null && at.toLocalDate() != day) { day = at.toLocalDate(); out += Row.Day(day); previous = null }
@@ -371,7 +372,7 @@ fun ChatScreen(state: ChatState, act: ChatActions) = Column(Modifier.fillMaxSize
         if (peer != null) IconAction(Icons.Phone, "Позвонить", act::call, tint = colors.muted)
         state.satellite?.thread?.followed?.let { on -> IconAction(if (on) Icons.BellOff else Icons.Bell, if (on) "Отписаться от ветки" else "Следить за веткой", { act.follow(!on) }, tint = if (on) colors.accentText else colors.muted) }
         state.satellite?.silent?.let { on -> IconAction(if (on) Icons.BellOff else Icons.Bell, "О чём уведомлять", act::notices, tint = if (on) colors.accentText else colors.muted) }
-        if (state.satellite?.thread == null) IconAction(Icons.Search, "Поиск в чате", { act.search("") }, tint = colors.muted)
+        if (state.satellite?.thread == null && state.chat.type != VISIT) IconAction(Icons.Search, "Поиск в чате", { act.search("") }, tint = colors.muted)
     }
     Column(Modifier.weight(1f).sky()) {
         if (state.trust == PeerKey.State.Rekeyed && state.search == null) Notice("Собеседник сменил ключ шифрования. Так бывает, когда человек переустановил приложение или потерял телефон.", "Подробнее", act::safety, act::dismissRekey)
@@ -595,7 +596,7 @@ fun MenuBody(
         return@Column
     }
     val readable = content != Content.Locked
-    val writable = chat.type != "news"
+    val writable = chat.type != "news" && chat.type != VISIT
     if (readable && writable) {
         val chosen = message.reactions.filter { it.userId == myId }.map { it.payload }
         // Своя реакция из дальних рядов видна сразу: иначе её не снять, не зная, где она.
@@ -615,7 +616,7 @@ fun MenuBody(
     if (onThread != null) MenuItem(Icons.Chats, "Ответить в ветке") { run(onThread) }
     if (text != null) MenuItem(Icons.Copy, "Скопировать текст") { run { onCopy(text) } }
     if (content is Content.File) MenuItem(Icons.Save, "Сохранить") { run(onSave) }
-    if (data.mine && content is Content.Text && data.poll == null && data.gathering == null && chat.type != "support") MenuItem(Icons.Edit, "Изменить") { run(onEdit) }
+    if (data.mine && content is Content.Text && data.poll == null && data.gathering == null && chat.type != "support" && chat.type != VISIT) MenuItem(Icons.Edit, "Изменить") { run(onEdit) }
     if (writable && chat.type != SATELLITE) MenuItem(Icons.Hide, "Удалить у себя") { run(onHide) }
     val deletable = (data.mine || moderator) && writable && chat.type != "saved"
     if (deletable) Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).height(1.dp).background(colors.line))

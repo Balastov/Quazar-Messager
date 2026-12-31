@@ -72,7 +72,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.LoginProviders
+import ru.quazarmsg.core.api.NewAccount
 import ru.quazarmsg.core.api.OAuthLogin
+import ru.quazarmsg.core.api.OAuthProfile
 import ru.quazarmsg.core.api.OAuthProvider
 import ru.quazarmsg.core.chat.Messenger
 import ru.quazarmsg.core.chat.PasskeyCancelled
@@ -89,11 +91,15 @@ sealed interface LoginStep {
     data object Telegram : LoginStep
     /** Код от Quazar_Admin_bot на другом своём устройстве. */
     data class Code(val resendAt: Instant) : LoginStep
+    /** Новый аккаунт: номер подтверждён, осталась анкета. */
+    data object Profile : LoginStep
 }
 
 data class LoginState(
     val step: LoginStep = LoginStep.Phone, val phone: String = "", val busy: Boolean = false, val error: String? = null,
     val providers: LoginProviders = LoginProviders(),
+    /** Создаём аккаунт; null — входим в готовый. */
+    val signup: Signup? = null,
 ) {
     val e164: String? get() = Phone.e164(phone)
 }
@@ -105,6 +111,10 @@ interface LoginActions {
     fun oauth(provider: OAuthProvider)
     fun passkey()
     fun submitCode(code: String)
+    fun signup()
+    fun profile(value: Signup)
+    fun recheck()
+    fun create()
     fun back()
 }
 
@@ -114,12 +124,21 @@ class LoginModel(private val messenger: Messenger, private val saved: SavedState
     val state: StateFlow<LoginState> = _state
     private var token: String? = null
     private var work: Job? = null
+    /** Подтверждённый для нового аккаунта номер и чем это доказать. */
+    private var proof: Pair<String, String>? = null
+    /** Код и секрет Яндекса или Битрикс24, через которые пришёл новичок. */
+    private var oauth: Pair<String, String>? = null
+    private var checking: Job? = null
 
     override fun phone(value: String) = _state.update { it.copy(phone = Phone.clean(value), error = null) }
 
     /** Подтвердить номер звонком или, для других стран, кодом из Telegram. */
     override fun verify() = run {
-        val check = api.startPhoneLogin(_state.value.e164 ?: return@run)
+        val phone = _state.value.e164 ?: return@run
+        val signup = _state.value.signup
+        // Вернулись к номеру и не меняли его: второй раз звонить незачем.
+        if (signup != null && (proof?.first == phone || signup.confirmedPhone == phone)) return@run show(LoginStep.Profile)
+        val check = if (signup != null) api.startPhoneCheck(phone) else api.startPhoneLogin(phone)
         token = check.token
         val call = check.callPhone
         if (check.method == "telegram" || call == null) show(LoginStep.Telegram)
@@ -132,18 +151,82 @@ class LoginModel(private val messenger: Messenger, private val saved: SavedState
     private suspend fun waitForCall() {
         while (true) {
             delay(3_000)
-            val check = try { api.phoneLoginStatus(token!!) } catch (e: ApiException) {
+            val check = try { phoneStatus() } catch (e: ApiException) {
                 if (!e.isTemporary) throw e
                 delay(4_000)
                 continue
             }
             when (check.state) {
-                "verified" -> { finish(api.completePhoneLogin(token!!)); return }
+                "verified" -> { verified(); return }
                 "pending" -> {}
                 else -> { back("Звонка не дождались. Начните ещё раз"); return }
             }
         }
     }
+
+    private suspend fun phoneStatus(code: String? = null) = token!!.let { if (_state.value.signup != null) api.phoneCheckStatus(it, code) else api.phoneLoginStatus(it, code) }
+
+    private suspend fun verified() {
+        val done = token!!
+        if (_state.value.signup == null) return finish(api.completePhoneLogin(done))
+        proof = _state.value.e164!! to done
+        show(LoginStep.Profile)
+    }
+
+    override fun signup() {
+        if (_state.value.busy) return
+        work?.cancel()
+        _state.update { it.copy(signup = Signup(), error = null) }
+    }
+
+    override fun profile(value: Signup) {
+        val before = _state.value.signup ?: return
+        // Ответ о никнейме мог прийти, пока экран ещё показывал прежний: value о нём не знает.
+        if (value.nickname == before.nickname) return _state.update { it.copy(signup = value.copy(check = before.check)) }
+        _state.update { it.copy(signup = value.copy(check = if (value.nickname.isEmpty()) NameCheck.Idle else NameCheck.Checking), error = null) }
+        checkNickname(400)
+    }
+
+    override fun recheck() {
+        _state.update { it.copy(signup = it.signup?.copy(check = NameCheck.Checking)) }
+        checkNickname(0)
+    }
+
+    /** Правила никнейма знает сервер, он же говорит, занят ли. Спрашиваем, когда человек перестал печатать. */
+    private fun checkNickname(after: Long) {
+        checking?.cancel()
+        val name = _state.value.signup?.nickname?.ifEmpty { null } ?: return
+        checking = viewModelScope.launch {
+            delay(after)
+            val check = try { api.checkNickname(name).let { if (it.available) NameCheck.Free else NameCheck.Bad(it.reason ?: "Никнейм недоступен") } }
+                catch (_: ApiException) { NameCheck.Failed }
+            _state.update { if (it.signup?.nickname == name) it.copy(signup = it.signup.copy(check = check)) else it }
+        }
+    }
+
+    override fun create() = run {
+        val state = _state.value
+        val form = state.signup ?: return@run
+        val phone = state.e164 ?: return@run
+        val person = NewAccount(phone, form.nickname, form.discoverable ?: return@run, form.firstName, form.lastName, form.email)
+        val done = proof?.takeIf { it.first == phone }?.second
+        val from = form.provider
+        val session = try {
+            if (from != null) oauth!!.let { (code, verifier) -> api.oauthRegister(from, code, verifier, person, done) }
+            else api.register(person, done.orEmpty())
+        } catch (e: ApiException) {
+            when {
+                // Подтверждение живёт пять минут. Анкета остаётся, номер подтверждают заново.
+                e.status == 400 && e.message.orEmpty().startsWith("Подтвердите телефон") -> { proof = null; phoneAgain("Подтверждение номера устарело. Подтвердите его ещё раз") }
+                e.status == 410 -> back(e.message, signup = null)
+                else -> throw e
+            }
+            return@run
+        }
+        finish(session)
+    }
+
+    private fun phoneAgain(error: String?) = _state.update { it.copy(step = LoginStep.Phone, busy = false, error = error) }
 
     override fun codeLogin() = run {
         val login = api.startCodeLogin(_state.value.e164 ?: return@run)
@@ -195,26 +278,56 @@ class LoginModel(private val messenger: Messenger, private val saved: SavedState
         run {
             val result = api.oauthExchange(provider, code, verifier)
             val session = result.accessToken
-            if (session != null) finish(session)
-            else back("Аккаунт Quazar с этой учётной записью ещё не связан. Войдите по номеру и привяжите её в настройках на сайте. Если аккаунта нет, создайте его на quazar-msg.ru")
+            if (session != null) finish(session) else newcomer(provider, result.profile ?: OAuthProfile(), code to verifier)
         }
+    }
+
+    /** Аккаунта с этой учётной записью ещё нет: создаём, подставив то, что о человеке уже известно. */
+    private fun newcomer(provider: OAuthProvider, known: OAuthProfile, answer: Pair<String, String>) {
+        oauth = answer
+        proof = null
+        val confirmed = known.phone?.takeIf { known.phoneConfirmed }
+        _state.update {
+            LoginState(
+                if (confirmed != null) LoginStep.Profile else LoginStep.Phone, known.phone?.let(Phone::clean) ?: it.phone, providers = it.providers,
+                signup = Signup(known.username.orEmpty(), firstName = known.firstName.orEmpty(), lastName = known.lastName.orEmpty(), email = known.email.orEmpty(),
+                    provider = provider, confirmedPhone = confirmed, phoneTaken = known.phoneTaken),
+            )
+        }
+        if (known.username != null) recheck()
     }
 
     override fun submitCode(code: String) = run {
         val current = token ?: return@run
         if (_state.value.step is LoginStep.Telegram) {
-            if (api.phoneLoginStatus(current, code).state == "verified") finish(api.completePhoneLogin(current))
-            else _state.update { it.copy(busy = false, error = "Код не подошёл") }
+            when (phoneStatus(code).state) {
+                "verified" -> verified()
+                "pending" -> _state.update { it.copy(busy = false, error = "Код не подошёл") }
+                else -> back("Код больше не действует. Начните ещё раз")
+            }
         } else finish(api.completeCodeLogin(current, code))
     }
 
-    override fun back() = back(null)
-    private fun back(error: String?) { if (error == null) work?.cancel(); token = null; _state.update { LoginState(phone = it.phone, error = error, providers = it.providers) } }
+    override fun back() {
+        // Аккаунт уже создаётся: бросить запрос на полпути нельзя, номер окажется занят.
+        if (_state.value.step == LoginStep.Profile && _state.value.busy) return
+        // С первого шага нового аккаунта — ко входу, с остальных — к номеру.
+        if (_state.value.step == LoginStep.Phone) back(null, signup = null) else back(null)
+    }
+
+    private fun back(error: String?, signup: Signup? = _state.value.signup) {
+        if (error == null) work?.cancel()
+        token = null
+        if (signup == null) { checking?.cancel(); proof = null; oauth = null }
+        _state.update { LoginState(phone = it.phone, error = error, providers = it.providers, signup = signup) }
+    }
 
     private suspend fun finish(session: String) {
         _state.update { it.copy(busy = true) }
         messenger.signIn(session)
         token = null
+        proof = null
+        oauth = null
         _state.update { LoginState(providers = it.providers) }
     }
 
@@ -250,7 +363,7 @@ fun LoginRoute(app: QuazarApp, model: LoginModel, notice: String?) {
     val ask = rememberPasskeys(app)
     val now by rememberUpdatedState(ask)
     LaunchedEffect(model) { model.finger.collect { now?.invoke(model::signIn) } }
-    BackHandler(state.step != LoginStep.Phone) { model.back() }
+    BackHandler(state.step != LoginStep.Phone || state.signup != null) { model.back() }
     LoginScreen(state, notice, model, passkeys = ask != null)
 }
 
@@ -262,16 +375,18 @@ fun LoginScreen(state: LoginState, notice: String?, act: LoginActions, passkeys:
     // Знаку достаётся место, свободное от полей и клавиатуры; если его почти нет, знака не видно.
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
         val side = minOf(maxHeight * 0.8f, maxWidth * 0.68f, 300.dp)
-        if (side >= 72.dp) GlowingMark(side)
+        // Анкете нужно всё место.
+        if (side >= 72.dp && state.step != LoginStep.Profile) GlowingMark(side)
     }
     Column(
-        // reverseScrolling: на низком экране и с клавиатурой сначала видны поле и кнопки, а не заголовок.
-        Modifier.verticalScroll(rememberScrollState(), reverseScrolling = true).widthIn(max = 460.dp).fillMaxWidth().padding(24.dp),
+        // reverseScrolling: на низком экране и с клавиатурой сначала видны поле и кнопки, а не заголовок. Анкету читают сверху.
+        Modifier.verticalScroll(rememberScrollState(), reverseScrolling = state.step != LoginStep.Profile).widthIn(max = 460.dp).fillMaxWidth().padding(24.dp),
         Arrangement.spacedBy(12.dp),
     ) {
-        Text("Quazar", Modifier.fillMaxWidth(), fontSize = 44.sp, lineHeight = 48.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, textAlign = TextAlign.Center)
+        if (state.step != LoginStep.Profile) Text(if (state.signup == null) "Quazar" else "Новый аккаунт", Modifier.fillMaxWidth(), fontSize = if (state.signup == null) 44.sp else 32.sp, lineHeight = 48.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, textAlign = TextAlign.Center)
         when (val step = state.step) {
-            LoginStep.Phone -> PhoneStep(state, notice, act, passkeys)
+            LoginStep.Phone -> if (state.signup != null) SignupPhone(state, state.signup, act) else PhoneStep(state, notice, act, passkeys)
+            LoginStep.Profile -> state.signup?.let { ProfileStep(state, it, act) }
             is LoginStep.Call -> CallStep(state, step)
             LoginStep.Telegram -> CodeStep(state, act, 6, "Код из Telegram", "Мы отправили код в Telegram аккаунта с номером ${Phone.display(state.e164.orEmpty())}. Код действует 5 минут.")
             is LoginStep.Code -> {
@@ -281,7 +396,11 @@ fun LoginScreen(state: LoginState, notice: String?, act: LoginActions, passkeys:
                 LinkButton(if (wait > 0) "Новый код через $wait с" else "Отправить код ещё раз", act::codeLogin, Modifier.fillMaxWidth(), enabled = wait <= 0 && !state.busy)
             }
         }
-        if (state.step != LoginStep.Phone) LinkButton("Другой номер или способ", act::back, Modifier.fillMaxWidth())
+        when {
+            state.signup == null -> if (state.step != LoginStep.Phone) LinkButton("Другой номер или способ", act::back, Modifier.fillMaxWidth())
+            state.step == LoginStep.Phone -> LinkButton("У меня уже есть аккаунт", act::back, Modifier.fillMaxWidth(), enabled = !state.busy)
+            else -> LinkButton("Другой номер", act::back, Modifier.fillMaxWidth(), enabled = !state.busy || state.step != LoginStep.Profile)
+        }
     }
 }
 
@@ -290,16 +409,24 @@ fun LoginScreen(state: LoginState, notice: String?, act: LoginActions, passkeys:
 private fun rememberNow() = produceState(Instant.now()) { while (true) { value = Instant.now(); delay(1_000) } }
 
 @Composable
+fun Lead(text: String) = Text(text, Modifier.fillMaxWidth().padding(bottom = 4.dp), colors.outgoingMuted, lineHeight = 22.sp, textAlign = TextAlign.Center)
+
+@Composable
+private fun PhoneField(state: LoginState, act: LoginActions) = Field(
+    state.phone, act::phone, "Номер телефона", Modifier.semantics { contentType = ContentType.PhoneNumber }, error = state.error, placeholder = "+7 (999) 000-00-00",
+    keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
+    actions = KeyboardActions { if (state.e164 != null && !state.busy) act.verify() }, visual = PhoneMask, style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Medium),
+)
+
+/** Номер другой страны подтверждают кодом из Telegram. */
+private val LoginState.byTelegram get() = providers.telegramCodes && e164?.let(Phone::isForeign) == true
+
+@Composable
 private fun PhoneStep(state: LoginState, notice: String?, act: LoginActions, passkeys: Boolean) {
-    Text(notice?.takeIf { state.error == null } ?: "Войдите по номеру телефона", Modifier.fillMaxWidth().padding(bottom = 4.dp), colors.outgoingMuted, lineHeight = 22.sp, textAlign = TextAlign.Center)
+    Lead(notice?.takeIf { state.error == null } ?: "Войдите по номеру телефона")
     val ready = state.e164 != null && !state.busy
-    Field(
-        state.phone, act::phone, "Номер телефона", Modifier.semantics { contentType = ContentType.PhoneNumber }, error = state.error, placeholder = "+7 (999) 000-00-00",
-        keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
-        actions = KeyboardActions { if (ready) act.verify() }, visual = PhoneMask, style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Medium),
-    )
-    val foreign = state.e164?.let(Phone::isForeign) == true
-    MainButton(if (foreign && state.providers.telegramCodes) "Войти с кодом из Telegram" else "Войти по звонку", act::verify, enabled = ready || state.busy, busy = state.busy)
+    PhoneField(state, act)
+    MainButton(if (state.byTelegram) "Войти с кодом из Telegram" else "Войти по звонку", act::verify, enabled = ready || state.busy, busy = state.busy)
     SecondButton("Получить код в Quazar", act::codeLogin, enabled = ready)
     if (passkeys) SecondButton("Войти по отпечатку или лицу", act::passkey, enabled = !state.busy) { Icon(Icons.Fingerprint, null, Modifier.size(22.dp), colors.accentText) }
     if (state.providers.yandex || state.providers.bitrix24) {
@@ -317,6 +444,16 @@ private fun PhoneStep(state: LoginState, notice: String?, act: LoginActions, pas
             else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { shown.forEach { it(Modifier.weight(1f)) } }
         }
     }
+    LinkButton("Создать аккаунт", act::signup, Modifier.fillMaxWidth(), enabled = !state.busy)
+}
+
+/** Новый аккаунт, шаг 1: чей это номер. */
+@Composable
+private fun SignupPhone(state: LoginState, signup: Signup, act: LoginActions) {
+    Lead("Шаг 1 из 2. Подтвердите номер телефона")
+    if (signup.phoneTaken) Hint("Номер из вашего профиля ${signup.provider?.title} уже есть в Quazar. Если это ваш аккаунт, войдите по номеру и привяжите ${signup.provider?.title} в настройках на сайте.", Modifier.fillMaxWidth(), center = true)
+    PhoneField(state, act)
+    MainButton(if (state.byTelegram) "Получить код в Telegram" else "Подтвердить звонком", act::verify, enabled = state.e164 != null || state.busy, busy = state.busy)
 }
 
 @Composable
@@ -340,7 +477,7 @@ private fun CallStep(state: LoginState, step: LoginStep.Call) {
     Text("Позвоните с номера ${Phone.display(state.e164.orEmpty())} на проверочный номер", Modifier.fillMaxWidth(), fontSize = 17.sp, lineHeight = 24.sp, textAlign = TextAlign.Center)
     CallButton(step.callPhone, state.busy)
     Hint(
-        "Говорить и вводить код не нужно: робот скажет, что номер подтверждён, и вы войдёте. " +
+        "Говорить и вводить код не нужно: робот скажет, что номер подтверждён, и ${if (state.signup != null) "останется заполнить профиль" else "вы войдёте"}. " +
             if (Phone.isForeign(state.e164.orEmpty())) "Проверочный номер российский: оператор может взять плату за международный звонок." else "Звонок из России бесплатный.",
         Modifier.fillMaxWidth(), center = true,
     )
@@ -366,5 +503,5 @@ private fun CodeStep(state: LoginState, act: LoginActions, length: Int, label: S
         keyboard = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
         style = TextStyle(fontSize = 26.sp, letterSpacing = 8.sp, textAlign = TextAlign.Center),
     )
-    MainButton("Войти", { act.submitCode(code) }, enabled = code.length == length || state.busy, busy = state.busy)
+    MainButton(if (state.signup != null) "Подтвердить" else "Войти", { act.submitCode(code) }, enabled = code.length == length || state.busy, busy = state.busy)
 }

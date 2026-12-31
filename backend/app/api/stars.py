@@ -666,7 +666,7 @@ async def get_limits(current_user: CurrentUser, db: Db):
         max_owned_stars=premium.star_limit(current_user),
         owned_stars=await _owned_count(db, current_user.id),
         can_create_work=premium.can_create_work_star(current_user),
-        can_create_guide=guide.can_create(current_user),
+        can_create_guide=premium.can_create_guide_star(current_user),
         # Для своих новых Звёзд — по своему Quazar Premium.
         max_star_members=premium.star_limits(current_user)["star_members"] or 0,
         gaming_max_satellites=premium.star_limits(current_user)["gaming_satellites"] or 0,
@@ -711,8 +711,8 @@ async def create_star(body: CreateStar, current_user: CurrentUser, db: Db):
     if body.kind == "work" and not premium.can_create_work_star(owner):
         raise _forbid("Звёзды «Работа» создаются с Quazar Premium — попробуйте бесплатный пробный месяц. "
                       "Игровую Звезду можно создать и без него.")
-    if body.kind == guide.KIND and not guide.can_create(owner):
-        raise _forbid("«Путеводную» пока включаем по одному — напишите в поддержку")
+    if body.kind == guide.KIND and not premium.can_create_guide_star(owner):
+        raise _forbid("«Путеводную» можно создать только с подпиской «Бизнес». Чтобы подключить её, напишите в поддержку.")
 
     star = Star(
         name=body.name,

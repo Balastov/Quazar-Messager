@@ -45,10 +45,6 @@ def now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def can_create(user: User) -> bool:
-    return bool(user.is_superuser or user.guide_enabled)
-
-
 def new_code() -> str:
     return secrets.token_urlsafe(12)
 

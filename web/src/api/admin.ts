@@ -105,8 +105,9 @@ export interface AdminUser {
   premium_kind?: AdminPremiumKind | null;
   /** До какого момента; null при активном — бессрочный. */
   premium_until?: string | null;
-  /** Может создавать «Путеводные» (суперпользователь — всегда). */
-  guide_enabled?: boolean;
+  /** Подписка «Бизнес» — в том же виде, что и Premium. */
+  business_kind?: AdminPremiumKind | null;
+  business_until?: string | null;
   blocked_at: string | null;
   blocked_reason: string | null;
   online: boolean;
@@ -326,8 +327,9 @@ export const adminApi = {
   /** months: null — бессрочный. */
   grantPremium: (userId: string, months: number | null) =>
     http.put<AdminUser>(`/admin/users/${userId}/premium`, { months }).then((r) => r.data),
-  setGuide: (userId: string, on: boolean) =>
-    http.request<AdminUser>({ method: on ? "put" : "delete", url: `/admin/users/${userId}/guide` }).then((r) => r.data),
+  grantBusiness: (userId: string, months: number | null) =>
+    http.put<AdminUser>(`/admin/users/${userId}/business`, { months }).then((r) => r.data),
+  revokeBusiness: (userId: string) => http.delete<AdminUser>(`/admin/users/${userId}/business`).then((r) => r.data),
   revokePremium: (userId: string) => http.delete<AdminUser>(`/admin/users/${userId}/premium`).then((r) => r.data),
   stars: (q: string) => http.get<AdminStar[]>("/admin/stars", { params: { q } }).then((r) => r.data),
   reports: (status: "open" | "all") =>

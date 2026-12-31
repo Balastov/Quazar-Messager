@@ -26,7 +26,7 @@ async def lifespan(app):
             if not user:
                 user = User(username="guide_teacher", phone="+79990000401", password_hash=None, first_name="Анна",
                             last_name="Учитель", phone_discoverable=True, phone_verified_at=datetime.now(timezone.utc),
-                            tutorials=tours_done(), guide_enabled=True)
+                            tutorials=tours_done(), business_kind="gift")
                 db.add(user)
                 await db.commit()
             data = {"token": create_access_token(user.id), "user": MeOut.model_validate(user).model_dump(mode="json")}

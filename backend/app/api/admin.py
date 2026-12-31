@@ -319,8 +319,9 @@ class AdminUserOut(BaseModel):
     # Quazar Premium: trial / purchase / gift / superuser; None — нет. premium_until None при активном — бессрочный.
     premium_kind: str | None = None
     premium_until: datetime | None = None
-    # Может создавать Звёзды «Путеводная» (суперпользователь — всегда).
-    guide_enabled: bool = False
+    # Подписка «Бизнес» (с ней создают «Путеводные») — в том же виде.
+    business_kind: str | None = None
+    business_until: datetime | None = None
 
     model_config = {"from_attributes": True}
 
@@ -331,6 +332,8 @@ def _user_out(u: User) -> AdminUserOut:
     out.presence = presence.status_of(u.id)
     current = premium.state(u)
     out.premium_kind, out.premium_until = current.kind, current.until
+    current = premium.business(u)
+    out.business_kind, out.business_until = current.kind, current.until
     return out
 
 
@@ -596,24 +599,23 @@ async def revoke_premium(user_id: str, me: Super, db: Db):
     return _user_out(user)
 
 
-@router.put("/users/{user_id}/guide", response_model=AdminUserOut)
-async def allow_guide(user_id: str, me: Super, db: Db):
-    """Разрешить создавать Звёзды «Путеводная»."""
-    return await _set_guide(db, user_id, True)
-
-
-@router.delete("/users/{user_id}/guide", response_model=AdminUserOut)
-async def disallow_guide(user_id: str, me: Super, db: Db):
-    """Новых не создать; уже созданные Звёзды работают."""
-    return await _set_guide(db, user_id, False)
-
-
-async def _set_guide(db: AsyncSession, user_id: str, on: bool) -> AdminUserOut:
+@router.put("/users/{user_id}/business", response_model=AdminUserOut)
+async def grant_business(user_id: str, body: PremiumGrantBody, me: Super, db: Db):
+    """Выдать подписку «Бизнес»: на N месяцев или бессрочно."""
     user = await _target(db, user_id)
-    if on and user.is_official:
-        raise HTTPException(status_code=400, detail="Служебным аккаунтам «Путеводная» не нужна")
-    user.guide_enabled = on
-    await db.commit()
+    if user.is_official:
+        raise HTTPException(status_code=400, detail="Служебным аккаунтам «Бизнес» не нужен")
+    await premium.grant(db, user, body.months, me, plan="business")
+    await premium.announce(db, user)
+    return _user_out(user)
+
+
+@router.delete("/users/{user_id}/business", response_model=AdminUserOut)
+async def revoke_business(user_id: str, me: Super, db: Db):
+    """Новых «Путеводных» не создать; уже созданные работают."""
+    user = await _target(db, user_id)
+    await premium.revoke(db, user, me, plan="business")
+    await premium.announce(db, user)
     return _user_out(user)
 
 

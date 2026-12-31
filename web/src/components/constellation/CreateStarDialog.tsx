@@ -4,6 +4,7 @@ import Mark from "./Mark";
 import type { StarKind, StarLimits } from "../../api/stars";
 import { useStarsStore } from "../../store/stars";
 import Dialog from "./Dialog";
+import BusinessCard from "../premium/BusinessCard";
 import PremiumUpsell from "../premium/PremiumUpsell";
 import { ownStars } from "../premium/premiumText";
 import { apiError } from "./rules";
@@ -39,7 +40,8 @@ function kinds(limits: StarLimits | null): { kind: StarKind; Icon: LucideIcon; t
         "Спутников и Комнат без ограничений",
       ],
     },
-    ...(limits?.can_create_guide ? [{
+    // Старый сервер о «Путеводной» не знает.
+    ...(limits?.can_create_guide !== undefined ? [{
       kind: "guide" as const,
       Icon: Sparkles,
       title: "Путеводная",
@@ -66,10 +68,13 @@ export default function CreateStarDialog({ onClose }: Props) {
   // Звёзды «Работа» — с Quazar Premium (и в пробном месяце).
   const workLocked = limits?.can_create_work === false;
   const needsPremium = kind === "work" && workLocked;
+  // «Путеводная» — с подпиской «Бизнес».
+  const guideLocked = limits?.can_create_guide === false;
+  const needsBusiness = kind === "guide" && guideLocked;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!kind || !name.trim() || needsPremium) return;
+    if (!kind || !name.trim() || needsPremium || needsBusiness) return;
     setBusy(true);
     setError(null);
     try {
@@ -130,6 +135,7 @@ export default function CreateStarDialog({ onClose }: Props) {
                 <span className={s.kindTitle}>
                   <Mark icon={k.Icon} size={16} /> {k.title}
                   {k.kind === "work" && workLocked && <span className={s.kindPremium}> · с Premium</span>}
+                  {k.kind === "guide" && guideLocked && <span className={s.kindPremium}> · с «Бизнесом»</span>}
                 </span>
                 <span className={s.kindPoints}>
                   {k.points.map((point) => (
@@ -148,6 +154,11 @@ export default function CreateStarDialog({ onClose }: Props) {
               </p>
               <PremiumUpsell onUpgraded={() => void refreshLimits()} onOpenSettings={onClose} />
             </>
+          ) : needsBusiness ? (
+            <>
+              <p className={s.hint}>«Путеводную» можно создать только с подпиской «Бизнес».</p>
+              <BusinessCard />
+            </>
           ) : (
             <p className={`${s.hint} ${s.warn}`}>Выбирайте сразу: сменить тип потом нельзя.</p>
           )}
@@ -165,7 +176,7 @@ export default function CreateStarDialog({ onClose }: Props) {
           <button
             type="submit"
             className={s.primary}
-            disabled={busy || !kind || !name.trim() || needsPremium}
+            disabled={busy || !kind || !name.trim() || needsPremium || needsBusiness}
           >
             {busy ? "Создаём…" : "Создать Звезду"}
           </button>

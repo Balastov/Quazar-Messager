@@ -69,12 +69,20 @@ def upgrade() -> None:
             op.add_column(table, sa.Column("person_id", sa.String(36), nullable=True))
             op.create_foreign_key(f"fk_{table}_person_id", table, "star_people", ["person_id"], ["id"], ondelete="SET NULL")
             op.create_index(f"ix_{table}_person_id", table, ["person_id"])
-    if "guide_enabled" not in {c["name"] for c in inspector.get_columns("users")}:
-        op.add_column("users", sa.Column("guide_enabled", sa.Boolean(), nullable=False, server_default="false"))
+    # Подписка «Бизнес»: выдачи — рядом с Premium, текущее состояние — в users.
+    if "plan" not in {c["name"] for c in inspector.get_columns("premium_grants")}:
+        op.add_column("premium_grants", sa.Column("plan", sa.String(16), nullable=False, server_default="premium"))
+    if "business_kind" not in {c["name"] for c in inspector.get_columns("users")}:
+        op.add_column("users", sa.Column("business_kind", sa.String(16), nullable=True))
+        op.add_column("users", _at("business_until", nullable=True))
 
 
 def downgrade() -> None:
-    op.drop_column("users", "guide_enabled")
+    op.drop_column("users", "business_until")
+    op.drop_column("users", "business_kind")
+    # Прежняя версия приняла бы их за Premium.
+    op.execute("DELETE FROM premium_grants WHERE plan <> 'premium'")
+    op.drop_column("premium_grants", "plan")
     for table in ("room_visits", "star_messages"):
         op.drop_index(f"ix_{table}_person_id", table_name=table)
         op.drop_constraint(f"fk_{table}_person_id", table, type_="foreignkey")

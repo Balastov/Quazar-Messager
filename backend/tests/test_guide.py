@@ -80,7 +80,7 @@ class GuideTest(StarsTestBase):
         person._opened.clear()
         guest_chat._sent.clear()
         async with self.Session() as db:
-            await db.execute(update(User).where(User.username == "owner").values(guide_enabled=True))
+            await db.execute(update(User).where(User.username == "owner").values(business_kind="gift"))
             await db.commit()
         self.star = await self.make_star(kind="guide")
         self.sid = self.star.id
@@ -147,17 +147,32 @@ class GuideTest(StarsTestBase):
 
     # --- кому можно ---
 
-    async def test_only_chosen_accounts_create_it(self):
+    async def test_only_with_business(self):
         await self.expect_error(403, stars_api.create_star, CreateStar(name="Моя", kind="guide"), user="alice")
         self.assertFalse((await self.call(stars_api.get_limits, user="alice")).can_create_guide)
         async with self.Session() as db:
-            out = await admin.allow_guide(self.users["alice"].id, me=self.users["owner"], db=db)
-        self.assertTrue(out.guide_enabled)
+            # Premium и «Бизнес» — разные подписки.
+            await admin.grant_premium(self.users["alice"].id, admin.PremiumGrantBody(), me=self.users["owner"], db=db)
+        async with self.Session() as db:
+            self.users["alice"] = await db.get(User, self.users["alice"].id)
+        self.assertFalse((await self.call(stars_api.get_limits, user="alice")).can_create_guide)
+        async with self.Session() as db:
+            out = await admin.grant_business(self.users["alice"].id, admin.PremiumGrantBody(months=1), me=self.users["owner"], db=db)
+        self.assertEqual((out.business_kind, out.premium_kind, out.premium_until), ("gift", "gift", None))
+        self.assertIsNotNone(out.business_until)
         async with self.Session() as db:
             self.users["alice"] = await db.get(User, self.users["alice"].id)
         self.assertTrue((await self.call(stars_api.get_limits, user="alice")).can_create_guide)
         star = await self.call(stars_api.create_star, CreateStar(name="Моя", kind="guide"), user="alice")
         self.assertEqual((star.kind, star.channels, star.floors), ("guide", [], []))
+        # Сняли «Бизнес» — Premium и уже созданная Звезда остаются, новую не создать.
+        async with self.Session() as db:
+            out = await admin.revoke_business(self.users["alice"].id, me=self.users["owner"], db=db)
+        self.assertEqual((out.business_kind, out.premium_kind), (None, "gift"))
+        async with self.Session() as db:
+            self.users["alice"] = await db.get(User, self.users["alice"].id)
+        await self.expect_error(403, stars_api.create_star, CreateStar(name="Ещё", kind="guide"), user="alice")
+        await self.call(teacher.get_guide, star.id, user="alice")
 
     async def test_old_apps_do_not_get_it(self):
         self.assertEqual(await self.call(stars_api.list_stars, user="owner"), [])

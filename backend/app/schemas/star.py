@@ -605,7 +605,7 @@ class StarLimitsOut(BaseModel):
     # Звёзды «Работа» — только с Premium (и пробным).
     can_create_work: bool = True
     # «Путеводные» — тем, кому их включили в «Чёрной дыре».
-    can_create_guide: bool = False
+    can_create_guide: bool = False  # «Путеводные» — с подпиской «Бизнес»
     max_star_members: int
     gaming_max_satellites: int
     gaming_max_planets: int

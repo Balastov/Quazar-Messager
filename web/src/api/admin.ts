@@ -105,6 +105,9 @@ export interface AdminUser {
   premium_kind?: AdminPremiumKind | null;
   /** До какого момента; null при активном — бессрочный. */
   premium_until?: string | null;
+  /** Подписка «Бизнес» — в том же виде, что и Premium. */
+  business_kind?: AdminPremiumKind | null;
+  business_until?: string | null;
   blocked_at: string | null;
   blocked_reason: string | null;
   online: boolean;
@@ -117,7 +120,7 @@ export type AdminPresence = "online" | "away" | "offline";
 export interface AdminStar {
   id: string;
   name: string;
-  kind: "gaming" | "work";
+  kind: "gaming" | "work" | "guide";
   owner_id: string;
   owner_name: string | null;
   member_count: number;
@@ -194,7 +197,7 @@ export interface AdminRoomVisit {
   id: string;
   star_id: string;
   star_name: string;
-  star_kind: "gaming" | "work";
+  star_kind: "gaming" | "work" | "guide";
   channel_id: string;
   channel_name: string;
   joined_at: string;
@@ -324,6 +327,9 @@ export const adminApi = {
   /** months: null — бессрочный. */
   grantPremium: (userId: string, months: number | null) =>
     http.put<AdminUser>(`/admin/users/${userId}/premium`, { months }).then((r) => r.data),
+  grantBusiness: (userId: string, months: number | null) =>
+    http.put<AdminUser>(`/admin/users/${userId}/business`, { months }).then((r) => r.data),
+  revokeBusiness: (userId: string) => http.delete<AdminUser>(`/admin/users/${userId}/business`).then((r) => r.data),
   revokePremium: (userId: string) => http.delete<AdminUser>(`/admin/users/${userId}/premium`).then((r) => r.data),
   stars: (q: string) => http.get<AdminStar[]>("/admin/stars", { params: { q } }).then((r) => r.data),
   reports: (status: "open" | "all") =>

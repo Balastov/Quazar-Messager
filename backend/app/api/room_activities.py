@@ -37,14 +37,18 @@ async def room(db, star_id: str, channel_id: str, user, *, write=False):
 
 
 async def locked(db, star_id: str, channel_id: str, user):
-    star, me, channel = await room(db, star_id, channel_id, user, write=True)
+    _, me, _ = await room(db, star_id, channel_id, user, write=True)
+    return await locked_row(db, star_id, channel_id), me
+
+
+async def locked_row(db, star_id: str, channel_id: str) -> RoomActivity:
     await db.execute(select(StarChannel.id).where(StarChannel.id == channel_id).with_for_update())
     row = (await db.execute(select(RoomActivity).where(RoomActivity.channel_id == channel_id).with_for_update())).scalar_one_or_none()
     if row is None:
         row = RoomActivity(star_id=star_id, channel_id=channel_id, revision=0, board={}, focus={}, video={})
         db.add(row)
         await db.flush()
-    return row, me
+    return row
 
 
 def controls(channel_id: str, user_id: str, me, state: dict) -> bool:
@@ -141,18 +145,24 @@ async def set_pointers(star_id: str, channel_id: str, body: PointersBody, curren
 @router.put("/board/{item_id}")
 async def put_board_item(star_id: str, channel_id: str, item_id: uuid.UUID, body: BoardItemBody, current_user: CurrentUser, db: Db):
     row, _ = await locked(db, star_id, channel_id, current_user)
-    key = str(item_id)
+    return await save_board_item(db, row, str(item_id), body, current_user.id)
+
+
+async def save_board_item(db, row: RoomActivity, key: str, body: BoardItemBody, author: str) -> dict:
     old = row.board.get(key)
     if (old or {}).get("revision", 0) != body.revision:
         raise HTTPException(status_code=409, detail="Этот объект уже изменили. Повторите действие")
     if not old and len(row.board) >= MAX_BOARD_ITEMS:
         raise HTTPException(status_code=409, detail="На доске уже 300 объектов — удалите ненужные")
     row.revision += 1
-    item = {**body.model_dump(), "id": key, "revision": row.revision, "updated_by": current_user.id}
+    item = {**body.model_dump(), "id": key, "revision": row.revision, "updated_by": author,
+            # Когда появилось: в «Путеводной» доску, как и чат, видно только за своё время.
+            "created_at": (old or {"created_at": activity.now().isoformat()}).get("created_at")}
     row.board = {**row.board, key: item}
     await db.commit()
-    await activity.broadcast(channel_id, {"type": "room_board_item", "star_id": star_id, "channel_id": channel_id,
-                                         "item_id": key, "item": item, "revision": row.revision})
+    await activity.broadcast(row.channel_id, {"type": "room_board_item", "star_id": row.star_id,
+                                             "channel_id": row.channel_id, "item_id": key, "item": item,
+                                             "revision": row.revision})
     return item
 
 
@@ -160,15 +170,19 @@ async def put_board_item(star_id: str, channel_id: str, item_id: uuid.UUID, body
 async def delete_board_item(star_id: str, channel_id: str, item_id: uuid.UUID, current_user: CurrentUser, db: Db,
                             revision: int = Query(..., ge=1)):
     row, _ = await locked(db, star_id, channel_id, current_user)
-    key = str(item_id)
+    return await remove_board_item(db, row, str(item_id), revision)
+
+
+async def remove_board_item(db, row: RoomActivity, key: str, revision: int) -> dict:
     old = row.board.get(key)
     if not old or old["revision"] != revision:
         raise HTTPException(status_code=409, detail="Этот объект уже изменили или удалили")
     row.board = {k: v for k, v in row.board.items() if k != key}
     row.revision += 1
     await db.commit()
-    await activity.broadcast(channel_id, {"type": "room_board_item", "star_id": star_id, "channel_id": channel_id,
-                                         "item_id": key, "item": None, "revision": row.revision})
+    await activity.broadcast(row.channel_id, {"type": "room_board_item", "star_id": row.star_id,
+                                             "channel_id": row.channel_id, "item_id": key, "item": None,
+                                             "revision": row.revision})
     return {"revision": row.revision}
 
 

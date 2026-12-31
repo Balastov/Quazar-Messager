@@ -19,6 +19,7 @@ export const ROLE_LABEL: Record<MyStarRole, string> = {
 export const KIND_LABEL: Record<StarKind, string> = {
   gaming: "Игры",
   work: "Работа",
+  guide: "Путеводная",
 };
 
 export const ROOM_LABEL: Record<RoomKind, string> = {
@@ -240,9 +241,9 @@ export function latestPass(detail: StarDetail): string | null {
   return all.length ? untilText(all[all.length - 1]) : null;
 }
 
-/** Сколько человек одновременно показывают экран: в рабочей Комнате — двое, на игровой Планете — один. */
+/** Сколько человек одновременно показывают экран: в Комнате — двое, на игровой Планете — один. */
 export function screenLimit(kind: StarKind): number {
-  return kind === "work" ? 2 : 1;
+  return kind === "gaming" ? 1 : 2;
 }
 
 /** Сколько камер одновременно в одной комнате (так же считает сервер). */

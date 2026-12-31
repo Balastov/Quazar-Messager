@@ -422,18 +422,29 @@ def _window(series: StarBookingSeries, until: datetime) -> tuple[list[datetime],
     return starts, True
 
 
+async def _lock_time(db: AsyncSession, star: Star, channel_id: str) -> None:
+    """Две одновременные брони не пересекутся: блокируем Комнату, а в «Путеводной» — всю Звезду."""
+    if star.kind == "guide":
+        await db.execute(select(Star.id).where(Star.id == star.id).with_for_update())
+    await db.execute(select(StarChannel.id).where(StarChannel.id == channel_id).with_for_update())
+
+
+def _taken(star: Star) -> str:
+    return "У вас в это время встреча" if star.kind == "guide" else "Комната занята"
+
+
 async def _busy(
-    db: AsyncSession, channel_id: str, spans: list[tuple[datetime, datetime]], exclude: set[str] | None = None
+    db: AsyncSession, star: Star, channel_id: str, spans: list[tuple[datetime, datetime]], exclude: set[str] | None = None
 ) -> dict[int, tuple]:
     """Какие из промежутков пересекаются с бронями комнаты: номер → (бронь, её автор).
-    exclude — брони, которые сейчас переносим (сами с собой они не пересекаются)."""
+    В «Путеводной» учитель один на все Комнаты — смотрим встречи всей Звезды. exclude — брони, которые сейчас переносим (сами с собой они не пересекаются)."""
     if not spans:
         return {}
     query = (
         select(StarBooking, User)
         .outerjoin(User, User.id == StarBooking.created_by)
         .where(
-            StarBooking.channel_id == channel_id,
+            StarBooking.star_id == star.id if star.kind == "guide" else StarBooking.channel_id == channel_id,
             StarBooking.starts_at < max(end for _, end in spans),
             StarBooking.ends_at > min(start for start, _ in spans),
         )
@@ -487,7 +498,7 @@ async def list_bookings(
 async def create_booking(star_id: str, channel_id: str, body: BookingBody, current_user: CurrentUser, db: Db):
     star, me = await _load_membership(db, star_id, current_user.id)
     channel = await _channel(db, star_id, channel_id)
-    if star.kind != "work" or channel.kind != "planet" or channel.room_kind == "lobby":
+    if star.kind not in ("work", "guide") or channel.kind != "planet" or channel.room_kind == "lobby":
         raise HTTPException(status_code=400, detail="Бронировать можно комнаты рабочей Звезды")
     if channel.access == "personal":
         raise HTTPException(status_code=400, detail="Личный кабинет не бронируют — повесьте табличку на дверь")
@@ -509,19 +520,21 @@ async def create_booking(star_id: str, channel_id: str, body: BookingBody, curre
         (await db.execute(select(StarMember.user_id).where(StarMember.star_id == star_id))).scalars().all()
     )
     attendees = [uid for uid in dict.fromkeys(body.attendees) if uid in members and uid != current_user.id]
+    if star.kind == "guide":
+        body.record = False  # Записи встреч в «Путеводной» появятся отдельно.
     if body.repeat:
         return await _create_series(db, star, channel, current_user, body, attendees)
 
-    # Блокируем комнату: две одновременные брони не пересекутся.
-    await db.execute(select(StarChannel.id).where(StarChannel.id == channel_id).with_for_update())
-    clash = (await _busy(db, channel_id, [(body.starts_at, body.ends_at)])).get(0)
+    await _lock_time(db, star, channel_id)
+    clash = (await _busy(db, star, channel_id, [(body.starts_at, body.ends_at)])).get(0)
     if clash:
         booking, owner = clash
         owner_name = await pseudonyms.name_in_star(db, star_id, owner)
         raise HTTPException(
             status_code=409,
-            detail=f"Комната занята: «{booking.title}» ({owner_name or 'кто-то'}) "
-            f"с {_local(star, booking.starts_at)} до {_local(star, booking.ends_at)}",
+            detail=f"{_taken(star)}: «{booking.title}» "
+            + ("" if star.kind == "guide" else f"({owner_name or 'кто-то'}) ")
+            + f"с {_local(star, booking.starts_at)} до {_local(star, booking.ends_at)}",
         )
     booking = StarBooking(
         star_id=star_id, channel_id=channel_id, title=body.title, starts_at=body.starts_at,
@@ -564,8 +577,8 @@ async def _create_series(
     starts, finished = _window(series, horizon)
     spans = [(start, start + duration) for start in starts]
 
-    await db.execute(select(StarChannel.id).where(StarChannel.id == channel.id).with_for_update())
-    busy = await _busy(db, channel.id, spans)
+    await _lock_time(db, star, channel.id)
+    busy = await _busy(db, star, channel.id, spans)
     if busy and (not body.skip_busy or len(busy) == len(spans)):
         names = {}
         listed = []
@@ -579,8 +592,8 @@ async def _create_series(
             })
         free = len(spans) - len(busy)
         message = (
-            "Комната занята во все дни этой серии" if not free
-            else f"Комната занята в {len(busy)} {_days(len(busy))} из {len(spans)} на ближайшие 60 дней"
+            f"{_taken(star)} во все дни этой серии" if not free
+            else f"{_taken(star)} в {len(busy)} {_days(len(busy))} из {len(spans)} на ближайшие 60 дней"
         )
         raise HTTPException(status_code=409, detail={"message": message, "busy": listed, "free": free})
 
@@ -634,7 +647,7 @@ async def extend_series(db: AsyncSession, now: datetime | None = None) -> int:
         members = set(
             (await db.execute(select(StarMember.user_id).where(StarMember.star_id == series.star_id))).scalars().all()
         )
-        if not star or star.kind != "work" or series.created_by not in members:
+        if not star or star.kind not in ("work", "guide") or series.created_by not in members:
             # Автор ушёл из Звезды — новых встреч от его имени не ставим.
             series.finished = True
             await db.commit()
@@ -642,8 +655,8 @@ async def extend_series(db: AsyncSession, now: datetime | None = None) -> int:
         duration = timedelta(minutes=series.duration_min)
         starts, finished = _window(series, horizon)
         spans = [(start, start + duration) for start in starts]
-        await db.execute(select(StarChannel.id).where(StarChannel.id == series.channel_id).with_for_update())
-        busy = await _busy(db, series.channel_id, spans)
+        await _lock_time(db, star, series.channel_id)
+        busy = await _busy(db, star, series.channel_id, spans)
         attendees = [uid for uid in series.attendees if uid in members]
         created = [
             StarBooking(star_id=series.star_id, channel_id=series.channel_id, title=series.title, starts_at=start,
@@ -672,6 +685,7 @@ async def extend_series(db: AsyncSession, now: datetime | None = None) -> int:
             await _tell(
                 db, star, skipped, [series.created_by], "booking_busy",
                 f"«{series.title}» {spans[index][0].astimezone(ZoneInfo(series.tz)).strftime('%d.%m')} не забронирована",
+                f"У вас в это время встреча «{other.title}» · {star.name}" if star.kind == "guide" else
                 f"«{room}» в это время занята: «{other.title}» ({owner_name or 'кто-то'}) · {star.name}",
                 push=True,
             )
@@ -833,20 +847,21 @@ async def update_booking(
         if not targets:
             raise HTTPException(status_code=422, detail="Это время уже прошло")
 
-    await db.execute(select(StarChannel.id).where(StarChannel.id == booking.channel_id).with_for_update())
+    await _lock_time(db, star, booking.channel_id)
     spans = [(start, end) for _, start, end in targets]
-    busy = await _busy(db, booking.channel_id, spans, exclude={b.id for b, _, _ in targets})
+    busy = await _busy(db, star, booking.channel_id, spans, exclude={b.id for b, _, _ in targets})
     if busy and series is None:
         other, owner = busy[0]
         owner_name = await pseudonyms.name_in_star(db, star_id, owner)
         raise HTTPException(
             status_code=409,
-            detail=f"Комната занята: «{other.title}» ({owner_name or 'кто-то'}) "
-            f"с {_local(star, other.starts_at)} до {_local(star, other.ends_at)}",
+            detail=f"{_taken(star)}: «{other.title}» "
+            + ("" if star.kind == "guide" else f"({owner_name or 'кто-то'}) ")
+            + f"с {_local(star, other.starts_at)} до {_local(star, other.ends_at)}",
         )
     if busy:
         raise HTTPException(status_code=409, detail={
-            "message": f"В новое время комната занята в {len(busy)} {_days(len(busy))} из {len(spans)} — ничего не изменено",
+            "message": f"В новое время {'у вас встречи' if star.kind == 'guide' else 'комната занята'} в {len(busy)} {_days(len(busy))} из {len(spans)} — ничего не изменено",
             "busy": await _busy_detail(db, star, busy, spans), "free": 0,
         })
 

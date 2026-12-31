@@ -67,6 +67,9 @@ class User(Base):
     premium_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
     premium_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_superuser: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    # Подписка «Бизнес» сейчас — так же, как Premium: вид и до какого момента (null при виде — бессрочная).
+    business_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    business_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Официальный аккаунт Квазара (Quazar_Admin_bot): зелёный значок, в поиске его нет,
     # написать ему можно только через «Обратную связь».
     is_official: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
@@ -115,6 +118,13 @@ class User(Base):
         from app.core.premium import state
 
         current = state(self)
+        return {"active": current.active, "kind": current.kind, "forever": current.forever, "until": current.until}
+
+    @property
+    def business_state(self) -> dict:
+        from app.core.premium import business
+
+        current = business(self)
         return {"active": current.active, "kind": current.kind, "forever": current.forever, "until": current.until}
 
 

@@ -59,6 +59,9 @@ export type SettingsTab =
   | "workflows"
   | "star";
 
+/** В «Путеводной» участник один — учитель: приглашения, роли и этажи ей не нужны. */
+const GUIDE_TABS: SettingsTab[] = ["general", "assets", "audit", "star"];
+
 interface Props {
   detail: StarDetail;
   initialTab?: SettingsTab;
@@ -112,7 +115,7 @@ export default function StarSettings({ detail, initialTab = "general", onClose }
     },
   ];
   const shown = groups
-    .map((gr) => ({ ...gr, tabs: gr.tabs.filter((t) => t.show) }))
+    .map((gr) => ({ ...gr, tabs: gr.tabs.filter((t) => t.show && (detail.kind !== "guide" || GUIDE_TABS.includes(t.id))) }))
     .filter((gr) => gr.tabs.length > 0);
   const visible = shown.flatMap((gr) => gr.tabs);
   const [tab, setTab] = useState<SettingsTab>(
@@ -208,7 +211,7 @@ function GeneralTab({ detail, onClose }: { detail: StarDetail; onClose: () => vo
   return (
     <div className={s.list}>
       <p className={s.hint}>
-        {KIND_LABEL[detail.kind]} · участников: {detail.member_count}
+        {KIND_LABEL[detail.kind]}{detail.kind !== "guide" && <> · участников: {detail.member_count}
         {detail.limits?.star_members != null
           ? ` из ${detail.limits.star_members}`
           : limits && !detail.limits
@@ -216,7 +219,7 @@ function GeneralTab({ detail, onClose }: { detail: StarDetail; onClose: () => vo
             : ""}
         {detail.limits?.star_members != null && !detail.owner_premium && detail.my_role === "owner"
           ? " (с Quazar Premium — до 200)"
-          : ""}{" "}
+          : ""}</>}{" "}
         · ваша роль:{" "}
         {ROLE_LABEL[detail.my_role]}
       </p>

@@ -1,0 +1,164 @@
+/* «Кабинет» учителя: Очередь, ученики, решения о новых людях. */
+.label {
+  margin: 12px 10px 6px;
+  color: var(--qz-text-muted);
+  font-size: calc(13px * var(--qz-text-scale));
+  font-weight: 600;
+}
+
+.waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0;
+  padding: 8px;
+  border: 1px solid var(--qz-border);
+  border-radius: 14px;
+  background: var(--qz-bg-soft);
+  text-align: left;
+}
+
+/* Не по графику или неизвестно кто — видно сразу: ярко-жёлтая и в светлых темах, где «внимание» — оранжевое. */
+.offSchedule {
+  border: 2px solid #facc15; /* своё: ярко-жёлтая рамка во всех темах */
+}
+
+.face {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--qz-on-accent);
+  font-size: calc(13px * var(--qz-text-scale));
+  font-weight: 600;
+}
+
+/* В узкой колонке кнопка уходит под имя, а не сжимает его. */
+.who {
+  flex: 1 1 150px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+  font-size: calc(14px * var(--qz-text-scale));
+}
+
+.who small {
+  color: var(--qz-text-muted);
+  font-size: calc(12px * var(--qz-text-scale));
+}
+
+.waiting > button {
+  flex-grow: 1;
+  padding-inline: 12px;
+}
+
+.footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.footer button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.meeting {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 560px;
+  box-sizing: border-box;
+  align-self: center;
+  padding: 8px 16px;
+  text-align: center;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.link {
+  display: flex;
+  gap: 8px;
+}
+
+.link input {
+  flex: 1;
+  min-width: 0;
+}
+
+.person {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--qz-border);
+  border-radius: 14px;
+}
+
+.person .actions {
+  justify-content: flex-start;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: calc(14px * var(--qz-text-scale));
+}
+
+.option {
+  composes: qz-no-glow from global;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--qz-border);
+  border-radius: 14px;
+  background: var(--qz-bg-soft);
+  color: var(--qz-text);
+  font: inherit;
+  font-size: calc(15px * var(--qz-text-scale));
+  text-align: left;
+  cursor: pointer;
+}
+
+.option span {
+  color: var(--qz-text-muted);
+  font-size: calc(13px * var(--qz-text-scale));
+}
+
+.option:hover:not(:disabled) {
+  border-color: var(--qz-border-strong);
+  background: var(--qz-accent-soft);
+}
+
+.option:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.device {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: calc(14px * var(--qz-text-scale));
+}
+
+.device small {
+  display: block;
+  color: var(--qz-text-muted);
+}

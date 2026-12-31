@@ -80,6 +80,8 @@ from app.api.search import router as search_router
 from app.api.link_preview import router as link_preview_router
 from app.api.webhooks import hooks_router, router as webhooks_router
 from app.api.guest_chat import router as guest_chat_router
+from app.api.guide import router as guide_router
+from app.api.guide_person import router as guide_person_router
 from app.api.guests import public_router as guest_public_router, router as guests_router
 from app.api.stars import invites_router as star_invites_router
 from app.api.stars import router as stars_router
@@ -252,6 +254,8 @@ app.include_router(hooks_router)
 app.include_router(guests_router)
 app.include_router(guest_chat_router)
 app.include_router(guest_public_router)
+app.include_router(guide_router)
+app.include_router(guide_person_router)
 app.include_router(star_invites_router)
 app.include_router(voice_router)
 app.include_router(office_router)

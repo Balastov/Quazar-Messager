@@ -15,7 +15,7 @@ import { formatWhen } from "../../chat/when";
 import { apiError } from "../constellation/rules";
 import Tickets from "./Tickets";
 import PremiumBadge from "../premium/PremiumBadge";
-import PremiumGrantDialog, { premiumLabel } from "./PremiumGrantDialog";
+import PremiumGrantDialog, { businessLabel, premiumLabel, type Plan } from "./PremiumGrantDialog";
 import BlockUserDialog from "./BlockUserDialog";
 import News from "./News";
 import ServerSettings from "./ServerSettings";
@@ -171,7 +171,7 @@ function Users({ onChange }: { onChange: () => void }) {
   const [premium, setPremium] = useState<PremiumFilter>("all");
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [loading, setLoading] = useState(true);
-  const [premiumFor, setPremiumFor] = useState<AdminUser | null>(null);
+  const [premiumFor, setPremiumFor] = useState<{ user: AdminUser; plan: Plan } | null>(null);
   const [blockFor, setBlockFor] = useState<AdminUser | null>(null);
   // У кого раскрыты редкие действия: роль владельца и блокировка.
   const [moreFor, setMoreFor] = useState<string | null>(null);
@@ -291,6 +291,7 @@ function Users({ onChange }: { onChange: () => void }) {
                     <PremiumBadge size={11} /> {premiumLabel(u)}
                   </span>
                 )}
+                {u.business_kind && !u.is_superuser && <span className={s.badge}>{businessLabel(u)}</span>}
                 {u.blocked_at && <span className={`${s.badge} ${s.badgeDanger}`}>заблокирован</span>}
               </span>
               <span className={s.meta}>
@@ -305,7 +306,7 @@ function Users({ onChange }: { onChange: () => void }) {
                 Журнал
               </button>
               {!u.is_superuser && (
-                <button type="button" className={s.btn} onClick={() => setPremiumFor(u)}>
+                <button type="button" className={s.btn} onClick={() => setPremiumFor({ user: u, plan: "premium" })}>
                   {u.premium_kind ? "Premium…" : "Выдать Premium"}
                 </button>
               )}
@@ -338,6 +339,12 @@ function Users({ onChange }: { onChange: () => void }) {
                       </button>
                     )
                   ))}
+                {!u.is_superuser && !u.blocked_at && (
+                  <button type="button" className={s.btn} onClick={() => setPremiumFor({ user: u, plan: "business" })}
+                    title="С подпиской «Бизнес» создают «Путеводные»">
+                    {u.business_kind ? "«Бизнес»…" : "Выдать «Бизнес»"}
+                  </button>
+                )}
                 {!u.blocked_at &&
                   (u.is_superuser ? (
                     <button
@@ -381,7 +388,8 @@ function Users({ onChange }: { onChange: () => void }) {
         )}
         {premiumFor && (
           <PremiumGrantDialog
-            user={premiumFor}
+            user={premiumFor.user}
+            plan={premiumFor.plan}
             onClose={() => setPremiumFor(null)}
             onDone={(next) => {
               setPremiumFor(null);
@@ -448,7 +456,7 @@ function Stars() {
           <div key={st.id} className={s.row}>
             <div className={s.main}>
               <span className={s.name}>
-                {st.name} <span className={s.nick}>{st.kind === "work" ? "работа" : "игры"}</span>
+                {st.name} <span className={s.nick}>{{ work: "работа", gaming: "игры", guide: "путеводная" }[st.kind]}</span>
                 {st.i_am_member && <span className={s.badge}>вы участник</span>}
               </span>
               <span className={s.meta}>

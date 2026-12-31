@@ -803,7 +803,14 @@ export const useStarsStore = create<StarsState>((set, get) => {
           work_hours: event.schedule,
         }));
         break;
+      case "star_guide":
+        void import("./guide").then(({ useGuideStore }) => useGuideStore.getState().load(starId)).catch(() => {});
+        break;
       case "star_bookings":
+        // Встреча по графику меняет и порядок в Очереди «Путеводной».
+        if (get().details[starId]?.kind === "guide") {
+          void import("./guide").then(({ useGuideStore }) => useGuideStore.getState().load(starId)).catch(() => {});
+        }
         if (get().bookings[starId]) void get().loadBookings(starId);
         break;
       // «Скоро встреча» приходит и в колокольчик (inbox_new): там всплывашка со своим звуком.
@@ -840,7 +847,8 @@ export const useStarsStore = create<StarsState>((set, get) => {
     if (actor !== myId()) return;
     const detail = get().details[starId];
     const channel = detail?.channels.find((c) => c.id === message.channel_id);
-    const level = channelLevel(useNotifyStore.getState().settings, starId, message.channel_id, Date.now(), hasRoomChat(channel));
+    const level = channelLevel(useNotifyStore.getState().settings, starId, message.channel_id, Date.now(),
+      hasRoomChat(channel) && detail?.kind !== "guide");
     if (!wants(level, mentioned, replied)) return;
     const me = detail?.members.find((m) => m.user.id === myId());
     if (detail && me && memberWorkState(detail, me)?.working === false) return;

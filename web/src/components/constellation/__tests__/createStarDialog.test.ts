@@ -61,6 +61,17 @@ describe("CreateStarDialog", () => {
     expect(host.textContent).not.toContain("создаются с Quazar Premium");
   });
 
+  it("«Путеводная» — только с «Бизнесом»", async () => {
+    await open({ can_create_guide: false });
+    await act(async () => button("Путеводная").click());
+    expect(host.textContent).toContain("только с подпиской «Бизнес»");
+    expect(button("Подключить через поддержку")).toBeTruthy();
+    expect(button("Создать Звезду").disabled).toBe(true);
+    await open({ can_create_guide: true });
+    expect(button("Создать Звезду").disabled).toBe(false);
+    expect(host.textContent).not.toContain("Бизнес");
+  });
+
   it("creates work stars as before with Premium", async () => {
     await open({ can_create_work: true });
     expect(button("Работа").textContent).not.toContain("с Premium");

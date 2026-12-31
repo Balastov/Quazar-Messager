@@ -1,4 +1,4 @@
-"""Quazar Premium: история выдач. Текущее состояние продублировано в users (premium_kind, premium_until)."""
+"""Подписки: история выдач. Текущее состояние продублировано в users (premium_* и business_*)."""
 import uuid
 from datetime import datetime, timezone
 
@@ -19,6 +19,8 @@ class PremiumGrant(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     # Удалённый аккаунт — null: запись о пробном месяце с этим номером остаётся.
     user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    # premium — Quazar Premium, business — «Бизнес». Подписки отдельные: одна другую не включает.
+    plan: Mapped[str] = mapped_column(String(16), nullable=False, default="premium", server_default="premium")
     # trial — пробный; purchase — купленный; gift — выдан в «Чёрной дыре».
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

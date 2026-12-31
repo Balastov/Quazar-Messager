@@ -3,6 +3,7 @@ import { premiumApi, type PremiumInfo, type PremiumLimitName } from "../../api/p
 import { usersApi } from "../../api/users";
 import { useAuthStore } from "../../store/auth";
 import BuyPremiumDialog from "../premium/BuyPremiumDialog";
+import BusinessCard from "../premium/BusinessCard";
 import PremiumBadge from "../premium/PremiumBadge";
 import PremiumStatus from "../premium/PremiumStatus";
 import { usePremiumKey } from "../premium/trial";
@@ -162,6 +163,7 @@ export default function PremiumSection() {
           напомнит Quazar_news_bot за 3 дня и в последний день.
         </p>
       </section>
+      <BusinessCard />
       {feedback}
       {buying && (
         <BuyPremiumDialog info={info} trialAvailable={info.trial_available} onTrial={startTrial} onClose={() => setBuying(false)} />

@@ -15,6 +15,8 @@ import StarTasksView from "./StarTasksView";
 import { IconConstellation } from "../icons";
 import ChannelDialog from "./ChannelDialog";
 import ChannelSidebar from "./ChannelSidebar";
+import Cabinet, { useGuideSync } from "./guide/Cabinet";
+import GuideRoomDialog from "./guide/GuideRoomDialog";
 import CreateStarDialog from "./CreateStarDialog";
 import JoinStarDialog from "./JoinStarDialog";
 import OfficeMap from "./OfficeMap";
@@ -121,6 +123,7 @@ export default function ConstellationView() {
   }, [notice, dismissNotice]);
 
   const detail = activeStarId ? details[activeStarId] : undefined;
+  useGuideSync(detail);
   const channelId = activeStarId ? (activeChannelByStar[activeStarId] ?? null) : null;
   const channel = detail?.channels.find((c) => c.id === channelId) ?? null;
 
@@ -143,7 +146,8 @@ export default function ConstellationView() {
   // Открыта Планета/Комната: «Участники» выезжают поверх неё, а не отдельной колонкой —
   // иначе комната сужается и нижний ряд кнопок (микрофон, камера…) съезжает влево.
   const roomOnScreen = !!channel && channel.kind !== "satellite" && !separateScreen && !filesOpen && !mapOpen && !overviewOpen;
-  const membersShown = membersOpen && !threadOpen && detail?.my_role !== "visitor";
+  const membersShown = membersOpen && !threadOpen && detail?.my_role !== "visitor"
+    && detail?.kind !== "guide";
   const focusedTask = tasksOpen && taskFocus?.starId === detail?.id ? taskFocus?.taskId : undefined;
   const currentTaskDraft = taskDraft?.starId === detail?.id ? taskDraft : null;
   const openTaskDraft = (source?: StarMessage) => {
@@ -199,7 +203,8 @@ export default function ConstellationView() {
       return (
         <div className={s.empty}>
           {detail
-            ? `Выберите Спутник или ${detail.kind === "work" ? "Комнату" : "Планету"} слева`
+            ? detail.kind === "guide" ? (detail.channels.length ? "Выберите ученика слева" : "Здесь будет Комната ученика — добавьте первого слева")
+            : `Выберите Спутник или ${detail.kind !== "gaming" ? "Комнату" : "Планету"} слева`
             : "Загрузка…"}
         </div>
       );
@@ -236,7 +241,7 @@ export default function ConstellationView() {
             <button
               key={star.id}
               type="button"
-              className={`${active ? s.railStarActive : s.railStar} ${star.kind === "work" ? s.railStarWork : ""}`}
+              className={`${active ? s.railStarActive : s.railStar} ${star.kind !== "gaming" ? s.railStarWork : ""}`}
               onClick={() => {
                 void selectStar(star.id);
                 setMobileChannelOpen(false);
@@ -311,7 +316,9 @@ export default function ConstellationView() {
       ) : detail ? (
         <>
           {!channelsCollapsed && <div className={s.sidebarSlot} style={{ "--qz-channels-w": `${channelsW}px` } as CSSProperties}>
-          <ChannelSidebar
+          {detail.kind === "guide" ? <Cabinet detail={detail} activeChannelId={channelId} filesActive={filesOpen}
+            onOpenFiles={() => { setView(detail.id, "files"); setMobileChannelOpen(true); }}
+            onOpenChannel={openChannel} onOpenSettings={() => setSettingsTab("general")} /> : <ChannelSidebar
             detail={detail}
             activeChannelId={stargazerOpen || telescopeOpen ? null : channelId}
             overviewActive={overviewOpen}
@@ -350,7 +357,7 @@ export default function ConstellationView() {
             onOpenSettings={(tab) => setSettingsTab(tab ?? "general")}
             membersOpen={membersOpen}
             onToggleMembers={() => (mobile ? setMobileMembers(true) : setMembersOpen(!membersOpen))}
-          />
+          />}
           {!mobile && (
             <PaneResizer
               label="Ширина списка каналов"
@@ -434,7 +441,10 @@ export default function ConstellationView() {
           onClose={() => setSettingsTab(null)}
         />
       )}
-      {detail && channelDialog && (
+      {detail?.kind === "guide" && channelDialog?.channel && (
+        <GuideRoomDialog detail={detail} channel={channelDialog.channel} onClose={() => setChannelDialog(null)} />
+      )}
+      {detail && detail.kind !== "guide" && channelDialog && (
         <ChannelDialog
           starKind={detail.kind}
           kind={channelDialog.kind}

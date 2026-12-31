@@ -63,6 +63,20 @@ def state(user: User) -> PremiumState:
     return PremiumState(True, user.premium_kind, user.premium_until is None, user.premium_until)
 
 
+def business(user: User) -> PremiumState:
+    """Подписка «Бизнес»: с ней создают «Путеводные». Отдельная от Premium; у суперпользователей — бессрочная."""
+    if user.is_superuser:
+        return PremiumState(True, "superuser", True, None)
+    if not user.business_kind or (user.business_until and user.business_until <= now()):
+        return PremiumState(False, None, False, None)
+    return PremiumState(True, user.business_kind, user.business_until is None, user.business_until)
+
+
+def can_create_guide_star(user: User) -> bool:
+    """«Путеводные» создают с «Бизнесом». Уже созданные остаются и после его конца."""
+    return business(user).active
+
+
 def star_limit(user: User) -> int | None:
     """Сколько своих Звёзд можно иметь; None — без ограничения (суперпользователь)."""
     if user.is_superuser:
@@ -184,14 +198,18 @@ async def recompute(db: AsyncSession, user: User) -> None:
     at = now()
     grants = (await db.execute(select(PremiumGrant).where(PremiumGrant.user_id == user.id, PremiumGrant.revoked_at.is_(None),
         PremiumGrant.starts_at <= at))).scalars().all()
+    user.premium_kind, user.premium_until = _best([g for g in grants if g.plan == "premium"], at)
+    user.business_kind, user.business_until = _best([g for g in grants if g.plan == "business"], at)
+
+
+def _best(grants: list[PremiumGrant], at: datetime) -> tuple[str | None, datetime | None]:
     live = [g for g in grants if g.ends_at is None or g.ends_at > at]
     if not live:
-        user.premium_kind, user.premium_until = None, None
-        return
+        return None, None
     forever = [g for g in live if g.ends_at is None]
     # Платный или подаренный период важнее пробного, даже если пробный длиннее.
     best = forever[0] if forever else max(live, key=lambda g: (g.kind != "trial", g.ends_at))
-    user.premium_kind, user.premium_until = best.kind, best.ends_at
+    return best.kind, best.ends_at
 
 
 async def trial_unavailable(db: AsyncSession, user: User) -> str | None:
@@ -228,24 +246,24 @@ async def start_trial(db: AsyncSession, user: User) -> None:
     await db.commit()
 
 
-async def grant(db: AsyncSession, user: User, months: int | None, by: User) -> None:
-    """Выдача из «Чёрной дыры»: на N календарных месяцев от текущего конца Premium или бессрочно."""
+async def grant(db: AsyncSession, user: User, months: int | None, by: User, plan: str = "premium") -> None:
+    """Выдача из «Чёрной дыры»: на N календарных месяцев от текущего конца подписки или бессрочно."""
     at = now()
-    current = state(user)
+    current = business(user) if plan == "business" else state(user)
     if months is None:
         ends = None
     else:
         start = current.until if current.active and current.kind != "trial" and current.until else at
         ends = add_months(start, months)
-    db.add(PremiumGrant(user_id=user.id, kind="gift", starts_at=at, ends_at=ends, created_by_id=by.id))
+    db.add(PremiumGrant(user_id=user.id, plan=plan, kind="gift", starts_at=at, ends_at=ends, created_by_id=by.id))
     await db.flush()
     await recompute(db, user)
     await db.commit()
 
 
-async def revoke(db: AsyncSession, user: User, by: User) -> None:
-    """Снять Premium: все действующие периоды. Пробный месяц повторно не выдаётся."""
-    await db.execute(update(PremiumGrant).where(PremiumGrant.user_id == user.id, PremiumGrant.revoked_at.is_(None))
+async def revoke(db: AsyncSession, user: User, by: User, plan: str = "premium") -> None:
+    """Снять подписку: все действующие периоды. Пробный месяц повторно не выдаётся."""
+    await db.execute(update(PremiumGrant).where(PremiumGrant.user_id == user.id, PremiumGrant.plan == plan, PremiumGrant.revoked_at.is_(None))
                      .values(revoked_at=now(), revoked_by_id=by.id))
     await recompute(db, user)
     await db.commit()
@@ -313,7 +331,7 @@ def next_month_start(value: datetime) -> datetime:
 
 async def ended_at(db: AsyncSession, user_id: str) -> datetime | None:
     """Когда у пользователя закончился последний период Premium (истёк или снят); None — не было."""
-    grants = (await db.execute(select(PremiumGrant).where(PremiumGrant.user_id == user_id))).scalars().all()
+    grants = (await db.execute(select(PremiumGrant).where(PremiumGrant.user_id == user_id, PremiumGrant.plan == "premium"))).scalars().all()
     ends = [min(t for t in (g.ends_at, g.revoked_at) if t) for g in grants if g.ends_at or g.revoked_at]
     return max(ends) if ends else None
 

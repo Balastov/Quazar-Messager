@@ -42,6 +42,20 @@ async def get_current_user(
     return user
 
 
+async def get_optional_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_optional_bearer)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    request: Request = None,
+) -> User | None:
+    """Страница для всех, где вошедшего узнаём. Негодный токен — просто гость: 401 вывел бы его из аккаунта."""
+    if not credentials or not decode_token(credentials.credentials):
+        return None
+    try:
+        return await get_current_user(credentials, db, request)
+    except HTTPException:
+        return None
+
+
 async def get_superuser(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_optional_bearer)],
     db: Annotated[AsyncSession, Depends(get_db)],

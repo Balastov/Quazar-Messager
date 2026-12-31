@@ -3,7 +3,8 @@ import type { RegenerateMode } from "./telescope";
 import { publicOrigin } from "../platform/desktop";
 import type { LinkPreview } from "../chat/linkPreview";
 
-export type StarKind = "gaming" | "work";
+/** guide — «Путеводная»: учитель и Комнаты учеников (см. api/guide.ts). */
+export type StarKind = "gaming" | "work" | "guide";
 export type StarRole = "owner" | "admin" | "moderator" | "member";
 /**
  * Моя роль в Звезде. visitor — не участник: открыл гостевую ссылку в Комнату под своим аккаунтом
@@ -798,6 +799,8 @@ export interface StarLimits {
   owned_stars: number;
   /** Звёзды «Работа» — только с Premium (пробный тоже). Нет поля — старый сервер, можно. */
   can_create_work?: boolean;
+  /** «Путеводную» включают по одному аккаунту. */
+  can_create_guide?: boolean;
   max_star_members: number;
   gaming_max_satellites: number;
   gaming_max_planets: number;
@@ -943,6 +946,8 @@ export type StarEvent =
   | { type: "star_ack"; star_id: string; channel_id: string; message_id: string; ack_count: number }
   | { type: "star_work_hours"; star_id: string; enabled: boolean; schedule: WorkSchedule | null }
   | { type: "star_bookings"; star_id: string; channel_id: string }
+  /** «Путеводная»: Очередь, люди или встреча изменились. */
+  | { type: "star_guide"; star_id: string }
   | { type: "star_tasks_changed"; star_id: string }
   /** Через 10 минут встреча, на которую меня позвали. */
   | {
@@ -1055,6 +1060,9 @@ export interface StargazerHistoryItem {
   result: StargazerResponse;
 }
 
+/** Сервер отдаёт «Путеводные» только тем, кто умеет их показать. */
+const WITH_GUIDE = { params: { guide: 1 } };
+
 export const starsApi = {
   askStargazer: (starId: string, question: string, tz?: string) =>
     http.post<StargazerResponse & { id: string; created_at: string }>(`/stars/${starId}/stargazer`, { question, tz })
@@ -1068,9 +1076,9 @@ export const starsApi = {
     http.get<StargazerHistoryItem[]>(`/stars/${starId}/stargazer/history`).then(({ data }) => data),
   clearStargazerHistory: (starId: string) => http.delete(`/stars/${starId}/stargazer/history`).then(() => undefined),
   limits: () => http.get<StarLimits>("/stars/limits").then((r) => r.data),
-  list: () => http.get<StarSummary[]>("/stars").then((r) => r.data),
+  list: () => http.get<StarSummary[]>("/stars", WITH_GUIDE).then((r) => r.data),
   /** Непрочитанное во всех моих Звёздах — только каналы, где оно есть. */
-  unread: () => http.get<ChannelUnread[]>("/stars/unread").then((r) => r.data),
+  unread: () => http.get<ChannelUnread[]>("/stars/unread", WITH_GUIDE).then((r) => r.data),
   /** Прочитал канал до at (нет — до «сейчас»): отметка общая для всех устройств. */
   markRead: (starId: string, channelId: string, at?: string) =>
     http.post<{ read_at: string }>(`/stars/${starId}/channels/${channelId}/read`, at ? { at } : {}).then((r) => r.data),

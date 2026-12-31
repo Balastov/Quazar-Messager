@@ -13,7 +13,7 @@ GAMING_MAX_PLANETS = 5
 PLANET_MAX_CAPACITY = 25
 MAX_MESSAGE_LENGTH = 4000
 
-STAR_KINDS = ("gaming", "work")
+STAR_KINDS = ("gaming", "work", "guide")
 CHANNEL_KINDS = ("satellite", "planet")
 
 # Комнаты карты офиса и их вместимость по умолчанию.

@@ -149,6 +149,8 @@ class PremiumOut(BaseModel):
 class MeOut(UserOut):
     phone: str
     premium: PremiumOut | None = Field(default=None, validation_alias="premium_state")
+    # Подписка «Бизнес»: с ней создают «Путеводные».
+    business: PremiumOut | None = Field(default=None, validation_alias="business_state")
     phone_verified_at: datetime | None = None
     password_login_allowed: bool = False
     email: str | None = None

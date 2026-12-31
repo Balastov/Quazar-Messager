@@ -74,6 +74,13 @@ import ru.quazarmsg.next.ui.CabinetActs
 import ru.quazarmsg.next.ui.Cabinet
 import ru.quazarmsg.core.star.StarKind
 import ru.quazarmsg.core.guide.QueueEntry
+import ru.quazarmsg.core.guide.SavedVisit
+import ru.quazarmsg.core.guide.Visit
+import ru.quazarmsg.core.guide.VisitInfo
+import ru.quazarmsg.core.guide.VisitProfile
+import ru.quazarmsg.core.guide.VisitRoom
+import ru.quazarmsg.core.guide.VisitState
+import ru.quazarmsg.core.room.RoomGuest
 import ru.quazarmsg.core.guide.GuideState
 import ru.quazarmsg.core.guide.GuideRoom
 import ru.quazarmsg.core.guide.GuidePerson
@@ -425,6 +432,41 @@ class ScreensTest {
     @Test fun guideMeeting() = shot("guide-meeting") {
         val live = lessons.copy(voice = mapOf("k1" to listOf(Occupant(me.id), Occupant("guest-p2", guestName = "Петя"))))
         RoomScreen(RoomView(Stay("g1", "k1", "Петя", phase = StayPhase.Inside), live, me, setOf(me.id, "guest-p2")), MutableStateFlow(emptyMap()), NoRoom, { MeetingStrip(guide, "k1", NoCabinet) }, ::Picturesque)
+    }
+    // «Путеводная» глазами ученика.
+    private val teacher = VisitInfo("Уроки английского", "Анна Петровна", "g1")
+    private val sonya = VisitProfile("guest-p1", "ключ", "Соня")
+    private fun visit(status: String = "idle", vararg rooms: VisitRoom = arrayOf(VisitRoom("k0")), approved: Boolean = true) =
+        Visit("abc", teacher, listOf(sonya), sonya, VisitState(teacher.starName, teacher.teacher, approved, "Соня", if (approved) rooms.toList() else emptyList(), status, busy = true), unread = 2)
+    private val noVisit = object : VisitActs {
+        override fun back() {}
+        override fun choose(name: String) {}
+        override fun introduce(name: String, other: Boolean) {}
+        override fun notMe() {}
+        override fun pick(room: VisitRoom) {}
+        override fun enter() {}
+        override fun giveUp() {}
+        override fun chat(room: VisitRoom) {}
+        override fun forget() {}
+    }
+    @Test fun visitMeet() = shot("visit-meet") { VisitScreen(Visit("abc", teacher), false, null, "Соня", noVisit) }
+    @Test fun visitWho() = shot("visit-who", false) { VisitScreen(Visit("abc", teacher, listOf(sonya, sonya.copy(identity = "guest-p2", name = "Петя"))), false, null, "", noVisit) }
+    @Test fun visitRoom() = shot("visit-room") { VisitScreen(visit(rooms = arrayOf(VisitRoom("k0"), VisitRoom("k1", listOf("Ирина"), java.time.OffsetDateTime.now().plusDays(1).toString()))), false, null, "", noVisit) }
+    @Test fun visitWaiting() = shot("visit-waiting") { VisitScreen(visit("waiting"), false, null, "", noVisit) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun visitSmall() = shot("visit-small", false) { VisitScreen(visit("waiting", approved = false), false, "Нет связи с сервером Quazar", "", noVisit) }
+    @Test fun visitTalk() = shot("visit-talk") {
+        val stay = Stay("g1", "k0", "Ваша Комната", phase = StayPhase.Inside, guest = RoomGuest("abc", "guest-p1", "Соня"))
+        RoomScreen(RoomView(stay, visitStar(stay, stay.guest!!, mapOf("t" to "Анна Петровна")), me.copy(id = "guest-p1"), setOf("t"), unread = 2), MutableStateFlow(mapOf("t" to 0.5f)), NoRoom, film = ::Picturesque)
+    }
+    @Test fun visitChat() = shot("visit-chat") {
+        val anna = User("by:Анна Петровна", "Анна Петровна")
+        fun said(id: String, who: User, text: String, minutes: Long, file: StarFile? = null) = StarMessage(id, "visit/abc/k0", "k0", who, text, if (file != null) "file" else "text", file, createdAt = ago(minutes))
+        ChatScreen(visitChat("k0", "Анна Петровна", "guest-p1", StarFeed(listOf(
+            said("1", anna, "Соня, к пятнице прочитайте вторую главу", 90), said("2", anna, "", 89, StarFile("0f8fad5b-d9cb-469f-a165-70867728950e", "Глава 2.pdf", "application/pdf", 240_000.0)), said("3", User("guest-p1", "Соня"), "Хорошо, спасибо!", 80),
+        ), complete = true)), NoChat)
+    }
+    @Test fun starPickerTeachers() = shot("star-picker-teachers") {
+        StarPicker(listOf(StarInfo("s1", office.name, "work")), "s1", emptyMap(), listOf(SavedVisit("abc", "g1", teacher.starName, teacher.teacher)), {}, {}, {}) {}
     }
     @Test fun newStarGuide() = shot("new-star-guide") { NewStarScreen("Уроки", StarKind.Guide, limits(true).copy(guide = false), false, null, {}, {}, {}, {}) }
     private fun limits(work: Boolean) = StarLimits(2, 1, work, 50)

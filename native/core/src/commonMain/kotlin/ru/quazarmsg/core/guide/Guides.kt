@@ -76,7 +76,7 @@ class Guides internal constructor(private val api: QuazarApi, private val stars:
     }
 
     /** Выйти из Комнаты, где мы сейчас: в «Путеводной» это конец встречи. */
-    fun leave() { val stay = rooms.now.value; if (stay != null && stars.isGuide(stay.starId)) end(stay.starId, stay.channelId) else rooms.leave() }
+    fun leave() { val stay = rooms.now.value; if (stay != null && stay.guest == null && stars.isGuide(stay.starId)) end(stay.starId, stay.channelId) else rooms.leave() }
 
     /** Вернёт Комнату, в которую учителю пора перейти: «Новая Комната на всех». */
     suspend fun decide(starId: String, entry: QueueEntry, decision: QueueDecision): String? {

@@ -63,6 +63,8 @@ data class Stay(
     val camera: Boolean = false,
     /** Мы подняли руку. Опускается сама, когда заговорили и говорим LONG_TALK_MS. */
     val hand: Boolean = false,
+    /** Мы здесь по ссылке учителя, а не участник Звезды. */
+    val guest: RoomGuest? = null,
 ) {
     val speaks: Boolean get() = !muted && !listenOnly && !silenced && !deaf && trouble == null
 }
@@ -102,6 +104,9 @@ class Rooms internal constructor(
     private val _open = MutableStateFlow<Set<String>?>(null)
     /** У кого из остальных включён микрофон; null — ещё не знаем. */
     val open: StateFlow<Set<String>?> = _open
+    private val _people = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** Остальные в Комнате и их имена — для тех, кто вошёл по ссылке учителя: участникам состав присылает сервер. */
+    val people: StateFlow<Map<String, String>> = _people
     private val _pictures = MutableStateFlow<Set<Picture>>(emptySet())
     /** Чьи камеры и экраны сейчас можно смотреть. */
     val pictures: StateFlow<Set<Picture>> = _pictures
@@ -130,7 +135,7 @@ class Rooms internal constructor(
     private var live: Live? = null
     private var patience: Job? = null
 
-    private inner class Live : RoomEvents {
+    private inner class Live(val pass: RoomPass? = null) : RoomEvents {
         val scope = CoroutineScope(this@Rooms.scope.coroutineContext + Job(this@Rooms.scope.coroutineContext.job))
         /** Дела для связи: строго по очереди. */
         val tasks = Channel<suspend (RoomLine) -> Unit>(Channel.UNLIMITED)
@@ -143,7 +148,7 @@ class Rooms internal constructor(
         private fun mine(block: () -> Unit) { this@Rooms.scope.launch { if (live === this@Live) block() } }
         override fun lost() = mine { _now.update { it?.copy(phase = StayPhase.Lost) } }
         override fun back() = mine { _now.update { it?.copy(phase = StayPhase.Inside) } }
-        override fun ended(why: RoomEnd) = mine { val stay = _now.value; close(); if (stay != null) _notice.value = words(why, stay.work) }
+        override fun ended(why: RoomEnd) = mine { val stay = _now.value; out(why); if (stay != null) _notice.value = if (stay.guest != null) guestWords(why) else words(why, stay.work) }
         // Микрофон вернули — включает его сам человек.
         override fun allowed(speak: Boolean) = mine { _now.update { it?.copy(silenced = !speak && !it.listenOnly, muted = it.muted || !speak && !it.listenOnly) }; voice(this) }
         override fun dark(why: String?) = mine {
@@ -157,7 +162,7 @@ class Rooms internal constructor(
 
     init {
         // Начали или приняли личный звонок — из Комнаты выходим.
-        scope.launch { call.map { it?.ours == true }.distinctUntilChanged().collect { if (it) close() } }
+        scope.launch { call.map { it?.ours == true }.distinctUntilChanged().collect { if (it) out() } }
     }
 
     internal suspend fun start() {
@@ -171,25 +176,36 @@ class Rooms internal constructor(
     // --- что делает человек ---
 
     /** speak — микрофон разрешён; без него входим слушать. */
-    fun enter(starId: String, channelId: String, speak: Boolean = true) { scope.launch {
-        if (lines == null) return@launch
-        if (_now.value?.channelId == channelId) return@launch
-        if (calling) { _notice.value = "Сначала завершите звонок"; return@launch }
-        close()
+    fun enter(starId: String, channelId: String, speak: Boolean = true) { scope.launch { begin(starId, channelId, speak, null) } }
+
+    /** Ученик «Путеводной»: Комнату ему открыл учитель, а о Звезде он ничего не знает. */
+    internal fun visit(pass: RoomPass, starId: String, channelId: String, speak: Boolean) { scope.launch { begin(starId, channelId, speak, pass) } }
+
+    private fun begin(starId: String, channelId: String, speak: Boolean, pass: RoomPass?) {
+        if (lines == null) return
+        if (_now.value?.channelId == channelId) return
+        if (calling) { _notice.value = "Сначала завершите звонок"; pass?.failed(); return }
+        // Учитель позвал ученика из одной Комнаты в другую — это та же встреча, прощаться не нужно.
+        if (live?.pass != null && live?.pass?.guest?.code == pass?.guest?.code) close() else out()
         _doors.update { all -> all.filterNot { it.channelId == channelId } }
         if (_knock.value?.channelId == channelId) settle()
-        val ours = Live()
+        val ours = Live(pass)
         live = ours
+        if (pass != null) {
+            _now.value = Stay(starId, channelId, "Ваша Комната", guest = pass.guest, muted = !speak, trouble = if (speak) null else NOT_ALLOWED)
+            ours.scope.launch { settle(ours, starId, channelId) }
+            return
+        }
         val room = stars.stars.value[starId]?.rooms?.firstOrNull { it.id == channelId }
         _now.value = Stay(starId, channelId, room?.name.orEmpty(), stars.isWork(starId), listenOnly = room?.listenOnly == true, muted = !speak || room?.listenOnly == true, trouble = if (speak) null else NOT_ALLOWED)
         stars.watch(starId)
         ours.scope.launch { settle(ours, starId, channelId) }
-    } }
+    }
 
     private suspend fun settle(ours: Live, starId: String, channelId: String) {
         val line: RoomLine
         try {
-            val ticket = api.joinRoom(starId, channelId)
+            val ticket = ours.pass?.ticket() ?: api.joinRoom(starId, channelId)
             line = lines!!.open(ours)
             // Вышли, пока соединялись: оставлять связь открытой нельзя.
             ours.scope.coroutineContext.job.invokeOnCompletion { line.close() }
@@ -198,28 +214,36 @@ class Rooms internal constructor(
             if (live !== ours) return
             val work = _now.value?.work != false
             close()
+            ours.pass?.failed()
             _notice.value = (e as? ApiException)?.message ?: if (work) "Не удалось войти в Комнату. Попробуйте ещё раз" else "Не удалось отправиться на Планету. Попробуйте ещё раз"
             return
         }
         _now.update { it?.copy(phase = StayPhase.Inside) }
         ours.scope.launch { line.voices.collect { _voices.value = it } }
         ours.scope.launch { line.open.collect { _open.value = it } }
+        ours.scope.launch { line.people.collect { _people.value = it } }
         ours.scope.launch { line.pictures.collect { _pictures.value = it } }
         ours.scope.launch { _volumes.collect { levels -> ours.tasks.trySend { it.volumes(levels) } } }
         ours.scope.launch { for (task in ours.filming) task(line) }
-        ours.scope.launch {
-            stars.stars.collect { all ->
-                val room = all[starId]?.rooms?.firstOrNull { it.id == channelId } ?: return@collect
-                val before = _now.value?.listenOnly
-                _now.update { it?.copy(name = room.name, work = stars.isWork(starId), listenOnly = room.listenOnly, silenced = it.silenced && !room.listenOnly, muted = it.muted || room.listenOnly, camera = it.camera && !room.listenOnly) }
-                if (before != room.listenOnly) { voice(ours); film(ours) }
+        val pass = ours.pass
+        if (pass != null) {
+            ours.scope.launch { tell(pass) }
+            ours.scope.launch { lowerHand(pass.guest.id) }
+        } else {
+            ours.scope.launch {
+                stars.stars.collect { all ->
+                    val room = all[starId]?.rooms?.firstOrNull { it.id == channelId } ?: return@collect
+                    val before = _now.value?.listenOnly
+                    _now.update { it?.copy(name = room.name, work = stars.isWork(starId), listenOnly = room.listenOnly, silenced = it.silenced && !room.listenOnly, muted = it.muted || room.listenOnly, camera = it.camera && !room.listenOnly) }
+                    if (before != room.listenOnly) { voice(ours); film(ours) }
+                }
             }
+            ours.scope.launch { watch.follow(starId, channelId) }
+            ours.scope.launch { tell(starId, channelId) }
+            ours.scope.launch { tellHand(starId, channelId) }
+            ours.scope.launch { hands(starId, channelId) }
+            ours.scope.launch { lowerHand(myId) }
         }
-        ours.scope.launch { watch.follow(starId, channelId) }
-        ours.scope.launch { tell(starId, channelId) }
-        ours.scope.launch { tellHand(starId, channelId) }
-        ours.scope.launch { hands(starId, channelId) }
-        ours.scope.launch { lowerHand() }
         voice(ours)
         hush(ours)
         for (task in ours.tasks) try { task(line) } catch (e: CancellationException) { throw e } catch (_: Exception) { ours.voiceless() }
@@ -238,6 +262,16 @@ class Rooms internal constructor(
         // Кнопкой щёлкают туда-сюда, а узнаёт вся Звезда: ждём, пока успокоится.
         delay(SETTLE_MS)
         try { api.shareQuiet(starId, channelId, micOff, soundOff) } catch (_: ApiException) {}
+    }
+
+    /** Ученику сервер о нём самом не сообщает: говорим о каждой перемене, а не дошло — ещё раз. */
+    private suspend fun tell(pass: RoomPass) = _now.map { it?.takeIf { s -> s.phase == StayPhase.Inside }?.let { s -> Triple(!s.speaks, s.deaf, s.hand) } }.distinctUntilChanged().collectLatest { news ->
+        val (micOff, soundOff, up) = news ?: return@collectLatest
+        delay(SETTLE_MS)
+        while (true) {
+            try { pass.quiet(micOff, soundOff); pass.hand(up); break } catch (_: ApiException) {}
+            delay(HAND_RETRY_MS)
+        }
     }
 
     /** Поднята ли наша рука, решаем мы, а сервер рассылает остальным. Знает не то — говорим снова. */
@@ -260,9 +294,9 @@ class Rooms internal constructor(
     }
 
     /** Заговорили и говорим — слово уже дали. Короткие паузы речь не прерывают. */
-    private suspend fun lowerHand() {
+    private suspend fun lowerHand(me: String) {
         var since: TimeMark? = null
-        combine(_now, _voices) { stay, voices -> (stay?.hand == true) to (stay?.speaks == true && (voices[myId] ?: 0f) > SPEAKS) }.distinctUntilChanged().collectLatest { (up, speaks) ->
+        combine(_now, _voices) { stay, voices -> (stay?.hand == true) to (stay?.speaks == true && (voices[me] ?: 0f) > SPEAKS) }.distinctUntilChanged().collectLatest { (up, speaks) ->
             if (up && speaks) {
                 val start = since ?: TimeSource.Monotonic.markNow().also { since = it }
                 delay(LONG_TALK_MS.milliseconds - start.elapsedNow())
@@ -279,7 +313,7 @@ class Rooms internal constructor(
         if (up) _raised.tryEmit(Unit)
     } }
 
-    fun leave() { scope.launch { close() } }
+    fun leave() { scope.launch { out() } }
 
     /** Микрофон уже разрешён. */
     fun mute(on: Boolean) { scope.launch {
@@ -312,12 +346,17 @@ class Rooms internal constructor(
     } }
 
     /** Привести камеру к тому, чего хотят сейчас: пока очередь шла, могли передумать. */
+    private suspend fun seat(ours: Live, stay: Stay, on: Boolean) {
+        val pass = ours.pass
+        if (pass != null) pass.camera(on) else if (on) api.startCamera(stay.starId, stay.channelId) else api.stopCamera(stay.starId, stay.channelId)
+    }
+
     private fun film(ours: Live) { ours.filming.trySend { line ->
         val stay = _now.value ?: return@trySend
         val on = stay.camera && !ours.hidden
         if (on == ours.films) return@trySend
         try {
-            line.camera(on) { if (on) api.startCamera(stay.starId, stay.channelId) else api.stopCamera(stay.starId, stay.channelId) }
+            line.camera(on) { seat(ours, stay, on) }
             ours.films = on
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             // Не выключилась у сервера — у нас она всё равно погасла.
@@ -325,7 +364,7 @@ class Rooms internal constructor(
             if (!on) return@trySend
             _now.update { it?.copy(camera = false) }
             _notice.value = (e as? ApiException)?.message ?: "Не удалось включить камеру. Попробуйте ещё раз"
-            try { line.camera(false) { api.stopCamera(stay.starId, stay.channelId) } } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+            try { line.camera(false) { seat(ours, stay, false) } } catch (e: CancellationException) { throw e } catch (_: Exception) {}
         }
     } }
 
@@ -365,12 +404,16 @@ class Rooms internal constructor(
 
     fun noted() { _notice.value = null }
 
+    /** Выйти; why — null, если сами. */
+    private fun out(why: RoomEnd? = null) { val pass = live?.pass; close(); pass?.left(why) }
+
     private fun close() {
         live?.scope?.cancel()
         live = null
         _now.value = null
         _voices.value = emptyMap()
         _open.value = null
+        _people.value = emptyMap()
         _pictures.value = emptySet()
         _called.value = emptySet()
         watch.clear()
@@ -421,7 +464,7 @@ class Rooms internal constructor(
 
     /** Соединение вернулось: стуки и ответы могли пройти мимо. */
     internal suspend fun refresh(): Unit = withContext(turn) {
-        val wanted = setOfNotNull(stars.current, _now.value?.starId)
+        val wanted = setOfNotNull(stars.current, _now.value?.takeIf { it.guest == null }?.starId)
         try {
             val all = wanted.flatMap { api.knocks(it) }
             _visitors.value = all.mapNotNull(::visitor)
@@ -483,6 +526,8 @@ class Rooms internal constructor(
         RoomEnd.OtherDevice -> if (work) "Вы вошли в Комнату с другого устройства" else "Вы отправились на Планету с другого устройства"
         RoomEnd.Broken -> if (work) "Связь с Комнатой прервалась" else "Связь с Планетой прервалась"
     }
+
+    private fun guestWords(why: RoomEnd) = if (why == RoomEnd.Broken) "Связь прервалась, возвращаемся…" else "Встреча закончилась"
 
     companion object {
         /** Громче не делаем: голос захрипит. Как на сайте. */

@@ -31,6 +31,7 @@ import ru.quazarmsg.core.call.Calls
 import ru.quazarmsg.core.crypto.PasskeyBackup
 import ru.quazarmsg.core.room.RoomLines
 import ru.quazarmsg.core.guide.Guides
+import ru.quazarmsg.core.guide.Visits
 import ru.quazarmsg.core.room.Rooms
 import ru.quazarmsg.core.star.Stars
 import ru.quazarmsg.core.api.Passkey
@@ -113,6 +114,8 @@ class Account internal constructor(
     val rooms = Rooms(user.id, api, stars, calls.now, roomLines, scope, ::saveSoon) { name -> attempt { store.read("$SNAPSHOTS$myId/$name")?.decodeToString() } }
     /** «Путеводные», где мы учитель. */
     val guides = Guides(api, stars, rooms, scope)
+    /** «Путеводные», куда ходим учиться: по ссылке учителя. */
+    val visits = Visits(api, rooms, scope, ::saveSoon) { name -> attempt { store.read("$SNAPSHOTS$myId/$name")?.decodeToString() } }
 
     private val _keys = MutableStateFlow<KeyStatus>(KeyStatus.Checking)
     val keys: StateFlow<KeyStatus> = _keys
@@ -166,7 +169,7 @@ class Account internal constructor(
         trust.start()
         load<List<Chat>>("chats")?.let { saved -> _chats.update { it.ifEmpty { saved } } }
         load<List<OutboxItem>>("outbox")?.let { saved -> _outbox.value = saved }
-        stars.start(); rooms.start()
+        stars.start(); rooms.start(); visits.start()
     }
 
     internal fun wake() { realtime.start() }
@@ -605,7 +608,7 @@ class Account internal constructor(
     suspend fun attachment(chatId: String, id: String, key64: String): ByteArray? {
         if (key64.startsWith("star:")) return try {
             val star = key64.removePrefix("star:")
-            if (star.endsWith(":thumb")) api.starThumb(star.removeSuffix(":thumb"), id) else api.starFile(star, id)
+            if (star.startsWith(Visits.PLACE)) visits.file(star, id) else if (star.endsWith(":thumb")) api.starThumb(star.removeSuffix(":thumb"), id) else api.starFile(star, id)
         } catch (e: ApiException) { if (e.status == 404) null else throw e }
         val key = key64.fromBase64()?.takeIf { it.size == Nacl.KEY_BYTES } ?: return null
         val blob = blobs.read(id) ?: try { api.download(chatId, id).also { if (it.size <= CACHED_BLOB) blobs.write(id, it) } }

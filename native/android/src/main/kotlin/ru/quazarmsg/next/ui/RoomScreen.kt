@@ -101,7 +101,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** Вход в Комнаты с любого экрана: сначала спрашивает микрофон. */
-class Entrance(val enter: (starId: String, channelId: String) -> Unit, val knock: (starId: String, channelId: String) -> Unit)
+class Entrance(val enter: (starId: String, channelId: String) -> Unit, val knock: (starId: String, channelId: String) -> Unit, val visit: (code: String) -> Unit)
 
 @Composable
 fun rememberEntrance(account: Account, onInside: () -> Unit): Entrance {
@@ -118,7 +118,7 @@ fun rememberEntrance(account: Account, onInside: () -> Unit): Entrance {
     }
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         // Не разрешили — слушать это не мешает.
-        waiting?.split('/')?.let { (star, channel) -> go(star, channel, granted) }
+        waiting?.split('/')?.let { (star, channel) -> if (star == VISIT) { account.visits.join(channel, granted); onInside() } else go(star, channel, granted) }
         waiting = null
     }
     return Entrance({ star, channel ->
@@ -128,7 +128,10 @@ fun rememberEntrance(account: Account, onInside: () -> Unit): Entrance {
             quiet || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> go(star, channel, true)
             else -> { waiting = "$star/$channel"; microphone.launch(Manifest.permission.RECORD_AUDIO) }
         }
-    }, account.rooms::knock)
+    }, account.rooms::knock) { code ->
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { account.visits.join(code, true); onInside() }
+        else { waiting = "$VISIT/$code"; microphone.launch(Manifest.permission.RECORD_AUDIO) }
+    }
 }
 
 /** Новости о Комнатах, пока Quazar на экране: что случилось — словами, а впустили — сразу входим. */
@@ -138,6 +141,8 @@ fun RoomNews(account: Account, entrance: Entrance) {
     val notice by account.rooms.notice.collectAsStateWithLifecycle()
     LaunchedEffect(notice) { notice?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show(); account.rooms.noted() } }
     LaunchedEffect(account) { account.guides.arrived.collect { Toast.makeText(context, "${it.name}: ждёт в Очереди", Toast.LENGTH_LONG).show() } }
+    val admitted by account.visits.admitted.collectAsStateWithLifecycle()
+    LaunchedEffect(admitted) { admitted?.let { account.visits.taken(); entrance.visit(it) } }
     val doors by account.rooms.doors.collectAsStateWithLifecycle()
     val asked = doors.firstOrNull { it.kind == DoorKind.Admitted || it.kind == DoorKind.Lobby }
     LaunchedEffect(asked) { if (asked != null) { account.rooms.dismiss(asked); entrance.enter(asked.starId, asked.channelId) } }
@@ -163,7 +168,7 @@ interface RoomActs {
 }
 
 @Composable
-fun RoomRoute(app: QuazarApp, account: Account, entrance: Entrance, onBack: () -> Unit, onCalendar: (starId: String, channelId: String) -> Unit, onChat: (starId: String, channelId: String) -> Unit) {
+fun RoomRoute(app: QuazarApp, account: Account, entrance: Entrance, onBack: () -> Unit, onCalendar: (starId: String, channelId: String) -> Unit, onVisitChat: (code: String, channelId: String) -> Unit, onChat: (starId: String, channelId: String) -> Unit) {
     val rooms = account.rooms
     val stay by rooms.now.collectAsStateWithLifecycle()
     var seen by remember { mutableStateOf(false) }
@@ -210,7 +215,14 @@ fun RoomRoute(app: QuazarApp, account: Account, entrance: Entrance, onBack: () -
     QuazarTheme(true) {
         Box(Modifier.fillMaxSize().background(colors.background)) {
             val now = stay ?: return@Box
-            RoomScreen(RoomView(now, stars[now.starId], account.user, open, speaker, unread[now.channelId]?.count ?: 0, pictures, together), rooms.voices, object : RoomActs {
+            // Ученик в этой Комнате не участник Звезды: себя, остальных и чат он знает от другой двери.
+            val guest = now.guest
+            val names by rooms.people.collectAsStateWithLifecycle()
+            val visits by account.visits.all.collectAsStateWithLifecycle()
+            val me = if (guest != null) account.user.copy(id = guest.id) else account.user
+            val shown = if (guest != null) remember(now, guest, names) { visitStar(now, guest, names) } else stars[now.starId]
+            val fresh = if (guest != null) visits[guest.code]?.unread else unread[now.channelId]?.count
+            RoomScreen(RoomView(now, shown, me, open, speaker, fresh ?: 0, pictures, together), rooms.voices, object : RoomActs {
                 override fun mute(on: Boolean) = mute(on)
                 override fun camera(on: Boolean) {
                     if (!on || context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) rooms.camera(on)
@@ -223,7 +235,7 @@ fun RoomRoute(app: QuazarApp, account: Account, entrance: Entrance, onBack: () -
                 override fun callIn() { calling = true }
                 override fun watch() { watchingNow = true }
                 override fun person(userId: String) { asked = userId }
-                override fun chat() = onChat(now.starId, now.channelId)
+                override fun chat() = if (guest != null) onVisitChat(guest.code, now.channelId) else onChat(now.starId, now.channelId)
                 override fun calendar() = onCalendar(now.starId, now.channelId)
                 override fun leave() = account.guides.leave()
                 override fun minimize() = onBack()
@@ -239,9 +251,9 @@ fun RoomRoute(app: QuazarApp, account: Account, entrance: Entrance, onBack: () -
             }) { picture, fit, modifier ->
                 val reel = line?.reel(picture) ?: return@RoomScreen
                 val front by line.mirror.collectAsStateWithLifecycle()
-                key(reel) { FilmView(reel, line.graphics, fit, front && picture == Picture(account.myId), modifier) }
+                key(reel) { FilmView(reel, line.graphics, fit, front && picture == Picture(me.id), modifier) }
             }
-            val star = stars[now.starId]
+            val star = stars[now.starId].takeIf { guest == null }
             FollowGuide(account, star)
             deciding?.let { id -> guides[now.starId]?.let { g -> if (star != null) DecideSheet(account, app.scope, star, g, id, now.channelId, entrance) { deciding = null } } }
             val room = star?.rooms?.firstOrNull { it.id == now.channelId } ?: return@Box
@@ -391,7 +403,9 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
         Dock(if (stay.camera) Icons.Camera else Icons.CameraOff, "Камера", if (stay.camera) "Выключить камеру" else "Включить камеру", if (stay.camera) colors.selected else colors.surfaceHigh, if (stay.camera) colors.onSelected else if (unfilmed) colors.muted else colors.text, Modifier.weight(1f), enabled = !unfilmed) { act.camera(!stay.camera) }
         Dock(if (stay.deaf) Icons.SoundOff else Icons.Sound, "Звук", if (stay.deaf) "Включить звук" else "Выключить звук", if (stay.deaf) off else colors.surfaceHigh, if (stay.deaf) colors.background else colors.text, Modifier.weight(1f)) { act.deaf(!stay.deaf) }
         Dock(Icons.Speaker, "Динамик", if (view.speaker) "Выключить динамик" else "Включить динамик", if (view.speaker) colors.selected else colors.surfaceHigh, if (view.speaker) colors.onSelected else colors.text, Modifier.weight(1f)) { act.speaker(!view.speaker) }
-        Dock(Icons.Exit, if (star?.isGuide == true) "Закончить" else "Выйти", if (star?.isGuide == true) "Закончить встречу" else if (stay.work) "Выйти из Комнаты" else "Покинуть Планету", EndRed, Color.White, Modifier.weight(1f), onClick = act::leave)
+        // Встречу заканчивает учитель, ученик просто выходит.
+        val hosts = star?.isGuide == true && star.myRole != "visitor"
+        Dock(Icons.Exit, if (hosts) "Закончить" else "Выйти", if (hosts) "Закончить встречу" else if (stay.work) "Выйти из Комнаты" else "Покинуть Планету", EndRed, Color.White, Modifier.weight(1f), onClick = act::leave)
     }
 }
 

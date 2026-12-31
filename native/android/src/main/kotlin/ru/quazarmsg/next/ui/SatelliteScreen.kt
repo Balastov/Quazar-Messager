@@ -67,6 +67,8 @@ data class Satellite(
     val pollable: Boolean = false,
     /** Уведомления отсюда выключены; null — пока не знаем или это ветка. */
     val silent: Boolean? = null,
+    /** Кто видит эту переписку: одной строкой над ней. */
+    val note: String? = null,
 ) {
     enum class Kind { Talk, News, Room, Thread }
 }

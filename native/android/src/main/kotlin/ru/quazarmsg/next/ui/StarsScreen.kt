@@ -70,6 +70,7 @@ import ru.quazarmsg.core.chat.NoticeLevel
 import ru.quazarmsg.core.chat.channel
 import ru.quazarmsg.core.chat.star
 import ru.quazarmsg.core.guide.QueueEntry
+import ru.quazarmsg.core.guide.SavedVisit
 import ru.quazarmsg.core.room.isFull
 import ru.quazarmsg.core.room.opens
 import ru.quazarmsg.core.star.Booking
@@ -93,6 +94,8 @@ data class StarsState(
     val quiet: Set<String> = emptySet(),
     /** Свёрнутые этажи (их id) и разделы (sectionKey). */
     val folded: Set<String> = emptySet(),
+    /** К кому ходим учиться по ссылке. */
+    val teachers: List<SavedVisit> = emptyList(),
 )
 
 interface StarsActs {
@@ -110,6 +113,7 @@ interface StarsActs {
     fun tasks()
     fun stargazer()
     fun tab(tab: Tab)
+    fun visit(teacher: SavedVisit) {}
 }
 
 @Composable
@@ -125,14 +129,15 @@ private fun starsState(account: Account): StarsState {
     val now = list?.let { known -> known.firstOrNull { it.id == place.star } ?: known.firstOrNull() }?.id
     val rules by account.noticeRules.all.collectAsStateWithLifecycle()
     val star = all[now]
+    val teachers by account.visits.saved.collectAsStateWithLifecycle()
     val quiet = remember(rules, star) { star?.satellites.orEmpty().filter { rules?.channel(star!!.id, it.id, false) == NoticeLevel.None }.mapTo(HashSet()) { it.id } }
-    return StarsState(list, star, unread, chats.sumOf { it.unreadCount }, connected, error, star?.let { rules?.star(it.id) }?.let { it == NoticeLevel.None }, quiet, place.folded)
+    return StarsState(list, star, unread, chats.sumOf { it.unreadCount }, connected, error, star?.let { rules?.star(it.id) }?.let { it == NoticeLevel.None }, quiet, place.folded, teachers)
 }
 
 @Composable
 fun StarsRoute(
     account: Account, app: CoroutineScope, entrance: Entrance, onNew: () -> Unit, onJoin: () -> Unit, onInvite: (starId: String) -> Unit, onBuild: (starId: String, room: Boolean) -> Unit,
-    onOpen: (starId: String, channel: Channel) -> Unit, onTasks: (starId: String) -> Unit, onStargazer: (starId: String) -> Unit, onCalendar: (starId: String, room: Channel) -> Unit, onGuideRoom: (starId: String, channelId: String) -> Unit, onPupil: (starId: String) -> Unit, onShare: (String) -> Unit, onTab: (Tab) -> Unit,
+    onOpen: (starId: String, channel: Channel) -> Unit, onTasks: (starId: String) -> Unit, onStargazer: (starId: String) -> Unit, onCalendar: (starId: String, room: Channel) -> Unit, onGuideRoom: (starId: String, channelId: String) -> Unit, onPupil: (starId: String) -> Unit, onShare: (String) -> Unit, onTab: (Tab) -> Unit, onVisit: (code: String) -> Unit,
 ) {
     val state = starsState(account)
     val presence by account.presence.collectAsStateWithLifecycle()
@@ -155,9 +160,10 @@ fun StarsRoute(
         override fun tasks() { state.star?.let { onTasks(it.id) } }
         override fun stargazer() { state.star?.let { onStargazer(it.id) } }
         override fun tab(tab: Tab) = onTab(tab)
+        override fun visit(teacher: SavedVisit) = onVisit(teacher.code)
     }) { star, scroll -> CabinetRoute(account, app, star, state.unread, entrance, scroll, { onOpen(star.id, it) }, { onCalendar(star.id, it) }, { onGuideRoom(star.id, it) }, { onPupil(star.id) }, onShare) }
     val star = state.star
-    if (picking) Sheet({ picking = false }) { StarPicker(state.list.orEmpty(), star?.id, state.unread, { picking = false; onNew() }, { picking = false; onJoin() }) { picking = false; account.stars.choose(it) } }
+    if (picking) Sheet({ picking = false }) { StarPicker(state.list.orEmpty(), star?.id, state.unread, state.teachers, { picking = false; onVisit(it.code) }, { picking = false; onNew() }, { picking = false; onJoin() }) { picking = false; account.stars.choose(it) } }
     if (tuning && star != null) NoticeSheet(account, star, null) { tuning = false }
     if (listing && star != null) Sheet({ listing = false }) { Members(star, presence) { listing = false; onInvite(star.id) } }
     if (star?.isGuide != true) RoomSheet(account, app, star, shown, state.unread, entrance, { shown = null }, { room -> star?.let { onCalendar(it.id, room) } }) { star?.let { s -> onOpen(s.id, it) } }
@@ -235,6 +241,7 @@ fun StarsScreen(state: StarsState, act: StarsActs, cabinet: @Composable (Star, L
                 Planet("пусто", 96.dp, true)
                 Text("Здесь будут ваши Звёзды", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Hint("Звезда — общее место команды: Комнаты для разговоров и Спутники для переписки.", center = true)
+                state.teachers.take(3).forEach { t -> SecondButton("Учитель: ${t.teacher}", { act.visit(t) }) }
                 MainButton("Создать Звезду", act::newStar)
                 SecondButton("Вступить по ссылке", act::joinStar)
             }
@@ -480,7 +487,7 @@ fun RoomBody(star: Star, room: Channel, unread: Int, way: Way, onChat: () -> Uni
 }
 
 @Composable
-private fun StarPicker(list: List<StarInfo>, chosen: String?, unread: Map<String, StarUnread>, onNew: () -> Unit, onJoin: () -> Unit, onPick: (String) -> Unit) = LazyColumn(Modifier.selectableGroup(), contentPadding = PaddingValues(bottom = 12.dp)) {
+internal fun StarPicker(list: List<StarInfo>, chosen: String?, unread: Map<String, StarUnread>, teachers: List<SavedVisit>, onVisit: (SavedVisit) -> Unit, onNew: () -> Unit, onJoin: () -> Unit, onPick: (String) -> Unit) = LazyColumn(Modifier.selectableGroup(), contentPadding = PaddingValues(bottom = 12.dp)) {
     item { Text("Ваши Звёзды", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
     items(list, { it.id }) { star ->
         Row(
@@ -494,6 +501,16 @@ private fun StarPicker(list: List<StarInfo>, chosen: String?, unread: Map<String
             val fresh = unread.values.sumOf { if (it.starId == star.id) it.count else 0 }
             if (fresh > 0) Counter(fresh)
             if (star.id == chosen) Icon(Icons.Check, null, tint = colors.accentText)
+        }
+    }
+    if (teachers.isNotEmpty()) item("teachers") { Text("Ваши учителя", Modifier.padding(horizontal = 24.dp).padding(top = 16.dp, bottom = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+    items(teachers, { "visit-${it.starId}" }) { t ->
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onVisit(t) }.heightIn(min = 64.dp).padding(horizontal = 24.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            StarFace(t.starName, t.starId, null, 44.dp)
+            Column(Modifier.weight(1f)) {
+                Text(t.teacher, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(t.starName, color = colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
     item("more") {

@@ -49,6 +49,7 @@ import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.star.Channel
 import ru.quazarmsg.core.star.Floor
+import ru.quazarmsg.core.guide.Visits
 import ru.quazarmsg.core.star.InvitePreview
 import ru.quazarmsg.core.star.RoomKind
 import ru.quazarmsg.core.star.Star
@@ -144,11 +145,15 @@ private fun Kind(title: String, points: List<String>, chosen: Boolean, onClick: 
 
 /** code — из ссылки, на которую нажали; null — ссылку вставят сами. */
 @Composable
-fun JoinStarRoute(account: Account, code: String?, app: CoroutineScope, onBack: () -> Unit, onDone: () -> Unit) {
+fun JoinStarRoute(account: Account, code: String?, app: CoroutineScope, onBack: () -> Unit, onVisit: (code: String) -> Unit, onDone: () -> Unit) {
     val doing = rememberDoing(app)
     var link by rememberSaveable { mutableStateOf(code.orEmpty()) }
     var preview by remember { mutableStateOf<InvitePreview?>(null) }
-    fun check() { StarInvite.code(link)?.let { doing.run({ account.stars.preview(it) }) { found -> preview = found } } ?: run { doing.error = "Вставьте ссылку-приглашение целиком" } }
+    fun check() {
+        // Ссылка учителя: участником «Путеводной» не становятся, там своя страница.
+        Visits.code(link)?.let { return onVisit(it) }
+        StarInvite.code(link)?.let { doing.run({ account.stars.preview(it) }) { found -> preview = found } } ?: run { doing.error = "Вставьте ссылку-приглашение целиком" }
+    }
     LaunchedEffect(Unit) { if (link.isNotEmpty()) check() }
     JoinStarScreen(link, preview, code == null, doing.busy, doing.error, { link = it.trim(); preview = null; doing.error = null }, onBack) {
         val found = preview
@@ -163,7 +168,7 @@ fun JoinStarRoute(account: Account, code: String?, app: CoroutineScope, onBack: 
 @Composable
 fun JoinStarScreen(link: String, preview: InvitePreview?, editable: Boolean, busy: Boolean, error: String?, onLink: (String) -> Unit, onBack: () -> Unit, onNext: () -> Unit) =
     FormScreen("Вступить в Звезду", onBack, if (preview == null) "Проверить" else if (preview.member) "Открыть Звезду" else "Вступить", link.isNotBlank(), busy, error, onNext) {
-        if (editable) Field(link, onLink, "Ссылка-приглашение", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
+        if (editable) Field(link, onLink, "Ссылка-приглашение или ссылка учителя", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
         if (preview != null) {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surface).padding(16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                 StarFace(preview.name, preview.starId, preview.avatarUrl, 56.dp)

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
@@ -19,6 +20,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import ru.quazarmsg.core.guide.Visits
+import ru.quazarmsg.core.guide.Visit
 import ru.quazarmsg.core.api.*
 import ru.quazarmsg.core.call.*
 import ru.quazarmsg.core.chat.*
@@ -522,7 +525,7 @@ class LiveServerTest {
         suspend fun waits(name: String) = guides.all.until("$name в Очереди") { all -> all[star.id]?.queue?.any { it.name == name } == true }.getValue(star.id).queue.single { it.name == name }
 
         // Незнакомое устройство: учитель узнаёт Соню.
-        val arrived = async { withTimeout(10_000) { guides.arrived.first() } }
+        val arrived = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { guides.arrived.first() } }
         val phoneOfSonya = come("Соня Петрова")
         val first = waits("Соня Петрова")
         assertEquals("Соня Петрова", arrived.await().name)
@@ -565,6 +568,89 @@ class LiveServerTest {
         teacher.stars.delete(star.id, petya.channelId)
         assertEquals(listOf(room.id), teacher.stars.stars.value.getValue(star.id).rooms.map { it.id })
         phone.kill()
+    }
+
+    /** «Путеводная» глазами ученика. Нужен ещё и LiveKit (QUAZAR_LIVEKIT). */
+    @Test fun guidePupil() = runBlocking {
+        if (server == null) return@runBlocking
+        val desk = Device(); val phone = Device()
+        val teacher = desk.signIn("lena"); val pupil = phone.signIn("fedor")
+        listOf(teacher, pupil).forEach { it.connected.until("соединение") { on -> on } }
+        val star = teacher.stars.create("Занятия", StarKind.Guide)
+        val guides = teacher.guides
+        guides.load(star.id)
+        val code = Visits.code(guides.link(guides.all.value.getValue(star.id)))!!
+        val visits = pupil.visits
+        suspend fun now(what: String, test: (Visit) -> Boolean) = visits.all.until(what) { all -> all[code]?.let(test) == true }.getValue(code)
+
+        val screen = launch { visits.follow(code) }
+        assertEquals("Занятия", now("ссылка открылась") { it.info != null }.info!!.starName)
+        assertTrue(visits.visit(code).familiar.isEmpty())
+        visits.introduce(code, " Соня ", false)
+        val waiting = now("в Очереди") { it.state?.waiting == true }
+        assertTrue(!waiting.state!!.approved && waiting.state!!.rooms.isEmpty())
+        val entry = guides.all.until("Соня в Очереди") { it[star.id]?.queue?.any { q -> q.name == "Соня" } == true }.getValue(star.id).queue.single()
+
+        // Учитель завёл ей Комнату и впустил: приглашение видно, а входим, когда ответили о микрофоне.
+        val room = guides.decide(star.id, entry, QueueDecision.Pupil) ?: guides.all.value.getValue(star.id).rooms.single { r -> r.people.any { it.name == "Соня" } }.channelId
+        guides.enter(star.id, room)
+        assertEquals(code, visits.admitted.until("впустили") { it != null })
+        visits.taken(); visits.join(code, true)
+        val stay = pupil.rooms.now.until("Соня в Комнате") { it?.phase == StayPhase.Inside || pupil.rooms.notice.value != null }
+        assertNotNull(stay, pupil.rooms.notice.value)
+        val me = visits.visit(code).me!!
+        assertEquals(RoomGuest(code, me.identity, "Соня"), stay.guest)
+        assertEquals(room, stay.channelId)
+        val line = phone.rooms.opened.single()
+        eventually("микрофон включён") { line.speaks == true }
+        TestLogin.room(server, room, me.identity, inside = true)
+        now("сервер знает, что она внутри") { it.state?.status == "inside" }
+        pupil.rooms.deaf(true); pupil.rooms.hand(true)
+        teacher.stars.stars.until("учитель видит руку") { all -> all[star.id]?.voice?.get(room)?.any { it.userId == me.identity && it.hand == true && it.soundOff } == true }
+
+        // Чат и файлы.
+        teacher.stars.send(star.id, room, "Прочитайте главу")
+        val feed = visits.feed(code, room)
+        feed.until("письмо учителя") { f -> f.messages.any { it.text == "Прочитайте главу" } }
+        assertEquals(1, now("непрочитанное") { it.unread > 0 }.unread)
+        visits.reads(code, room, true)
+        now("прочитано") { it.unread == 0 }
+        visits.send(code, room, "Хорошо")
+        assertTrue(visits.pending.value.isEmpty())
+        visits.sendFile(code, room, "ответ".encodeToByteArray(), "Ответ.txt", "text/plain", "Готово")
+        val mine = feed.value.messages.takeLast(2)
+        assertEquals(listOf("Хорошо", "Готово"), mine.map { it.text })
+        assertTrue(mine.all { it.sender?.id == me.identity })
+        val file = (Payloads.open(mine.last().asMessage().payload).content as Content.File).ref
+        assertEquals("ответ", pupil.attachment(room, file.id, file.key)?.decodeToString())
+
+        // Учитель закончил: ученица снаружи и сама обратно не просится.
+        guides.end(star.id, room)
+        eventually("сервер закончил встречу") { "admitted" !in TestLogin.pupil(server, code, "state", """{"identity":"${me.identity}","secret":"${me.secret}"}""") }
+        line.events.ended(RoomEnd.Removed)
+        pupil.rooms.now.until("встреча кончилась") { it == null }
+        assertEquals("Встреча закончилась", pupil.rooms.notice.until("сказали об этом") { it != null })
+        TestLogin.room(server, room, me.identity, inside = false)
+        now("ждать нечего") { it.state?.status == "idle" }
+        assertNull(visits.admitted.value)
+        // Просится снова — теперь её знают; передумала.
+        visits.enter(code)
+        assertTrue(now("снова в Очереди") { it.state?.waiting == true }.state!!.approved)
+        visits.giveUp(code)
+        now("ушла из Очереди") { it.state?.status == "idle" }
+
+        // «Я не Соня», а потом всё-таки она.
+        visits.notMe(code)
+        now("не она") { it.me == null }
+        assertEquals(listOf("Соня"), visits.visit(code).familiar)
+        visits.choose(code, "Соня")
+        now("она") { it.me == me && it.state?.approved == true }
+        assertEquals(listOf(star.id), visits.saved.value.map { it.starId })
+        // Устройство отвязали: знакомимся заново.
+        guides.unlink(star.id, guides.all.value.getValue(star.id).room(room)!!.people.single().devices.single())
+        now("ключ больше не подходит") { it.me == null && it.profiles.isEmpty() }
+        screen.cancel()
+        listOf(desk, phone).forEach { it.kill() }
     }
 
     /** Голос в Комнатах: вход, микрофон, звонок вместо Комнаты и закрытая дверь. Нужен ещё и LiveKit (QUAZAR_LIVEKIT). */

@@ -299,6 +299,9 @@ class Journey(
         see("подтверждён в Яндекс ID")
         finish("Да")
         check((app.messenger.session.value as SessionState.SignedIn).account.user.displayName == "Лев Новиков")
+        // Следующая проверка на эмуляторе входит Алисой в это же приложение, а поверх чужого входа не войти.
+        tap(hasText("Настройки"))
+        signOut()
     }
 
     private fun signOut() {

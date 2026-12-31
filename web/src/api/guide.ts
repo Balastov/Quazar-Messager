@@ -56,10 +56,38 @@ export type QueueDecision =
   | { choice: "pupil" | "no" }
   | { choice: "one" | "now" | "all" | "new"; channel_id: string };
 
+/** Перевод Рабочей Звезды в «Путеводную» (сервер — backend/app/api/guide_convert.py). */
+export interface ConvertPlan {
+  teacher_id: string;
+  teacher_name: string;
+  business: boolean;
+  members: { user_id: string; name: string; username: string | null; role: string }[];
+  channels: {
+    id: string; name: string; kind: string; messages: number;
+    /** Кто из участников писал; others — и те, кого среди них уже нет. */
+    authors: string[]; others: boolean;
+  }[];
+  lobbies: number;
+  tasks: number;
+  recordings: number;
+  bots: number;
+  guest_links: number;
+}
+
+export interface ConvertPupil {
+  user_id: string;
+  name: string;
+  /** null — новая пустая Комната. */
+  channel_id: string | null;
+  history: boolean;
+}
+
 const base = (starId: string) => `/stars/${starId}/guide`;
 const data = <T,>(r: { data: T }) => r.data;
 
 export const guideApi = {
+  convertPlan: (starId: string) => http.get<ConvertPlan>(`/stars/${starId}/to-guide`).then(data),
+  convert: (starId: string, pupils: ConvertPupil[]) => http.post(`/stars/${starId}/to-guide`, { pupils }).then(() => {}),
   get: (starId: string) => http.get<GuideState>(base(starId)).then(data),
   addRoom: (starId: string, names: string[]) => http.post<GuideRoom>(`${base(starId)}/rooms`, { names }).then(data),
   addPerson: (starId: string, channelId: string, body: { name?: string; person_id?: string; history: boolean }) =>

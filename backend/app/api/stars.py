@@ -719,6 +719,7 @@ async def create_star(body: CreateStar, current_user: CurrentUser, db: Db):
         kind=body.kind,
         owner_id=current_user.id,
         role_permissions=rules.stored_role_permissions(None),
+        visit_code=guide.new_code() if body.kind == guide.KIND else None,
     )
     db.add(star)
     await db.flush()

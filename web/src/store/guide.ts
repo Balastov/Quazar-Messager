@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { guideApi, type GuideState, type QueueChoice, type QueueEntry } from "../api/guide";
+import { guideApi, type GuideState, type QueueDecision, type QueueEntry } from "../api/guide";
 import { playStarSound } from "../sounds/starSounds";
 import { useCallStore } from "./call";
 import { useStarsStore } from "./stars";
@@ -15,7 +15,7 @@ interface GuideStore {
   enter: (starId: string, channelId: string) => Promise<void>;
   /** «Закончить встречу»: ученики выходят, учитель тоже. */
   end: (starId: string, channelId: string) => Promise<void>;
-  decide: (starId: string, entry: QueueEntry, choice: QueueChoice) => Promise<void>;
+  decide: (starId: string, entry: QueueEntry, decision: QueueDecision) => Promise<void>;
 }
 
 /** Кто новый в Очереди: о нём — стук. В первый раз (nothing before) молчим. */
@@ -32,8 +32,8 @@ export const useGuideStore = create<GuideStore>((set, get) => ({
     get().apply(starId, await guideApi.get(starId));
   },
 
-  apply: (starId, { rooms, queue, next_id }) => {
-    const state = { rooms, queue, next_id };
+  apply: (starId, { code, rooms, queue, next_id }) => {
+    const state = { code, rooms, queue, next_id };
     if (newcomers(get().byStar[starId], state).length) void playStarSound("knock");
     set((s) => ({ byStar: { ...s.byStar, [starId]: state } }));
   },
@@ -57,9 +57,10 @@ export const useGuideStore = create<GuideStore>((set, get) => ({
     }
   },
 
-  decide: async (starId, entry, choice) => {
-    const out = await guideApi.decide(starId, entry.id, choice);
+  decide: async (starId, entry, decision) => {
+    const out = await guideApi.decide(starId, entry.id, decision);
     get().apply(starId, out);
+    if (decision.choice === "pupil") await useStarsStore.getState().refreshStar(starId);
     if (out.channel_id) {
       // «Новая Комната»: о ней могло ещё не прийти событие.
       await useStarsStore.getState().refreshStar(starId);

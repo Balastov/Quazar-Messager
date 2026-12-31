@@ -1,7 +1,11 @@
 """«Путеводная» — Звезда учителя или врача (Star.kind == "guide").
 
 Одна Звезда — один учитель. У каждого ученика или семьи своя Комната, а сами ученики — не участники
-Звезды, а StarPerson: ходят по личной ссылке через app/api/guide_person.py и видят только свои Комнаты.
+Звезды, а StarPerson: ходят через app/api/guide_person.py и видят только свои Комнаты.
+
+- Ссылка (Star.visit_code) одна на всю Звезду и сама ничего не открывает: по ней можно только постучаться.
+  Незнакомое устройство называет имя и ждёт, учитель отмечает «Это Соня» или «Новый ученик» — дальше
+  устройство (StarPersonDevice.person_id) или аккаунт узнаём. Ошибся — «Отвязать».
 
 - Доступ (StarRoomAccess) — окно времени: со всей историей, с какого-то момента или на одну встречу.
   Постоянный доступ («свой» в этой Комнате) — открытое окно не на одну встречу.
@@ -46,7 +50,8 @@ def now() -> datetime:
 
 
 def new_code() -> str:
-    return secrets.token_urlsafe(12)
+    """Короткий и без похожих знаков: ссылку печатают на визитке. Подобрать её — всего лишь постучаться."""
+    return "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(8))
 
 
 def key_hash(key: str) -> str:
@@ -194,12 +199,29 @@ async def enters_at_once(db: AsyncSession, person_id: str, channel_id: str) -> b
 # --- Очередь -----------------------------------------------------------------------------
 
 
+async def room_for(db: AsyncSession, star_id: str, person_id: str, wanted: str | None = None) -> str | None:
+    """Куда человек идёт: выбранная своя Комната, та, где встреча скоро, или первая."""
+    ids = [c.id for c in await own_rooms(db, person_id)]
+    if wanted in ids:
+        return wanted
+    booked = await bookings_now(db, star_id, now())
+    planned = sorted((b.starts_at, c) for c, b in booked.items() if c in ids)
+    if planned:
+        return planned[0][1]
+    if ids:
+        return ids[0]
+    # Был разовым гостем и пришёл снова: стучится туда же, но что там было — уже не видит.
+    return (await db.execute(select(StarRoomAccess.channel_id).where(StarRoomAccess.person_id == person_id)
+                             .order_by(StarRoomAccess.created_at.desc()).limit(1))).scalar_one_or_none()
+
+
 @dataclass
 class Waiting:
     entry: StarQueueEntry
     device: StarPersonDevice
-    person: StarPerson
-    room: StarChannel
+    # Пусто — незнакомое устройство: кто это и в какую Комнату, решит учитель.
+    person: StarPerson | None
+    room: StarChannel | None
     # Свой в этой Комнате и на знакомом устройстве: учителю нечего решать, можно впускать.
     known: bool
     # schedule — по графику; returning — вернулся на идущую встречу; again — встреча у него уже была;
@@ -209,7 +231,7 @@ class Waiting:
 
     @property
     def name(self) -> str:
-        return self.person.name if self.device.approved_at else self.device.guest_name or "Гость"
+        return self.person.name if self.person else self.device.guest_name
 
 
 async def bookings_now(db: AsyncSession, star_id: str, at: datetime) -> dict[str, StarBooking]:
@@ -236,8 +258,8 @@ async def queue(db: AsyncSession, star_id: str) -> list[Waiting]:
     rows = (await db.execute(
         select(StarQueueEntry, StarPersonDevice, StarPerson, StarChannel)
         .join(StarPersonDevice, StarPersonDevice.id == StarQueueEntry.device_id)
-        .join(StarPerson, StarPerson.id == StarPersonDevice.person_id)
-        .join(StarChannel, StarChannel.id == StarQueueEntry.channel_id)
+        .outerjoin(StarPerson, StarPerson.id == StarPersonDevice.person_id)
+        .outerjoin(StarChannel, StarChannel.id == StarQueueEntry.channel_id)
         .where(StarQueueEntry.star_id == star_id, StarQueueEntry.seen_at > at - SEEN_FOR)
         .order_by(StarQueueEntry.created_at, StarQueueEntry.id)
     )).all()
@@ -246,12 +268,15 @@ async def queue(db: AsyncSession, star_id: str) -> list[Waiting]:
     own = set((await db.execute(select(StarRoomAccess.person_id, StarRoomAccess.channel_id).where(
         PERMANENT, StarRoomAccess.star_id == star_id))).tuples().all())
     booked = await bookings_now(db, star_id, at)
-    been = await _finished_visits(db, {p.id for _, _, p, _ in rows}, at - timedelta(hours=12))
+    been = await _finished_visits(db, {p.id for _, _, p, _ in rows if p}, at - timedelta(hours=12))
     out = []
     for entry, device, person, room in rows:
-        known = device.approved_at is not None and (person.id, room.id) in own
+        if not person or not room:
+            out.append(Waiting(entry, device, person, None, False, "early", None))
+            continue
+        known = (person.id, room.id) in own
         booking = booked.get(room.id)
-        visited = been.get((person.id, room.id)) if device.approved_at else None
+        visited = been.get((person.id, room.id))
         if known and booking and (visited is None or visited < booking.starts_at - EARLY):
             reason = "schedule"
         elif visited and teacher_inside(room.id):
@@ -280,10 +305,9 @@ async def enter_room(db: AsyncSession, star_id: str, channel_id: str) -> None:
     for other in meeting_rooms(star_id) - {channel_id}:
         await end_meeting(db, star_id, other)
     # Впущенные на другую встречу, но ещё не подключившиеся, — тоже закончили.
-    left = list((await db.execute(select(StarPersonDevice.meeting_channel_id).join(
-        StarPerson, StarPerson.id == StarPersonDevice.person_id,
-    ).where(StarPerson.star_id == star_id, StarPersonDevice.meeting_channel_id.is_not(None),
-            StarPersonDevice.meeting_channel_id != channel_id).distinct())).scalars())
+    left = list((await db.execute(select(StarPersonDevice.meeting_channel_id).where(
+        StarPersonDevice.star_id == star_id, StarPersonDevice.meeting_channel_id.is_not(None),
+        StarPersonDevice.meeting_channel_id != channel_id).distinct())).scalars())
     for other in left:
         await end_meeting(db, star_id, other)
     for w in await queue(db, star_id):
@@ -341,7 +365,7 @@ async def person_id_of(db: AsyncSession, participant: str) -> str | None:
 async def may_stay(db: AsyncSession, channel_id: str, participant: str) -> bool:
     """Подключился к Комнате: его и правда впустили? Прежним токеном на чужую встречу не вернуться."""
     device = await db.get(StarPersonDevice, device_of(participant) or "")
-    if not device or not device.approved_at:
+    if not device or not device.person_id:
         return False
     if device.meeting_channel_id == channel_id:
         return True
@@ -384,7 +408,7 @@ async def on_left(db: AsyncSession, star_id: str, channel_id: str, participant: 
 
 
 async def forget_strays(db: AsyncSession, star_id: str) -> None:
-    """Кто остался без единой Комнаты, того в Звезде больше нет: его ссылка перестаёт работать."""
+    """Кто остался без единой Комнаты, того в Звезде больше нет: его устройства забываем."""
     await db.execute(delete(StarPerson).where(
         StarPerson.star_id == star_id, StarPerson.id.not_in(select(StarRoomAccess.person_id))))
     await db.commit()
@@ -397,10 +421,18 @@ async def sweep(db: AsyncSession) -> int:
     gone = await db.execute(delete(StarQueueEntry).where(StarQueueEntry.seen_at < at - FORGET_AFTER))
     waiting = select(StarQueueEntry.device_id)
     await db.execute(delete(StarPersonDevice).where(
-        StarPersonDevice.approved_at.is_(None), StarPersonDevice.created_at < at - timedelta(days=1),
+        StarPersonDevice.person_id.is_(None), StarPersonDevice.created_at < at - timedelta(days=1),
         StarPersonDevice.id.not_in(waiting)))
     await db.commit()
     return gone.rowcount
+
+
+async def person_of_account(db: AsyncSession, star_id: str, user_id: str) -> str | None:
+    """Чей это аккаунт. С него приходят двое (семья) — не гадаем: решит учитель."""
+    people = set((await db.execute(select(StarPersonDevice.person_id).where(
+        StarPersonDevice.star_id == star_id, StarPersonDevice.user_id == user_id,
+        StarPersonDevice.person_id.is_not(None)))).scalars())
+    return people.pop() if len(people) == 1 else None
 
 
 def same_key(device: StarPersonDevice, key: str) -> bool:

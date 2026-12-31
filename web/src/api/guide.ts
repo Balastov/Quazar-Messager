@@ -1,12 +1,21 @@
 import { http } from "./client";
 
-/** «Путеводная»: ученики, их личные ссылки и Очередь (сервер — backend/app/api/guide.py). */
+/** «Путеводная»: ученики, ссылка Звезды и Очередь (сервер — backend/app/api/guide.py). */
+export interface GuideDevice {
+  id: string;
+  /** Как человек представился и с чего пришёл: «Соня», «Safari · iPhone». */
+  guest_name: string;
+  label: string;
+  /** Узнаём по аккаунту Quazar, а не только этот браузер. */
+  account: boolean;
+  since: string;
+}
+
 export interface GuidePerson {
   id: string;
   name: string;
-  code: string;
-  /** Ссылку уже открывали. */
-  opened: boolean;
+  /** Пусто — ещё не приходил. */
+  devices: GuideDevice[];
   /** Видит всю историю Комнаты; нет — только со своего прихода. */
   history: boolean;
 }
@@ -23,24 +32,29 @@ export type QueueReason = "schedule" | "returning" | "again" | "early";
 export interface QueueEntry {
   id: string;
   name: string;
-  channel_id: string;
+  /** Пусто — незнакомое устройство: учитель решает, кто это и куда его. */
+  channel_id: string | null;
   /** Свой в этой Комнате и на знакомом устройстве; нет — решает учитель. */
   known: boolean;
-  /** Пришёл по чужой личной ссылке с нового устройства: чья она. */
-  link_of: string | null;
   reason: QueueReason;
   since: string;
   starts_at: string | null;
 }
 
 export interface GuideState {
+  /** Одна ссылка на всех учеников. */
+  code: string;
   rooms: GuideRoom[];
   queue: QueueEntry[];
   next_id: string | null;
 }
 
-/** same — тот, чья ссылка; one — на эту встречу; now — отныне; all — и вся история; new — отдельная Комната; no — не впускать. */
-export type QueueChoice = "same" | "one" | "now" | "all" | "new" | "no";
+/** Кто это и куда: same — ученик person_id, pupil — новый ученик; в Комнату channel_id: one — на эту встречу,
+ *  now — отныне, all — и вся история, new — отдельная Комната на всех; no — не впускать. */
+export type QueueDecision =
+  | { choice: "same"; person_id: string }
+  | { choice: "pupil" | "no" }
+  | { choice: "one" | "now" | "all" | "new"; channel_id: string };
 
 const base = (starId: string) => `/stars/${starId}/guide`;
 const data = <T,>(r: { data: T }) => r.data;
@@ -52,11 +66,12 @@ export const guideApi = {
     http.post<GuideState>(`${base(starId)}/rooms/${channelId}/people`, body).then(data),
   renamePerson: (starId: string, personId: string, name: string) =>
     http.patch<GuideState>(`${base(starId)}/people/${personId}`, { name }).then(data),
-  replaceLink: (starId: string, personId: string) => http.post<GuideState>(`${base(starId)}/people/${personId}/link`).then(data),
+  replaceLink: (starId: string) => http.post<GuideState>(`${base(starId)}/link`).then(data),
+  unlink: (starId: string, deviceId: string) => http.delete<GuideState>(`${base(starId)}/devices/${deviceId}`).then(data),
   removePerson: (starId: string, channelId: string, personId: string) =>
     http.delete<GuideState>(`${base(starId)}/rooms/${channelId}/people/${personId}`).then(data),
   enter: (starId: string, channelId: string) => http.post<GuideState>(`${base(starId)}/enter`, { channel_id: channelId }).then(data),
   end: (starId: string, channelId: string) => http.post<GuideState>(`${base(starId)}/end`, { channel_id: channelId }).then(data),
-  decide: (starId: string, entryId: string, choice: QueueChoice) =>
-    http.post<GuideState & { channel_id: string | null }>(`${base(starId)}/queue/${entryId}/decide`, { choice }).then(data),
+  decide: (starId: string, entryId: string, decision: QueueDecision) =>
+    http.post<GuideState & { channel_id: string | null }>(`${base(starId)}/queue/${entryId}/decide`, decision).then(data),
 };

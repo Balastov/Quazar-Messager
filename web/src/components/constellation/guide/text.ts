@@ -5,7 +5,7 @@ import { mskDay, mskMinutes, clock, MSK_ZONE } from "../calendar";
 
 /** Почему человек в Очереди — под его именем. */
 export function queueText(q: QueueEntry, now = Date.now()): string {
-  if (q.link_of) return `новое устройство · по ссылке «${q.link_of}»`;
+  if (!q.channel_id) return "новое устройство · скажите, кто это";
   if (!q.known) return "был на одной встрече, пришёл снова";
   if (q.reason === "schedule") {
     const at = q.starts_at ? Date.parse(q.starts_at) : now;
@@ -34,7 +34,15 @@ export function roomPlan(room: GuideRoom | undefined, now = Date.now()): string 
   return Date.parse(next.starts_at) <= now ? `Сейчас, до ${clock(mskMinutes(next.ends_at))}` : when(next.starts_at, new Date(now));
 }
 
-export const personLink = (code: string) => `${publicOrigin()}/visit/${code}`;
+const plain = (name: string) => name.trim().toLowerCase().replace(/ё/g, "е");
+
+/** Представился так же, как записан: «Соня» и «Соня Петрова» — тоже. Иначе переспросим. */
+export function sameName(a: string, b: string): boolean {
+  const [x, y] = [plain(a), plain(b)];
+  return x === y || x.split(" ")[0] === y.split(" ")[0] && (!x.includes(" ") || !y.includes(" "));
+}
+
+export const visitLink = (code: string) => `${publicOrigin()}/visit/${code}`;
 
 export const problem = (err: unknown, fallback: string) =>
   err instanceof Error && !("isAxiosError" in err) ? err.message : apiError(err, fallback);

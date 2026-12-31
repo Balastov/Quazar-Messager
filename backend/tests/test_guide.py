@@ -1,4 +1,4 @@
-"""«Путеводная»: ученик по своей ссылке видит только свою Комнату; Очередь, «Следующий», расписание.
+"""«Путеводная»: ссылка одна на всех, а ученик видит только свою Комнату; Очередь, «Следующий», расписание.
 
 Нужна PostgreSQL (TEST_DATABASE_URL); без базы тесты пропускаются.
 """
@@ -8,8 +8,9 @@ import uuid
 from datetime import timedelta
 from unittest import mock
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from sqlalchemy import select, update
+from starlette.requests import Request
 
 from app.api import admin, guest_chat, guests, room_activities, star_files, star_play, star_work
 from app.api import guide as teacher
@@ -26,6 +27,25 @@ from app.schemas.star import CreateChannel, CreateInvite, CreateStar, SendStarMe
 from tests.stars_base import StarsTestBase
 from tests.test_guest_chat import Upload
 from tests.voice_fakes import FakeRoomService, configure_livekit
+
+
+class Browser:
+    """Cookie и User-Agent одного браузера; user — кто в нём вошёл в Quazar."""
+
+    def __init__(self, user=None, agent="Mozilla/5.0 (iPhone) Safari/605", ip="10.0.0.1"):
+        self.user, self.agent, self.ip, self.cookies = user, agent, ip, {}
+
+    def request(self):
+        cookie = "; ".join(f"{k}={v}" for k, v in self.cookies.items())
+        return Request({"type": "http", "client": (self.ip, 1), "headers": [
+            (b"user-agent", self.agent.encode()), (b"cookie", cookie.encode())]})
+
+    def keep(self, response):
+        for name, value in response.raw_headers:
+            if name == b"set-cookie":
+                assert b"HttpOnly" in value and b"Secure" in value
+                k, _, v = value.decode().partition(";")[0].partition("=")
+                self.cookies[k] = v
 
 
 class Pupil:
@@ -45,7 +65,8 @@ class Pupil:
         return await self.ask(person.state)
 
     async def knock(self, channel_id=None):
-        return await self.ask(person.knock, person.KnockIn, channel_id=channel_id)
+        body = person.KnockIn(**self.key.model_dump(), channel_id=channel_id)
+        return await self.test.public(person.knock, self.code, body, Response())
 
     async def connect(self):
         """Страница видит «впустили» и подключается."""
@@ -86,9 +107,11 @@ class GuideTest(StarsTestBase):
         self.sid = self.star.id
         self.anya_room = await self.add("Аня")
         self.borya_room = await self.add("Боря")
-        self.anya = await self.open(self.anya_room.people[0].code)
-        self.borya = await self.open(self.borya_room.people[0].code)
         self.a, self.b = self.anya_room.channel_id, self.borya_room.channel_id
+        self.code = (await self.cabinet()).code
+        self.anya = await self.met("Аня", self.anya_room.people[0].id)
+        self.borya = await self.met("Боря", self.borya_room.people[0].id)
+        self.pushed.clear()
 
     # --- помощники ---
 
@@ -110,9 +133,25 @@ class GuideTest(StarsTestBase):
     async def add(self, *names):
         return await self.call(teacher.add_room, self.sid, teacher.NewRoom(names=list(names)), user="owner")
 
-    async def open(self, code, name=""):
-        key = await self.public(person.open_link, code, person.OpenIn(name=name))
-        return Pupil(self, code, key)
+    async def info(self, browser=None, code=None):
+        browser = browser or Browser()
+        return await self.public(person.info, code or self.code, browser.request(), browser.user)
+
+    async def open(self, name="", browser=None, other=False):
+        """Открыть ссылку Звезды и представиться."""
+        browser, response = browser or Browser(), Response()
+        person._opened.clear()
+        key = await self.public(person.open_link, self.code, person.OpenIn(name=name, other=other), browser.request(), response, browser.user)
+        browser.keep(response)
+        return Pupil(self, self.code, key)
+
+    async def met(self, name, person_id, browser=None, other=False):
+        """Представился, учитель отметил, кто это, — дальше устройство узнаём."""
+        pupil = await self.open(name, browser, other)
+        await pupil.knock()
+        await self.decide("same", name, person_id=person_id)
+        await pupil.ask(person.leave)
+        return pupil
 
     async def cabinet(self):
         return await self.call(teacher.get_guide, self.sid, user="owner")
@@ -128,9 +167,9 @@ class GuideTest(StarsTestBase):
     async def end(self, channel_id):
         await self.call(teacher.end, self.sid, teacher.RoomBody(channel_id=channel_id), user="owner")
 
-    async def decide(self, choice, name=None):
+    async def decide(self, choice, name=None, **fields):
         entry = next(q for q in (await self.cabinet()).queue if name in (None, q.name))
-        return await self.call(teacher.decide, self.sid, entry.id, teacher.Decision(choice=choice), user="owner")
+        return await self.call(teacher.decide, self.sid, entry.id, teacher.Decision(choice=choice, **fields), user="owner")
 
     async def tell(self, channel_id, text, **kw):
         return await self.call(stars_api.send_message, self.sid, channel_id, SendStarMessage(text=text, **kw), user="owner")
@@ -206,11 +245,11 @@ class GuideTest(StarsTestBase):
         await self.refused(404, self.anya.ask(person.files, person.RoomIn, **room))
         await self.refused(404, self.anya.ask(person.board, person.RoomIn, **room))
         await self.refused(404, self.anya.ask(person.send, person.SendIn, text="привет", **room))
-        await self.refused(404, self.public(person.file_link, self.anya.code, file.id, person.RoomIn(**self.anya.key.model_dump(), **room)))
+        await self.refused(404, self.public(person.file_link, self.code, file.id, person.RoomIn(**self.anya.key.model_dump(), **room)))
         # Файл другой Комнаты через свою — тоже нет.
-        await self.refused(404, self.public(person.file_link, self.anya.code, file.id, person.RoomIn(**self.anya.key.model_dump(), channel_id=self.a)))
+        await self.refused(404, self.public(person.file_link, self.code, file.id, person.RoomIn(**self.anya.key.model_dump(), channel_id=self.a)))
         await self.refused(404, self.public(
-            person.upload, self.anya.code, Upload(b"x"), identity=self.anya.id, secret=self.anya.key.secret, channel_id=self.b, name="x.txt"))
+            person.upload, self.code, Upload(b"x"), identity=self.anya.id, secret=self.anya.key.secret, channel_id=self.b, name="x.txt"))
         # Ответ на чужое сообщение не раскрывает цитату.
         async with self.Session() as db:
             db.add(StarMessage(star_id=self.sid, channel_id=self.a, sender_id=self.users["owner"].id, text="смотри", reply_to_id=secret.id))
@@ -224,11 +263,9 @@ class GuideTest(StarsTestBase):
 
     async def test_keys_are_personal(self):
         forged = person.Key(identity=self.borya.id, secret=self.anya.key.secret)
-        await self.refused(410, self.public(person.state, self.borya.code, forged))
-        await self.refused(410, self.public(person.state, self.borya.code, person.Key(identity="guest-p" + str(uuid.uuid4()), secret="x")))
-        # По ссылке Бори со своим ключом Аня остаётся Аней.
-        out = await self.public(person.state, self.borya.code, self.anya.key)
-        self.assertEqual((out.name, out.code), ("Аня", self.anya.code))
+        await self.refused(410, self.public(person.state, self.code, forged))
+        await self.refused(410, self.public(person.state, self.code, person.Key(identity="guest-p" + str(uuid.uuid4()), secret="x")))
+        self.assertEqual((await self.anya.state()).name, "Аня")
         async with self.Session() as db:
             hashes = list((await db.execute(select(StarPersonDevice.key_hash))).scalars())
         self.assertNotIn(self.anya.key.secret, hashes)
@@ -268,11 +305,11 @@ class GuideTest(StarsTestBase):
         self.assertEqual([m.text for m in page.messages], ["вопрос по задаче"])
 
     async def test_files(self):
-        upload = await self.public(person.upload, self.anya.code, Upload(b"hw"), identity=self.anya.id,
+        upload = await self.public(person.upload, self.code, Upload(b"hw"), identity=self.anya.id,
                                    secret=self.anya.key.secret, channel_id=self.a, name="дз.txt")
         await self.anya.say(self.a, "", file_id=upload.file.id, file_key=upload.key)
         self.assertEqual([m.file.name for m in await self.anya.ask(person.files, person.RoomIn, channel_id=self.a)], ["дз.txt"])
-        link = await self.public(person.file_link, self.anya.code, upload.file.id, person.RoomIn(**self.anya.key.model_dump(), channel_id=self.a))
+        link = await self.public(person.file_link, self.code, upload.file.id, person.RoomIn(**self.anya.key.model_dump(), channel_id=self.a))
         self.assertIn(upload.file.id, link.url)
         self.assertEqual(await self.borya.ask(person.files, person.RoomIn, channel_id=self.b), [])
 
@@ -280,7 +317,7 @@ class GuideTest(StarsTestBase):
         async def put(who, room, text, item=None, revision=0):
             item = item or uuid.uuid4()
             body = person.BoardIn(**who.key.model_dump(), channel_id=room, item=BoardItemBody(kind="note", text=text, revision=revision))
-            return await self.public(person.put_item, who.code, item, body)
+            return await self.public(person.put_item, self.code, item, body)
 
         await self.refused(409, put(self.anya, self.a, "рано"))
         await self.lesson(self.anya, self.a)
@@ -290,15 +327,15 @@ class GuideTest(StarsTestBase):
         self.assertEqual(([i["text"] for i in out.items], out.editable), (["задача", "ответ"], True))
         await self.refused(404, put(self.anya, self.b, "чужая"))
         # Гость на одну встречу видит только то, что появилось при нём, и чужое не поправит.
-        mum = await self.open(self.anya.code, "Мама")
+        mum = await self.open("Мама")
         await mum.knock()
-        await self.decide("one")
+        await self.decide("one", channel_id=self.a)
         await mum.connect()
         self.assertEqual((await mum.ask(person.board, person.RoomIn, channel_id=self.a)).items, [])
         await self.refused(404, put(mum, self.a, "взлом", uuid.UUID(owner_note["id"]), owner_note["revision"]))
         edited = await put(self.anya, self.a, "задача 2", uuid.UUID(note["id"]), note["revision"])
         self.assertEqual(edited["created_at"], note["created_at"])
-        await self.public(person.delete_item, self.anya.code, uuid.UUID(note["id"]),
+        await self.public(person.delete_item, self.code, uuid.UUID(note["id"]),
                           person.BoardDeleteIn(**self.anya.key.model_dump(), channel_id=self.a, revision=edited["revision"]))
         await self.end(self.a)
         await self.refused(409, put(self.anya, self.a, "после урока"))
@@ -306,12 +343,12 @@ class GuideTest(StarsTestBase):
 
     # --- новое устройство ---
 
-    async def test_forwarded_link_opens_nothing(self):
+    async def test_link_itself_opens_nothing(self):
         await self.tell(self.a, "личное")
-        info = await self.public(person.info, self.anya.code)
-        self.assertFalse(info.fresh)
-        await self.refused(422, self.open(self.anya.code))
-        other = await self.open(self.anya.code, "Кто-то")
+        info = await self.info()
+        self.assertEqual((info.known_as, info.star_id), (None, self.sid))
+        await self.refused(422, self.open())
+        other = await self.open("Кто-то")
         state = await other.state()
         self.assertEqual((state.approved, state.rooms, state.name), (False, [], "Кто-то"))
         self.assertNotIn("Аня", state.model_dump_json())
@@ -319,38 +356,93 @@ class GuideTest(StarsTestBase):
                          (person.send, person.SendIn)):
             await self.refused(403, other.ask(fn, body, channel_id=self.a))
         await self.refused(403, other.ask(person.join))
-        await self.go(self.a)  # учитель вошёл — незнакомца это не впускает
         self.assertEqual((await other.knock()).status, "waiting")
-        await self.go(self.a)
+        await self.go(self.a)  # учитель вошёл — незнакомца это не впускает
         self.assertEqual((await other.state()).status, "waiting")
         q = (await self.cabinet()).queue[0]
-        self.assertEqual((q.name, q.link_of, q.known), ("Кто-то", "Аня", False))
+        self.assertEqual((q.name, q.channel_id, q.known), ("Кто-то", None, False))
         self.assertIsNone((await self.cabinet()).next_id)
         await self.decide("no")
         self.assertEqual((await other.state()).status, "refused")
         await self.refused(403, other.knock())
 
-    async def test_same_pupil_on_a_new_phone(self):
+    async def test_teacher_says_who_it_is(self):
         await self.tell(self.a, "личное")
-        phone = await self.open(self.anya.code, "Аня с телефона")
+        anya_id = self.anya_room.people[0].id
+        phone = await self.open("Анечка")
         await phone.knock()
-        await self.decide("same")
+        await self.decide("same", person_id=anya_id)
         state = await phone.state()
-        self.assertEqual((state.approved, state.name, state.status), (True, "Аня", "waiting"))
+        self.assertEqual((state.approved, state.name, state.status, state.channel_id), (True, "Аня", "waiting", self.a))
         self.assertEqual(await phone.texts(self.a), ["личное"])
+        devices = next(p for r in (await self.cabinet()).rooms for p in r.people if p.id == anya_id).devices
+        self.assertEqual([(d.guest_name, d.label, d.account) for d in devices],
+                         [("Аня", "Safari · iPhone", False), ("Анечка", "Safari · iPhone", False)])
+        # Ошиблись: «Отвязать» закрывает только это устройство.
+        await self.call(teacher.unlink_device, self.sid, devices[1].id, user="owner")
+        await self.refused(410, phone.chat(self.a))
+        self.assertEqual(await self.anya.texts(self.a), ["личное"])
+
+    async def test_new_pupil_from_the_queue(self):
+        vera = await self.open("Вера")
+        await vera.knock()
+        out = await self.decide("pupil")
+        room = next(r for r in out.rooms if r.people[0].name == "Вера")
+        q = out.queue[0]
+        self.assertEqual((q.channel_id, q.known, out.next_id), (room.channel_id, True, q.id))
+        self.assertEqual(len(out.rooms), 3)
+        await self.go(room.channel_id)
+        self.assertEqual((await vera.state()).status, "admitted")
+        # Чужую Звезду или Комнату решением не открыть.
+        gleb = await self.open("Глеб")
+        await gleb.knock()
+        await self.refused(404, self.decide("same", "Глеб", person_id=str(uuid.uuid4())))
+        await self.refused(404, self.decide("all", "Глеб"))
+
+    async def test_browser_is_recognised_after_it_forgot_the_page(self):
+        """Safari стирает записанное страницей — остаётся cookie."""
+        browser = Browser()
+        pupil = await self.met("Аня", self.anya_room.people[0].id, browser)
+        self.assertEqual((await self.info(browser)).known_as, "Аня")
+        again = await self.open("", browser)
+        self.assertEqual(again.id, pupil.id)
+        # Общий планшет: «Это не я» — снова знакомимся, и ничего Аниного не видно.
+        brother = await self.open("Боря", browser, other=True)
+        self.assertFalse((await brother.state()).approved)
+        browser.cookies = {k: v[:-1] + "x" for k, v in browser.cookies.items()}
+        self.assertIsNone((await self.info(browser)).known_as)
+
+    async def test_account_is_recognised_everywhere(self):
+        alice = self.users["alice"]
+        await self.met("Аня", self.anya_room.people[0].id, Browser(alice))
+        laptop = Browser(alice, "Mozilla/5.0 (Windows) Chrome/140")
+        self.assertEqual((await self.info(laptop)).known_as, "Аня")
+        self.assertTrue((await (await self.open("", laptop)).state()).approved)
+        # Брат с того же аккаунта: аккаунт остаётся Аниным, а он — сам по себе.
+        await self.met("Боря", self.borya_room.people[0].id, laptop, other=True)
+        self.assertEqual((await self.info(Browser(alice))).known_as, "Аня")
+        self.assertIsNone((await self.info(Browser(self.users["bob"]))).known_as)
+        # Отвязали одно устройство аккаунта — забыли его на всех.
+        people = {p.name: p for r in (await self.cabinet()).rooms for p in r.people}
+        await self.call(teacher.unlink_device, self.sid, next(d.id for d in people["Аня"].devices if d.account), user="owner")
+        self.assertIsNone((await self.info(Browser(alice))).known_as)
+        self.assertEqual((await self.anya.state()).name, "Аня")
 
     async def test_guest_for_one_meeting(self):
         await self.lesson(self.anya, self.a)
         await self.tell(self.a, "до мамы")
-        mum = await self.open(self.anya.code, "Мама")
+        old = await self.call(star_files.upload_file, self.sid, self.a, Upload(b"old"), user="owner", name="прошлое.txt")
+        await self.tell(self.a, "", file_id=old.id)
+        mum = await self.open("Мама")
         await mum.knock()
-        await self.decide("one")
+        await self.decide("one", channel_id=self.a)
         await self.tell(self.a, "при маме")
+        # Прошлых файлов нет ни в списке, ни по прямому запросу.
+        self.assertEqual(await mum.ask(person.files, person.RoomIn, channel_id=self.a), [])
+        await self.refused(404, self.public(person.file_link, self.code, old.id, person.RoomIn(**mum.key.model_dump(), channel_id=self.a)))
         self.assertEqual((await mum.state()).status, "admitted")
         await mum.connect()
         self.assertEqual(await mum.texts(self.a), ["при маме"])
-        state = await mum.state()
-        self.assertNotEqual(state.code, self.anya.code)  # своя ссылка, а не Анина
         # Связь оборвалась у Ани, внутри мама — разовый гость: Аня возвращается через Очередь.
         await self.hook("participant_left", self.a, self.anya.id)
         self.assertEqual((await self.anya.knock()).status, "waiting")
@@ -364,7 +456,7 @@ class GuideTest(StarsTestBase):
         # Пришла снова — опять решает учитель, а старое ей не показываем и в Очереди.
         self.assertEqual((await mum.knock()).status, "waiting")
         q = next(q for q in (await self.cabinet()).queue if q.name == "Мама")
-        self.assertEqual((q.known, q.link_of), (False, None))
+        self.assertEqual((q.known, q.channel_id), (False, self.a))
         await self.refused(404, mum.chat(self.a))
         await self.decide("one", "Мама")
         self.assertEqual(await mum.texts(self.a), ["при маме"])
@@ -373,9 +465,9 @@ class GuideTest(StarsTestBase):
         await self.lesson(self.anya, self.a)
         await self.tell(self.a, "раньше")
         for name, choice, seen in (("Папа", "now", ["позже"]), ("Мама", "all", ["раньше", "позже"])):
-            guest = await self.open(self.anya.code, name)
+            guest = await self.open(name)
             await guest.knock()
-            await self.decide(choice)
+            await self.decide(choice, channel_id=self.a)
             if choice == "now":
                 await self.tell(self.a, "позже")
             self.assertEqual(await guest.texts(self.a), seen)
@@ -386,9 +478,9 @@ class GuideTest(StarsTestBase):
         await self.lesson(self.anya, self.a)
         await self.tell(self.a, "личное Ани")
         await self.borya.say(self.b, "личное Бори")
-        mum = await self.open(self.anya.code, "Мама")
+        mum = await self.open("Мама")
         await mum.knock()
-        out = await self.decide("new")
+        out = await self.decide("new", channel_id=self.a)
         room = out.channel_id
         self.assertNotIn(room, (self.a, None))
         await self.go(room)
@@ -402,24 +494,31 @@ class GuideTest(StarsTestBase):
         self.assertEqual({r.channel_id for r in (await self.anya.state()).rooms}, {self.a, room})
 
     async def test_replaced_link(self):
-        await self.lesson(self.anya, self.a)
-        out = await self.call(teacher.replace_link, self.sid, self.anya_room.people[0].id, user="owner")
-        self.assertNotIn(self.anya.id, [p.user_id for p in voice.participants(self.a)])
-        await self.refused(404, self.public(person.info, self.anya.code))
-        await self.refused(410, self.anya.state())
-        code = next(r for r in out.rooms if r.channel_id == self.a).people[0].code
-        self.assertTrue((await self.public(person.info, code)).fresh)
+        browser = Browser()
+        await self.met("Аня", self.anya_room.people[0].id, browser)
+        stranger = await self.open("Кто-то")
+        await stranger.knock()
+        old = self.code
+        out = await self.call(teacher.replace_link, self.sid, user="owner")
+        self.assertNotEqual(out.code, old)
+        self.assertEqual(out.queue, [])
+        await self.refused(404, self.info(code=old))
+        await self.refused(410, stranger.state())
+        # Знакомых узнаём и по новой.
+        self.assertEqual((await self.info(browser, out.code)).known_as, "Аня")
+        self.assertTrue((await self.anya.state()).approved)
 
     async def test_removed_person_and_room(self):
-        dad = (await self.call(teacher.add_person, self.sid, self.a, teacher.NewPerson(name="Папа"), user="owner")).rooms[0].people[1]
+        room = (await self.call(teacher.add_person, self.sid, self.a, teacher.NewPerson(name="Папа"), user="owner")).rooms[0]
+        dad = await self.met("Папа", room.people[1].id)
         await self.anya.say(self.a, "останется")
         await self.call(teacher.remove_person, self.sid, self.a, self.anya_room.people[0].id, user="owner")
-        await self.refused(404, self.public(person.info, self.anya.code))
+        await self.refused(410, self.anya.state())
         async with self.Session() as db:
             kept = (await db.execute(select(StarMessage).where(StarMessage.channel_id == self.a))).scalars().one()
         self.assertEqual((kept.bot_name, kept.person_id), ("Аня", None))
         await self.call(stars_api.delete_channel, self.sid, self.a, user="owner")
-        await self.refused(404, self.public(person.info, dad.code))
+        await self.refused(410, dad.state())
         self.assertEqual([r.channel_id for r in (await self.cabinet()).rooms], [self.b])
 
     # --- Очередь ---
@@ -438,7 +537,7 @@ class GuideTest(StarsTestBase):
 
     async def test_family_joins_each_other(self):
         family = await self.add("Вера", "Глеб")
-        vera, gleb = [await self.open(p.code) for p in family.people]
+        vera, gleb = [await self.met(p.name, p.id) for p in family.people]
         await self.lesson(vera, family.channel_id)
         self.assertEqual((await gleb.knock()).status, "admitted")
         self.assertEqual((await gleb.state()).rooms[0].others, ["Вера"])
@@ -482,9 +581,9 @@ class GuideTest(StarsTestBase):
 
     async def test_once_access_closes_when_everyone_leaves(self):
         await self.lesson(self.anya, self.a)
-        mum = await self.open(self.anya.code, "Мама")
+        mum = await self.open("Мама")
         await mum.knock()
-        await self.decide("one")
+        await self.decide("one", channel_id=self.a)
         await mum.connect()
         for who in (self.users["owner"].id, self.anya.id, mum.id):
             await self.hook("participant_left", self.a, who)
@@ -509,8 +608,13 @@ class GuideTest(StarsTestBase):
         self.assertEqual({r.channel_id: r.next_meeting is not None for r in (await self.cabinet()).rooms}, {self.a: True, self.b: True})
 
     async def test_opening_rate(self):
-        for _ in range(person.MAX_UNKNOWN):
-            person._opened.clear()
-            await self.open(self.anya.code, "Кто-то")
+        browser = Browser()
         person._opened.clear()
-        await self.refused(429, self.open(self.anya.code, "Ещё"))
+        for i in range(person.IP_RATE + 1):
+            call = self.public(person.open_link, self.code, person.OpenIn(name="Кто-то"), browser.request(), Response(), None)
+            await (self.refused(429, call) if i == person.IP_RATE else call)
+        for i in range(person.MAX_UNKNOWN):
+            await (await self.open(f"Кто-то {i}")).knock()
+        await self.refused(429, self.open("Ещё"))
+        # Знакомым чужая толпа не мешает.
+        self.assertEqual((await self.anya.knock()).status, "waiting")

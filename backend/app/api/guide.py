@@ -1,4 +1,4 @@
-"""«Кабинет» учителя в «Путеводной»: ученики и их Комнаты, личные ссылки, Очередь, «Следующий».
+"""«Кабинет» учителя в «Путеводной»: ученики и их Комнаты, ссылка Звезды, Очередь, «Следующий».
 
 Правила доступа и Очереди — app/core/guide.py, страница самого ученика — app/api/guide_person.py.
 """
@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.stars import _broadcast, _channel, _channel_event, _load_membership
@@ -38,12 +38,21 @@ def _clean(name: str) -> str:
     return name
 
 
+class DeviceOut(BaseModel):
+    id: str
+    # Как представились и с чего: «Соня», «Chrome · Android».
+    guest_name: str
+    label: str
+    # Узнаём и по аккаунту Quazar, а не только этот браузер.
+    account: bool
+    since: datetime
+
+
 class PersonOut(BaseModel):
     id: str
     name: str
-    code: str
-    # Ссылку уже открывали: устройство узнаём.
-    opened: bool
+    # Пусто — ещё не приходил.
+    devices: list[DeviceOut]
     # Видит всю историю Комнаты; нет — только со своего прихода.
     history: bool
 
@@ -64,17 +73,18 @@ class RoomOut(BaseModel):
 class QueueOut(BaseModel):
     id: str
     name: str
-    channel_id: str
-    # Свой в этой Комнате и на знакомом устройстве; нет — учитель решает, кто это.
+    # Пусто — незнакомое устройство: учитель решает, кто это и куда его.
+    channel_id: str | None
+    # Свой в этой Комнате и на знакомом устройстве; нет — решает учитель.
     known: bool
-    # Открыли чужое личное приглашение на новом устройстве: чьё оно.
-    link_of: str | None
     reason: Literal["schedule", "returning", "again", "early"]
     since: datetime
     starts_at: datetime | None
 
 
 class GuideOut(BaseModel):
+    # Ссылка на всех учеников: /visit/<код>.
+    code: str
     rooms: list[RoomOut]
     queue: list[QueueOut]
     # Кого позовёт «Следующий».
@@ -111,9 +121,12 @@ class RoomBody(BaseModel):
 
 
 class Decision(BaseModel):
-    # same — это тот, чья ссылка; one — только на эту встречу; now — с этой минуты и дальше;
-    # all — и всю историю; new — отдельная Комната на всех; no — не впускать.
-    choice: Literal["same", "one", "now", "all", "new", "no"]
+    # same — это person_id, запомнить устройство; pupil — новый ученик со своей Комнатой; no — не впускать.
+    # В Комнату channel_id: one — на эту встречу; now — с этой минуты и дальше; all — и всю историю;
+    # new — отдельная Комната на всех, кто в ней, и на него.
+    choice: Literal["same", "pupil", "one", "now", "all", "new", "no"]
+    person_id: str | None = Field(default=None, max_length=36)
+    channel_id: str | None = Field(default=None, max_length=36)
 
 
 async def _teacher(db: AsyncSession, star_id: str, user: User, *, change: bool = False) -> Star:
@@ -135,7 +148,7 @@ async def _person(db: AsyncSession, star_id: str, person_id: str) -> StarPerson:
 
 
 def _new_person(db: AsyncSession, star_id: str, name: str) -> StarPerson:
-    person = StarPerson(star_id=star_id, name=name, code=guide.new_code())
+    person = StarPerson(star_id=star_id, name=name)
     db.add(person)
     return person
 
@@ -161,9 +174,12 @@ async def _out(db: AsyncSession, star_id: str) -> GuideOut:
         StarChannel.star_id == star_id, StarChannel.kind == "planet",
     ).order_by(StarChannel.position, StarChannel.created_at))).scalars())
     people: dict[str, list[PersonOut]] = {c.id: [] for c in channels}
-    opened = set((await db.execute(select(StarPersonDevice.person_id).join(
-        StarPerson, StarPerson.id == StarPersonDevice.person_id,
-    ).where(StarPerson.star_id == star_id, StarPersonDevice.approved_at.is_not(None)))).scalars())
+    devices: dict[str, list[DeviceOut]] = {}
+    for d in (await db.execute(select(StarPersonDevice).where(
+        StarPersonDevice.star_id == star_id, StarPersonDevice.person_id.is_not(None),
+    ).order_by(StarPersonDevice.created_at))).scalars():
+        devices.setdefault(d.person_id, []).append(DeviceOut(
+            id=d.id, guest_name=d.guest_name, label=d.label, account=d.user_id is not None, since=d.created_at))
     rows = await db.execute(
         select(StarRoomAccess, StarPerson).join(StarPerson, StarPerson.id == StarRoomAccess.person_id)
         .where(guide.PERMANENT, StarRoomAccess.star_id == star_id)
@@ -172,7 +188,7 @@ async def _out(db: AsyncSession, star_id: str) -> GuideOut:
     for row, person in rows.all():
         if row.channel_id in people:
             people[row.channel_id].append(PersonOut(
-                id=person.id, name=person.name, code=person.code, opened=person.id in opened, history=row.since is None))
+                id=person.id, name=person.name, devices=devices.get(person.id, []), history=row.since is None))
     nearest: dict[str, NextMeetingOut] = {}
     for b in (await db.execute(select(StarBooking).where(
         StarBooking.star_id == star_id, StarBooking.ends_at > at,
@@ -180,11 +196,12 @@ async def _out(db: AsyncSession, star_id: str) -> GuideOut:
         nearest[b.channel_id] = NextMeetingOut(id=b.id, title=b.title, starts_at=b.starts_at, ends_at=b.ends_at)
     waiting = await guide.queue(db, star_id)
     following = guide.pick_next(waiting, guide.teacher_room(star_id))
+    code = (await db.execute(select(Star.visit_code).where(Star.id == star_id))).scalar_one()
     return GuideOut(
-        rooms=[RoomOut(channel_id=c.id, people=people[c.id], next_meeting=nearest.get(c.id)) for c in channels],
+        code=code, rooms=[RoomOut(channel_id=c.id, people=people[c.id], next_meeting=nearest.get(c.id)) for c in channels],
         queue=[QueueOut(
-            id=w.entry.id, name=w.name, channel_id=w.room.id, known=w.known,
-            link_of=None if w.device.approved_at else w.person.name, reason=w.reason, since=w.entry.created_at,
+            id=w.entry.id, name=w.name, channel_id=w.room.id if w.room else None, known=w.known,
+            reason=w.reason, since=w.entry.created_at,
             starts_at=w.booking.starts_at if w.booking else None,
         ) for w in waiting],
         next_id=following.entry.id if following else None,
@@ -205,7 +222,7 @@ async def _done(db: AsyncSession, star_id: str) -> GuideOut:
 
 @router.post("/rooms", response_model=RoomOut, status_code=status.HTTP_201_CREATED)
 async def add_room(star_id: str, body: NewRoom, current_user: CurrentUser, db: Db):
-    """«Добавить ученика»: Комната на одного или на семью, у каждого своя ссылка."""
+    """«Добавить ученика»: Комната на одного или на семью."""
     await _teacher(db, star_id, current_user, change=True)
     channel = await _new_room(db, star_id, body.names)
     for name in body.names:
@@ -243,29 +260,35 @@ async def rename_person(star_id: str, person_id: str, body: PersonEdit, current_
     return await _done(db, star_id)
 
 
-@router.post("/people/{person_id}/link", response_model=GuideOut)
-async def replace_link(star_id: str, person_id: str, current_user: CurrentUser, db: Db):
-    """Новая личная ссылка: прежняя и все устройства, которые по ней вошли, больше не действуют."""
-    await _teacher(db, star_id, current_user, change=True)
-    person = await _person(db, star_id, person_id)
-    person.code = guide.new_code()
-    await _forget_devices(db, star_id, person_id)
+@router.post("/link", response_model=GuideOut)
+async def replace_link(star_id: str, current_user: CurrentUser, db: Db):
+    """Новая ссылка Звезды. Знакомых узнаём и по ней, незнакомые из Очереди уходят вместе со старой."""
+    star = await _teacher(db, star_id, current_user, change=True)
+    star.visit_code = guide.new_code()
+    await db.execute(delete(StarPersonDevice).where(
+        StarPersonDevice.star_id == star_id, StarPersonDevice.person_id.is_(None)))
     return await _done(db, star_id)
 
 
-async def _forget_devices(db: AsyncSession, star_id: str, person_id: str) -> None:
-    devices = list((await db.execute(
-        select(StarPersonDevice).where(StarPersonDevice.person_id == person_id))).scalars())
-    ids = [d.id for d in devices]
-    for device in devices:
-        await db.delete(device)
-    await db.flush()
-    await guide.turn_out(db, star_id, ids)
+@router.delete("/devices/{device_id}", response_model=GuideOut)
+async def unlink_device(star_id: str, device_id: str, current_user: CurrentUser, db: Db):
+    """«Отвязать»: устройство больше не узнаём. Узнавали аккаунт — забываем его на всех устройствах."""
+    await _teacher(db, star_id, current_user, change=True)
+    device = await db.get(StarPersonDevice, device_id)
+    if device and device.star_id == star_id:
+        same = StarPersonDevice.id == device_id
+        if device.user_id:
+            same = same | (StarPersonDevice.user_id == device.user_id)
+        ids = list((await db.execute(
+            select(StarPersonDevice.id).where(StarPersonDevice.star_id == star_id, same))).scalars())
+        await db.execute(delete(StarPersonDevice).where(StarPersonDevice.id.in_(ids)))
+        await guide.turn_out(db, star_id, ids)
+    return await _done(db, star_id)
 
 
 @router.delete("/rooms/{channel_id}/people/{person_id}", response_model=GuideOut)
 async def remove_person(star_id: str, channel_id: str, person_id: str, current_user: CurrentUser, db: Db):
-    """Закрыть человеку эту Комнату. Других у него нет — его ссылка перестаёт работать."""
+    """Закрыть человеку эту Комнату. Других у него нет — его устройства забываем."""
     await _teacher(db, star_id, current_user, change=True)
     await _person(db, star_id, person_id)
     rows = (await db.execute(select(StarRoomAccess).where(
@@ -302,7 +325,7 @@ async def end(star_id: str, body: RoomBody, current_user: CurrentUser, db: Db):
 
 
 class DecidedOut(GuideOut):
-    # «Новая Комната»: учителю — туда же.
+    # «Новая Комната на всех»: учителю — туда же.
     channel_id: str | None = None
 
 
@@ -313,30 +336,40 @@ async def decide(star_id: str, entry_id: str, body: Decision, current_user: Curr
     if not entry or entry.star_id != star_id:
         raise HTTPException(status_code=409, detail="Этот человек уже не ждёт")
     device = await db.get(StarPersonDevice, entry.device_id)
-    person = await _person(db, star_id, device.person_id)
-    channel_id = entry.channel_id
-    here = guide.teacher_inside(channel_id)
     if body.choice == "no":
         device.refused_until = guide.now() + guide.REFUSED_FOR
         await db.delete(entry)
         return DecidedOut(**(await _done(db, star_id)).model_dump())
+    person = await _person(db, star_id, device.person_id) if device.person_id else None
+    if body.choice == "same":
+        if person:
+            raise HTTPException(status_code=409, detail=f"Это устройство уже за {person.name}: сначала отвяжите его")
+        person = await _person(db, star_id, body.person_id or "")
+        channel_id = await guide.room_for(db, star_id, person.id)
+    elif body.choice == "pupil":
+        channel = await _new_room(db, star_id, [person.name if person else device.guest_name])
+        channel_id = channel.id
+    else:
+        channel_id = (await _channel(db, star_id, body.channel_id or entry.channel_id or "")).id
+    if not channel_id:
+        raise HTTPException(status_code=409, detail="У этого человека больше нет Комнаты")
+    here = guide.teacher_inside(channel_id)
     if body.choice == "one" and not here:
         raise HTTPException(status_code=409, detail="На одну встречу впускают, когда вы в этой Комнате")
-    if body.choice == "same":
-        if device.approved_at is None:
-            device.approved_at = guide.now()
-    else:
-        if device.approved_at is None:
-            # Не тот, чья ссылка: у него своя запись и своя ссылка, чужая история остаётся чужой.
-            person = _new_person(db, star_id, device.guest_name or "Гость")
-            await db.flush()
-            device.person_id, device.approved_at = person.id, guide.now()
-        if body.choice != "new":
-            await guide.grant(db, star_id, channel_id, person.id, history=body.choice == "all", once=body.choice == "one")
+    if not person:
+        person = _new_person(db, star_id, device.guest_name)
+        await db.flush()
+    device.person_id = person.id
+    entry.channel_id = channel_id
     if body.choice == "new":
         channel_id = await _together(db, star_id, channel_id, person, here)
-    elif here:
+    elif body.choice != "same":
+        await guide.grant(db, star_id, channel_id, person.id, history=body.choice in ("all", "pupil"), once=body.choice == "one")
+    if body.choice != "new" and here:
         await guide.admit(db, entry, device)
+    if body.choice == "pupil":
+        await db.commit()
+        await _broadcast(db, star_id, _channel_event(channel))
     out = await _done(db, star_id)
     return DecidedOut(**out.model_dump(), channel_id=channel_id if body.choice == "new" and here else None)
 

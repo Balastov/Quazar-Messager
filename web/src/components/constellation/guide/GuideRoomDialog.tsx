@@ -5,12 +5,11 @@ import { useGuideStore } from "../../../store/guide";
 import { useStarsStore } from "../../../store/stars";
 import Button from "../../ui/Button";
 import Dialog from "../Dialog";
-import PersonLink from "./PersonLink";
-import { problem } from "./text";
+import { problem, when } from "./text";
 import s from "../Constellation.module.css";
 import g from "./Guide.module.css";
 
-/** Комната ученика: название, кто в ней свой, их ссылки. */
+/** Комната ученика: название, кто в ней свой и с каких устройств приходит. */
 export default function GuideRoomDialog({ detail, channel, onClose }: { detail: StarDetail; channel: StarChannel; onClose: () => void }) {
   const people = useGuideStore((st) => st.byStar[detail.id]?.rooms.find((r) => r.channel_id === channel.id)?.people ?? NOBODY);
   const [name, setName] = useState(channel.name);
@@ -31,7 +30,7 @@ export default function GuideRoomDialog({ detail, channel, onClose }: { detail: 
     setBusy(false);
   };
   const remove = () => {
-    if (!window.confirm(`Удалить Комнату «${channel.name}»? Переписка, файлы и доска исчезнут, ссылки перестанут работать.`)) return;
+    if (!window.confirm(`Удалить Комнату «${channel.name}»? Переписка, файлы и доска исчезнут.`)) return;
     void run(async () => {
       await useStarsStore.getState().deleteChannel(channel.id);
       onClose();
@@ -49,18 +48,26 @@ export default function GuideRoomDialog({ detail, channel, onClose }: { detail: 
           <div>
             <b>{p.name}</b>{" "}
             <small className={s.hint}>
-              {p.opened ? "" : "ещё не открывал(а) ссылку · "}{p.history ? "видит всю историю" : "видит то, что было после добавления"}
+              {p.devices.length ? "" : "по ссылке ещё не приходили · "}{p.history ? "видит всю историю" : "видит то, что было после добавления"}
             </small>
           </div>
-          <PersonLink person={p} />
+          {p.devices.map((d) => (
+            <div key={d.id} className={g.device}>
+              <span>
+                {d.label}{d.account ? " · аккаунт Quazar" : ""}
+                <small>Представились: «{d.guest_name}», {when(d.since)}</small>
+              </span>
+              <Button look="quiet" disabled={busy} onClick={() => {
+                if (window.confirm(`Отвязать это устройство от «${p.name}»? Оно сразу перестанет видеть Комнату и в следующий раз снова попадёт в Очередь.`))
+                  void run(() => guideApi.unlink(detail.id, d.id));
+              }}>Отвязать</Button>
+            </div>
+          ))}
           <div className={g.actions}>
             <Button look="quiet" disabled={busy} onClick={() => {
               const next = window.prompt("Как зовут?", p.name)?.trim();
               if (next && next !== p.name) void run(() => guideApi.renamePerson(detail.id, p.id, next));
             }}>Изменить имя</Button>
-            <Button look="quiet" disabled={busy} onClick={() => {
-              if (window.confirm(`Заменить ссылку? Старая перестанет работать, и ${p.name} войдёт только по новой.`)) void run(() => guideApi.replaceLink(detail.id, p.id));
-            }}>Заменить ссылку</Button>
             <Button look="quiet" disabled={busy} onClick={() => {
               if (window.confirm(`Закрыть Комнату для ${p.name}? Сообщения останутся, но ${p.name} их больше не увидит.`)) void run(() => guideApi.removePerson(detail.id, channel.id, p.id));
             }}>Убрать из Комнаты</Button>

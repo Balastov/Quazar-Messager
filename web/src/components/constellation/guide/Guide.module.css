@@ -144,3 +144,21 @@
   border-color: var(--qz-border-strong);
   background: var(--qz-accent-soft);
 }
+
+.option:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.device {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: calc(14px * var(--qz-text-scale));
+}
+
+.device small {
+  display: block;
+  color: var(--qz-text-muted);
+}

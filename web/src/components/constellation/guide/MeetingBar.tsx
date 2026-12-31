@@ -9,7 +9,7 @@ import s from "../Constellation.module.css";
 import g from "./Guide.module.css";
 
 /**
- * Встреча в «Путеводной». В Комнате — кто просится сюда же, «Следующий» и «Закончить встречу»;
+ * Встреча в «Путеводной». В Комнате — кто просится сюда же и кто незнаком, «Следующий» и «Закончить встречу»;
  * вне её — «Войти и подождать», вернуться в идущую встречу или сразу позвать первого из Очереди.
  */
 export default function MeetingBar({ detail, channel }: { detail: StarDetail; channel: StarChannel }) {
@@ -23,7 +23,8 @@ export default function MeetingBar({ detail, channel }: { detail: StarDetail; ch
   const here = at === channel.id;
   const queue = guide?.queue ?? [];
   const next = queue.find((q) => q.id === guide?.next_id);
-  const asking = here ? queue.filter((q) => q.channel_id === channel.id) : [];
+  const nextRoom = next?.channel_id;
+  const asking = here ? queue.filter((q) => !q.channel_id || q.channel_id === channel.id) : [];
 
   const run = async (job: () => Promise<void>) => {
     setBusy(true);
@@ -36,15 +37,15 @@ export default function MeetingBar({ detail, channel }: { detail: StarDetail; ch
     <div className={g.meeting}>
       {asking.map((q) => <QueueRow key={q.id} detail={detail} entry={q} onError={setError} />)}
       <div className={g.actions}>
-        {next && next.channel_id !== channel.id && (
-          <Button look="go" disabled={off} onClick={() => void run(() => enter(detail.id, next.channel_id))}>
+        {next && nextRoom && nextRoom !== channel.id && (
+          <Button look="go" disabled={off} onClick={() => void run(() => enter(detail.id, nextRoom))}>
             {at ? "Следующий" : "Впустить"}: {next.name}
           </Button>
         )}
         {here ? <Button disabled={busy} onClick={() => void run(() => end(detail.id, channel.id))}>Закончить встречу</Button> : <>
           {at && <Button onClick={() => void run(() => enter(detail.id, at))} disabled={off}>Вернуться: {nameOf(at)}</Button>}
           <Button look="primary" disabled={off} onClick={() => void run(() => enter(detail.id, channel.id))}>
-            {next?.channel_id === channel.id ? `Впустить: ${next.name}` : "Войти в Комнату"}
+            {next && nextRoom === channel.id ? `Впустить: ${next.name}` : "Войти в Комнату"}
           </Button>
         </>}
       </div>

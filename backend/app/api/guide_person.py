@@ -1,11 +1,12 @@
-"""Страница ученика: всё, что человек из «Путеводной» может получить по своей личной ссылке.
+"""Страница ученика: всё, что человек из «Путеводной» может получить по ссылке Звезды — одной на всех.
 
 Он не участник Звезды, и это единственный его вход: здесь есть только его Комнаты, а в них — то, что
 разрешают его окна доступа (app/core/guide.py). Имён других учеников, их Комнат и того, кто сейчас у
 учителя, отсюда не узнать: Комнату называем «Ваша Комната», а «учитель занят» — без подробностей.
 
-Кто пришёл, узнаём по ключу устройства: он живёт в браузере, в базе — только его sha256. Первое
-устройство по ссылке — сам человек, каждое следующее ждёт решения учителя.
+Кто пришёл, узнаём по ключу устройства (он живёт в браузере, в базе — только его sha256) или по аккаунту
+Quazar. Незнакомый представляется и ждёт, пока учитель отметит, кто это. Ключ есть и в HttpOnly-cookie:
+Safari стирает записанное страницей после недели без визитов, а уроки бывают раз в неделю.
 """
 
 import secrets
@@ -16,12 +17,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api import guest_chat as chat
+from app.api.device_pairing import client_ip
 from app.api.guests import (
     Db, GuestCameraIn, GuestHandIn, GuestJoinOut, GuestQuietIn, GuestScreenIn,
 )
@@ -29,8 +31,10 @@ from app.api.room_activities import locked_row, remove_board_item, save_board_it
 from app.api.star_files import StarFileLinkOut, store_upload
 from app.api.voice import screen_busy_detail
 from app.core import guide, livekit, notify, pseudonyms, voice
+from app.core import device_sessions
 from app.core import stars as rules
 from app.core.config import settings
+from app.core.deps import get_optional_user
 from app.models.guide import StarPerson, StarPersonDevice, StarQueueEntry, StarRoomAccess
 from app.models.room_activity import RoomActivity
 from app.models.star import Star, StarBooking, StarChannel, StarFile, StarMessage
@@ -40,20 +44,28 @@ from app.schemas.star import StarFileOut
 
 router = APIRouter(prefix="/person", tags=["guide"])
 
-OPEN_RATE = 20  # новых устройств в минуту по одной ссылке
-MAX_UNKNOWN = 20  # устройств, о которых учитель ещё не решил, на одну ссылку
+Visitor = Annotated[User | None, Depends(get_optional_user)]
+
+OPEN_RATE = 20  # новых устройств в минуту на Звезду
+IP_RATE = 6  # и с одного адреса
+MAX_UNKNOWN = 20  # незнакомых в Очереди одной Звезды
+COOKIE_AGE = 400 * 24 * 3600  # дольше браузеры не хранят
 _opened: dict[str, deque[float]] = defaultdict(deque)
 
 
 class InfoOut(BaseModel):
     star_name: str
     teacher_name: str
-    # Ссылку ещё никто не открывал: это устройство запомним без вопросов.
-    fresh: bool
+    # По нему браузер находит свои ключи: ссылку могут заменить, а Звезда та же.
+    star_id: str
+    # Узнали по аккаунту или cookie: «Вы Соня?»
+    known_as: str | None
 
 
 class OpenIn(BaseModel):
     name: str = Field(default="", max_length=40)
+    # «Это не я»: на общем планшете не верим ни аккаунту, ни cookie.
+    other: bool = False
 
 
 class Key(BaseModel):
@@ -91,8 +103,6 @@ class RoomOut(BaseModel):
 
 
 class StateOut(BaseModel):
-    # Личная ссылка этого устройства: учитель мог решить, что это другой человек, — тогда она своя.
-    code: str
     star_name: str
     teacher_name: str
     # Учитель знает это устройство; нет — видно только ожидание.
@@ -106,12 +116,12 @@ class StateOut(BaseModel):
     busy: bool
 
 
-async def _by_code(db: AsyncSession, code: str, *, lock: bool = False) -> StarPerson:
-    query = select(StarPerson).where(StarPerson.code == code)
-    person = (await db.execute(query.with_for_update() if lock else query)).scalar_one_or_none()
-    if not person:
+async def _by_code(db: AsyncSession, code: str, *, lock: bool = False) -> Star:
+    query = select(Star).where(Star.visit_code == code, Star.kind == guide.KIND)
+    star = (await db.execute(query.with_for_update() if lock else query)).scalar_one_or_none()
+    if not star:
         raise HTTPException(status_code=404, detail="Ссылка больше не действует — попросите у учителя новую")
-    return person
+    return star
 
 
 async def _teacher_name(db: AsyncSession, star: Star) -> str:
@@ -122,7 +132,8 @@ async def _teacher_name(db: AsyncSession, star: Star) -> str:
 @dataclass
 class Me:
     star: Star
-    person: StarPerson
+    # Пусто — учитель ещё не решил, кто это.
+    person: StarPerson | None
     device: StarPersonDevice
 
     @property
@@ -131,7 +142,7 @@ class Me:
 
     @property
     def name(self) -> str:
-        return self.person.name if self.device.approved_at else self.device.guest_name or "Гость"
+        return self.person.name if self.person else self.device.guest_name
 
 
 async def _me(db: AsyncSession, identity: str, secret: str, *, approved: bool = True) -> Me:
@@ -139,10 +150,10 @@ async def _me(db: AsyncSession, identity: str, secret: str, *, approved: bool = 
     if not device or not guide.same_key(device, secret):
         # Не 401: по нему сайт выходит из аккаунта, а ссылку мог открыть и вошедший.
         raise HTTPException(status_code=410, detail="Откройте свою ссылку ещё раз")
-    if approved and not device.approved_at:
+    if approved and not device.person_id:
         raise HTTPException(status_code=403, detail="Подождите: учитель ещё не впустил вас")
-    person = await db.get(StarPerson, device.person_id)
-    return Me(await db.get(Star, person.star_id), person, device)
+    person = await db.get(StarPerson, device.person_id) if device.person_id else None
+    return Me(await db.get(Star, device.star_id), person, device)
 
 
 async def _room(db: AsyncSession, me: Me, channel_id: str) -> tuple[StarChannel, list[StarRoomAccess]]:
@@ -166,51 +177,83 @@ def _must_be_inside(me: Me, channel_id: str) -> None:
 # --- Знакомство и ожидание -----------------------------------------------------------------
 
 
+def _cookie(star_id: str) -> str:
+    return f"quazar_visit_{star_id}"
+
+
+def _remember(response: Response, star_id: str, key: Key) -> None:
+    response.set_cookie(_cookie(star_id), f"{key.identity}.{key.secret}", max_age=COOKIE_AGE, path="/",
+                        secure=True, httponly=True, samesite="lax")
+
+
+async def _recognise(db: AsyncSession, star: Star, request: Request, user: User | None) -> tuple[StarPerson | None, Key | None]:
+    """Кто это, если в самой странице ключа нет: cookie (тогда и прежний ключ) или аккаунт."""
+    identity, _, secret = request.cookies.get(_cookie(star.id), "").partition(".")
+    device = await db.get(StarPersonDevice, guide.device_of(identity) or "")
+    if device and device.star_id == star.id and device.person_id and guide.same_key(device, secret):
+        return await db.get(StarPerson, device.person_id), Key(identity=identity, secret=secret)
+    person_id = await guide.person_of_account(db, star.id, user.id) if user else None
+    return (await db.get(StarPerson, person_id) if person_id else None), None
+
+
+def _limit(key: str, limit: int) -> None:
+    at = time.monotonic()
+    for old in [k for k, times in _opened.items() if not times or at - times[-1] > 60]:
+        del _opened[old]
+    recent = _opened[key]
+    while recent and at - recent[0] > 60:
+        recent.popleft()
+    if len(recent) >= limit:
+        raise HTTPException(status_code=429, detail="Слишком много попыток — подождите минуту")
+    recent.append(at)
+
+
 @router.get("/{code}", response_model=InfoOut)
-async def info(code: str, db: Db):
+async def info(code: str, request: Request, user: Visitor, db: Db):
     """Просто открыть ссылку ничего не меняет: так её смотрят и мессенджеры ради картинки."""
-    person = await _by_code(db, code)
-    star = await db.get(Star, person.star_id)
-    known = (await db.execute(select(StarPersonDevice.id).where(
-        StarPersonDevice.person_id == person.id, StarPersonDevice.approved_at.is_not(None)).limit(1))).first()
-    return InfoOut(star_name=star.name, teacher_name=await _teacher_name(db, star), fresh=known is None)
+    star = await _by_code(db, code)
+    person, _ = await _recognise(db, star, request, user)
+    return InfoOut(star_name=star.name, teacher_name=await _teacher_name(db, star), star_id=star.id,
+                   known_as=person.name if person else None)
 
 
 @router.post("/{code}/device", response_model=Key, status_code=status.HTTP_201_CREATED)
-async def open_link(code: str, body: OpenIn, db: Db):
-    """Запомнить это устройство. Первое по ссылке — сам человек; о следующих решит учитель."""
-    person = await _by_code(db, code, lock=True)
-    at = time.monotonic()
-    recent = _opened[person.id]
-    while recent and at - recent[0] > 60:
-        recent.popleft()
-    if len(recent) >= OPEN_RATE:
-        raise HTTPException(status_code=429, detail="Слишком много попыток — подождите минуту")
-    recent.append(at)
-    devices = list((await db.execute(
-        select(StarPersonDevice).where(StarPersonDevice.person_id == person.id))).scalars())
-    first = not any(d.approved_at for d in devices)
+async def open_link(code: str, body: OpenIn, request: Request, response: Response, user: Visitor, db: Db):
+    """Запомнить это устройство. Узнали человека — дальше без вопросов, нет — о нём решит учитель."""
+    star = await _by_code(db, code, lock=True)
+    person, key = (None, None) if body.other else await _recognise(db, star, request, user)
+    if key:
+        _remember(response, star.id, key)
+        return key
     name = " ".join(body.name.split())
-    if not first:
+    if not person:
         if not name:
             raise HTTPException(status_code=422, detail="Представьтесь, чтобы учитель понял, кто пришёл")
-        if sum(d.approved_at is None for d in devices) >= MAX_UNKNOWN:
-            raise HTTPException(status_code=429, detail="По этой ссылке уже ждут слишком многие — попробуйте позже")
-    key = secrets.token_urlsafe(32)
+        _limit(f"ip:{client_ip(request)}", IP_RATE)
+        _limit(star.id, OPEN_RATE)
+        strangers = [w for w in await guide.queue(db, star.id) if not w.person]
+        if len(strangers) >= MAX_UNKNOWN:
+            raise HTTPException(status_code=429, detail="Сейчас в Очереди слишком много новых людей — попробуйте позже")
+    secret = secrets.token_urlsafe(32)
+    # «Это не я» с чужого аккаунта: аккаунт остаётся за прежним человеком.
+    taken = user and body.other and await guide.person_of_account(db, star.id, user.id)
     device = StarPersonDevice(
-        person_id=person.id, key_hash=guide.key_hash(key), guest_name=None if first else name,
-        approved_at=guide.now() if first else None,
+        star_id=star.id, person_id=person.id if person else None, key_hash=guide.key_hash(secret),
+        guest_name=name or person.name, label=device_sessions.device_name(request.headers.get("user-agent", "")[:1024])[:80],
+        user_id=user.id if user and not taken else None,
     )
     db.add(device)
     await db.commit()
-    await guide.changed(db, person.star_id)
-    return Key(identity=guide.identity(device.id), secret=key)
+    await guide.changed(db, star.id)
+    key = Key(identity=guide.identity(device.id), secret=secret)
+    _remember(response, star.id, key)
+    return key
 
 
 async def _state(db: AsyncSession, me: Me) -> StateOut:
     star, device = me.star, me.device
     rooms: list[RoomOut] = []
-    if device.approved_at:
+    if me.person:
         at = guide.now()
         for channel in await guide.own_rooms(db, me.person.id):
             booking = (await db.execute(select(StarBooking).where(
@@ -225,7 +268,7 @@ async def _state(db: AsyncSession, me: Me) -> StateOut:
     entry = (await db.execute(
         select(StarQueueEntry).where(StarQueueEntry.device_id == device.id))).scalar_one_or_none()
     # Впустили в другую Комнату, пока человек в прежней («Новая Комната»), — это новое приглашение.
-    if device.approved_at and device.meeting_channel_id and device.meeting_channel_id != inside:
+    if me.person and device.meeting_channel_id and device.meeting_channel_id != inside:
         state, channel_id = "admitted", device.meeting_channel_id
     elif inside:
         state, channel_id = "inside", inside
@@ -237,11 +280,11 @@ async def _state(db: AsyncSession, me: Me) -> StateOut:
         state, channel_id = "idle", None
     room = guide.teacher_room(star.id)
     return StateOut(
-        code=me.person.code, star_name=star.name, teacher_name=await _teacher_name(db, star),
-        approved=device.approved_at is not None, name=me.name, rooms=rooms, status=state,
+        star_name=star.name, teacher_name=await _teacher_name(db, star),
+        approved=me.person is not None, name=me.name, rooms=rooms, status=state,
         # Чужому устройству не называем и Комнату.
-        channel_id=channel_id if device.approved_at else None,
-        busy=room is not None and room != channel_id if device.approved_at else room is not None,
+        channel_id=channel_id if me.person else None,
+        busy=room is not None and room != channel_id if me.person else room is not None,
     )
 
 
@@ -264,27 +307,8 @@ class KnockIn(Key):
     channel_id: str | None = Field(default=None, max_length=36)
 
 
-async def _knock_room(db: AsyncSession, me: Me, wanted: str | None) -> str:
-    """Куда человек идёт: выбранная своя Комната, та, где встреча скоро, или первая."""
-    ids = [c.id for c in await guide.own_rooms(db, me.person.id)]
-    if me.device.approved_at and wanted in ids:
-        return wanted
-    booked = await guide.bookings_now(db, me.star.id, guide.now())
-    planned = sorted((b.starts_at, c) for c, b in booked.items() if c in ids)
-    if planned:
-        return planned[0][1]
-    if ids:
-        return ids[0]
-    # Был разовым гостем и пришёл снова: стучится туда же, но что там было — уже не видит.
-    last = (await db.execute(select(StarRoomAccess.channel_id).where(StarRoomAccess.person_id == me.person.id)
-                             .order_by(StarRoomAccess.created_at.desc()).limit(1))).scalar_one_or_none()
-    if not last:
-        raise HTTPException(status_code=404, detail="Комнаты больше нет — напишите учителю")
-    return last
-
-
 @router.post("/{code}/knock", response_model=StateOut)
-async def knock(code: str, body: KnockIn, db: Db):
+async def knock(code: str, body: KnockIn, response: Response, db: Db):
     """«Войти»: сразу, если учитель в Комнате и там только свои, иначе — в Очередь."""
     me = await _me(db, body.identity, body.secret, approved=False)
     await guide.lock(db, me.star.id)
@@ -292,13 +316,17 @@ async def knock(code: str, body: KnockIn, db: Db):
     device = me.device
     if device.refused_until and device.refused_until > guide.now():
         raise HTTPException(status_code=403, detail="Учитель пока не может вас принять — попробуйте через минуту")
-    channel_id = await _knock_room(db, me, body.channel_id)
-    if _inside(me, channel_id) or device.meeting_channel_id == channel_id:
+    me.person = await db.get(StarPerson, device.person_id) if device.person_id else None
+    channel_id = await guide.room_for(db, me.star.id, me.person.id, body.channel_id) if me.person else None
+    if me.person and not channel_id:
+        raise HTTPException(status_code=404, detail="Комнаты больше нет — напишите учителю")
+    _remember(response, me.star.id, body)
+    if channel_id and (_inside(me, channel_id) or device.meeting_channel_id == channel_id):
         await db.commit()
         return await _state(db, me)
     entry = (await db.execute(
         select(StarQueueEntry).where(StarQueueEntry.device_id == device.id))).scalar_one_or_none()
-    if device.approved_at and await guide.enters_at_once(db, me.person.id, channel_id):
+    if me.person and await guide.enters_at_once(db, me.person.id, channel_id):
         device.meeting_channel_id = channel_id
         if entry:
             await db.delete(entry)
@@ -316,7 +344,9 @@ async def knock(code: str, body: KnockIn, db: Db):
     if fresh:
         notify.push_later([me.star.owner_id], {
             "type": "star_message", "title": f"{me.name} ждёт в Очереди", "body": me.star.name,
-            "star_id": me.star.id, "channel_id": channel_id, "tag": f"quazar-queue-{device.id}",
+            "star_id": me.star.id, "channel_id": channel_id,
+            # О незнакомых — одна сменяющаяся карточка: ссылка открыта всем.
+            "tag": f"quazar-queue-{device.id if me.person else me.star.id}",
         })
     return await _state(db, me)
 

@@ -5,15 +5,14 @@ import { useGuideStore } from "../../../store/guide";
 import { useStarsStore } from "../../../store/stars";
 import Button from "../../ui/Button";
 import Dialog from "../Dialog";
-import PersonLink from "./PersonLink";
+import VisitLink from "./VisitLink";
 import { problem } from "./text";
 import s from "../Constellation.module.css";
-import g from "./Guide.module.css";
 
 export const splitNames = (text: string) =>
   [...new Set(text.split(",").map((name) => name.trim().replace(/\s+/g, " ")).filter(Boolean))];
 
-/** Новая Комната на одного или на семью — и сразу личные ссылки, чтобы их разослать. */
+/** Новая Комната на одного или на семью — и сразу ссылка, чтобы её отправить. */
 export default function AddPupilDialog({ detail, onOpenChannel, onClose }: {
   detail: StarDetail; onOpenChannel: (channel: StarChannel) => void; onClose: () => void;
 }) {
@@ -21,6 +20,7 @@ export default function AddPupilDialog({ detail, onOpenChannel, onClose }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [room, setRoom] = useState<GuideRoom | null>(null);
+  const code = useGuideStore((st) => st.byStar[detail.id]?.code);
   const names = splitNames(text);
 
   const submit = async (e: React.FormEvent) => {
@@ -45,15 +45,10 @@ export default function AddPupilDialog({ detail, onOpenChannel, onClose }: {
     return (
       <Dialog title="Комната готова" onClose={onClose}>
         <p className={s.hint}>
-          {room.people.length > 1 ? "У каждого своя ссылка — отправьте каждому его собственную." : "Отправьте ссылку ученику."}{" "}
-          Она постоянная: по ней приходят на каждую встречу, регистрация не нужна.
+          Отправьте ссылку — она одна на всех ваших учеников, регистрация не нужна. Когда в Очереди появится{" "}
+          {room.people.map((p) => p.name).join(" или ")}, отметьте, кто это: дальше мы узнаем устройство сами.
         </p>
-        {room.people.map((p) => (
-          <div key={p.id} className={g.person}>
-            <b>{p.name}</b>
-            <PersonLink person={p} />
-          </div>
-        ))}
+        {code && <VisitLink code={code} />}
         <div className={s.dialogActions}><Button onClick={onClose}>Готово</Button></div>
       </Dialog>
     );
@@ -66,7 +61,7 @@ export default function AddPupilDialog({ detail, onOpenChannel, onClose }: {
           <input className={s.input} value={text} maxLength={300} autoFocus placeholder="Например: Соня, Ирина"
             onChange={(e) => setText(e.target.value)} />
         </label>
-        <p className={s.hint}>Несколько человек — через запятую: у них будет общая Комната, а ссылка — у каждого своя.</p>
+        <p className={s.hint}>Несколько человек — через запятую: у них будет общая Комната.</p>
         {error && <div className={s.error} role="alert">{error}</div>}
         <div className={s.dialogActions}>
           <Button onClick={onClose}>Отмена</Button>

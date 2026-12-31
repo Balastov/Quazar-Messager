@@ -156,7 +156,7 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
     ...(calendarAvailable ? [{ icon: <CalendarDays size={18} />, label: calendarOpen ? "Вернуться в Комнату" : "Календарь броней", onClick: toggleCalendar }] : []),
     ...(detail.kind === "work" ? [{ icon: <CircleHelp size={18} />, label: "Справка: что есть в комнате", onClick: () => openHelp("in-room") }] : []),
     ...(recapAvailable && !chatOpen ? [{ icon: <FileText size={18} />, label: "Подвести итоги", onClick: () => setRecapsOpen(true) }] : []),
-    ...(can(detail, "manage_channels") ? [{ icon: <Settings size={18} />, label: detail.kind === "guide" ? "Комната и ссылки" : `Изменить ${nouns.acc}`, onClick: onEdit }] : []),
+    ...(can(detail, "manage_channels") ? [{ icon: <Settings size={18} />, label: detail.kind === "guide" ? "Комната и устройства" : `Изменить ${nouns.acc}`, onClick: onEdit }] : []),
   ];
 
   const chatButton = chatAvailable && !chatOpen && (
@@ -232,8 +232,8 @@ export default function PlanetView({ detail, channel, onBack, onEdit, aside }: P
               type="button"
               className={s.iconBtn}
               onClick={onEdit}
-              aria-label={detail.kind === "guide" ? "Комната и ссылки" : `Изменить ${nouns.acc}`}
-              title={detail.kind === "guide" ? "Комната и ссылки" : `Изменить ${nouns.acc}`}
+              aria-label={detail.kind === "guide" ? "Комната и устройства" : `Изменить ${nouns.acc}`}
+              title={detail.kind === "guide" ? "Комната и устройства" : `Изменить ${nouns.acc}`}
             >
               {detail.kind === "guide" ? <Link2 size={17} /> : <IconGear />}
             </button>

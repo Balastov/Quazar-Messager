@@ -31,6 +31,8 @@ class Star(Base):
     background_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     # "gaming" | "work" | "guide" («Путеводная», app/core/guide.py) — задаётся при создании и не меняется.
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    # «Путеводная»: единственная ссылка для всех учеников (/visit/<код>).
+    visit_code: Mapped[str | None] = mapped_column(String(32), nullable=True, unique=True)
     owner_id: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )

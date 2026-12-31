@@ -26,30 +26,29 @@ class StarPerson(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     star_id: Mapped[str] = mapped_column(ForeignKey("stars.id", ondelete="CASCADE"), nullable=False, index=True)
-    # Как его назвал учитель; представился сам на новом устройстве — как представился.
+    # Как его назвал учитель; завели из Очереди — как человек представился.
     name: Mapped[str] = mapped_column(String(40), nullable=False)
-    # Личная ссылка: постоянная, пока её не заменят.
-    code: Mapped[str] = mapped_column(String(32), nullable=False, unique=True)
-    # Аккаунт Quazar, если он есть (вход по аккаунту — следующий этап).
-    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
 
 
 class StarPersonDevice(Base):
-    """Браузер, с которого открыли личную ссылку. Первый узнаём сразу, о новом решает учитель —
-    пересланная ссылка чужую историю не открывает."""
+    """Браузер, с которого открыли ссылку Звезды. Ссылка на всех одна, поэтому кто это, говорит учитель:
+    пока он не решил, person_id пуст и человек ничего не видит."""
 
     __tablename__ = "star_person_devices"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    person_id: Mapped[str] = mapped_column(
-        ForeignKey("star_people.id", ondelete="CASCADE"), nullable=False, index=True
+    star_id: Mapped[str] = mapped_column(ForeignKey("stars.id", ondelete="CASCADE"), nullable=False, index=True)
+    person_id: Mapped[str | None] = mapped_column(
+        ForeignKey("star_people.id", ondelete="CASCADE"), nullable=True, index=True
     )
+    # Ссылку открыл вошедший в Quazar: его узнаём и на других устройствах.
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     # sha256 ключа устройства: сам ключ знает только браузер.
     key_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
-    # Как представились на новом устройстве, пока учитель не решил, кто это.
-    guest_name: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Как человек представился и с чего пришёл («Chrome · Android») — учителю, чтобы отвязать нужное.
+    guest_name: Mapped[str] = mapped_column(String(40), nullable=False)
+    label: Mapped[str] = mapped_column(String(80), nullable=False, default="", server_default="")
     # «Не впускать»: до этого момента в Очередь не встать.
     refused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Комната, на встречу в которой это устройство впустили (страница подключится сама); кончилась — пусто.
@@ -86,8 +85,9 @@ class StarQueueEntry(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     star_id: Mapped[str] = mapped_column(ForeignKey("stars.id", ondelete="CASCADE"), nullable=False, index=True)
-    channel_id: Mapped[str] = mapped_column(
-        ForeignKey("star_channels.id", ondelete="CASCADE"), nullable=False, index=True
+    # Пусто — учитель ещё не решил, кто это и куда его.
+    channel_id: Mapped[str | None] = mapped_column(
+        ForeignKey("star_channels.id", ondelete="CASCADE"), nullable=True, index=True
     )
     device_id: Mapped[str] = mapped_column(
         ForeignKey("star_person_devices.id", ondelete="CASCADE"), nullable=False, unique=True

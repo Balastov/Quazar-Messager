@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight, Folder, UserPlus } from "lucide-react";
+import { ChevronRight, Folder, Link2, UserPlus } from "lucide-react";
 import type { QueueEntry } from "../../../api/guide";
 import type { StarChannel, StarDetail } from "../../../api/stars";
 import { useGuideStore } from "../../../store/guide";
@@ -15,6 +15,7 @@ import { initials } from "../rules";
 import { VoiceBar } from "../VoiceBar";
 import AddPupilDialog from "./AddPupilDialog";
 import DecideDialog from "./DecideDialog";
+import LinkDialog from "./LinkDialog";
 import { offSchedule, problem, queueText, roomPlan } from "./text";
 import s from "../Constellation.module.css";
 import m from "../StarMenu.module.css";
@@ -48,7 +49,7 @@ export function QueueRow({ detail, entry, onError, plain = false }: {
   const admit = async () => {
     setBusy(true);
     onError(null);
-    await enter(detail.id, entry.channel_id).catch((err) => onError(problem(err, "Не удалось впустить. Попробуйте ещё раз.")));
+    await enter(detail.id, entry.channel_id!).catch((err) => onError(problem(err, "Не удалось впустить. Попробуйте ещё раз.")));
     setBusy(false);
   };
   return (
@@ -79,6 +80,7 @@ export default function Cabinet({ detail, activeChannelId, filesActive, onOpenFi
   const unread = useStarsStore((st) => st.unread);
   const here = useVoiceStore((st) => (st.status === "idle" ? null : st.channelId));
   const [adding, setAdding] = useState(false);
+  const [linking, setLinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const queue = guide?.queue ?? [];
   const rooms = sortChannels(detail.channels).filter((c) => c.kind === "planet");
@@ -122,9 +124,12 @@ export default function Cabinet({ detail, activeChannelId, filesActive, onOpenFi
               </button>
             );
           })}
-          {!rooms.length && <p className={m.none}>Добавьте первого ученика: для него появятся Комната и личная ссылка.</p>}
+          {!rooms.length && <p className={m.none}>Добавьте первого ученика или отправьте ссылку: кто придёт, появится в Очереди.</p>}
         </section>
         <div className={m.card}>
+          <button type="button" className={m.item} onClick={() => setLinking(true)}>
+            <Link2 size={18} aria-hidden /><span className={m.text}>Ссылка для учеников</span><ChevronRight size={16} aria-hidden />
+          </button>
           <button type="button" className={filesActive ? `${m.item} ${m.active}` : m.item} onClick={onOpenFiles}
             aria-current={filesActive ? "page" : undefined}>
             <Folder size={18} aria-hidden /><span className={m.text}>Все файлы</span><ChevronRight size={16} aria-hidden />
@@ -137,6 +142,7 @@ export default function Cabinet({ detail, activeChannelId, filesActive, onOpenFi
           <UserPlus size={16} aria-hidden /> Добавить ученика
         </Button>
       </div>
+      {linking && createPortal(<LinkDialog detail={detail} onClose={() => setLinking(false)} />, document.body)}
       {adding && createPortal(<AddPupilDialog detail={detail} onOpenChannel={onOpenChannel} onClose={() => setAdding(false)} />, document.body)}
     </div>
   );

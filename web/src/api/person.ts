@@ -2,12 +2,13 @@ import { http } from "./client";
 import type { GuestKey } from "./guestChat";
 import type { BoardItem, BoardItemBody } from "./roomActivities";
 
-/** Страница ученика «Путеводной»: всё, что можно по личной ссылке (сервер — backend/app/api/guide_person.py). */
+/** Страница ученика «Путеводной»: всё, что можно по ссылке Звезды, одной на всех (сервер — backend/app/api/guide_person.py). */
 export interface PersonInfo {
   star_name: string;
   teacher_name: string;
-  /** Ссылку ещё никто не открывал: это устройство запомнят без вопросов. */
-  fresh: boolean;
+  star_id: string;
+  /** Ключа на странице нет, но сервер узнал аккаунт или браузер: «Вы Соня?» */
+  known_as: string | null;
 }
 
 export interface PersonRoom {
@@ -18,8 +19,6 @@ export interface PersonRoom {
 }
 
 export interface PersonState {
-  /** Ссылка этого устройства: учитель мог решить, что по чужой пришёл другой человек, — тогда она своя. */
-  code: string;
   star_name: string;
   teacher_name: string;
   approved: boolean;
@@ -36,7 +35,8 @@ const data = <T,>(r: { data: T }) => r.data;
 
 export const personApi = {
   info: (code: string) => http.get<PersonInfo>(base(code)).then(data),
-  open: (code: string, name: string) => http.post<GuestKey>(`${base(code)}/device`, { name }).then(data),
+  /** other — «Это не я»: не узнавать ни по аккаунту, ни по браузеру. */
+  open: (code: string, name: string, other: boolean) => http.post<GuestKey>(`${base(code)}/device`, { name, other }).then(data),
   state: (code: string, me: GuestKey) => http.post<PersonState>(`${base(code)}/state`, me).then(data),
   knock: (code: string, me: GuestKey, channelId: string | null) =>
     http.post<PersonState>(`${base(code)}/knock`, { ...me, channel_id: channelId }).then(data),
@@ -52,23 +52,44 @@ export const personApi = {
     http.post(`${base(code)}/board/${item.id}/delete`, { ...me, channel_id: channelId, revision: item.revision }).then(() => {}),
 };
 
-const storageKey = (code: string) => `quazar-visit:${code}`;
+/** Кто приходил с этого устройства: на общем планшете — несколько человек. Последний — первым. */
+export interface Profile extends GuestKey {
+  name: string;
+}
 
-/** Ключ этого устройства: без него по той же ссылке пускает только учитель. */
-export function savedKey(code: string): GuestKey | null {
+const MAX_PROFILES = 6;
+// По Звезде, а не по коду: ссылку могут заменить.
+const storageKey = (starId: string) => `quazar-visit:${starId}`;
+
+export function savedProfiles(starId: string): Profile[] {
   try {
-    const key = JSON.parse(localStorage.getItem(storageKey(code)) ?? "null");
-    return typeof key?.identity === "string" && typeof key?.secret === "string" ? { identity: key.identity, secret: key.secret } : null;
+    const list: unknown = JSON.parse(localStorage.getItem(storageKey(starId)) ?? "[]");
+    return Array.isArray(list) ? list.filter((p) => [p?.identity, p?.secret, p?.name].every((v) => typeof v === "string")) : [];
   } catch {
-    return null;
+    return [];
   }
 }
 
-export function saveKey(code: string, key: GuestKey | null): void {
+function store(starId: string, list: Profile[]): void {
   try {
-    if (key) localStorage.setItem(storageKey(code), JSON.stringify(key));
-    else localStorage.removeItem(storageKey(code));
+    localStorage.setItem(storageKey(starId), JSON.stringify(list.slice(0, MAX_PROFILES)));
   } catch {
     // Приватный режим — узнаем человека, пока открыта страница.
+  }
+}
+
+export const saveProfile = (starId: string, { identity, secret, name }: Profile) =>
+  store(starId, [{ identity, secret, name }, ...savedProfiles(starId).filter((p) => p.identity !== identity)]);
+export const dropProfile = (starId: string, identity: string) =>
+  store(starId, savedProfiles(starId).filter((p) => p.identity !== identity));
+
+/** «Да, это я» — до закрытия вкладки: обновление страницы посреди урока не переспрашивает. */
+export function confirmed(starId: string, identity?: string | null): string | null {
+  try {
+    if (identity) sessionStorage.setItem(storageKey(starId), identity);
+    else if (identity === null) sessionStorage.removeItem(storageKey(starId));
+    return sessionStorage.getItem(storageKey(starId));
+  } catch {
+    return identity ?? null;
   }
 }

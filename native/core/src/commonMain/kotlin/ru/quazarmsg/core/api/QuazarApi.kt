@@ -107,6 +107,30 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun startCodeLogin(phone: String) = post<CodeLogin>("/auth/code-login/start", anonymous = true) { put("phone", phone) }
     suspend fun completeCodeLogin(token: String, code: String) =
         post<Token>("/auth/code-login/complete", anonymous = true) { put("login_token", token); put("code", code) }.accessToken
+    // Новый аккаунт: номер подтверждают так же, как при входе, но другими адресами.
+    suspend fun startPhoneCheck(phone: String) = post<PhoneCheck>("/auth/phone-verification/start", anonymous = true) { put("phone", phone) }
+    suspend fun phoneCheckStatus(token: String, code: String? = null) = post<PhoneCheck>("/auth/phone-verification/status", anonymous = true) {
+        put("verification_token", token)
+        if (code != null) put("code", code)
+    }
+    suspend fun checkNickname(name: String) =
+        decode<NicknameCheck>(call(HttpMethod.Get, "/auth/username-available", anonymous = true) { parameter("username", name) })
+    /** proof — подтверждение номера. Вернёт вход в новый аккаунт. */
+    suspend fun register(person: NewAccount, proof: String) = post<Token>("/auth/register", anonymous = true) {
+        put(person); put("phone_verification_token", proof)
+        if (person.email.isNotBlank()) put("email", person.email.trim())
+    }.accessToken
+    /** Новичок пришёл через Яндекс ID или Битрикс24; proof не нужен, если номер подтвердил Яндекс. Почту сервер берёт у них сам. */
+    suspend fun oauthRegister(provider: OAuthProvider, code: String, verifier: String, person: NewAccount, proof: String?) =
+        post<Token>("/auth/${provider.id}/complete", anonymous = true) {
+            put("code", code); put("verifier", verifier); put(person)
+            if (proof != null) put("phone_verification_token", proof)
+        }.accessToken
+    private fun JsonObjectBuilder.put(person: NewAccount) {
+        put("phone", person.phone); put("username", person.nickname); put("phone_discoverable", person.discoverable)
+        if (person.firstName.isNotBlank()) put("first_name", person.firstName)
+        if (person.lastName.isNotBlank()) put("last_name", person.lastName)
+    }
     suspend fun passkeyLoginOptions() = post<PasskeyOptions>("/auth/passkeys/login/options", anonymous = true) {}
     suspend fun passkeyLogin(challengeId: String, credential: JsonObject) =
         post<PasskeyLogin>("/auth/passkeys/login", anonymous = true) { put("challenge_id", challengeId); put("credential", credential) }

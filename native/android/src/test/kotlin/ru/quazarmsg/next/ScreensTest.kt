@@ -199,9 +199,23 @@ class ScreensTest {
         override fun oauth(provider: ru.quazarmsg.core.api.OAuthProvider) {}
         override fun passkey() {}
         override fun submitCode(code: String) {}
+        override fun signup() {}
+        override fun profile(value: Signup) {}
+        override fun recheck() {}
+        override fun create() {}
         override fun back() {}
     }
 
+    @Test fun signupPhone() = shot("signup-phone") { LoginScreen(LoginState(phone = "9990000001", signup = Signup()), null, NoLogin) }
+    @Test fun signupPhoneTaken() = shot("signup-phone-taken") {
+        LoginScreen(LoginState(error = "Этот номер уже зарегистрирован", phone = "9990000001", signup = Signup(provider = ru.quazarmsg.core.api.OAuthProvider.Yandex, phoneTaken = true)), null, NoLogin)
+    }
+    @Test fun signupProfile() = shot("signup-profile") {
+        LoginScreen(LoginState(LoginStep.Profile, "9990000001", signup = Signup("anna_ivanova", NameCheck.Free, "Анна", discoverable = false)), null, NoLogin)
+    }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.3f) fun signupProfileSmall() = shot("signup-profile-small") {
+        LoginScreen(LoginState(LoginStep.Profile, "9990000001", signup = Signup("alice", NameCheck.Bad("Этот никнейм уже занят"))), null, NoLogin)
+    }
     @Test fun login() = shot("login") { LoginScreen(LoginState(phone = "9990000001", providers = LoginProviders(true, true)), null, NoLogin) }
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.3f) fun loginSmall() = shot("login-small") { LoginScreen(LoginState(providers = LoginProviders(true, true)), null, NoLogin) }
     @Test fun loginError() = shot("login-error") { LoginScreen(LoginState(phone = "999", providers = LoginProviders(true, true), error = "Слишком много попыток. Подождите немного"), null, NoLogin) }

@@ -586,7 +586,7 @@ final class JourneyTests: XCTestCase {
         out.tap()
         XCTAssert(app.buttons["pupil-Ирина"].waitForExistence(timeout: 20), "нет Комнаты нового ученика")
 
-        press("Ссылка для учеников")
+        uncover(app.buttons["Ссылка для учеников"]).tap()
         XCTAssert(app.buttons["Отправить"].waitForExistence(timeout: 10), "нет ссылки")
         sleep(1)
         shot("guide-link")

@@ -1,7 +1,7 @@
 name: iPhone and iPad
 
 # Quazar для iPhone и iPad (native/ios): сборка, сверка шифрования с сайтом и вход в симуляторах на настоящем сервере.
-# Людям отсюда ничего не уходит: для TestFlight нужна учётка Apple Developer.
+# Людям отсюда ничего не уходит: в TestFlight отправляет testflight.yml.
 on:
   workflow_dispatch:
   push:

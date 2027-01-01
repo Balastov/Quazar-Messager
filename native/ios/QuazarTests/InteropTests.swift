@@ -16,9 +16,9 @@ final class InteropTests: XCTestCase {
 
     func testBoxes() {
         for c in list("boxes") {
-            XCTAssertEqual(PlatformCryptoKt.toBase64(Nacl.shared.publicKey(secretKey: bytes(c["secret"]!))), c["publicKey"])
+            XCTAssertEqual(Nacl.shared.publicKey(secretKey: bytes(c["secret"]!)).toBase64(), c["publicKey"])
             let boxed = Nacl.shared.box(message: bytes(c["message"]!), nonce: bytes(c["nonce"]!), theirPublicKey: bytes(c["theirPublic"]!), mySecretKey: bytes(c["secret"]!))
-            XCTAssertEqual(PlatformCryptoKt.toBase64(boxed), c["boxed"])
+            XCTAssertEqual(boxed.toBase64(), c["boxed"])
         }
     }
 
@@ -39,7 +39,7 @@ final class InteropTests: XCTestCase {
         let copy = part("backup")
         XCTAssertEqual(KeyBackup(platform: crypto).open(backup: copy["blob"]!, password: copy["password"]!).publicKey, key("alice").publicKey)
         let site = part("passkey"), backup = PasskeyBackup(platform: crypto), prf = bytes(site["prf"]!)
-        XCTAssertEqual(PlatformCryptoKt.toBase64(backup.salt()), site["salt"])
+        XCTAssertEqual(backup.salt().toBase64(), site["salt"])
         XCTAssertEqual(backup.open(blob: site["blob"]!, prf: prf, userId: site["userId"]!)?.publicKey, key("alice").publicKey)
         XCTAssertNil(backup.open(blob: site["blob"]!, prf: prf, userId: "bob-id"))
         XCTAssertEqual(backup.open(blob: backup.seal(key: key("bob"), prf: prf, userId: "bob-id"), prf: prf, userId: "bob-id")?.publicKey, key("bob").publicKey)
@@ -55,7 +55,7 @@ final class InteropTests: XCTestCase {
         // Новое хранилище с тем же ключом из Keychain, как после перезапуска.
         let again = DeviceStore(dir: dir, crypto: crypto, key: KeychainKey())
         let read = try await again.read(name: "keys/alice")
-        XCTAssertEqual(read.map(PlatformCryptoKt.toBase64), PlatformCryptoKt.toBase64(secret))
+        XCTAssertEqual(read?.toBase64(), secret.toBase64())
         let files = try FileManager.default.contentsOfDirectory(atPath: dir)
         XCTAssertEqual(files.count, 2)
         for file in files { XCTAssertNil(try Data(contentsOf: URL(filePath: "\(dir)/\(file)")).range(of: Data("секрет".utf8))) }

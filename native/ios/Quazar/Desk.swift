@@ -25,7 +25,9 @@ final class Desk {
     let pictures: Pictures
     let stickers: Stickers
     /// Комнаты и звонки.
-    @ObservationIgnored private(set) var talking: Talking!
+    @ObservationIgnored private var made: Talking?
+    /// Комнаты и звонки; появляется в init.
+    var talking: Talking { made! }
     private(set) var list = ChatList(lines: [], loaded: false, connected: false, keys: KeyStatusChecking.shared)
     private(set) var stars = StarsView(list: nil, star: nil, connected: false, error: nil, folded: []) { didSet { teach() } }
     /// «Кабинет» открытой «Путеводной» или той, где идёт встреча.
@@ -53,7 +55,7 @@ final class Desk {
         self.talks = talks
         pictures = Pictures(talks: talks)
         stickers = Stickers(talks: talks)
-        talking = Talking(desk: self, studio: studio)
+        made = Talking(desk: self, studio: studio)
         watches = [
             talks.watchList { [weak self] now in MainActor.assumeIsolated { self?.list = now } },
             talks.stars.watch { [weak self] now in MainActor.assumeIsolated { self?.stars = now } },
@@ -104,7 +106,7 @@ final class Desk {
 
     /// За Очередью следим, только пока на неё смотрят.
     func teach() {
-        let meeting = talking?.room.flatMap { $0.teaches ? $0.stay.starId : nil }
+        let meeting = made?.room.flatMap { $0.teaches ? $0.stay.starId : nil }
         let want = meeting ?? (side == .stars ? stars.star.flatMap { $0.isGuide ? $0.id : nil } : nil)
         guard want != taught?.id else { return }
         taught?.watch.stop()

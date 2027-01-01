@@ -37,7 +37,7 @@ final class Films {
     fileprivate(set) var tracks: [String: VideoTrack] = [:]
     nonisolated init() {}
 
-    static func key(_ id: String, screen: Bool) -> String { screen ? "screen \(id)" : id }
+    nonisolated static func key(_ id: String, screen: Bool) -> String { screen ? "screen \(id)" : id }
 }
 
 /// Голос и видео одной Комнаты. Состав спрашиваем у LiveKit сами несколько раз в секунду: так ни одно пропущенное событие не оставит экран в прошлом.

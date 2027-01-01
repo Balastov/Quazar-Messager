@@ -265,9 +265,10 @@ def fake_gazer():
         return {
             "answer": "Утром **Олег** заметил, что выключили гравитацию [1]. Это была плановая проверка." + (" Кофе спасти не удалось." if rewrite else ""),
             "sources": [{"number": 1, "kind": "message", "title": found[1].name, "channel_id": found[1].id, "message_id": found[0].id, "thread_id": None, "date": found[0].created_at.isoformat()}],
-            "cards": [{"type": "visits", "room": "Рубка", "since": str(today.date()), "until": str(today.date()), "people": [
-                {"name": "Людмила Сомова", "visits": 2, "minutes": 75, "first_at": (today - timedelta(hours=3)).isoformat(), "last_at": today.isoformat(), "now": True, "rooms": ["Рубка"]},
-                {"name": "Олег Рябов", "visits": 1, "minutes": 40, "first_at": (today - timedelta(hours=2)).isoformat(), "last_at": (today - timedelta(hours=1)).isoformat(), "now": False, "rooms": ["Рубка"]}]}],
+            # Карточку о посещениях видят только админы, а спрашивают в проверке участники.
+            "cards": [{"type": "task_time", "since": str(today.date()), "until": str(today.date()), "minutes": 210, "count": 2, "more": False, "items": [
+                {"title": "Вернуть гравитацию", "minutes": 150, "status": "in_progress", "estimate_hours": 4}, {"title": "Найти кофе", "minutes": 60, "status": "done", "estimate_hours": None}],
+                "people": [{"name": "Олег Рябов", "minutes": 120}, {"name": "Людмила Сомова", "minutes": 90}]}],
         }
 
     settings.STARGAZER_STAR_ID, settings.STARGAZER_PROVIDER = CREW_STAR, "openai"

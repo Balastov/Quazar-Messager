@@ -425,6 +425,14 @@ final class JourneyTests: XCTestCase {
         XCTFail("кнопка «\(label)» не нажимается")
     }
 
+    /// Докрутить список, чтобы строка вышла из-под нижнего меню.
+    private func uncover(_ row: XCUIElement) -> XCUIElement {
+        let menu = app.buttons["side-chats"].frame.minY
+        func point(_ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 120, dy: y)) }
+        for _ in 0..<5 where !row.exists || row.frame.maxY > menu { point(menu - 60).press(forDuration: 0.05, thenDragTo: point(menu - 300)) }
+        return row
+    }
+
     private func switchStar(_ action: String) {
         let picker = app.buttons["star"]
         XCTAssert(picker.waitForExistence(timeout: 10), "нет списка Звёзд")
@@ -544,7 +552,7 @@ final class JourneyTests: XCTestCase {
         shot("guide")
         wide("guide")
 
-        app.buttons["pupil-Марк"].tap()
+        uncover(app.buttons["pupil-Марк"]).tap()
         XCTAssert(app.buttons["Комната и устройства"].waitForExistence(timeout: 10), "комната ученика не открылась")
         sleep(1)
         shot("guide-pupil")

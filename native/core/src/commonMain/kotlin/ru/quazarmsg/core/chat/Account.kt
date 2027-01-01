@@ -728,7 +728,11 @@ class Account internal constructor(
                 if (changed.id == myId) _premium.value = changed.premium
             }
             else -> when {
-                type.startsWith("call_") -> calls.onEvent(type, e)
+                type.startsWith("call_") -> {
+                    // Звонит тот, с кем ещё не говорили: без чата не узнать, как его зовут.
+                    if (type == "call_invite" && _chats.value.none { it.id == e.string("chat_id") }) scope.launch { runCatching { refreshChats() } }
+                    calls.onEvent(type, e)
+                }
                 type.startsWith("star_") || type == "stargazer_history" -> { stars.onEvent(type, e); guides.onEvent(type, e.string("star_id")) }
                 type.startsWith("planet_") || type == "blocks_changed" || type == "room_activity_state" -> rooms.onEvent(type, e)
             }

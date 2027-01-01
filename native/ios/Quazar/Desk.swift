@@ -17,6 +17,9 @@ struct Spot: Hashable {
     static func tasks(_ star: String) -> Spot { Spot(star: star, channel: "", kind: .tasks) }
 }
 
+/// Что открыто поверх списка на узком экране.
+enum Front: Hashable { case chat(String), spot(Spot) }
+
 /// Переписка вошедшего: список чатов, открытый чат и то, что в чатах набрано, но не отправлено.
 @MainActor @Observable
 final class Desk {
@@ -41,8 +44,11 @@ final class Desk {
     var spot: Spot? { didSet { if spot != oldValue { branch = nil }; focus() } }
     /// Ветка поверх него.
     var branch: Spot? { didSet { focus() } }
-    /// Справа (а на iPhone — на весь экран) что-то открыто.
-    var showing: Bool { side == .stars ? spot != nil : side == .chats && open != nil }
+    /// Что поверх списка на узком экране; nil — вернулись к списку.
+    var front: Front? {
+        get { side == .stars ? spot.map(Front.spot) : side == .chats ? open.map(Front.chat) : nil }
+        set { if newValue == nil { leave() } }
+    }
     /// Короткое сообщение о неудаче.
     var problem: String?
     @ObservationIgnored private var chats: [String: ChatModel] = [:]
@@ -92,7 +98,7 @@ final class Desk {
         if branch.map(key) == model.id { branch = nil } else if spot.map(key) == model.id { spot = nil }
     }
 
-    /// Какая переписка перед глазами, решаем здесь, а не по onAppear экрана: на iPhone NavigationStack внутри
+    /// Какая переписка перед глазами, решаем здесь, а не по onAppear экрана: NavigationStack внутри
     /// NavigationSplitView зовёт его не каждый раз, и второй открытый Спутник оставался пустым.
     private func focus() {
         let now = side == .calls ? nil : side == .chats ? open.map { chat($0) } : (branch ?? spot).flatMap { $0.kind == .talk ? chat($0) : nil }

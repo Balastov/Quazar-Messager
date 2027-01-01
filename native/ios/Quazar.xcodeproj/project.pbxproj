@@ -9,10 +9,10 @@
 		51A00000000000000000002B /* lottie package */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/airbnb/lottie-spm.git"; requirement = {kind = exactVersion; version = 4.6.1; }; };
 		51A00000000000000000002C /* Lottie */ = {isa = XCSwiftPackageProductDependency; package = 51A00000000000000000002B; productName = Lottie; };
 		51A00000000000000000002D /* lottie build */ = {isa = PBXBuildFile; productRef = 51A00000000000000000002C; };
-		51A000000000000000000030 /* livekit package */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/livekit/client-sdk-swift.git"; requirement = {kind = upToNextMajorVersion; minimumVersion = 2.10.0; }; };
+		51A000000000000000000030 /* livekit package */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/livekit/client-sdk-swift.git"; requirement = {kind = exactVersion; version = 2.21.0; }; };
 		51A000000000000000000031 /* LiveKit */ = {isa = XCSwiftPackageProductDependency; package = 51A000000000000000000030; productName = LiveKit; };
 		51A000000000000000000032 /* livekit build */ = {isa = PBXBuildFile; productRef = 51A000000000000000000031; };
-		51A000000000000000000033 /* webrtc package, версию выбирает LiveKit */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/livekit/webrtc-xcframework.git"; requirement = {kind = versionRange; minimumVersion = 125.0.0; maximumVersion = 1000.0.0; }; };
+		51A000000000000000000033 /* webrtc package, версия та, что нужна LiveKit */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/livekit/webrtc-xcframework.git"; requirement = {kind = exactVersion; version = 150.7871.10; }; };
 		51A000000000000000000034 /* LiveKitWebRTC */ = {isa = XCSwiftPackageProductDependency; package = 51A000000000000000000033; productName = LiveKitWebRTC; };
 		51A000000000000000000035 /* webrtc build */ = {isa = PBXBuildFile; productRef = 51A000000000000000000034; };
 		51A000000000000000000001 /* onest.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = onest.ttf; path = ../android/src/main/res/font/onest.ttf; sourceTree = "<group>"; };

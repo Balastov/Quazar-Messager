@@ -18,7 +18,7 @@ private func reason(_ q: QueueEntry) -> String {
 }
 
 private func moscow(_ at: Date) -> String {
-    var style = Date.FormatStyle.dateTime.hour(.twoDigits(amPM: .omitted)).minute()
+    var style = Date.FormatStyle.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
     style.timeZone = TimeZone(identifier: "Europe/Moscow") ?? .current
     style.locale = Locale(identifier: "ru_RU")
     return at.formatted(style)

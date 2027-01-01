@@ -5,51 +5,64 @@ import SwiftUI
 struct HomeView: View {
     @Bindable var desk: Desk
     @Environment(\.scenePhase) private var phase
+    @Environment(\.horizontalSizeClass) private var width
     @State private var columns = NavigationSplitViewVisibility.all
-    /// Что видно, когда помещается только одно.
-    @State private var front = NavigationSplitViewColumn.sidebar
 
     var body: some View {
         VStack(spacing: 0) {
             // Разговор свёрнут: вернуться в него можно с любого экрана.
             if let call = desk.talking.call, desk.talking.place == nil, call.call.phase != .ended { CallCapsule(desk: desk, now: call) }
             else if let room = desk.talking.room, desk.talking.place == nil { RoomCapsule(now: room, onOpen: { desk.talking.show(.room) }) { desk.talking.rooms.leave() } }
-            split
+            main
         }
         .background(Tone.surface)
         .overlay(alignment: .top) { DoorCards(desk: desk) }
     }
 
+    /// Узко: один экран поверх другого. Свёрнутый NavigationSplitView не годится: «Назад» из ветки уводит сразу к списку.
+    private var narrow: Bool { UIDevice.current.userInterfaceIdiom == .phone || width == .compact }
+
+    private var main: some View {
+        Group {
+            if narrow {
+                NavigationStack {
+                    side.navigationDestination(item: $desk.front) { front in
+                        switch front {
+                        case let .chat(id): ChatScreen(model: desk.chat(id)).id(id)
+                        case let .spot(spot): place(spot).id(spot)
+                        }
+                    }
+                }
+            } else { split }
+        }
+        .onChange(of: phase) { _, now in if now == .active { desk.wake() } else if now == .background { desk.sleep() } }
+        .overlay(alignment: .bottom) { if let problem = desk.problem { Toast(text: problem) { desk.problem = nil }.id(problem) } }
+        .animation(.default, value: desk.problem)
+    }
+
+    private var side: some View {
+        Group { switch desk.side { case .chats: ChatListView(desk: desk); case .calls: CallsView(desk: desk); case .stars: ConstellationView(desk: desk) } }
+            .safeAreaInset(edge: .bottom, spacing: 0) { BottomMenu(desk: desk) }
+    }
+
+    @ViewBuilder private func place(_ spot: Spot) -> some View {
+        switch spot.kind {
+        case .talk: ChatScreen(model: desk.chat(spot)).navigationDestination(item: $desk.branch) { ChatScreen(model: desk.chat($0)) }
+        case .gazer: GazerView(desk: desk, starId: spot.star)
+        case .tasks: TasksView(desk: desk, starId: spot.star)
+        case .calendar: RoomCalendar(desk: desk, starId: spot.star, room: spot.channel)
+        }
+    }
+
     private var split: some View {
-        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $front) {
-            Group { switch desk.side { case .chats: ChatListView(desk: desk); case .calls: CallsView(desk: desk); case .stars: ConstellationView(desk: desk) } }
-                .safeAreaInset(edge: .bottom, spacing: 0) { BottomMenu(desk: desk) }
-                .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 420)
-        } detail: {
+        NavigationSplitView(columnVisibility: $columns) { side.navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 420) } detail: {
             switch desk.side {
             case .chats: if let id = desk.open { ChatScreen(model: desk.chat(id)).id(id) } else { Nothing(text: "Выберите чат слева или начните новый.") }
             case .calls: Nothing(text: "Выберите, кому позвонить или написать.")
-            case .stars:
-                if let spot = desk.spot {
-                    NavigationStack {
-                        switch spot.kind {
-                        case .talk: ChatScreen(model: desk.chat(spot)).navigationDestination(item: $desk.branch) { ChatScreen(model: desk.chat($0)) }
-                        case .gazer: GazerView(desk: desk, starId: spot.star)
-                        case .tasks: TasksView(desk: desk, starId: spot.star)
-                        case .calendar: RoomCalendar(desk: desk, starId: spot.star, room: spot.channel).id(spot)
-                        }
-                    }
-                    .id(spot)
-                } else { Nothing(text: "Выберите Спутник слева.") }
+            case .stars: if let spot = desk.spot { NavigationStack { place(spot) }.id(spot) } else { Nothing(text: "Выберите Спутник слева.") }
             }
         }
-        // Чат Комнаты открывают из её окошка, а не строкой списка: показываем его сами.
-        .onChange(of: desk.showing) { _, now in front = now ? .detail : .sidebar }
-        .onChange(of: phase) { _, now in if now == .active { desk.wake() } else if now == .background { desk.sleep() } }
-        .onChange(of: front) { _, now in if now == .sidebar { desk.leave() } }
         .navigationSplitViewStyle(.balanced)
-        .overlay(alignment: .bottom) { if let problem = desk.problem { Toast(text: problem) { desk.problem = nil }.id(problem) } }
-        .animation(.default, value: desk.problem)
     }
 }
 

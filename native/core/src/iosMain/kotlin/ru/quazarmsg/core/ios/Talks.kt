@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -22,6 +23,7 @@ import platform.Foundation.localTimeZone
 import ru.quazarmsg.core.api.Contact
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.api.Presence
+import ru.quazarmsg.core.api.StickerPack
 import ru.quazarmsg.core.api.User
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.ChatLine
@@ -30,11 +32,14 @@ import ru.quazarmsg.core.chat.FeedRow
 import ru.quazarmsg.core.chat.KeyRequestState
 import ru.quazarmsg.core.chat.KeyStatus
 import ru.quazarmsg.core.chat.Opus
+import ru.quazarmsg.core.chat.Payloads
 import ru.quazarmsg.core.chat.PeerKey
 import ru.quazarmsg.core.chat.PhotoFile
+import ru.quazarmsg.core.chat.Search
 import ru.quazarmsg.core.chat.VideoMeta
 import ru.quazarmsg.core.chat.VoiceRef
 import ru.quazarmsg.core.chat.time
+import ru.quazarmsg.core.crypto.SafetyCode
 
 data class ChatList(val lines: List<ChatLine>, val loaded: Boolean, val connected: Boolean, val keys: KeyStatus)
 
@@ -51,6 +56,12 @@ data class ChatView(
 
 /** people — null, пока ответа нет. */
 data class People(val people: List<User>? = null, val error: String? = null)
+
+/** Найденное в чате сообщение: parts — кусок текста вокруг совпадения. */
+data class Found(val id: String, val author: String, val at: String, val parts: List<Search.Part>)
+
+/** hits — null, пока искать нечего; complete — просмотрена вся история. */
+data class Findings(val hits: List<Found>?, val complete: Boolean)
 
 /** Картинка или файл сообщения. Оба пусты — вложение больше не хранится. */
 data class Loaded(val data: NSData?, val error: String?)
@@ -119,6 +130,32 @@ class Talks internal constructor(private val account: Account, private val scope
     fun loadOlder(chatId: String) = attempt { account.loadOlder(chatId) }
     fun refresh(done: () -> Unit) { ask(done = { _: Unit?, _ -> done() }) { account.refreshChats() } }
 
+    /** Сервер переписку прочитать не может: ищем здесь, в загруженной ленте. */
+    fun watchSearch(chatId: String, query: String, onEach: (Findings) -> Unit): Watch {
+        val words = Search.words(query)
+        return combine(account.chats, account.history(chatId)) { chats, history ->
+            val chat = chats.firstOrNull { it.id == chatId }
+            val hits = if (Search.ready(words)) Search.find(history.messages, words).map { hit ->
+                val from = hit.message.senderId
+                val name = if (from == account.myId) "Вы" else (chat?.members?.firstOrNull { it.user.id == from }?.user ?: chat?.peer(account.myId))?.title
+                Found(hit.message.id, name ?: "Удалённый аккаунт", hit.message.createdAt, hit.parts)
+            } else null
+            Findings(hits, history.complete)
+        }.watch(onEach)
+    }
+
+    /** Загрузить прошлое для поиска: десять страниц за раз. done(текст) — не вышло. */
+    fun deeper(chatId: String, done: (String?) -> Unit) = ask(done = { ok: Unit?, error -> done(if (ok != null) null else error) }) {
+        val history = account.history(chatId)
+        repeat(10) {
+            val before = history.first { !it.loading }
+            if (before.complete) return@ask
+            account.loadOlder(chatId)
+            val after = history.first { !it.loading }
+            if (after.messages.size == before.messages.size && !after.complete) error(after.error ?: "Не удалось загрузить историю")
+        }
+    }
+
     fun search(query: String, done: (People) -> Unit): Watch = Watch(screens.launch {
         delay(300)
         done(try { withContext(Dispatchers.Default) { People(account.search(query)) } } catch (e: CancellationException) { throw e } catch (e: Exception) { People(error = e.message) })
@@ -137,6 +174,7 @@ class Talks internal constructor(private val account: Account, private val scope
     // --- сообщения ---
 
     fun send(chatId: String, text: String, replyTo: Message?) = attempt { account.sendText(chatId, text, replyTo) }
+    fun sendSticker(chatId: String, pack: String, id: String, replyTo: Message?) = attempt { account.sendText(chatId, Payloads.encodeSticker(pack, id), replyTo) }
     fun typing(chatId: String) { scope.launch { account.typing(chatId) } }
     fun edit(message: Message, text: String) = attempt { account.edit(message, text) }
     fun delete(message: Message) = attempt { account.delete(message) }
@@ -165,6 +203,18 @@ class Talks internal constructor(private val account: Account, private val scope
     }
     fun avatar(path: String, done: (NSData?) -> Unit) = ask(done = { data: NSData?, _ -> done(data) }) { account.avatar(path).toData() }
 
+    // --- стикеры ---
+
+    fun watchStickers(onEach: (List<StickerPack>) -> Unit): Watch = account.stickers.watch(onEach)
+    /** Обновить каталог. done(текст) — не вышло. */
+    fun loadStickers(done: (String?) -> Unit) = ask(done = { ok: Unit?, error -> done(if (ok != null) null else error ?: "Стикеры не загрузились") }) { account.loadStickers() }
+    /** Анимация Lottie; null — такого стикера нет или он не загрузился. */
+    fun sticker(pack: String, id: String, done: (NSData?) -> Unit) = ask(done = { data: NSData?, _ -> done(data) }) {
+        fun find() = account.stickers.value.firstOrNull { it.id == pack }?.stickers?.firstOrNull { it.id == id }
+        if (find() == null) account.loadStickers()
+        find()?.let { account.stickerFile(it).toData() }
+    }
+
     // --- ключи ---
 
     fun watchKeys(onEach: (KeyStatus) -> Unit): Watch = account.keys.watch(onEach)
@@ -175,8 +225,8 @@ class Talks internal constructor(private val account: Account, private val scope
     fun hasBackup(done: (Boolean) -> Unit) = ask(done = { has: Boolean?, _ -> done(has != false) }) { account.hasBackup() }
 
     fun checkPeer(userId: String) = attempt { account.checkPeer(userId) }
-    /** Двенадцать чисел для сверки; null — ключи ещё не готовы. */
-    fun safetyCode(peer: PeerKey): List<String>? = account.safetyCode(peer)?.groups
+    /** null — ключи ещё не готовы. */
+    fun safetyCode(peer: PeerKey): SafetyCode? = account.safetyCode(peer)
     fun verifyPeer(userId: String, key: PeerKey) = attempt { account.verifyPeer(userId, key.publicKey) }
     fun dismissRekey(userId: String) = attempt { account.dismissRekey(userId) }
 

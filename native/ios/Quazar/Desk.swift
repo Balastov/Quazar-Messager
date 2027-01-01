@@ -7,6 +7,7 @@ final class Desk {
     let core: AppCore
     let talks: Talks
     let pictures: Pictures
+    let stickers: Stickers
     private(set) var list = ChatList(lines: [], loaded: false, connected: false, keys: KeyStatusChecking.shared)
     /// Открытый чат.
     var open: String?
@@ -19,6 +20,7 @@ final class Desk {
         self.core = core
         self.talks = talks
         pictures = Pictures(talks: talks)
+        stickers = Stickers(talks: talks)
         watches = [
             talks.watchList { [weak self] now in MainActor.assumeIsolated { self?.list = now } },
             talks.watchProblems { [weak self] text in MainActor.assumeIsolated { self?.problem = text } },

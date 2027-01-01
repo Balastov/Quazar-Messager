@@ -34,6 +34,23 @@ final class InteropTests: XCTestCase {
         }
     }
 
+    /// Наш QR читается, и в нём тот же код, что у собеседника.
+    func testSafetyQr() throws {
+        let alice = key("alice").publicKey, bob = key("bob").publicKey
+        let code = try XCTUnwrap(SafetyCode.companion.of(mine: alice, theirs: bob, platform: crypto))
+        let drawn = try XCTUnwrap(QrCode.draw(code.qr)), side = CGFloat(drawn.width) + 80
+        // Белое поле вокруг кода рисует экран.
+        let page = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { page in
+            UIColor.white.setFill()
+            page.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            UIImage(cgImage: drawn).draw(at: CGPoint(x: 40, y: 40))
+        }
+        let reader = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: nil)
+        let text = try XCTUnwrap((reader?.features(in: CIImage(cgImage: page.cgImage!)).first as? CIQRCodeFeature)?.messageString)
+        XCTAssertEqual(SafetyCode.companion.parse(text: text)?.digits, SafetyCode.companion.of(mine: bob, theirs: alice, platform: crypto)?.digits)
+        XCTAssertNil(SafetyCode.companion.parse(text: "https://quazar-msg.ru"))
+    }
+
     /// Случайность, PBKDF2 и AES-GCM берём у системы: проверяем и их.
     func testArchiveAndCopies() throws {
         XCTAssertEqual(KeyArchive(platform: crypto).open(blob: v["archive"] as! String, userId: "alice-id", key: key("alice"))?.map(\.publicKey), [key("old").publicKey])

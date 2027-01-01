@@ -113,7 +113,7 @@ final class JourneyTests: XCTestCase {
         sleep(1)
         shot("reply")
         app.buttons["chat-head"].tap()
-        XCTAssert(app.buttons["Коды совпали"].waitForExistence(timeout: 5))
+        XCTAssert(app.buttons["Отсканировать код собеседника"].waitForExistence(timeout: 5))
         sleep(1)
         shot("safety")
         app.buttons["Закрыть"].tap()
@@ -160,6 +160,52 @@ final class JourneyTests: XCTestCase {
         sleep(2)
         shot("photo")
         back()
+    }
+
+    /// Камеры в симуляторе нет: кружок там снимает нарисованную картинку (RoundCamera.pretend).
+    func testRoundSearchSticker() {
+        app.launch()
+        if !app.buttons["Настройки"].waitForExistence(timeout: 15) { enter(pad ? "9990000015" : "9990000014") }
+        app.buttons["Новый чат"].tap()
+        app.buttons["notes"].tap()
+        write("Иголка лежит в стоге сена")
+
+        app.buttons["Прикрепить"].tap()
+        app.buttons["Кружок"].tap()
+        let record = app.buttons["Записать кружок"]
+        XCTAssert(record.waitForExistence(timeout: 10))
+        record.tap()
+        sleep(3)
+        shot("round")
+        app.buttons["Отправить кружок"].tap()
+        let round = app.buttons["Кружок"].firstMatch
+        XCTAssert(round.waitForExistence(timeout: 30), "кружок не дошёл до ленты")
+        sleep(1)
+        round.tap()
+        sleep(1)
+        shot("round-plays")
+
+        app.buttons["Поиск в чате"].tap()
+        app.textFields["chat-search"].typeText("иголка")
+        let hit = app.buttons["hit"].firstMatch
+        XCTAssert(hit.waitForExistence(timeout: 10), "сообщение не нашлось")
+        sleep(1)
+        shot("search")
+        hit.tap()
+        XCTAssert(app.staticTexts["Иголка лежит в стоге сена"].firstMatch.waitForExistence(timeout: 10))
+
+        app.buttons["Стикеры"].tap()
+        let choice = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Стикер '")).firstMatch
+        XCTAssert(choice.waitForExistence(timeout: 20), "стикеры не загрузились")
+        sleep(2)
+        shot("stickers")
+        choice.tap()
+        XCTAssert(app.descendants(matching: .any)["sticker"].firstMatch.waitForExistence(timeout: 20), "стикер не дошёл до ленты")
+        sleep(3)
+        shot("sticker")
+        let before = XCUIScreen.main.screenshot().pngRepresentation
+        usleep(400_000)
+        XCTAssertNotEqual(before, XCUIScreen.main.screenshot().pngRepresentation, "стикер не двигается")
     }
 
     func testCodeScreen() async throws {

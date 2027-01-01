@@ -16,15 +16,19 @@ struct ChatScreen: View {
                 if view.trust?.state == .rekeyed, let peer = view.line.person {
                     Notice(text: "Собеседник сменил ключ шифрования. Так бывает, когда человек переустановил приложение или потерял телефон.", button: "Подробнее", onClose: { model.talks.dismissRekey(userId: peer.id) }) { safety = true }
                 }
+                if model.query != nil { SearchBar(model: model) }
                 FeedTable(model: model, rows: view.rows, complete: view.complete, away: $away)
                     .overlay { if view.rows.isEmpty { Silence(view: view) } }
                     .overlay(alignment: .bottomTrailing) { if away, let newest = view.rows.first?.key { Down { model.jump(to: newest) } } }
-                Bottom(model: model, view: view, onKeys: { keys = true }, onSafety: { safety = true })
+                    .accessibilityHidden(model.query != nil).overlay { if model.query != nil { SearchResults(model: model) } }
+                if model.query == nil { Bottom(model: model, view: view, onKeys: { keys = true }, onSafety: { safety = true }) }
             } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .background(Sky())
         .navigationBarTitleDisplayMode(.inline).toolbarBackground(Tone.surface, for: .navigationBar).toolbarBackground(.visible, for: .navigationBar)
-        .toolbar { ToolbarItem(placement: .principal) { if let view = model.view { Head(view: view, pictures: model.pictures) { safety = true } } } }
+        .toolbar { ToolbarItem(placement: .principal) { if let view = model.view { Head(view: view, pictures: model.pictures) { safety = true } } }
+            ToolbarItem(placement: .topBarTrailing) { if model.view != nil, model.query == nil { Button("Поиск в чате", systemImage: "magnifyingglass") { model.find("") }.tint(Tone.muted) } }
+        }
         .onAppear { model.appear() }
         .onDisappear { model.disappear() }
         .onChange(of: phase) { _, now in if now == .active { model.appear() } else if now == .background { model.hide() } }
@@ -103,6 +107,8 @@ private struct Bottom: View {
     @State private var recorder = Recorder()
     @State private var choosingPhoto = false
     @State private var choosingFile = false
+    @State private var rounding = false
+    @State private var stickering = false
     @State private var items: [PhotosPickerItem] = []
     @FocusState private var typing: Bool
     @Environment(\.scenePhase) private var phase
@@ -134,6 +140,10 @@ private struct Bottom: View {
             items = []
             Task { await model.take(now) }
         }
+        .fullScreenCover(isPresented: $rounding) { RoundView { model.ship([$0]) } }
+        .sheet(isPresented: $stickering) {
+            StickerPanel(stickers: model.desk.stickers) { stickering = false; model.send($0) }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+        }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.item]) { model.take(file: $0) }
         .onChange(of: phase) { _, now in if now == .background { recorder.pause() } }
         .onDisappear { recorder.drop() }
@@ -159,13 +169,17 @@ private struct Bottom: View {
                 if model.editing == nil {
                     Menu {
                         Button("Фото или видео", systemImage: "photo") { choosingPhoto = true }
+                        Button("Кружок", systemImage: "video.circle") { typing = false; rounding = true }
                         Button("Файл", systemImage: "doc") { choosingFile = true }
                     } label: { Image(systemName: "plus").font(.system(size: 20)).foregroundStyle(Tone.muted).frame(width: 44, height: 48).contentShape(.rect) }
                         .disabled(!model.canAttach).accessibilityLabel("Прикрепить")
                 }
                 TextField("", text: $model.draft, prompt: Text("Сообщение").foregroundStyle(Tone.muted), axis: .vertical)
-                    .lineLimit(1...6).onest(16).foregroundStyle(Tone.text).focused($typing).padding(.vertical, 13).padding(.leading, model.editing == nil ? 2 : 16).padding(.trailing, 14)
+                    .lineLimit(1...6).onest(16).foregroundStyle(Tone.text).focused($typing).padding(.vertical, 13).padding(.leading, model.editing == nil ? 2 : 16).padding(.trailing, model.editing == nil ? 0 : 14)
                     .onChange(of: model.draft) { model.typed() }.accessibilityLabel("Сообщение").accessibilityIdentifier("message")
+                if model.editing == nil {
+                    Button("Стикеры", systemImage: "face.smiling") { typing = false; stickering = true }.labelStyle(.iconOnly).font(.system(size: 20)).foregroundStyle(Tone.muted).frame(width: 44, height: 48)
+                }
             }
             .frame(minHeight: 48).background(Tone.surfaceHigh, in: .rect(cornerRadius: 24))
             if model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.editing == nil {

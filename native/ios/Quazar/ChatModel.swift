@@ -11,8 +11,8 @@ enum Outgoing {
     case file(Data, name: String, mime: String)
     case voice(Data, seconds: Double, levels: [Int])
 
-    var going: String { switch self { case .photos: "Отправляем фото…"; case .video: "Отправляем видео…"; case .file: "Отправляем файл…"; case .voice: "Отправляем голосовое…" } }
-    var failed: String { switch self { case .photos: "Фото не отправлено"; case .video: "Видео не отправлено"; case .file: "Файл не отправлен"; case .voice: "Голосовое не отправлено" } }
+    var going: String { switch self { case .photos: "Отправляем фото…"; case let .video(_, _, meta, _): meta.round ? "Отправляем кружок…" : "Отправляем видео…"; case .file: "Отправляем файл…"; case .voice: "Отправляем голосовое…" } }
+    var failed: String { switch self { case .photos: "Фото не отправлено"; case let .video(_, _, meta, _): meta.round ? "Кружок не отправлен" : "Видео не отправлено"; case .file: "Файл не отправлен"; case .voice: "Голосовое не отправлено" } }
 }
 
 /// Вложения уходят по порядку, пока человек пишет дальше; не вышло — остаток ждёт решения.
@@ -45,7 +45,14 @@ final class ChatModel {
     var looking: URL?
     private(set) var album: [URL] = []
     private(set) var fetching: String?
+    /// Что ищут в чате; nil — поиск закрыт.
+    private(set) var query: String?
+    private(set) var findings: Findings?
+    private(set) var deepening = false
+    /// Кружок, который сейчас играет в ленте.
+    private(set) var round: RoundFilm?
     @ObservationIgnored private var draftBeforeEdit = ""
+    @ObservationIgnored private var search: Watch?
     @ObservationIgnored private var watch: Watch?
 
     var talks: Talks { desk.talks }
@@ -69,6 +76,8 @@ final class ChatModel {
 
     func disappear() {
         hide()
+        closeRound()
+        find(nil)
         watch?.stop()
         watch = nil
     }
@@ -126,7 +135,36 @@ final class ChatModel {
         Task { try? await Task.sleep(for: .seconds(1.2)); if flash == key { flash = nil } }
     }
 
+    // MARK: поиск
+
+    /// nil — закрыть поиск.
+    func find(_ text: String?) {
+        guard text != query else { return }
+        query = text
+        search?.stop()
+        search = nil
+        guard let text else { findings = nil; return }
+        search = talks.watchSearch(chatId: id, query: text) { [weak self] now in MainActor.assumeIsolated { if let self, self.query != nil { self.findings = now } } }
+    }
+
+    /// Искать дальше в прошлом.
+    func deeper() {
+        guard !deepening else { return }
+        deepening = true
+        talks.deeper(chatId: id) { [weak self] error in
+            MainActor.assumeIsolated {
+                self?.deepening = false
+                if let error { self?.desk.problem = error }
+            }
+        }
+    }
+
     // MARK: отправка вложений
+
+    func send(_ sticker: ContentSticker) {
+        talks.sendSticker(chatId: id, pack: sticker.pack, id: sticker.id, replyTo: replyTo)
+        replyTo = nil
+    }
 
     func ship(_ what: [Outgoing]) {
         guard !what.isEmpty else { return }
@@ -198,17 +236,8 @@ final class ChatModel {
             var urls: [URL] = []
             var chosen: URL?
             for (i, file) in files.enumerated() {
-                let loaded = await pictures.attachment(id, file.id, file.key)
-                guard let data = loaded.data else {
-                    if i == index { desk.problem = loaded.error ?? "Файл больше не хранится"; return }
-                    continue
-                }
-                let url = FileManager.default.temporaryDirectory.appending(path: "look/\(file.id)/\(file.name)")
-                let written = await Task.detached {
-                    (try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)) != nil
-                        && (try? data.write(to: url, options: [.atomic, .completeFileProtection])) != nil
-                }.value
-                guard written else { if i == index { desk.problem = "Не хватает места, чтобы открыть файл"; return }; continue }
+                let (url, problem) = await unpack(file, into: "look")
+                guard let url else { if i == index { desk.problem = problem; return }; continue }
                 urls.append(url)
                 if i == index { chosen = url }
             }
@@ -217,11 +246,41 @@ final class ChatModel {
         }
     }
 
+    private func unpack(_ file: (id: String, key: String, name: String), into folder: String) async -> (URL?, String?) {
+        let loaded = await pictures.attachment(id, file.id, file.key)
+        guard let data = loaded.data else { return (nil, loaded.error ?? "Файл больше не хранится") }
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(folder)/\(file.id)/\(file.name)")
+        let written = await Task.detached {
+            (try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)) != nil
+                && (try? data.write(to: url, options: [.atomic, .completeFileProtection])) != nil
+        }.value
+        return written ? (url, nil) : (nil, "Не хватает места, чтобы открыть файл")
+    }
+
+    /// Кружок играет в ленте; ещё одно нажатие — пауза.
+    func play(_ ref: FileRef) {
+        if let round, round.id == ref.id { round.toggle(); return }
+        guard fetching == nil else { return }
+        closeRound()
+        Player.shared.stop()
+        fetching = ref.id
+        Task {
+            defer { fetching = nil }
+            let (url, problem) = await unpack((ref.id, ref.key, ref.name), into: "round")
+            guard let url else { desk.problem = problem; return }
+            // Пока кружок загружался, чат закрыли.
+            guard watch != nil else { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()); return }
+            round = RoundFilm(id: ref.id, file: url) { [weak self] in self?.closeRound() }
+        }
+    }
+
+    func closeRound() { round?.close(); round = nil }
+
     static func forgetLooked() { try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appending(path: "look")) }
 }
 
 /// Видео из «Фото»: копия, которую можно пережать. Сайт и Android понимают mp4 с H.264.
-private struct Film: Transferable {
+struct Film: Transferable {
     let url: URL
 
     static var transferRepresentation: some TransferRepresentation {
@@ -242,8 +301,13 @@ private struct Film: Transferable {
         // Место съёмки собеседнику не уходит.
         export.metadataItemFilter = .forSharing()
         await export.export()
-        guard export.status == .completed, let data = try? Data(contentsOf: out) else { return nil }
-        let asset = AVURLAsset(url: out)
+        return export.status == .completed ? await Self.read(out, name: "Видео.mp4", round: false) : nil
+    }
+
+    /// Готовый mp4 с размерами, длительностью и обложкой.
+    static func read(_ file: URL, name: String, round: Bool) async -> Outgoing? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        let asset = AVURLAsset(url: file)
         guard let track = try? await asset.loadTracks(withMediaType: .video).first, let (natural, turn) = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
         let size = natural.applying(turn)
         let length = (try? await asset.load(.duration).seconds) ?? 0
@@ -251,7 +315,7 @@ private struct Film: Transferable {
         frames.appliesPreferredTrackTransform = true
         frames.maximumSize = CGSize(width: 900, height: 900)
         let cover = (try? await frames.image(at: .zero).image).flatMap { Shrink.shot(UIImage(cgImage: $0)) }
-        let meta = VideoMeta(w: abs(size.width), h: abs(size.height), dur: length, thumb: nil, round: false)
-        return .video(data, name: "Видео.mp4", meta: meta, cover: cover)
+        let meta = VideoMeta(w: abs(size.width), h: abs(size.height), dur: length, thumb: nil, round: round)
+        return .video(data, name: name, meta: meta, cover: cover)
     }
 }

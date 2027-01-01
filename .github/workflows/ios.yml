@@ -65,7 +65,8 @@ jobs:
         run: |
           brew install --quiet postgresql@16 redis
           bin="$(brew --prefix postgresql@16)/bin"
-          "$bin/initdb" -D "$RUNNER_TEMP/pg" -U quazar --auth=trust --encoding=UTF8 --locale=C > /dev/null
+          # С простой локалью C поиск не узнаёт «юпитер» в «Юпитере»: русские буквы она к одному виду не приводит.
+          "$bin/initdb" -D "$RUNNER_TEMP/pg" -U quazar --auth=trust --encoding=UTF8 --locale=C --locale-provider=icu --icu-locale=ru > /dev/null
           "$bin/pg_ctl" -D "$RUNNER_TEMP/pg" -l "$RUNNER_TEMP/pg.log" -o "-k $RUNNER_TEMP" -w start
           "$bin/createdb" -h 127.0.0.1 -U quazar quazar_native
           redis-server --daemonize yes > /dev/null

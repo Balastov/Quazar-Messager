@@ -624,9 +624,8 @@ final class JourneyTests: XCTestCase {
         }
         app.buttons["room-Рубка"].tap()
         press("Войти в Комнату")
-        allow()
         let state = app.staticTexts["room-state"]
-        XCTAssert(state.waitForExistence(timeout: 15), "экран Комнаты не открылся")
+        XCTAssert(allow(until: state), "экран Комнаты не открылся")
         let inside = NSPredicate(format: "label BEGINSWITH 'Комната'")
         let result = await XCTWaiter().fulfillment(of: [XCTNSPredicateExpectation(predicate: inside, object: state)], timeout: 30)
         XCTAssertEqual(result, .completed, "не соединились с Комнатой: \(state.label)")
@@ -662,8 +661,7 @@ final class JourneyTests: XCTestCase {
         shot("call-incoming")
         wide("call-incoming")
         app.buttons["Принять"].tap()
-        allow()
-        XCTAssert(app.buttons["Завершить звонок"].waitForExistence(timeout: 15), "звонок не принялся")
+        XCTAssert(allow(until: app.buttons["Завершить звонок"]), "звонок не принялся")
         sleep(1)
         shot("call")
         wide("call")
@@ -685,6 +683,16 @@ final class JourneyTests: XCTestCase {
     private func allow() {
         let sure = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.element(boundBy: 1)
         if sure.waitForExistence(timeout: 5) { sure.tap() }
+    }
+
+    /// Когда спросит система, на занятом Mac не угадать: разрешаем, пока не откроется то, чего ждём.
+    private func allow(until goal: XCUIElement) -> Bool {
+        let sure = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.element(boundBy: 1)
+        for _ in 0..<15 {
+            if sure.exists { sure.tap() }
+            if goal.waitForExistence(timeout: 3) { return true }
+        }
+        return false
     }
 
     private func signInElsewhere(_ phone: String) async throws {

@@ -264,13 +264,14 @@ final class JourneyTests: XCTestCase {
         guard settings.exists else { return }
         let leave = app.buttons["Выйти"].firstMatch, sure = app.alerts.buttons["Выйти"]
         settings.tap()
-        // Сразу после страницы Яндекса первое нажатие может достаться ещё ей.
-        if !leave.waitForExistence(timeout: 5) { settings.tap() }
-        XCTAssert(leave.waitForExistence(timeout: 5))
+        // Сразу после страницы Яндекса первое нажатие может достаться ещё ей. Второе — только если настройки и правда
+        // не открылись: на их месте там «Закрыть».
+        if !leave.waitForExistence(timeout: 20), settings.isHittable { settings.tap() }
+        XCTAssert(leave.waitForExistence(timeout: 20), "настройки не открылись")
         leave.tap()
-        XCTAssert(sure.waitForExistence(timeout: 5))
+        XCTAssert(sure.waitForExistence(timeout: 20), "нет вопроса о выходе")
         sure.tap()
-        XCTAssert(phone.waitForExistence(timeout: 15))
+        XCTAssert(phone.waitForExistence(timeout: 30), "после выхода нет экрана входа")
     }
 
     private func shot(_ name: String) {

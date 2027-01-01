@@ -27,7 +27,6 @@ struct ChatListView: View {
         .listStyle(.plain).scrollContentBackground(.hidden).background(Sky())
         .overlay { if !searching && desk.list.lines.isEmpty { Empty(list: desk.list) } }
         .refreshable { await withCheckedContinuation { (back: CheckedContinuation<Void, Never>) in desk.talks.refresh { back.resume() } } }
-        .focusEffectDisabled()
         .searchable(text: $query, isPresented: $finding, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск в Quazar")
         // Чат нашли и открыли: вернутся уже к списку, а не к поиску.
         .onChange(of: desk.open) { _, now in if now != nil { query = ""; finding = false } }
@@ -77,8 +76,25 @@ struct ChatListView: View {
 
     private func row(_ line: ChatLine) -> some View {
         ChatRow(line: line, pictures: desk.pictures).tag(line.id).listRowSeparator(.hidden).listRowInsets(EdgeInsets())
-            .listRowBackground(RoundedRectangle(cornerRadius: 16).fill(line.id == desk.open ? Tone.selected : .clear).padding(.horizontal, 8))
+            .listRowBackground(RoundedRectangle(cornerRadius: 16).fill(line.id == desk.open ? Tone.selected : .clear).padding(.horizontal, 8).background(NoFocusFrame()))
     }
+}
+
+/// На iPad система обводит выбранную строку прямоугольной рамкой, и `focusEffectDisabled` на список не действует:
+/// рамку рисует ячейка. Выбранный чат и так виден по заливке.
+private struct NoFocusFrame: UIViewRepresentable {
+    final class Probe: UIView {
+        override func didMoveToWindow() { super.didMoveToWindow(); clear() }
+        override func layoutSubviews() { super.layoutSubviews(); clear() }
+        func clear() {
+            var above = superview
+            while let view = above, !(view is UICollectionViewCell) { above = view.superview }
+            above?.focusEffect = nil
+        }
+    }
+
+    func makeUIView(context: Context) -> Probe { let probe = Probe(); probe.isUserInteractionEnabled = false; return probe }
+    func updateUIView(_ probe: Probe, context: Context) { probe.clear() }
 }
 
 extension View {

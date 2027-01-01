@@ -1,0 +1,106 @@
+import QuazarCore
+import SwiftUI
+
+/// Переписка вошедшего: список чатов, открытый чат и то, что в чатах набрано, но не отправлено.
+@MainActor @Observable
+final class Desk {
+    let core: AppCore
+    let talks: Talks
+    let pictures: Pictures
+    private(set) var list = ChatList(lines: [], loaded: false, connected: false, keys: KeyStatusChecking.shared)
+    /// Открытый чат.
+    var open: String?
+    /// Короткое сообщение о неудаче.
+    var problem: String?
+    @ObservationIgnored private var chats: [String: ChatModel] = [:]
+    @ObservationIgnored private nonisolated(unsafe) var watches: [Watch] = []
+
+    init(core: AppCore, talks: Talks) {
+        self.core = core
+        self.talks = talks
+        pictures = Pictures(talks: talks)
+        watches = [
+            talks.watchList { [weak self] now in MainActor.assumeIsolated { self?.list = now } },
+            talks.watchProblems { [weak self] text in MainActor.assumeIsolated { self?.problem = text } },
+        ]
+    }
+
+    deinit { watches.forEach { $0.stop() } }
+
+    func chat(_ id: String) -> ChatModel {
+        if let known = chats[id] { return known }
+        let fresh = ChatModel(id: id, desk: self)
+        chats[id] = fresh
+        return fresh
+    }
+
+    func write(to user: User) { talks.openDirect(userId: user.id) { [weak self] id in MainActor.assumeIsolated { self?.open = id } } }
+    func openNotes() { talks.openSaved { [weak self] id in MainActor.assumeIsolated { self?.open = id } } }
+}
+
+/// Картинки переписки и лица людей. Память держит показанное, на диске лежит только зашифрованное.
+@MainActor
+final class Pictures {
+    enum Picture { case ready(UIImage), gone, failed }
+
+    private let talks: Talks
+    private let cache = NSCache<NSString, UIImage>()
+
+    init(talks: Talks) {
+        self.talks = talks
+        cache.totalCostLimit = 96 * 1024 * 1024
+    }
+
+    func cached(_ key: String) -> UIImage? { cache.object(forKey: key as NSString) }
+
+    func avatar(_ path: String) async -> UIImage? {
+        if let known = cached(path) { return known }
+        let data: Data? = await withCheckedContinuation { back in talks.avatar(path: path) { back.resume(returning: $0) } }
+        return await show(data, as: path, side: 256)
+    }
+
+    func photo(_ chatId: String, _ ref: ImageRef) async -> Picture {
+        if let known = cached(ref.id) { return .ready(known) }
+        let loaded = await attachment(chatId, ref.id, ref.key)
+        if loaded.error != nil { return .failed }
+        return await show(loaded.data, as: ref.id, side: 1200).map { .ready($0) } ?? .gone
+    }
+
+    func attachment(_ chatId: String, _ id: String, _ key: String) async -> Loaded {
+        await withCheckedContinuation { back in talks.attachment(chatId: chatId, id: id, key: key) { back.resume(returning: $0) } }
+    }
+
+    private func show(_ data: Data?, as key: String, side: CGFloat) async -> UIImage? {
+        guard let data, let image = await Task.detached(priority: .userInitiated, operation: { Shrink.image(data, side: side) }).value else { return nil }
+        cache.setObject(image, forKey: key as NSString, cost: Int(image.size.width * image.size.height * 4))
+        return image
+    }
+}
+
+/// Уменьшение картинок: целиком большое фото в память не разворачивается.
+enum Shrink {
+    static func image(_ data: Data, side: CGFloat) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: side,
+        ] as CFDictionary).map { UIImage(cgImage: $0) }
+    }
+
+    /// Фото для отправки: до 2048 точек, JPEG. Место съёмки и модель телефона в нём не остаются.
+    static func shot(_ data: Data) -> Shot? { image(data, side: 2048).flatMap(shot) }
+
+    static func shot(_ image: UIImage) -> Shot? {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        // Прозрачное станет белым, а не чёрным.
+        format.opaque = true
+        let size = image.size
+        let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { page in
+            UIColor.white.setFill()
+            page.fill(CGRect(origin: .zero, size: size))
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        return Shot(data: data, width: Int32(size.width), height: Int32(size.height))
+    }
+}

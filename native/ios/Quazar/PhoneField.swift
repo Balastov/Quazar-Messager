@@ -18,8 +18,8 @@ struct PhoneField: UIViewRepresentable {
         field.returnKeyType = .done
         field.font = UIFontMetrics.default.scaledFont(for: Onest.font(18, 500))
         field.adjustsFontForContentSizeCategory = true
-        field.textColor = UIColor(Night.text)
-        field.attributedPlaceholder = NSAttributedString(string: "+7 (999) 000-00-00", attributes: [.foregroundColor: UIColor(Night.muted).withAlphaComponent(0.6)])
+        field.textColor = UIColor(Tone.text)
+        field.attributedPlaceholder = NSAttributedString(string: "+7 (999) 000-00-00", attributes: [.foregroundColor: UIColor(Tone.muted).withAlphaComponent(0.6)])
         field.accessibilityLabel = "Номер телефона"
         field.accessibilityIdentifier = "phone"
         field.delegate = context.coordinator

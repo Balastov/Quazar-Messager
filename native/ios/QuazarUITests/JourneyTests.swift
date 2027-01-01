@@ -41,17 +41,121 @@ final class JourneyTests: XCTestCase {
         app.buttons["Войти по звонку"].tap()
         XCTAssert(app.staticTexts["+7 (800) 123-45-67"].waitForExistence(timeout: 10))
         shot("login-call")
-        let name = app.staticTexts[pad ? "Олег Рябов" : "Людмила Сомова"]
-        XCTAssert(name.waitForExistence(timeout: 20))
-        shot("home")
+        XCTAssert(app.navigationBars["Чаты"].waitForExistence(timeout: 20))
         // Вход лежит в зашифрованном хранилище и переживает перезапуск.
         app.terminate()
         app.launch()
-        XCTAssert(name.waitForExistence(timeout: 15), "после перезапуска вход потерялся")
+        XCTAssert(app.buttons["Настройки"].waitForExistence(timeout: 15), "после перезапуска вход потерялся")
+        app.buttons["Настройки"].tap()
+        XCTAssert(app.staticTexts[pad ? "Олег Рябов" : "Людмила Сомова"].waitForExistence(timeout: 5))
+        sleep(1)
+        shot("settings")
+        app.buttons["Закрыть"].tap()
         signOutIfNeeded()
         app.terminate()
         app.launch()
         XCTAssert(app.textFields["phone"].waitForExistence(timeout: 15), "после выхода вход вернулся")
+    }
+
+    /// Двое переписываются по очереди на одном устройстве: ключи после выхода остаются.
+    func testConversation() {
+        let first = pad ? "9990000013" : "9990000012", second = pad ? "9990000015" : "9990000014"
+        let firstName = pad ? "Олег Рябов" : "Людмила Сомова", secondName = pad ? "Павел Ершов" : "Нина Белова"
+        app.launch()
+        // Чтобы ей можно было написать, у неё уже должен быть ключ.
+        enter(second)
+        app.buttons["Новый чат"].tap()
+        XCTAssert(app.staticTexts["Записная книжка"].waitForExistence(timeout: 5))
+        app.staticTexts["Записная книжка"].tap()
+        write("Ключ от квартиры, где **деньги** лежат")
+        XCTAssert(app.staticTexts["Ключ от квартиры, где деньги лежат"].waitForExistence(timeout: 10))
+        back()
+
+        enter(first)
+        app.searchFields.firstMatch.tap()
+        app.searchFields.firstMatch.typeText(String(secondName.prefix(4)))
+        let person = app.staticTexts[secondName].firstMatch
+        XCTAssert(person.waitForExistence(timeout: 10), "человека не нашли")
+        person.tap()
+        write("Привет! Это первое сообщение с \(pad ? "iPad" : "iPhone").")
+        write("План такой:\n- вход\n- переписка\n- звонки")
+        write("Всё зашифровано, `сервер` видит только шум: https://quazar-msg.ru")
+        XCTAssert(app.images["Отправлено"].firstMatch.waitForExistence(timeout: 15) || app.otherElements["Отправлено"].firstMatch.waitForExistence(timeout: 5), "сообщение не ушло")
+        sleep(1)
+        shot("chat")
+        app.staticTexts["Привет! Это первое сообщение с \(pad ? "iPad" : "iPhone")."].press(forDuration: 0.8)
+        XCTAssert(app.buttons["Ответить"].waitForExistence(timeout: 5))
+        sleep(1)
+        shot("menu")
+        app.buttons["👍"].tap()
+        XCTAssert(app.buttons["Реакция 👍, 1"].waitForExistence(timeout: 10))
+        back()
+
+        enter(second)
+        let line = app.buttons["chat-\(firstName)"].firstMatch
+        XCTAssert(line.waitForExistence(timeout: 15), "чат не появился")
+        sleep(1)
+        shot("list")
+        line.tap()
+        let hello = app.staticTexts["Привет! Это первое сообщение с \(pad ? "iPad" : "iPhone")."]
+        XCTAssert(hello.waitForExistence(timeout: 15), "сообщение не расшифровалось")
+        hello.press(forDuration: 0.8)
+        app.buttons["Ответить"].tap()
+        write("Вижу! И отвечаю с цитатой 🎉")
+        XCTAssert(app.staticTexts["Вижу! И отвечаю с цитатой 🎉"].waitForExistence(timeout: 10))
+        sleep(1)
+        shot("reply")
+        if pad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            sleep(2)
+            shot("split")
+            XCUIDevice.shared.orientation = .portrait
+            sleep(1)
+        }
+        app.buttons["chat-head"].tap()
+        XCTAssert(app.buttons["Коды совпали"].waitForExistence(timeout: 5))
+        sleep(1)
+        shot("safety")
+        app.buttons["Закрыть"].tap()
+        back()
+        app.buttons["Настройки"].tap()
+        app.buttons["Светлая"].tap()
+        sleep(1)
+        shot("settings-light")
+        app.buttons["Закрыть"].tap()
+        line.tap()
+        XCTAssert(hello.waitForExistence(timeout: 10))
+        sleep(1)
+        shot("chat-light")
+        back()
+        app.buttons["Настройки"].tap()
+        app.buttons["Тёмная"].tap()
+        app.buttons["Закрыть"].tap()
+    }
+
+    /// Фото из «Фото» доходит до ленты. Снимки в симуляторе есть сразу.
+    func testPhoto() {
+        app.launch()
+        enter(pad ? "9990000015" : "9990000014")
+        app.buttons["Новый чат"].tap()
+        app.staticTexts["Записная книжка"].tap()
+        XCTAssert(app.buttons["Прикрепить"].waitForExistence(timeout: 10))
+        app.buttons["Прикрепить"].tap()
+        app.buttons["Фото или видео"].tap()
+        let photo = app.scrollViews.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info'")).firstMatch
+        XCTAssert(photo.waitForExistence(timeout: 20), "выбор фото не открылся")
+        sleep(1)
+        photo.tap()
+        for name in ["Добавить", "Готово", "Add", "Done"] where app.buttons[name].exists { app.buttons[name].firstMatch.tap(); break }
+        let send = app.buttons["Отправить"]
+        XCTAssert(send.waitForExistence(timeout: 20), "фото не подготовилось")
+        sleep(1)
+        shot("picked")
+        send.tap()
+        XCTAssert(app.buttons["Фото"].firstMatch.waitForExistence(timeout: 30), "фото не дошло до ленты")
+        sleep(2)
+        shot("photo")
+        back()
     }
 
     func testCodeScreen() async throws {
@@ -90,7 +194,7 @@ final class JourneyTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Нет'")).firstMatch.tap()
         shot("signup-profile")
         app.buttons["Создать аккаунт"].tap()
-        XCTAssert(app.staticTexts["Лев"].waitForExistence(timeout: 20))
+        XCTAssert(app.buttons["Настройки"].waitForExistence(timeout: 20))
         signOutIfNeeded()
     }
 
@@ -104,7 +208,7 @@ final class JourneyTests: XCTestCase {
         let agree = system.alerts.buttons.element(boundBy: 1)
         XCTAssert(agree.waitForExistence(timeout: 10), "система не спросила разрешения открыть страницу входа")
         agree.tap()
-        XCTAssert(app.staticTexts["Алиса Волкова"].waitForExistence(timeout: 30))
+        XCTAssert(app.buttons["Настройки"].waitForExistence(timeout: 30))
         signOutIfNeeded()
     }
 
@@ -128,14 +232,38 @@ final class JourneyTests: XCTestCase {
         phone.typeText(number)
     }
 
+    /// Войти звонком, выйдя из прежнего аккаунта.
+    private func enter(_ number: String) {
+        signOutIfNeeded()
+        type(phone: number)
+        app.buttons["Войти по звонку"].tap()
+        XCTAssert(app.buttons["Настройки"].waitForExistence(timeout: 20))
+    }
+
+    private func write(_ text: String) {
+        let field = app.textViews["message"].exists ? app.textViews["message"] : app.textFields["message"]
+        XCTAssert(field.waitForExistence(timeout: 15), "поле сообщения не открылось")
+        field.tap()
+        field.typeText(text)
+        app.buttons["Отправить"].tap()
+    }
+
+    /// На iPhone — назад к списку; на iPad он и так рядом.
+    private func back() {
+        if !pad { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        XCTAssert(app.buttons["Настройки"].waitForExistence(timeout: 10))
+    }
+
     private func signOutIfNeeded() {
-        let phone = app.textFields["phone"], leave = app.buttons["Выйти"]
-        XCTAssert(phone.waitForExistence(timeout: 10) || leave.waitForExistence(timeout: 1))
-        guard leave.exists else { return }
-        let sure = app.alerts.buttons["Выйти"]
-        leave.tap()
+        let phone = app.textFields["phone"], settings = app.buttons["Настройки"]
+        XCTAssert(phone.waitForExistence(timeout: 10) || settings.waitForExistence(timeout: 5))
+        guard settings.exists else { return }
+        let leave = app.buttons["Выйти"].firstMatch, sure = app.alerts.buttons["Выйти"]
+        settings.tap()
         // Сразу после страницы Яндекса первое нажатие может достаться ещё ей.
-        if !sure.waitForExistence(timeout: 5) { leave.tap() }
+        if !leave.waitForExistence(timeout: 5) { settings.tap() }
+        XCTAssert(leave.waitForExistence(timeout: 5))
+        leave.tap()
         XCTAssert(sure.waitForExistence(timeout: 5))
         sure.tap()
         XCTAssert(phone.waitForExistence(timeout: 15))

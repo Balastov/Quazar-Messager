@@ -1,29 +1,45 @@
 import QuazarCore
 import SwiftUI
 
-/// Временный экран вошедшего: на его месте появятся чаты.
+/// На iPhone чат открывается поверх списка, на iPad список слева, чат справа.
 struct HomeView: View {
-    let user: User
-    let onSignOut: () -> Void
-    @State private var asking = false
+    @Bindable var desk: Desk
+    @State private var columns = NavigationSplitViewVisibility.all
 
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            ChatListView(desk: desk).navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 420)
+        } detail: {
+            if let id = desk.open { ChatScreen(model: desk.chat(id)).id(id) } else { Nothing() }
+        }
+        .navigationSplitViewStyle(.balanced)
+        .overlay(alignment: .bottom) { if let problem = desk.problem { Toast(text: problem) { desk.problem = nil }.id(problem) } }
+        .animation(.default, value: desk.problem)
+    }
+}
+
+private struct Nothing: View {
     var body: some View {
         ZStack {
             Sky()
             VStack(spacing: 12) {
-                Spacer()
-                GlowingMark(size: 150)
-                Text(user.title).onest(28, 700).multilineTextAlignment(.center)
-                Hint(text: ["@\(user.username)", user.phone.map { Phone.shared.display(e164: $0) }].compactMap { $0 }.joined(separator: " · "), center: true)
-                Lead(text: "Вы вошли в Quazar. Чаты появятся в следующей сборке.").padding(.top, 12)
-                Spacer()
-                SecondButton(title: "Выйти") { asking = true }
+                GlowingMark(size: 120)
+                Hint(text: "Выберите чат слева или начните новый.", center: true)
             }
-            .foregroundStyle(Night.text).padding(24).frame(maxWidth: 460)
+            .padding(24)
         }
-        .alert("Выйти из аккаунта?", isPresented: $asking) {
-            Button("Выйти", role: .destructive, action: onSignOut)
-            Button("Отмена", role: .cancel) {}
-        }
+    }
+}
+
+/// Сообщение внизу экрана, исчезает само.
+struct Toast: View {
+    let text: String
+    let onGone: () -> Void
+
+    var body: some View {
+        Text(text).onest(15).foregroundStyle(Tone.text).multilineTextAlignment(.center).padding(.horizontal, 18).padding(.vertical, 12)
+            .background(Tone.surfaceHigh, in: .rect(cornerRadius: 18)).overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Tone.line) }
+            .padding(.horizontal, 24).padding(.bottom, 84).onTapGesture(perform: onGone)
+            .task { try? await Task.sleep(for: .seconds(4)); if !Task.isCancelled { onGone() } }
     }
 }

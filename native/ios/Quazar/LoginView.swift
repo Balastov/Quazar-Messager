@@ -82,7 +82,7 @@ struct LoginView: View {
                 }
             }
         }
-        .foregroundStyle(Night.text)
+        .foregroundStyle(Tone.text)
     }
 
     @ViewBuilder private var steps: some View {
@@ -144,9 +144,9 @@ private struct PhoneStep: View {
         SecondButton(title: "Получить код в Quazar", action: act.codeLogin).disabled(state.e164 == nil || state.busy)
         if state.providers.yandex || state.providers.bitrix24 {
             HStack(spacing: 12) {
-                Rectangle().fill(Night.line).frame(height: 1)
-                Text("или").onest(14).foregroundStyle(Night.muted)
-                Rectangle().fill(Night.line).frame(height: 1)
+                Rectangle().fill(Tone.line).frame(height: 1)
+                Text("или").onest(14).foregroundStyle(Tone.muted)
+                Rectangle().fill(Tone.line).frame(height: 1)
             }
             .padding(.vertical, 4)
             // С крупным шрифтом рядом не помещаются.
@@ -197,7 +197,7 @@ private struct CallStep: View {
 
     var body: some View {
         Text("Позвоните с номера \(state.number) на проверочный номер").onest(17).lineSpacing(3).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-        Text(Phone.shared.display(e164: step.callPhone)).onest(24, 600).foregroundStyle(Night.accentText)
+        Text(Phone.shared.display(e164: step.callPhone)).onest(24, 600).foregroundStyle(Tone.accentText)
             .contextMenu { Button("Скопировать") { UIPasteboard.general.string = step.callPhone } }
         // С iPad не позвонить: номер набирают на телефоне.
         if UIDevice.current.userInterfaceIdiom == .phone {

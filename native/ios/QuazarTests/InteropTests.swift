@@ -1,3 +1,4 @@
+import AVFoundation
 import QuazarCore
 import XCTest
 @testable import Quazar
@@ -68,5 +69,22 @@ final class InteropTests: XCTestCase {
         let gone = try await again.read(name: "keys/alice")
         XCTAssertNil(gone)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir).count, 0)
+    }
+
+    /// Голосовое, записанное сайтом в Chrome (Opus в WebM), iPhone играет после перекладки в CAF.
+    func testVoiceFromTheSite() throws {
+        let webm = try Data(contentsOf: Bundle(for: Self.self).url(forResource: "voice", withExtension: "webm")!)
+        let caf = try XCTUnwrap(Opus.shared.toCaf(file: bytes(webm.base64EncodedString())))
+        let sound = try AVAudioPlayer(data: Data(base64Encoded: caf.toBase64())!)
+        XCTAssertEqual(sound.duration, 1.5, accuracy: 0.3)
+        XCTAssert(sound.prepareToPlay())
+        // Внутри именно гудок, а не тишина.
+        let file = FileManager.default.temporaryDirectory.appending(path: "voice.caf")
+        try Data(base64Encoded: caf.toBase64())!.write(to: file)
+        let audio = try AVAudioFile(forReading: file)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: 48_000))
+        try audio.read(into: buffer)
+        let loudest = (0..<Int(buffer.frameLength)).map { abs(buffer.floatChannelData![0][$0]) }.max() ?? 0
+        XCTAssertGreaterThan(loudest, 0.2)
     }
 }

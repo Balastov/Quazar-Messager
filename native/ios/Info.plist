@@ -27,6 +27,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Чтобы записывать голосовые сообщения.</string>
 	<key>QuazarServer</key>
 	<string>$(QUAZAR_SERVER)</string>
 	<key>UIAppFonts</key>

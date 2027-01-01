@@ -2,6 +2,7 @@ package ru.quazarmsg.core.ios
 
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.darwin.Darwin
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +46,9 @@ class AppCore(server: String, client: ClientInfo, crypto: PlatformCrypto, storeD
     fun start() { scope.launch { messenger.restore() } }
     fun wake() { scope.launch { messenger.wake() } }
     fun sleep() { scope.launch { messenger.sleep() } }
+    fun talks(signedIn: SessionState.SignedIn) = Talks(signedIn.account, scope, screens)
+    /** Выйти везде и стереть ключи. done(null) — вышли, иначе почему не получилось. */
+    fun eject(done: (String?) -> Unit) { screens.launch { done(try { messenger.eject(); null } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: "Не получилось. Попробуйте ещё раз" }) } }
     fun signOut(forgetKeys: Boolean) { scope.launch { messenger.signOut(forgetKeys) } }
 
     // Состояния приходят в главном потоке.

@@ -12,11 +12,11 @@ struct ProfileStep: View {
     var body: some View {
         Text("Новый аккаунт").onest(28, 700).accessibilityAddTraits(.isHeader)
         Lead(text: "Шаг 2 из 2. Настройте профиль")
-        Hint(text: "Номер \(state.number) подтверждён\(form.confirmedPhone != nil && form.confirmedPhone == state.e164 ? " в Яндекс ID" : "")", center: true, color: Night.online)
+        Hint(text: "Номер \(state.number) подтверждён\(form.confirmedPhone != nil && form.confirmedPhone == state.e164 ? " в Яндекс ID" : "")", center: true, color: Tone.online)
         Group {
             Field(label: "Никнейм, обязательно", error: (form.check as? NameCheckBad)?.why) {
                 // Пробелы и @ в никнейме не бывают: телефон любит подставить их сам.
-                TextField("", text: entry(form.nickname) { form.with(nickname: String($0.filter { !$0.isWhitespace && $0 != "@" }.prefix(32))) }, prompt: Text("anna_ivanova").foregroundStyle(Night.muted.opacity(0.6)))
+                TextField("", text: entry(form.nickname) { form.with(nickname: String($0.filter { !$0.isWhitespace && $0 != "@" }.prefix(32))) }, prompt: Text("anna_ivanova").foregroundStyle(Tone.muted.opacity(0.6)))
                     .onest(18).keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username).submitLabel(.next).accessibilityIdentifier("nickname")
             }
             nickname
@@ -41,7 +41,7 @@ struct ProfileStep: View {
         }
         .disabled(state.busy)
         Hint(text: "Потом выбор можно изменить в настройках на сайте.")
-        if let error = state.error { Hint(text: error, center: true, color: Night.danger) } else if !missing.isEmpty { Hint(text: missing, center: true) }
+        if let error = state.error { Hint(text: error, center: true, color: Tone.danger) } else if !missing.isEmpty { Hint(text: missing, center: true) }
         MainButton(title: "Создать аккаунт", busy: state.busy, action: act.create).disabled(!(form.check is NameCheckFree) || form.discoverable == nil)
     }
 
@@ -53,9 +53,9 @@ struct ProfileStep: View {
         switch form.check {
         case is NameCheckIdle: Hint(text: "Латиницей. По никнейму вас смогут найти и упомянуть.")
         case is NameCheckChecking: Hint(text: "Проверяем никнейм…")
-        case is NameCheckFree: Hint(text: "Никнейм свободен", color: Night.online)
+        case is NameCheckFree: Hint(text: "Никнейм свободен", color: Tone.online)
         case is NameCheckFailed:
-            Hint(text: "Не удалось проверить никнейм.", color: Night.danger)
+            Hint(text: "Не удалось проверить никнейм.", color: Tone.danger)
             LinkButton(title: "Повторить проверку", action: act.recheck)
         default: EmptyView()
         }
@@ -82,12 +82,12 @@ private struct Answer: View {
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).onest(17, 600).foregroundStyle(chosen ? Night.onSelected : Night.text)
-                Text(text).onest(14).foregroundStyle(chosen ? Night.onSelected : Night.muted).multilineTextAlignment(.leading)
+                Text(title).onest(17, 600).foregroundStyle(chosen ? Tone.onSelected : Tone.text)
+                Text(text).onest(14).foregroundStyle(chosen ? Tone.onSelected : Tone.muted).multilineTextAlignment(.leading)
             }
             .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            .background(chosen ? Night.selected : Night.surface, in: .rect(cornerRadius: 20))
-            .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(chosen ? Night.accent : Night.line) }
+            .background(chosen ? Tone.selected : Tone.surface, in: .rect(cornerRadius: 20))
+            .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(chosen ? Tone.accent : Tone.line) }
             .contentShape(.rect)
         }
         .buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : [])

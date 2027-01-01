@@ -21,10 +21,10 @@ struct Sky: View {
             glow(Color(hex: 0x7C3AED).opacity(0.3), 0.85, 0.15, reach)
             glow(Color(hex: 0x2B28BE).opacity(0.26), 0, 0.85, reach)
             for star in Self.stars {
-                sky.fill(Path(ellipseIn: CGRect(x: star.x * size.width - star.r, y: star.y * size.height - star.r, width: star.r * 2, height: star.r * 2)), with: .color(.white.opacity(0.45)))
+                sky.fill(Path(ellipseIn: CGRect(x: star.x * size.width - star.r, y: star.y * size.height - star.r, width: star.r * 2, height: star.r * 2)), with: .color(Tone.star.opacity(0.45)))
             }
         }
-        .background(Night.background).ignoresSafeArea().accessibilityHidden(true)
+        .background(Tone.background).ignoresSafeArea().accessibilityHidden(true)
     }
 }
 
@@ -35,15 +35,15 @@ struct GlowingMark: View {
     var body: some View {
         let k = size / 60
         ZStack {
-            RadialGradient(colors: [Night.ring.opacity(0.34), Night.ring.opacity(0.1), .clear], center: .center, startRadius: 0, endRadius: 46 * k)
+            RadialGradient(colors: [Tone.ring.opacity(0.34), Tone.ring.opacity(0.1), .clear], center: .center, startRadius: 0, endRadius: 46 * k)
                 .frame(width: 92 * k, height: 92 * k)
-            Circle().stroke(Night.ring, lineWidth: 5 * k).frame(width: 36 * k, height: 36 * k).shadow(color: Night.ring.opacity(0.7), radius: 5 * k)
+            Circle().stroke(Tone.ring, lineWidth: 5 * k).frame(width: 36 * k, height: 36 * k).shadow(color: Tone.ring.opacity(0.7), radius: 5 * k)
             Path { jet in
                 jet.move(to: CGPoint(x: 37 * k, y: 37 * k))
                 jet.addLine(to: CGPoint(x: 50.1 * k, y: 50.1 * k))
             }
-            .stroke(Night.jet, style: StrokeStyle(lineWidth: 5 * k, lineCap: .round)).frame(width: size, height: size).shadow(color: Night.jet.opacity(0.7), radius: 5 * k)
-            Circle().fill(Night.jet).frame(width: 9 * k, height: 9 * k).shadow(color: Night.jet.opacity(0.8), radius: 4 * k)
+            .stroke(Tone.jet, style: StrokeStyle(lineWidth: 5 * k, lineCap: .round)).frame(width: size, height: size).shadow(color: Tone.jet.opacity(0.7), radius: 5 * k)
+            Circle().fill(Tone.jet).frame(width: 9 * k, height: 9 * k).shadow(color: Tone.jet.opacity(0.8), radius: 4 * k)
         }
         .frame(width: size, height: size).accessibilityHidden(true)
     }
@@ -63,7 +63,7 @@ struct MainButton: View {
                 if busy { ProgressView().tint(.white) }
             }
             .foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, minHeight: 56)
-            .background(Night.button, in: .rect(cornerRadius: 28)).contentShape(.rect(cornerRadius: 28))
+            .background(Tone.button, in: .rect(cornerRadius: 28)).contentShape(.rect(cornerRadius: 28))
         }
         .buttonStyle(Pressed()).opacity(enabled || busy ? 1 : 0.45)
     }
@@ -81,8 +81,8 @@ struct SecondButton<Icon: View>: View {
                 icon
                 Text(title).onest(16, 600).multilineTextAlignment(.center)
             }
-            .foregroundStyle(Night.text).padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, minHeight: 56)
-            .background(Night.surfaceHigh, in: .rect(cornerRadius: 28)).contentShape(.rect(cornerRadius: 28))
+            .foregroundStyle(Tone.text).padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, minHeight: 56)
+            .background(Tone.surfaceHigh, in: .rect(cornerRadius: 28)).contentShape(.rect(cornerRadius: 28))
         }
         .buttonStyle(Pressed()).opacity(enabled ? 1 : 0.45)
     }
@@ -99,7 +99,7 @@ struct LinkButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).onest(15).foregroundStyle(enabled ? Night.accentText : Night.muted).multilineTextAlignment(.center)
+            Text(title).onest(15).foregroundStyle(enabled ? Tone.accentText : Tone.muted).multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity, minHeight: 48).contentShape(.rect)
         }
         .buttonStyle(Pressed())
@@ -113,7 +113,7 @@ private struct Pressed: ButtonStyle {
 struct Hint: View {
     let text: String
     var center = false
-    var color = Night.muted
+    var color = Tone.muted
 
     var body: some View {
         Text(text).onest(14).lineSpacing(3).foregroundStyle(color).multilineTextAlignment(center ? .center : .leading)
@@ -125,7 +125,7 @@ struct Lead: View {
     let text: String
 
     var body: some View {
-        Text(text).onest(16).lineSpacing(3).foregroundStyle(Night.lead).multilineTextAlignment(.center)
+        Text(text).onest(16).lineSpacing(3).foregroundStyle(Tone.lead).multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity).padding(.bottom, 4)
     }
 }
@@ -140,14 +140,14 @@ struct Field<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(label).onest(12).foregroundStyle(focused ? Night.accentText : Night.muted).accessibilityHidden(true)
-                content.focused($focused).foregroundStyle(Night.text).accessibilityLabel(label)
+                Text(label).onest(12).foregroundStyle(focused ? Tone.accentText : Tone.muted).accessibilityHidden(true)
+                content.focused($focused).foregroundStyle(Tone.text).accessibilityLabel(label)
             }
             .padding(.horizontal, 16).padding(.vertical, 9).frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-            .background(Night.surface, in: .rect(cornerRadius: 18))
-            .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(error != nil ? Night.danger : focused ? Night.accent : Night.line, lineWidth: focused ? 2 : 1) }
+            .background(Tone.surface, in: .rect(cornerRadius: 18))
+            .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(error != nil ? Tone.danger : focused ? Tone.accent : Tone.line, lineWidth: focused ? 2 : 1) }
             .contentShape(.rect).onTapGesture { focused = true }
-            if let error { Hint(text: error, color: Night.danger).padding(.horizontal, 16) }
+            if let error { Hint(text: error, color: Tone.danger).padding(.horizontal, 16) }
         }
     }
 }

@@ -305,6 +305,33 @@ def fake_yandex():
     yandex.profile_from_code = profile
 
 
+def fake_apple():
+    """Apple: уведомление уходит не ей, а прямо в запущенный симулятор. Остальной путь настоящий: подпись, вид, расширение."""
+    import httpx
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from app.core import apns
+
+    key = ec.generate_private_key(ec.SECP256R1()).private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+    path = Path(tempfile.mkdtemp()) / "apns-key.json"
+    path.write_text(json.dumps({"key": key, "key_id": "TESTKEY000", "team_id": "TESTTEAM00"}))
+    settings.APNS_KEY_FILE = str(path)
+
+    async def deliver(request):
+        try:
+            push = await asyncio.create_subprocess_exec("xcrun", "simctl", "push", "booted", request.headers["apns-topic"], "-",
+                                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        except FileNotFoundError:
+            return httpx.Response(200)  # Не Mac: слать некуда.
+        said, _ = await push.communicate(request.content)
+        print("simctl push:", said.decode().strip(), flush=True)
+        return httpx.Response(200 if push.returncode == 0 else 400, json={"reason": "simctl"})
+
+    apns._client = lambda: httpx.AsyncClient(transport=httpx.MockTransport(deliver))
+
+
 def own_ip():
     """Адрес этого компьютера в сети. connect у UDP ничего не шлёт, только выбирает, откуда слать."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
@@ -341,6 +368,7 @@ async def main():
     fake_yandex()
     fake_gazer()
     fake_calls()
+    fake_apple()
     # uvicorn, остановившись, повторяет сигнал: без этого он убил бы нас раньше, чем мы остановим LiveKit.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     livekit = voice_server() if LIVEKIT else None

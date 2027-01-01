@@ -1,16 +1,18 @@
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.core import fcm
-from app.core.push import push_configured
-from app.models.push import FcmDevice, PushSubscription
+from app.core import apns, fcm
+from app.core.push import apns_forget, push_configured
+from app.models.push import ApnsDevice, FcmDevice, PushSubscription
 from app.models.user import User
 
 router = APIRouter(prefix="/push", tags=["push"])
@@ -197,4 +199,64 @@ async def test_fcm_device(
     if outcome.stale:
         await db.delete(row)
         await db.commit()
+    return FcmTestOut(ok=outcome.ok, status=outcome.status, error=outcome.reason)
+
+
+# --- Приложение для iPhone и iPad (Apple Push Notification service) -------------------------------
+
+ApnsToken = Annotated[str, Field(pattern=r"^[0-9a-f]{32,200}$")]
+
+
+class ApnsDeviceIn(BaseModel):
+    token: ApnsToken
+    voip_token: ApnsToken | None = None
+    sandbox: bool = False
+    app_version: str | None = Field(default=None, max_length=32)
+
+
+class ApnsTokenIn(BaseModel):
+    token: ApnsToken
+
+
+@router.put("/apns")
+async def register_apns_device(
+    body: ApnsDeviceIn,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Приложение сообщает адреса устройства. Вошли в другой аккаунт — адреса переходят к нему."""
+    if body.voip_token:
+        # Адрес уведомлений сменился, а адрес звонков прежний: устройство то же, второй звонок ему не нужен.
+        await db.execute(delete(ApnsDevice).where(ApnsDevice.voip_token == body.voip_token, ApnsDevice.token != body.token))
+    values = {"user_id": current_user.id, "voip_token": body.voip_token, "sandbox": body.sandbox, "app_version": body.app_version}
+    # Приложение может сказать адрес дважды подряд: при запуске и когда пришёл адрес звонков.
+    await db.execute(insert(ApnsDevice).values(id=str(uuid.uuid4()), token=body.token, **values)
+                     .on_conflict_do_update(constraint="uq_apns_token", set_=values))
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/apns/unregister")
+async def unregister_apns_device(body: ApnsTokenIn, db: Annotated[AsyncSession, Depends(get_db)]):
+    """Выход из аккаунта. Без входа — как и у Android: адрес знает только само приложение."""
+    await db.execute(delete(ApnsDevice).where(ApnsDevice.token == body.token))
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/apns/test", response_model=FcmTestOut)
+async def test_apns_device(
+    body: ApnsTokenIn,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """«Проверить уведомления» в приложении для iPhone и iPad."""
+    if not apns.configured():
+        return FcmTestOut(ok=False, error="На сервере не настроены уведомления для iPhone и iPad (нет ключа Apple)")
+    row = (await db.execute(select(ApnsDevice).where(ApnsDevice.token == body.token))).scalar_one_or_none()
+    if not row or row.user_id != current_user.id:
+        return FcmTestOut(ok=False, error="Это устройство не зарегистрировано для уведомлений. Откройте приложение заново.")
+    token, outcome = (await apns.deliver([apns.Device(row.token, row.voip_token, row.sandbox)], {"type": "app_push_test"}))[0]
+    if outcome.stale:
+        await apns_forget(db, [token])
     return FcmTestOut(ok=outcome.ok, status=outcome.status, error=outcome.reason)

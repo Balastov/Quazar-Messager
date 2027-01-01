@@ -20,7 +20,7 @@ import ru.quazarmsg.core.login.LoginState
 import ru.quazarmsg.core.login.VerifierKeeper
 
 /** Сеть на iPhone и iPad. Ни cookies, ни ответов сервера система на диск не кладёт. */
-private fun darwinEngine(): HttpClientEngine = Darwin.create {
+internal fun darwinEngine(): HttpClientEngine = Darwin.create {
     configureSession { setHTTPCookieStorage(null); setURLCache(null); setWaitsForConnectivity(false) }
 }
 
@@ -43,9 +43,11 @@ class AppCore(server: String, client: ClientInfo, crypto: PlatformCrypto, storeD
     // Страница Яндекса или Битрикс24 открывается поверх приложения, и оно остаётся в памяти: секрету хватит её.
     val login = Login(messenger, crypto, screens, object : VerifierKeeper { override var verifier: String? = null })
 
-    fun start() { scope.launch { messenger.restore() } }
+    fun start() { scope.launch { messenger.restore() }; pushes.follow() }
     fun wake() { scope.launch { messenger.wake() } }
     fun sleep() { scope.launch { messenger.sleep() } }
+    /** Уведомления и звонки через Apple. */
+    val pushes = Pushes(messenger, scope, screens, client.name.substringAfter('/'))
     fun talks(signedIn: SessionState.SignedIn) = Talks(signedIn.account, scope, screens)
     /** Выйти везде и стереть ключи. done(null) — вышли, иначе почему не получилось. */
     fun eject(done: (String?) -> Unit) = quit(done) { messenger.eject() }

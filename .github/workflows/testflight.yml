@@ -44,7 +44,12 @@ jobs:
           xcodebuild archive -project Quazar.xcodeproj -scheme Quazar -configuration Release -destination 'generic/platform=iOS' \
             -archivePath build/Quazar.xcarchive CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO \
             > build/archive.log 2>&1 || { grep -E "error:|^e: |FAILURE|\*\* " build/archive.log | sort -u | head -60; exit 1; }
-          du -sh build/Quazar.xcarchive/Products/Applications/Quazar.app
+          app=build/Quazar.xcarchive/Products/Applications/Quazar.app
+          du -sh "$app"
+          # Права (уведомления, общая папка с расширением) при отправке берут из подписи архива, а архив не подписан.
+          # Ставим временную подпись без сертификата: настоящую поверх неё положит отправка.
+          codesign --force --sign - --entitlements QuazarNotices.entitlements "$app/PlugIns/QuazarNotices.appex"
+          codesign --force --sign - --entitlements Quazar.entitlements "$app"
       - name: Send to TestFlight
         working-directory: native/ios
         env:
@@ -59,16 +64,29 @@ jobs:
           key="$RUNNER_TEMP/asc.p8"
           trap 'rm -f "$key"' EXIT
           (umask 077; printf '%s\n' "$ASC_KEY" > "$key")
-          plist=build/export.plist
-          plutil -create xml1 "$plist"
-          plutil -insert method -string app-store-connect "$plist"
-          plutil -insert destination -string upload "$plist"
-          plutil -insert signingStyle -string automatic "$plist"
-          plutil -insert teamID -string "$APPLE_TEAM_ID" "$plist"
-          # Номер сборки — номер прогона: Xcode не должен его менять.
-          plutil -insert manageAppVersionAndBuildNumber -bool NO "$plist"
-          xcodebuild -exportArchive -archivePath build/Quazar.xcarchive -exportOptionsPlist "$plist" -exportPath build/export \
-            -allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            > build/export.log 2>&1 || { grep -E "error|\*\* " build/export.log | sort -u | head -40; exit 1; }
-          grep -E "Upload|\*\* " build/export.log | tail -5
+          # Сначала подписываем для себя и смотрим, дала ли Apple нужные права: без них уведомления молча не придут.
+          options() {
+            plutil -create xml1 "$1"
+            plutil -insert method -string app-store-connect "$1"
+            plutil -insert destination -string "$2" "$1"
+            plutil -insert signingStyle -string automatic "$1"
+            plutil -insert teamID -string "$APPLE_TEAM_ID" "$1"
+            # Номер сборки — номер прогона: Xcode не должен его менять.
+            plutil -insert manageAppVersionAndBuildNumber -bool NO "$1"
+          }
+          send() {
+            options "build/$1.plist" "$1"
+            xcodebuild -exportArchive -archivePath build/Quazar.xcarchive -exportOptionsPlist "build/$1.plist" -exportPath "build/$1" \
+              -allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+              > "build/$1.log" 2>&1 || { grep -E "error|\*\* " "build/$1.log" | sort -u | head -40; exit 1; }
+          }
+          send export
+          unzip -q build/export/*.ipa -d build/ipa
+          rights() { codesign -d --entitlements - --xml "$1" 2> /dev/null | plutil -convert json -o - - ; }
+          rights build/ipa/Payload/Quazar.app | grep -q '"aps-environment":"production"' || { echo "::error::В подписи приложения нет права на уведомления"; exit 1; }
+          for one in build/ipa/Payload/Quazar.app build/ipa/Payload/Quazar.app/PlugIns/QuazarNotices.appex; do
+            rights "$one" | grep -q 'group.ru.quazarmsg.app' || { echo "::error::В подписи $(basename "$one") нет группы group.ru.quazarmsg.app"; exit 1; }
+          done
+          send upload
+          grep -E "Upload|\*\* " build/upload.log | tail -5
           echo "Сборка ${{ github.run_number }} отправлена. Apple обрабатывает её несколько минут."

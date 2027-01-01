@@ -106,6 +106,10 @@ class Settings(BaseSettings):
     # Уведомления приложения для Android (Firebase Cloud Messaging): путь к JSON-ключу сервисного
     # аккаунта проекта Firebase. Нет файла — уведомления в приложение не отправляются.
     FIREBASE_SERVICE_ACCOUNT_FILE: str = ""
+    # Уведомления и звонки приложения для iPhone и iPad (Apple Push Notification service): путь к файлу
+    # {"key": содержимое .p8, "key_id": номер ключа, "team_id": номер команды}. Нет файла — не отправляем.
+    APNS_KEY_FILE: str = ""
+    APNS_TOPIC: str = "ru.quazarmsg.app"
 
     # Ringing timeout before call becomes missed (seconds)
     CALL_RING_TIMEOUT_SEC: int = 45

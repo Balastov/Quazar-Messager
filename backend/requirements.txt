@@ -14,7 +14,8 @@ bcrypt==4.2.1
 python-multipart==0.0.20
 pywebpush==2.0.1
 py-vapid==1.9.1
-httpx==0.28.1
+# http2 — Apple принимает уведомления только по HTTP/2.
+httpx[http2]==0.28.1
 python-socketio[asyncio-client]==5.19.0
 regex==2026.9.29
 phonenumbers==9.0.43

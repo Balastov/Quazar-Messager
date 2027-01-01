@@ -679,6 +679,37 @@ final class JourneyTests: XCTestCase {
         caller.leave()
     }
 
+    /// Сообщение приходит, когда приложение свёрнуто. Расширение само забирает текст: сервер его в уведомление не кладёт.
+    func testNotice() async throws {
+        app.launchEnvironment["QUAZAR_NOTICES"] = "1"
+        app.launch()
+        enter(pad ? "9990000013" : "9990000012")
+        allow()
+        app.buttons["Настройки"].tap()
+        app.buttons["Проверить уведомления"].tap()
+        XCTAssert(app.staticTexts["Отправили. Уведомление придёт через несколько секунд"].waitForExistence(timeout: 20), "сервер не отправил уведомление")
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let trial = notice(system, "проверка уведомлений")
+        XCTAssert(trial.waitForExistence(timeout: 20), "уведомление не показалось")
+        sleep(6)
+        app.buttons["Закрыть"].tap()
+        XCUIDevice.shared.press(.home)
+        let text = "Встречаемся у \(pad ? "второго" : "первого") шлюза"
+        try await Caller(phone: "+79990000010").say(text, to: pad ? "oleg" : "mila")
+        let card = notice(system, text)
+        XCTAssert(card.waitForExistence(timeout: 30), "текст в уведомлении не расшифрован")
+        shot("notice")
+        card.tap()
+        XCTAssert(app.staticTexts[text].waitForExistence(timeout: 20), "нажатие не открыло переписку")
+        back()
+        // Дальше уведомления других проверок мешали бы нажатиям.
+        signOutIfNeeded()
+    }
+
+    private func notice(_ system: XCUIApplication, _ text: String) -> XCUIElement {
+        system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND identifier BEGINSWITH 'NotificationShortLookView'", text)).firstMatch
+    }
+
     /// Система спрашивает о микрофоне один раз: если спросила — разрешаем.
     private func allow() {
         let sure = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.element(boundBy: 1)
@@ -784,11 +815,23 @@ private final class Caller {
         socket.resume()
     }
 
-    func ring(_ name: String) async throws {
+    private func chat(with name: String) async throws -> (chat: String, person: String) {
         let found = try await Self.ask("users/search?q=\(name)", body: nil, token: token) as? [[String: Any]]
         let id = try XCTUnwrap(found?.first { $0["username"] as? String == name }?["id"] as? String, "не нашли \(name)")
         let chat = try await Self.ask("chats/direct", body: ["user_id": id], token: token) as? [String: Any]
-        let invite: [String: Any] = ["type": "call_invite", "chat_id": try XCTUnwrap(chat?["id"] as? String), "callee_id": id, "media": ["audio": true, "video": false]]
+        return (try XCTUnwrap(chat?["id"] as? String), id)
+    }
+
+    /// Без шифрования: ключей у проверки нет, а приложение открывает и такие.
+    func say(_ text: String, to name: String) async throws {
+        let chat = try await chat(with: name).chat
+        let sent = try await Self.ask("chats/\(chat)/messages", body: ["payload": text], token: token) as? [String: Any]
+        XCTAssertNotNil(sent?["id"], "сервер не принял сообщение: \(sent ?? [:])")
+    }
+
+    func ring(_ name: String) async throws {
+        let (chat, id) = try await chat(with: name)
+        let invite: [String: Any] = ["type": "call_invite", "chat_id": chat, "callee_id": id, "media": ["audio": true, "video": false]]
         try await socket.send(.string(String(decoding: JSONSerialization.data(withJSONObject: invite), as: UTF8.self)))
     }
 

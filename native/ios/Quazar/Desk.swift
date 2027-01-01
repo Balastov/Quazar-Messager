@@ -51,6 +51,8 @@ final class Desk {
     }
     /// Короткое сообщение о неудаче.
     var problem: String?
+    /// Уведомления об открытой переписке убираем.
+    @ObservationIgnored weak var notices: Notices?
     @ObservationIgnored private var chats: [String: ChatModel] = [:]
     /// Переписка перед глазами.
     @ObservationIgnored private var focused: ChatModel?
@@ -106,7 +108,12 @@ final class Desk {
         focused?.disappear()
         focused = now
         now?.appear()
+        read()
     }
+
+    /// Переписка, на которую сейчас смотрят.
+    var watched: Notices.Target? { focused == nil ? nil : side == .chats ? open.map { .chat($0) } : (branch ?? spot).map { .spot($0) } }
+    private func read() { if let watched { notices?.seen(watched) } }
 
     @ObservationIgnored private nonisolated(unsafe) var taught: (id: String, watch: Watch)?
 
@@ -123,7 +130,7 @@ final class Desk {
     }
 
     /// Приложение открыли или свернули.
-    func wake() { focused?.appear() }
+    func wake() { focused?.appear(); read() }
     func sleep() { focused?.hide() }
 
     /// Вернулись к списку.

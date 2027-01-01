@@ -10,6 +10,11 @@ struct SettingsView: View {
     @State private var deleting = false
     @State private var busy = false
     @State private var error: String?
+    @State private var checking = false
+    @State private var checked: String?
+    @Environment(Notices.self) private var notices
+    @Environment(\.openURL) private var open
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         let me = desk.talks.me
@@ -35,6 +40,22 @@ struct SettingsView: View {
                 .background(Tone.surface, in: .rect(cornerRadius: 20))
             }
             .padding(.top, 10)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Уведомления").onest(14, 600).foregroundStyle(Tone.muted)
+                if notices.allowed == false {
+                    SecondButton(title: "Включить уведомления") { if let url = URL(string: UIApplication.openNotificationSettingsURLString) { open(url) } }
+                    Hint(text: "Сейчас они выключены в настройках устройства. Кнопка откроет нужную страницу.")
+                } else {
+                    SecondButton(title: checking ? "Проверяем…" : "Проверить уведомления") {
+                        checking = true
+                        Task { checked = await notices.test(); checking = false }
+                    }
+                    .disabled(checking)
+                    Hint(text: checked ?? "Личные сообщения расшифровывает само устройство: Apple видит только, от кого пришло новое сообщение.")
+                }
+            }
+            .padding(.top, 10)
+            .onChange(of: phase, initial: true) { _, now in if now == .active { Task { await notices.look() } } }
             if let error { Hint(text: error, center: true, color: Tone.danger) }
             SecondButton(title: "Выйти") { leaving = true }.disabled(busy).padding(.top, 10)
             Button { desk.talks.hasBackup { has in MainActor.assumeIsolated { hasBackup = has.boolValue; ejecting = true } } } label: {

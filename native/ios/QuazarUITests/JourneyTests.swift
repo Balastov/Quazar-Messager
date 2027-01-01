@@ -29,9 +29,14 @@ final class JourneyTests: XCTestCase {
         let phone = app.textFields["phone"]
         phone.tap()
         phone.typeText("89990000001")
-        XCTAssertEqual(phone.value as? String, "+7 (999) 000-00-01", "«8» в начале — код страны")
+        XCTAssert(becomes(phone, "+7 (999) 000-00-01"), "«8» в начале — код страны: \(phone.value ?? "")")
         phone.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "12345")
-        XCTAssertEqual(phone.value as? String, "+7 (999) 001-23-45", "стирание проходит сквозь дефисы")
+        XCTAssert(becomes(phone, "+7 (999) 001-23-45"), "стирание проходит сквозь дефисы: \(phone.value ?? "")")
+    }
+
+    /// Последняя цифра появляется в поле на миг позже, чем закончился набор.
+    private func becomes(_ field: XCUIElement, _ value: String) -> Bool {
+        XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: field)], timeout: 5) == .completed
     }
 
     func testCallThenRestartThenSignOut() {

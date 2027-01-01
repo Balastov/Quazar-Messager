@@ -48,7 +48,13 @@ class AppCore(server: String, client: ClientInfo, crypto: PlatformCrypto, storeD
     fun sleep() { scope.launch { messenger.sleep() } }
     fun talks(signedIn: SessionState.SignedIn) = Talks(signedIn.account, scope, screens)
     /** Выйти везде и стереть ключи. done(null) — вышли, иначе почему не получилось. */
-    fun eject(done: (String?) -> Unit) { screens.launch { done(try { messenger.eject(); null } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: "Не получилось. Попробуйте ещё раз" }) } }
+    fun eject(done: (String?) -> Unit) = quit(done) { messenger.eject() }
+    /** Удалить аккаунт насовсем; proof — подтверждение звонком. */
+    fun deleteAccount(proof: String?, done: (String?) -> Unit) = quit(done) { messenger.deleteAccount(proof) }
+
+    private fun quit(done: (String?) -> Unit, ask: suspend () -> Unit) {
+        screens.launch { done(try { ask(); null } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: "Не получилось. Попробуйте ещё раз" }) }
+    }
     fun signOut(forgetKeys: Boolean) { scope.launch { messenger.signOut(forgetKeys) } }
 
     // Состояния приходят в главном потоке.

@@ -24,7 +24,7 @@ final class SoundDesk: SoundMaker, @unchecked Sendable {
         return voice
     }
 
-    func call(servers: [IceServer], signals: CallSignals) -> any CallSound {
+    func call(servers: [QuazarCore.IceServer], signals: CallSignals) -> any CallSound {
         let voice = CallVoice(servers: servers, signals: signals)
         Task { @MainActor [studio] in studio.call = voice }
         return voice

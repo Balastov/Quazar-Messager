@@ -20,7 +20,9 @@ import platform.Foundation.NSDate
 import platform.Foundation.NSTimeZone
 import platform.Foundation.dateWithTimeIntervalSince1970
 import platform.Foundation.localTimeZone
+import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.Contact
+import ru.quazarmsg.core.api.DeletionPlan
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.api.Presence
 import ru.quazarmsg.core.api.StickerPack
@@ -68,6 +70,9 @@ data class Findings(val hits: List<Found>?, val complete: Boolean, val served: B
 /** Картинка или файл сообщения. Оба пусты — вложение больше не хранится. */
 data class Loaded(val data: NSData?, val error: String?)
 
+/** Подтверждение владельца: звонок на callPhone, а без него — код из Telegram. token — чем потом доказать, null — подтверждать нечем. */
+class Proof(val token: String?, val callPhone: String?)
+
 /** Фото, уже уменьшенное для отправки. */
 class Shot(val data: NSData, val width: Int, val height: Int) { internal fun file() = PhotoFile(data.toBytes(), "image/jpeg", width, height) }
 
@@ -80,6 +85,8 @@ class Talks internal constructor(internal val account: Account, internal val sco
     val stars = Constellation(this)
     val rooms = RoomDesk(this)
     val calls = CallDesk(this)
+    val guide = GuideDesk(this)
+    val gazer = GazerDesk(this)
     /** Личный чат или группа глазами экрана чата. */
     fun talk(chatId: String): Talk = ChatTalk(this, chatId)
     private val problems = MutableSharedFlow<String>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -229,6 +236,25 @@ class Talks internal constructor(internal val account: Account, internal val sco
     fun askKeys(deviceName: String, onEach: (KeyRequestState) -> Unit): Watch = Watch(screens.launch { account.requestKeys(deviceName).flowOn(Dispatchers.Default).collect { onEach(it) } })
     fun restoreKeys(password: String, done: (String?) -> Unit) = ask(done = { ok: Unit?, error -> done(if (ok != null) null else error ?: "Не удалось открыть копию") }) { account.restoreFromBackup(password) }
     fun retryKeys(done: () -> Unit) = ask(done = { _: Unit?, _ -> done() }) { account.syncKeys() }
+    /** Что будет со своими Звёздами, если удалить аккаунт. */
+    fun deletionPlan(done: (DeletionPlan?, String?) -> Unit) = ask(done = done) { account.deletionPlan() }
+    /** Просим подтвердить, что это владелец: звонком на callPhone. null — в аккаунте нет подтверждённого номера. */
+    fun startProof(done: (Proof?, String?) -> Unit) = ask(done = done) {
+        try { account.startProof().let { Proof(it.token, it.callPhone) } } catch (e: ApiException) { if (e.status == 403) Proof(null, null) else throw e }
+    }
+    /** Ждём звонка: done(null) — дождались, иначе почему нет. */
+    fun watchProof(token: String, done: (String?) -> Unit) = Watch(screens.launch {
+        try {
+            while (true) {
+                delay(3_000)
+                val check = try { account.proofStatus(token) } catch (e: ApiException) { if (e.isTemporary) continue else throw e }
+                if (check.state == "verified") return@launch done(null)
+                if (check.state != "pending") return@launch done("Звонка не дождались. Попробуйте ещё раз")
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { done(e.message ?: "Не удалось проверить звонок") }
+    })
+    /** Код из Telegram. */
+    fun checkProof(token: String, code: String, done: (Unit?, String?) -> Unit) = ask(done = done) { check(account.proofStatus(token, code).state == "verified") { "Код не подошёл" } }
     fun hasBackup(done: (Boolean) -> Unit) = ask(done = { has: Boolean?, _ -> done(has != false) }) { account.hasBackup() }
 
     fun checkPeer(userId: String) = attempt { account.checkPeer(userId) }

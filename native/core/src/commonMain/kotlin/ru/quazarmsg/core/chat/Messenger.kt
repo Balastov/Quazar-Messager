@@ -140,12 +140,17 @@ class Messenger(
     }
 
     /** Выйти на всех устройствах и стереть ключи на них. Не получилось — ничего не изменилось. */
-    suspend fun eject() {
+    suspend fun eject() = quit { it.eject() }
+
+    /** Удалить аккаунт насовсем. Не получилось — ничего не изменилось. */
+    suspend fun deleteAccount(proof: String?) = quit { it.deleteAccount(proof) }
+
+    private suspend fun quit(ask: suspend (QuazarApi) -> Unit) {
         val live = api ?: return
         // Свой же отказ после выхода — не новость; без ответа сервера всё остаётся как было.
         val rejected = live.onRejected
         live.onRejected = {}
-        try { live.eject() } catch (e: Throwable) {
+        try { ask(live) } catch (e: Throwable) {
             live.onRejected = rejected
             if (e is ApiException && e.status == 401) rejected(e.message.orEmpty())
             throw e

@@ -490,6 +490,90 @@ final class JourneyTests: XCTestCase {
         shot("signup-profile")
         app.buttons["Создать аккаунт"].tap()
         XCTAssert(app.buttons["Настройки"].waitForExistence(timeout: 20))
+
+        // Этот же аккаунт и удаляем.
+        app.buttons["Настройки"].tap()
+        press("Удалить аккаунт", starts: false)
+        XCTAssert(app.buttons["Продолжить"].waitForExistence(timeout: 15), "не видно, что пропадёт")
+        sleep(1)
+        shot("delete-account")
+        app.buttons["Продолжить"].tap()
+        let sure = app.buttons["Удалить насовсем"]
+        XCTAssert(sure.waitForExistence(timeout: 30), "подтверждение звонком не закончилось")
+        sleep(1)
+        shot("delete-sure")
+        sure.tap()
+        XCTAssert(app.textFields["phone"].waitForExistence(timeout: 30), "после удаления нет экрана входа")
+        type(phone: "911" + tail)
+        app.buttons["Войти по звонку"].tap()
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'создайте аккаунт'")).firstMatch.waitForExistence(timeout: 15), "удалённый аккаунт ещё жив")
+    }
+
+    /// Спросить Звездочёта и перейти к сообщению, на которое он сослался.
+    func testRouteToGazer() {
+        app.launch()
+        if !app.buttons["Настройки"].waitForExistence(timeout: 15) { enter(pad ? "9990000015" : "9990000014") }
+        app.buttons["side-stars"].tap()
+        let gazer = app.descendants(matching: .any)["gazer"].firstMatch
+        XCTAssert(gazer.waitForExistence(timeout: 20), "нет Звездочёта")
+        gazer.tap()
+        let field = app.textFields["gazer-question"].exists ? app.textFields["gazer-question"] : app.textViews["gazer-question"]
+        XCTAssert(field.waitForExistence(timeout: 15), "Звездочёт не открылся")
+        sleep(1)
+        shot("gazer-empty")
+        field.tap()
+        field.typeText("Кто выключил гравитацию?")
+        app.buttons["Спросить"].tap()
+        XCTAssert(app.buttons["Ответить иначе"].waitForExistence(timeout: 30), "ответа нет")
+        sleep(1)
+        shot("gazer")
+        wide("gazer")
+        let source = app.buttons.matching(NSPredicate(format: "label CONTAINS 'мостик'")).firstMatch
+        XCTAssert(source.waitForExistence(timeout: 10), "нет источника")
+        source.tap()
+        XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'гравитацию? Мой кофе'")).firstMatch.waitForExistence(timeout: 20), "не показал сообщение")
+    }
+
+    /// «Путеводная» глазами учителя: Очередь, вход к ученику, решение о незнакомце, новый ученик и ссылка.
+    func testRouteToGuide() {
+        app.launch()
+        enter("9990000016")
+        app.buttons["side-stars"].tap()
+        XCTAssert(app.buttons["Впустить: Соня"].waitForExistence(timeout: 30), "в Очереди нет Сони")
+        sleep(1)
+        shot("guide")
+        wide("guide")
+
+        app.buttons["pupil-Марк"].tap()
+        XCTAssert(app.buttons["Комната и устройства"].waitForExistence(timeout: 10), "комната ученика не открылась")
+        sleep(1)
+        shot("guide-pupil")
+        app.buttons["Закрыть"].firstMatch.tap()
+
+        app.buttons["Впустить: Соня"].tap()
+        allow()
+        XCTAssert(app.staticTexts["room-state"].waitForExistence(timeout: 20), "экран встречи не открылся")
+        XCTAssert(app.buttons["Решить: Ирина"].waitForExistence(timeout: 15), "в Комнате не видно, кто ещё ждёт")
+        sleep(2)
+        shot("guide-meeting")
+        wide("guide-meeting")
+        app.buttons["Решить: Ирина"].tap()
+        let newcomer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Новый ученик'")).firstMatch
+        XCTAssert(newcomer.waitForExistence(timeout: 10), "нечего решать")
+        sleep(1)
+        shot("guide-decide")
+        newcomer.tap()
+        XCTAssert(app.buttons["Решить: Ирина"].waitForNonExistence(timeout: 15), "Ирина всё ещё ждёт")
+        let out = app.buttons["Закончить встречу"]
+        XCTAssert(out.waitForExistence(timeout: 20))
+        out.tap()
+        XCTAssert(app.buttons["pupil-Ирина"].waitForExistence(timeout: 20), "нет Комнаты нового ученика")
+
+        press("Ссылка для учеников")
+        XCTAssert(app.buttons["Отправить"].waitForExistence(timeout: 10), "нет ссылки")
+        sleep(1)
+        shot("guide-link")
+        app.buttons["Закрыть"].firstMatch.tap()
         signOutIfNeeded()
     }
 

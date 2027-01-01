@@ -199,13 +199,13 @@ private struct Bottom: View {
             }
             .frame(minHeight: 48).background(Tone.surfaceHigh, in: .rect(cornerRadius: 24))
             if model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.editing == nil && !plain {
-                RoundButton(symbol: "mic", label: "Записать голосовое") {
+                SendButton(symbol: "mic", label: "Записать голосовое") {
                     typing = false
                     Task { if let problem = await recorder.start() { model.desk.problem = problem } }
                 }
                 .disabled(!model.canAttach)
             } else {
-                RoundButton(symbol: model.editing == nil ? "paperplane.fill" : "checkmark", label: model.editing == nil ? "Отправить" : "Сохранить") { model.send() }
+                SendButton(symbol: model.editing == nil ? "paperplane.fill" : "checkmark", label: model.editing == nil ? "Отправить" : "Сохранить") { model.send() }
                     .keyboardShortcut(.return, modifiers: .command).disabled(model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
@@ -222,7 +222,7 @@ private struct Bottom: View {
                     .frame(maxWidth: .infinity, alignment: .trailing).frame(height: 26).clipped().accessibilityHidden(true)
             }
             .padding(.horizontal, 16).frame(minHeight: 48).background(Tone.surfaceHigh, in: .rect(cornerRadius: 24))
-            RoundButton(symbol: "paperplane.fill", label: "Отправить голосовое") {
+            SendButton(symbol: "paperplane.fill", label: "Отправить голосовое") {
                 if let voice = recorder.finish() { model.ship([voice]) } else { model.desk.problem = "Запись слишком короткая" }
             }
         }
@@ -248,7 +248,7 @@ private struct Going: View {
     }
 }
 
-private struct RoundButton: View {
+private struct SendButton: View {
     let symbol: String
     let label: String
     let action: () -> Void

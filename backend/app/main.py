@@ -34,6 +34,7 @@ from app.api.connection_check import router as connection_check_router
 from app.api.phone_verification import router as phone_verification_router
 from app.api.phone_reminders import router as phone_reminders_router
 from app.api.password_recovery import router as password_recovery_router, admin_router as password_recovery_admin_router
+from app.api.account_deletion import router as account_deletion_router
 from app.api.users import router as users_router
 from app.api.tutorials import router as tutorials_router
 from app.api.pinned import router as pinned_router
@@ -211,6 +212,7 @@ app.include_router(support_router)
 app.include_router(tutorials_router)
 app.include_router(pinned_router)
 app.include_router(users_router)
+app.include_router(account_deletion_router)
 app.include_router(chats_router)
 app.include_router(messages_router)
 app.include_router(scheduled_router)

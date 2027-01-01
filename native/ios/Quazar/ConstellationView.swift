@@ -62,19 +62,11 @@ struct ConstellationView: View {
             }
             Color.clear.frame(height: 12).plainRow()
         }
-        if star.isWork {
-            let tasks = Spot.tasks(star.id)
-            HStack(spacing: 12) {
-                Image(systemName: "checklist").font(.system(size: 18)).foregroundStyle(Tone.accentText).frame(width: 26)
-                Text("Задачи").onest(19, 700).foregroundStyle(Tone.text)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 16).frame(minHeight: 56).contentShape(.rect).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityIdentifier("tasks")
-            .tag(tasks).card(top: true, bottom: true, chosen: desk.spot == tasks)
-            Color.clear.frame(height: 12).plainRow()
-        }
-        if !star.rooms.isEmpty || star.floors.count > 1 || star.canBuild {
-            SectionHead(title: star.isWork ? "Офис" : star.isGuide ? "Комнаты" : "Планеты", symbol: star.isWork ? "building.2" : "circle.hexagongrid", open: officeOpen, people: star.rooms.reduce(0) { $0 + $1.people.count }, add: star.canBuild ? (star.isWork ? "Новая Комната" : "Новая Планета", { sheet = .build(nil) }) : nil) { desk.talks.stars.fold(what: office) }
+        if star.stargazer { section(.gazer(star.id), "Звездочёт", "sparkles", "gazer") }
+        if star.isWork { section(.tasks(star.id), "Задачи", "checklist", "tasks") }
+        if star.isGuide { Cabinet(desk: desk, star: star).plainRow() }
+        if !star.isGuide, !star.rooms.isEmpty || star.floors.count > 1 || star.canBuild {
+            SectionHead(title: star.isWork ? "Офис" : "Планеты", symbol: star.isWork ? "building.2" : "circle.hexagongrid", open: officeOpen, people: star.rooms.reduce(0) { $0 + $1.people.count }, add: star.canBuild ? (star.isWork ? "Новая Комната" : "Новая Планета", { sheet = .build(nil) }) : nil) { desk.talks.stars.fold(what: office) }
                 .card(top: true, bottom: !officeOpen)
             if officeOpen {
                 if star.floors.isEmpty {
@@ -94,7 +86,19 @@ struct ConstellationView: View {
             }
             Color.clear.frame(height: 12).plainRow()
         }
-        if star.satellites.isEmpty && star.rooms.isEmpty { Hint(text: "В этой Звезде пока пусто.", center: true).padding(32).plainRow() }
+        if star.satellites.isEmpty && star.rooms.isEmpty && !star.isGuide { Hint(text: "В этой Звезде пока пусто.", center: true).padding(32).plainRow() }
+    }
+
+    /// Раздел Звезды, который открывается справа.
+    @ViewBuilder private func section(_ spot: Spot, _ title: String, _ symbol: String, _ id: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 18)).foregroundStyle(Tone.accentText).frame(width: 26)
+            Text(title).onest(19, 700).foregroundStyle(Tone.text)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16).frame(minHeight: 56).contentShape(.rect).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityIdentifier(id)
+        .tag(spot).card(top: true, bottom: true, chosen: desk.spot == spot)
+        Color.clear.frame(height: 12).plainRow()
     }
 
     private func rooms(_ star: StarView, _ rooms: [OfficeRoom], last: Bool) -> some View {

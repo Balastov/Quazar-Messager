@@ -149,15 +149,22 @@ final class ChatModel {
             desk.branch = branch
             return
         }
+        reach(hit.id)
+    }
+
+    /// Показать, когда лента до него дойдёт.
+    func expect(_ id: String) { wanted = id }
+
+    func reach(_ id: String) {
         deepening = true
-        talk.reach(id: hit.id) { [weak self] error in
+        talk.reach(id: id) { [weak self] error in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.deepening = false
                 if let error { self.desk.problem = error; return }
                 self.find(nil)
                 // Лента могла ещё не показать то, до чего уже долистали.
-                if self.view?.rows.contains(where: { $0.key == hit.id }) == true { self.target = hit.id } else { self.wanted = hit.id }
+                if self.view?.rows.contains(where: { $0.key == id }) == true { self.target = id } else { self.wanted = id }
             }
         }
     }

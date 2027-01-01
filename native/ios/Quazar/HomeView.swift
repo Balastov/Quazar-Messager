@@ -34,6 +34,7 @@ struct HomeView: View {
                     NavigationStack {
                         switch spot.kind {
                         case .talk: ChatScreen(model: desk.chat(spot)).navigationDestination(item: $desk.branch) { ChatScreen(model: desk.chat($0)) }
+                        case .gazer: GazerView(desk: desk, starId: spot.star)
                         case .tasks: TasksView(desk: desk, starId: spot.star)
                         case .calendar: RoomCalendar(desk: desk, starId: spot.star, room: spot.channel).id(spot)
                         }

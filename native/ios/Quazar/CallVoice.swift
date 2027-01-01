@@ -23,7 +23,7 @@ final class CallVoice: NSObject, CallSound, LKRTCPeerConnectionDelegate, @unchec
     private var meter: DispatchSourceTimer?
     let film = CallFilms()
 
-    init(servers: [IceServer], signals: CallSignals) {
+    init(servers: [QuazarCore.IceServer], signals: CallSignals) {
         self.signals = signals
         voice = Self.factory.audioTrack(with: Self.factory.audioSource(with: nil), trackId: "voice")
         mine = Self.factory.videoTrack(with: source, trackId: "camera")

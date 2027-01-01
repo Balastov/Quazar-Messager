@@ -44,6 +44,7 @@ final class Talking {
             rooms.watchAdmitted { [weak self] door in MainActor.assumeIsolated { self?.enter(door.starId, door.channelId) } },
             rooms.watchNotices { [weak self] text in MainActor.assumeIsolated { self?.desk?.problem = text } },
             rooms.watchHands { [weak self] in MainActor.assumeIsolated { self?.tones.play(.hand) } },
+            desk.talks.guide.watchArrived { [weak self] name in MainActor.assumeIsolated { self?.desk?.problem = "\(name): ждёт в Очереди"; self?.tones.play(.hand) } },
             calls.watch { [weak self] now in MainActor.assumeIsolated { self?.ring(now) } },
             calls.watchVoices { [weak self] peer, mine in MainActor.assumeIsolated { self?.peerLevel = peer.floatValue; self?.myLevel = mine.floatValue } },
         ]
@@ -60,7 +61,8 @@ final class Talking {
     // --- Комнаты ---
 
     func enter(_ star: String, _ room: String) {
-        if self.room?.stay.channelId == room { return show(.room) }
+        // В «Путеводной» входим и туда, где уже стоим: ждущие эту Комнату войдут следом.
+        if self.room?.stay.channelId == room, self.room?.teaches != true || desk?.guide?.state.queue.contains(where: { $0.channelId == room && $0.known }) != true { return show(.room) }
         Task {
             // Не разрешили микрофон — слушать это не мешает.
             var speak = true
@@ -81,6 +83,7 @@ final class Talking {
             if place == .room { show(nil) }
             finish()
         }
+        desk?.teach()
         awake()
     }
 

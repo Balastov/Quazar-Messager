@@ -148,6 +148,10 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun passkeyLogin(challengeId: String, credential: JsonObject) =
         post<PasskeyLogin>("/auth/passkeys/login", anonymous = true) { put("challenge_id", challengeId); put("credential", credential) }
     /** «Катапультирование»: сервер завершает все входы, и каждое устройство стирает у себя ключи. */
+    /** Что будет со своими Звёздами, если удалить аккаунт. */
+    suspend fun deletionPlan() = get<DeletionPlan>("/users/me/deletion")
+    /** proof — подтверждение звонком (startProof); null — номера в аккаунте нет, и серверу хватит свежего входа. */
+    suspend fun deleteAccount(proof: String?) { call(HttpMethod.Post, "/users/me/deletion", json { if (proof != null) put("phone_proof", proof) }) }
     suspend fun eject() { call(HttpMethod.Post, "/auth/eject") }
     suspend fun endSession() { call(HttpMethod.Delete, "/auth/devices/current") }
 
@@ -164,7 +168,7 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
         decode(call(HttpMethod.Put, "/auth/passkeys/${seg(id)}/key-backup", json { put("key_backup", keyBackup) }))
     suspend fun removePasskey(id: String) { call(HttpMethod.Delete, "/auth/passkeys/${seg(id)}") }
     suspend fun startProof() = post<PhoneCheck>("/users/me/phone-reauth/start") {}
-    suspend fun proofStatus(token: String) = post<PhoneCheck>("/users/me/phone-reauth/status") { put("verification_token", token) }
+    suspend fun proofStatus(token: String, code: String? = null) = post<PhoneCheck>("/users/me/phone-reauth/status") { put("verification_token", token); if (code != null) put("code", code) }
 
     // --- люди и ключи ---
 

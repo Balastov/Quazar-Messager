@@ -75,6 +75,7 @@ struct RoomScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity).opacity(stay.phase == .lost ? 0.5 : 1)
             if !hidden {
                 if let trouble = trouble(stay) { Bubbled(text: trouble) }
+                if now.teaches, let guide = desk.guide { MeetingStrip(desk: desk, guide: guide, here: stay.channelId) }
                 if now.hands { Pill(symbol: "hand.raised.fill", text: stay.hand ? "Опустить руку" : "Поднять руку", bright: stay.hand) { talking.rooms.hand(up: !stay.hand) }.padding(.top, 8) }
                 dock(now)
             }
@@ -88,6 +89,7 @@ struct RoomScreen: View {
             if let who = now.others.first(where: { $0.id == about }) { PersonSheet(desk: desk, now: now, who: who) }
         }
         .sheet(isPresented: $calling) { CallInView(desk: desk) }
+        .sheet(item: Binding(get: { desk.deciding.map(Entry.init) }, set: { if $0 == nil { desk.deciding = nil } })) { DecideView(desk: desk, id: $0.id) }
     }
 
     private func people(_ now: RoomNow) -> [Soul] {

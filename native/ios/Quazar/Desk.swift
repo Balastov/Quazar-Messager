@@ -6,13 +6,14 @@ enum Side: String { case chats, calls, stars }
 
 /// Что открыто из Звезды: Спутник, чат Комнаты, ветка в них или раздел.
 struct Spot: Hashable {
-    enum Kind { case talk, tasks, calendar }
+    enum Kind { case talk, tasks, calendar, gazer }
     let star: String
     let channel: String
     var root: String?
     var kind = Kind.talk
 
     static func calendar(_ star: String, _ room: String) -> Spot { Spot(star: star, channel: room, kind: .calendar) }
+    static func gazer(_ star: String) -> Spot { Spot(star: star, channel: "", kind: .gazer) }
     static func tasks(_ star: String) -> Spot { Spot(star: star, channel: "", kind: .tasks) }
 }
 
@@ -26,8 +27,12 @@ final class Desk {
     /// Комнаты и звонки.
     @ObservationIgnored private(set) var talking: Talking!
     private(set) var list = ChatList(lines: [], loaded: false, connected: false, keys: KeyStatusChecking.shared)
-    private(set) var stars = StarsView(list: nil, star: nil, connected: false, error: nil, folded: [])
-    var side = Side.chats { didSet { focus() } }
+    private(set) var stars = StarsView(list: nil, star: nil, connected: false, error: nil, folded: []) { didSet { teach() } }
+    /// «Кабинет» открытой «Путеводной» или той, где идёт встреча.
+    private(set) var guide: GuideNow?
+    /// О ком в Очереди решаем.
+    var deciding: String?
+    var side = Side.chats { didSet { focus(); teach() } }
     /// Открытый чат.
     var open: String? { didSet { focus() } }
     /// Открытый Спутник или чат Комнаты.
@@ -56,7 +61,7 @@ final class Desk {
         ]
     }
 
-    deinit { watches.forEach { $0.stop() } }
+    deinit { watches.forEach { $0.stop() }; taught?.watch.stop() }
 
     func chat(_ id: String) -> ChatModel {
         if let known = chats[id] { return known }
@@ -93,6 +98,20 @@ final class Desk {
         focused?.disappear()
         focused = now
         now?.appear()
+    }
+
+    @ObservationIgnored private nonisolated(unsafe) var taught: (id: String, watch: Watch)?
+
+    /// За Очередью следим, только пока на неё смотрят.
+    func teach() {
+        let meeting = talking?.room.flatMap { $0.teaches ? $0.stay.starId : nil }
+        let want = meeting ?? (side == .stars ? stars.star.flatMap { $0.isGuide ? $0.id : nil } : nil)
+        guard want != taught?.id else { return }
+        taught?.watch.stop()
+        taught = nil
+        guide = nil
+        guard let want else { return }
+        taught = (want, talks.guide.watch(starId: want) { [weak self] now in MainActor.assumeIsolated { self?.guide = now } })
     }
 
     /// Приложение открыли или свернули.

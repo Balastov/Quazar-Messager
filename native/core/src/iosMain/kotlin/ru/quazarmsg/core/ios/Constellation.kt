@@ -80,6 +80,7 @@ data class StarView(
     val taskSatellites: List<Channel>,
     /** Этаж, на котором строим. */
     val floor: String?,
+    val stargazer: Boolean,
 ) {
     fun nameOf(userId: String?): String = members.firstOrNull { it.user.id == userId }?.user?.title ?: "Бывший участник"
 }
@@ -134,7 +135,7 @@ class Constellation internal constructor(private val talks: Talks) {
             star.satellites.map { c -> SatelliteLine(c, unread[c.id]?.count ?: 0, (unread[c.id]?.mentions ?: 0) > 0) }, star.rooms.map(::line),
             if (star.isWork) star.byFloor().map { (floor, rooms) -> FloorLine(floor?.id, floor?.name ?: "Без этажа", rooms.map(::line)) } else emptyList(),
             star.members.map { MemberLine(it.user, it.role, presence[it.user.id]?.online == true) },
-            star.isAdmin, star.canInvite, star.canBuild, star.rulesAccepted, star.taskSatellites, (star.floors.firstOrNull { it.id == place.floors[star.id] } ?: star.floors.firstOrNull())?.id,
+            star.isAdmin, star.canInvite, star.canBuild, star.rulesAccepted, star.taskSatellites, (star.floors.firstOrNull { it.id == place.floors[star.id] } ?: star.floors.firstOrNull())?.id, star.stargazer,
         )
     }
 

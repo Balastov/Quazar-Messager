@@ -15,7 +15,7 @@ final class JourneyTests: XCTestCase {
 
     /// Не прошло — оставляем, что было на экране.
     override func tearDown() async throws {
-        guard testRun?.hasSucceeded == false else { return }
+        guard testRun.map({ $0.totalFailureCount > 0 }) == true else { return }
         shot("failed-\(name.filter(\.isLetter))")
         print(app.debugDescription)
     }

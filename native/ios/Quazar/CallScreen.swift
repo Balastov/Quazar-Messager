@@ -181,7 +181,7 @@ private struct IncomingCall: View {
                 Text(title).onest(14).foregroundStyle(Tone.muted)
             }
         }
-        .buttonStyle(.plain).accessibilityElement(children: .ignore).accessibilityLabel(title).accessibilityAddTraits(.isButton)
+        .buttonStyle(.plain).accessibilityLabel(title)
     }
 }
 

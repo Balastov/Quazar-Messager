@@ -20,7 +20,11 @@ struct HomeView: View {
             case .stars:
                 if let spot = desk.spot {
                     NavigationStack {
-                        ChatScreen(model: desk.chat(spot)).navigationDestination(item: $desk.branch) { ChatScreen(model: desk.chat($0)) }
+                        switch spot.kind {
+                        case .talk: ChatScreen(model: desk.chat(spot)).navigationDestination(item: $desk.branch) { ChatScreen(model: desk.chat($0)) }
+                        case .tasks: TasksView(desk: desk, starId: spot.star)
+                        case .calendar: RoomCalendar(desk: desk, starId: spot.star, room: spot.channel).id(spot)
+                        }
                     }
                     .id(spot)
                 } else { Nothing(text: "Выберите Спутник слева.") }

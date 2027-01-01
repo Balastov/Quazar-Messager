@@ -270,6 +270,169 @@ final class JourneyTests: XCTestCase {
         XCTAssert(app.navigationBars["Чаты"].waitForExistence(timeout: 5))
     }
 
+    /// Задачи рабочей Звезды, своя Звезда с опросом и вступление по ссылке.
+    func testRouteThroughTasks() {
+        app.launch()
+        if !app.buttons["Настройки"].waitForExistence(timeout: 15) { enter(pad ? "9990000015" : "9990000014") }
+        app.buttons["side-stars"].tap()
+        let tasks = app.buttons["tasks"]
+        if !tasks.waitForExistence(timeout: 20) { shot("no-tasks"); XCTFail("нет раздела «Задачи»") }
+        tasks.tap()
+        let add = app.buttons["Новая задача"].firstMatch
+        XCTAssert(add.waitForExistence(timeout: 10), "нельзя завести задачу")
+        add.tap()
+        let title = "Починить гравитацию"
+        fill("title", title)
+        fill("Дни", "1")
+        sleep(1)
+        shot("task-form")
+        press("Создать задачу")
+        let row = app.buttons["task-\(title)"]
+        XCTAssert(row.waitForExistence(timeout: 15), "задачи нет в списке")
+        sleep(1)
+        shot("tasks")
+        row.tap()
+        press("В работе")
+        fill("Часов", "2")
+        fill("comment", "Проверили гироскопы")
+        press("Списать")
+        XCTAssert(app.staticTexts["Списано 2 ч"].waitForExistence(timeout: 15), "время не списалось")
+        XCTAssert(app.buttons["В работе"].isSelected, "статус не сохранился")
+        sleep(1)
+        shot("task")
+        wide("task")
+        tapBack()
+        XCTAssert(row.waitForExistence(timeout: 10))
+        if !pad { tapBack() }
+
+        // Своя Звезда: Спутник, опрос, ссылка.
+        switchStar("Создать Звезду")
+        fill("name", "Клуб «Перигей»")
+        press("Игры", starts: true)
+        sleep(1)
+        shot("new-star")
+        press("Создать Звезду")
+        let invite = app.buttons["Пригласить людей"]
+        XCTAssert(invite.waitForExistence(timeout: 20), "новая Звезда не открылась")
+        invite.tap()
+        press("7 дней")
+        press("Создать ссылку")
+        XCTAssert(app.buttons["Отозвать"].firstMatch.waitForExistence(timeout: 10), "ссылки нет")
+        sleep(1)
+        shot("invite")
+        app.buttons["Закрыть"].tap()
+        app.buttons["Новый Спутник"].tap()
+        fill("name", "стратегия")
+        press("Создать")
+        let attach = app.buttons["Прикрепить"].firstMatch
+        XCTAssert(attach.waitForExistence(timeout: 15), "новый Спутник не открылся")
+        attach.tap()
+        press("Опрос")
+        fill("question", "Во что играем в субботу?")
+        fill("option-1", "Шахматы")
+        fill("option-2", "Го")
+        sleep(1)
+        shot("new-poll")
+        press("Опубликовать")
+        XCTAssert(app.buttons["option"].firstMatch.waitForExistence(timeout: 15), "опроса нет в ленте")
+        if !pad { tapBack() }
+
+        switchStar("Вступить по ссылке")
+        fill("link", "https://quazar-msg.ru/invite/baikal-dock")
+        press("Проверить")
+        XCTAssert(app.buttons["Вступить"].waitForExistence(timeout: 10), "приглашение не прочиталось")
+        sleep(1)
+        shot("join")
+        press("Вступить")
+        XCTAssert(app.buttons["satellite-зал ожидания"].waitForExistence(timeout: 20), "не вступили")
+        // Следующим проверкам нужна прежняя Звезда.
+        app.buttons["star"].tap()
+        press("Экипаж", starts: true)
+        XCTAssert(tasks.waitForExistence(timeout: 20))
+        app.buttons["side-chats"].tap()
+    }
+
+    /// Календарь броней и сбор группы.
+    func testRouteThroughCalendar() {
+        app.launch()
+        if !app.buttons["Настройки"].waitForExistence(timeout: 15) { enter(pad ? "9990000015" : "9990000014") }
+        app.buttons["side-stars"].tap()
+        let calendar = app.buttons["Календарь броней: Рубка"]
+        XCTAssert(calendar.waitForExistence(timeout: 20), "у Комнаты нет календаря")
+        calendar.tap()
+        XCTAssert(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Сверка курса")).firstMatch.waitForExistence(timeout: 15), "брони не загрузились")
+        sleep(1)
+        shot("calendar")
+        wide("calendar")
+        app.buttons["День"].tap()
+        sleep(1)
+        shot("calendar-day")
+        app.buttons["Месяц"].tap()
+        sleep(1)
+        shot("calendar-month")
+        app.buttons["Неделя"].tap()
+        app.buttons["Позже"].tap()
+        press("Забронировать")
+        fill("title", "Обед на орбите")
+        sleep(1)
+        shot("booking-form")
+        press("Забронировать")
+        let mine = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Обед на орбите")).firstMatch
+        XCTAssert(mine.waitForExistence(timeout: 15), "брони нет в календаре")
+        sleep(1)
+        mine.tap()
+        press("Когда напомнить")
+        press("За сутки")
+        sleep(1)
+        shot("remind")
+        press("Сохранить")
+        sleep(1)
+        mine.tap()
+        XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "За сутки")).firstMatch.waitForExistence(timeout: 10), "напоминание не сохранилось")
+        press("Отменить бронь")
+        sleep(1)
+        press("Отменить бронь")
+        XCTAssert(mine.waitForNonExistence(timeout: 15), "бронь не отменилась")
+        if !pad { tapBack() }
+
+        app.buttons["satellite-камбуз"].tap()
+        XCTAssert(app.buttons["Записаться"].waitForExistence(timeout: 15), "сбора нет в ленте")
+        app.buttons["Записаться"].tap()
+        XCTAssert(app.buttons["Выйти из сбора"].waitForExistence(timeout: 10), "не записались")
+        sleep(1)
+        shot("gathering")
+        backToStars()
+        app.buttons["side-chats"].tap()
+    }
+
+    /// Вписать в поле по его метке; если клавиатура его закрыла — докрутить.
+    private func fill(_ id: String, _ text: String) {
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND elementType IN %@", id, [XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.textView.rawValue])).firstMatch
+        XCTAssert(field.waitForExistence(timeout: 10), "нет поля \(id)")
+        for _ in 0..<4 where !field.isHittable { app.swipeUp(velocity: .slow) }
+        field.tap()
+        field.typeText(text)
+    }
+
+    /// Нажать верхнюю кнопку с такой подписью. Клавиатуру сначала убираем: она закрывает низ листа.
+    private func press(_ label: String, starts: Bool = false) {
+        let found = app.buttons.matching(NSPredicate(format: starts ? "label BEGINSWITH %@" : "label == %@", label))
+        XCTAssert(found.firstMatch.waitForExistence(timeout: 10), "нет кнопки «\(label)»")
+        for _ in 0..<5 {
+            if let button = found.allElementsBoundByIndex.last(where: { $0.isHittable && $0.isEnabled }) { button.tap(); return }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTFail("кнопка «\(label)» не нажимается")
+    }
+
+    private func switchStar(_ action: String) {
+        let picker = app.buttons["star"]
+        XCTAssert(picker.waitForExistence(timeout: 10), "нет списка Звёзд")
+        picker.tap()
+        press(action)
+        sleep(1)
+    }
+
     private func backToStars() {
         if !pad { tapBack() }
         XCTAssert(app.buttons["satellite-мостик"].waitForExistence(timeout: 10), "не вернулись к Звезде")

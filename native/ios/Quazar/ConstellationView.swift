@@ -2,8 +2,8 @@ import QuazarCore
 import SwiftUI
 
 private enum StarSheet: Identifiable {
-    case settings, picker, members, room(String)
-    var id: String { switch self { case .settings: "settings"; case .picker: "picker"; case .members: "members"; case let .room(id): id } }
+    case settings, picker, members, create, join, invite, satellite, build(String?), room(String)
+    var id: String { switch self { case let .room(id): id; case let .build(floor): "build \(floor ?? "")"; default: "\(self)" } }
 }
 
 /// «Созвездие»: Звезда, её Спутники и Комнаты с людьми.
@@ -14,7 +14,7 @@ struct ConstellationView: View {
     var body: some View {
         List(selection: $desk.spot) { if let star = desk.stars.star { content(star) } }
             .listStyle(.plain).scrollContentBackground(.hidden).background(Sky()).environment(\.defaultMinListRowHeight, 1)
-            .overlay { if desk.stars.star == nil { NoStars(stars: desk.stars) } }
+            .overlay { if desk.stars.star == nil { NoStars(stars: desk.stars, onCreate: { sheet = .create }, onJoin: { sheet = .join }) } }
             .refreshable { await withCheckedContinuation { (back: CheckedContinuation<Void, Never>) in desk.talks.stars.refresh { back.resume() } } }
             .navigationTitle("Созвездие").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -26,20 +26,35 @@ struct ConstellationView: View {
             .sheet(item: $sheet) { which in
                 switch which {
                 case .settings: SettingsView(desk: desk)
-                case .picker: StarPicker(desk: desk)
-                case .members: if let star = desk.stars.star { MembersView(star: star, pictures: desk.pictures) }
-                case let .room(id): if let star = desk.stars.star, let room = star.rooms.first(where: { $0.channel.id == id }) { RoomView(star: star, room: room, pictures: desk.pictures) { desk.spot = Spot(star: star.id, channel: id) } }
+                case .picker: StarPicker(desk: desk, onCreate: { sheet = .create }, onJoin: { sheet = .join })
+                case .create: NewStarView(desk: desk)
+                case .join: JoinStarView(desk: desk)
+                case .invite: if let star = desk.stars.star { InviteView(desk: desk, star: star) }
+                case .satellite: if let star = desk.stars.star { NewSatelliteView(desk: desk, star: star) }
+                case let .build(floor): if let star = desk.stars.star { NewRoomView(desk: desk, star: star, floor: floor ?? star.floor) }
+                case .members: if let star = desk.stars.star { MembersView(star: star, pictures: desk.pictures) { sheet = .invite } }
+                case let .room(id): if let star = desk.stars.star, let room = star.rooms.first(where: { $0.channel.id == id }) { RoomView(star: star, room: room, pictures: desk.pictures, onCalendar: { desk.spot = .calendar(star.id, id) }) { desk.spot = Spot(star: star.id, channel: id) } }
                 }
             }
     }
 
     @ViewBuilder private func content(_ star: StarView) -> some View {
         StarHead(star: star, stars: desk.stars, pictures: desk.pictures) { sheet = .picker }.plainRow()
+        // Позвать людей в новую Звезду — первое, что в ней нужно.
+        if star.members.count == 1 && star.canInvite {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Пока здесь только вы").onest(16, 600).foregroundStyle(Tone.text)
+                SecondButton(title: "Пригласить людей") { sheet = .invite }
+            }
+            .padding(16).card(top: true, bottom: true)
+            Color.clear.frame(height: 12).plainRow()
+        }
         let chats = "\(star.id)/chats", office = "\(star.id)/rooms"
         let chatsOpen = !desk.stars.folded.contains(chats), officeOpen = !desk.stars.folded.contains(office)
-        if !star.satellites.isEmpty {
-            SectionHead(title: "Чаты", symbol: "bubble.left.and.bubble.right", open: chatsOpen, fresh: star.satellites.contains { $0.unread > 0 }) { desk.talks.stars.fold(what: chats) }.card(top: true, bottom: !chatsOpen)
+        if !star.satellites.isEmpty || star.canBuild {
+            SectionHead(title: "Чаты", symbol: "bubble.left.and.bubble.right", open: chatsOpen, fresh: star.satellites.contains { $0.unread > 0 }, add: star.canBuild ? ("Новый Спутник", { sheet = .satellite }) : nil) { desk.talks.stars.fold(what: chats) }.card(top: true, bottom: !chatsOpen)
             if chatsOpen {
+                if star.satellites.isEmpty { Hint(text: "Спутников пока нет").padding(.horizontal, 16).padding(.vertical, 12).card(bottom: true) }
                 ForEach(star.satellites, id: \.channel.id) { line in
                     let spot = Spot(star: star.id, channel: line.channel.id)
                     SatelliteRow(line: line).tag(spot).card(bottom: line.channel.id == star.satellites.last?.channel.id, chosen: spot == desk.spot)
@@ -47,11 +62,25 @@ struct ConstellationView: View {
             }
             Color.clear.frame(height: 12).plainRow()
         }
-        if !star.rooms.isEmpty {
-            SectionHead(title: star.isWork ? "Офис" : star.isGuide ? "Комнаты" : "Планеты", symbol: star.isWork ? "building.2" : "circle.hexagongrid", open: officeOpen, people: star.rooms.reduce(0) { $0 + $1.people.count }) { desk.talks.stars.fold(what: office) }
+        if star.isWork {
+            let tasks = Spot.tasks(star.id)
+            HStack(spacing: 12) {
+                Image(systemName: "checklist").font(.system(size: 18)).foregroundStyle(Tone.accentText).frame(width: 26)
+                Text("Задачи").onest(19, 700).foregroundStyle(Tone.text)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16).frame(minHeight: 56).contentShape(.rect).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityIdentifier("tasks")
+            .tag(tasks).card(top: true, bottom: true, chosen: desk.spot == tasks)
+            Color.clear.frame(height: 12).plainRow()
+        }
+        if !star.rooms.isEmpty || star.floors.count > 1 || star.canBuild {
+            SectionHead(title: star.isWork ? "Офис" : star.isGuide ? "Комнаты" : "Планеты", symbol: star.isWork ? "building.2" : "circle.hexagongrid", open: officeOpen, people: star.rooms.reduce(0) { $0 + $1.people.count }, add: star.canBuild ? (star.isWork ? "Новая Комната" : "Новая Планета", { sheet = .build(nil) }) : nil) { desk.talks.stars.fold(what: office) }
                 .card(top: true, bottom: !officeOpen)
             if officeOpen {
-                if star.floors.isEmpty { rooms(star, star.rooms, last: true) }
+                if star.floors.isEmpty {
+                    if star.rooms.isEmpty { Hint(text: star.isWork ? "Комнат пока нет" : "Планет пока нет").padding(.horizontal, 16).padding(.vertical, 12).card(bottom: true) }
+                    rooms(star, star.rooms, last: true)
+                }
                 ForEach(Array(star.floors.enumerated()), id: \.offset) { at, floor in
                     // Единственный этаж сворачивать незачем.
                     let foldable = star.floors.count > 1 && floor.id != nil, last = at == star.floors.count - 1
@@ -71,8 +100,15 @@ struct ConstellationView: View {
     private func rooms(_ star: StarView, _ rooms: [OfficeRoom], last: Bool) -> some View {
         ForEach(rooms, id: \.channel.id) { room in
             let spot = Spot(star: star.id, channel: room.channel.id)
-            Button { sheet = .room(room.channel.id) } label: { RoomRow(room: room, pictures: desk.pictures) }.buttonStyle(.plain).tag(spot)
-                .card(bottom: last && room.channel.id == rooms.last?.channel.id, chosen: spot == desk.spot)
+            HStack(spacing: 0) {
+                Button { sheet = .room(room.channel.id) } label: { RoomRow(room: room, pictures: desk.pictures) }.buttonStyle(.plain)
+                if room.bookable {
+                    Button("Календарь броней: \(room.channel.name)", systemImage: "calendar") { desk.spot = .calendar(star.id, room.channel.id) }
+                        .labelStyle(.iconOnly).buttonStyle(.plain).font(.system(size: 18)).foregroundStyle(Tone.online).frame(width: 48, height: 48).contentShape(.rect).padding(.trailing, 4).frame(maxHeight: .infinity, alignment: .top).padding(.top, 5)
+                }
+            }
+            .tag(spot)
+                .card(bottom: last && room.channel.id == rooms.last?.channel.id, chosen: spot == desk.spot || desk.spot == .calendar(star.id, room.channel.id))
         }
     }
 }
@@ -89,13 +125,17 @@ private extension View {
 
 private struct NoStars: View {
     let stars: StarsView
+    let onCreate: () -> Void
+    let onJoin: () -> Void
 
     var body: some View {
         VStack(spacing: 14) {
             if stars.list?.isEmpty == true {
                 Planet(id: "пусто", size: 96, lit: true)
                 Text("Здесь будут ваши Звёзды").onest(18, 600).foregroundStyle(Tone.text)
-                Hint(text: "Звезда — общее место команды: Комнаты для разговоров и Спутники для переписки. Создать Звезду или вступить в неё пока можно на сайте quazar-msg.ru.", center: true)
+                Hint(text: "Звезда — общее место команды: Комнаты для разговоров и Спутники для переписки.", center: true)
+                MainButton(title: "Создать Звезду", action: onCreate)
+                SecondButton(title: "Вступить по ссылке", action: onJoin)
             } else if let error = stars.error { Hint(text: error, center: true) } else { ProgressView().controlSize(.large) }
         }
         .frame(maxWidth: 400).padding(32)
@@ -135,9 +175,18 @@ private struct SectionHead: View {
     let open: Bool
     var people = 0
     var fresh = false
+    /// Что можно добавить в раздел.
+    var add: (title: String, action: () -> Void)?
     let action: () -> Void
 
     var body: some View {
+        HStack(spacing: 0) {
+            head
+            if let add { Button(add.title, systemImage: "plus", action: add.action).labelStyle(.iconOnly).buttonStyle(.plain).font(.system(size: 18, weight: .medium)).foregroundStyle(Tone.accentText).frame(width: 48, height: 48).contentShape(.rect).padding(.trailing, 4) }
+        }
+    }
+
+    private var head: some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: symbol).font(.system(size: 18)).foregroundStyle(Tone.accentText).frame(width: 26)
@@ -270,6 +319,7 @@ private struct RoomView: View {
     let star: StarView
     let room: OfficeRoom
     let pictures: Pictures
+    let onCalendar: () -> Void
     let onChat: () -> Void
     @Environment(\.dismiss) private var close
 
@@ -299,6 +349,7 @@ private struct RoomView: View {
                 let chat = planet ? "Чат Планеты" : "Чат Комнаты"
                 MainButton(title: room.unread > 0 ? "\(chat), новых: \(room.unread)" : chat) { close(); onChat() }
             }
+            if room.bookable { SecondButton(title: "Календарь броней") { close(); onCalendar() } }
             Hint(text: "Голос и видео на iPhone и iPad появятся в одном из следующих обновлений. Пока войти можно на сайте.", center: true)
         }
         .presentationDetents([.medium, .large])
@@ -309,6 +360,8 @@ private struct RoomView: View {
 
 private struct StarPicker: View {
     let desk: Desk
+    let onCreate: () -> Void
+    let onJoin: () -> Void
     @Environment(\.dismiss) private var close
 
     var body: some View {
@@ -330,6 +383,8 @@ private struct StarPicker: View {
                 }
                 .buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : [])
             }
+            SecondButton(title: "Создать Звезду", action: onCreate).padding(.top, 8)
+            SecondButton(title: "Вступить по ссылке", action: onJoin)
         }
         .presentationDetents([.medium, .large])
     }
@@ -338,9 +393,11 @@ private struct StarPicker: View {
 private struct MembersView: View {
     let star: StarView
     let pictures: Pictures
+    let onInvite: () -> Void
 
     var body: some View {
         Card(title: "Участники") {
+            if star.canInvite { SecondButton(title: "Пригласить в Звезду", action: onInvite) }
             LazyVStack(spacing: 0) {
                 ForEach(star.members, id: \.user.id) { m in
                     HStack(spacing: 14) {

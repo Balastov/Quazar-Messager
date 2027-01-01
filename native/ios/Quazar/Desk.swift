@@ -4,11 +4,16 @@ import SwiftUI
 /// Какой список слева.
 enum Side: String { case chats, stars }
 
-/// Спутник, чат Комнаты или ветка в них.
+/// Что открыто из Звезды: Спутник, чат Комнаты, ветка в них или раздел.
 struct Spot: Hashable {
+    enum Kind { case talk, tasks, calendar }
     let star: String
     let channel: String
     var root: String?
+    var kind = Kind.talk
+
+    static func calendar(_ star: String, _ room: String) -> Spot { Spot(star: star, channel: room, kind: .calendar) }
+    static func tasks(_ star: String) -> Spot { Spot(star: star, channel: "", kind: .tasks) }
 }
 
 /// Переписка вошедшего: список чатов, открытый чат и то, что в чатах набрано, но не отправлено.
@@ -80,7 +85,7 @@ final class Desk {
     /// Какая переписка перед глазами, решаем здесь, а не по onAppear экрана: на iPhone NavigationStack внутри
     /// NavigationSplitView зовёт его не каждый раз, и второй открытый Спутник оставался пустым.
     private func focus() {
-        let now = side == .chats ? open.map { chat($0) } : (branch ?? spot).map { chat($0) }
+        let now = side == .chats ? open.map { chat($0) } : (branch ?? spot).flatMap { $0.kind == .talk ? chat($0) : nil }
         guard now !== focused else { return }
         focused?.disappear()
         focused = now

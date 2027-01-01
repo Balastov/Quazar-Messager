@@ -28,13 +28,29 @@ enum Dates {
         return full(date)
     }
 
-    private static func full(_ date: Date) -> String { (calendar.isDate(date, equalTo: .now, toGranularity: .year) ? dayMonth : dayMonthYear).string(from: date) }
+    static func full(_ date: Date) -> String { (calendar.isDate(date, equalTo: .now, toGranularity: .year) ? dayMonth : dayMonthYear).string(from: date) }
 
     /// Для списка чатов: сегодня — время, на этой неделе — день недели, раньше — дата.
     static func brief(_ value: String) -> String {
         guard let date = parse(value) else { return "" }
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: .now)).day ?? 0
         return (days <= 0 ? clock : days < 7 ? weekday : short).string(from: date)
+    }
+
+    /// День без времени, как его хранит сервер: 2026-12-30.
+    private static let dayOnly: DateFormatter = { let f = format("yyyy-MM-dd"); f.locale = Locale(identifier: "en_US_POSIX"); f.calendar = Calendar(identifier: .gregorian); return f }()
+    static func plain(_ value: String) -> Date? { dayOnly.date(from: value) }
+    static func plain(_ date: Date) -> String { dayOnly.string(from: date) }
+
+    private static let moscowClock = moscow("HH:mm"), moscowDay = moscow("d MMMM"), moscowCalendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Europe/Moscow") ?? .current; return c }()
+    private static func moscow(_ pattern: String) -> DateFormatter { let f = format(pattern); f.timeZone = TimeZone(identifier: "Europe/Moscow"); return f }
+
+    /// О том, что впереди: «сегодня в 18:30», «3 января в 12:00».
+    static func ahead(_ value: String, moscow: Bool = false) -> String {
+        guard let date = parse(value) else { return "" }
+        let days = moscow ? moscowCalendar : calendar
+        let day = days.isDateInToday(date) ? "сегодня" : days.isDateInTomorrow(date) ? "завтра" : (moscow ? moscowDay : dayMonth).string(from: date)
+        return "\(day) в \((moscow ? moscowClock : clock).string(from: date))"
     }
 
     /// Когда что-то закончится: «18:00» сегодня, иначе с датой.

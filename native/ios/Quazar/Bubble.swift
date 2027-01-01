@@ -50,7 +50,8 @@ struct Bubble: View {
                 }
                 .buttonStyle(.plain).padding(.horizontal, 9).padding(.bottom, 6)
             }
-            if let star = row.star, let poll = star.poll, let message = row.message { PollCard(part: star, poll: poll, message: message, model: model, ink: ink, quiet: quiet).padding(.horizontal, 12) } else { content }
+            if let star = row.star, let poll = star.poll, let message = row.message { PollCard(part: star, poll: poll, message: message, model: model, ink: ink, quiet: quiet).padding(.horizontal, 12) }
+            else if let part = row.star?.gathering, let message = row.message { GatheringCard(part: part, message: message, model: model, ink: ink, quiet: quiet).padding(.horizontal, 12) } else { content }
             if let link = row.opened.link { LinkCard(link: link, ink: ink, quiet: quiet).padding(.horizontal, 12).padding(.top, 6) }
         }
         .padding(.top, bare ? 4 : 9)

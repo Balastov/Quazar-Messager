@@ -148,7 +148,7 @@ async def crew(db, people):
     """Звезда для тех, кто входит звонком (iPhone и iPad): опрос, ветка, объявления и два этажа."""
     from app.core import floors
     from app.core import stars as rules
-    from app.models.star import Star, StarChannel, StarMember, StarMessage, StarPoll, StarPollVote
+    from app.models.star import Star, StarBooking, StarChannel, StarInvite, StarLfg, StarLfgMember, StarMember, StarMessage, StarPoll, StarPollVote
 
     ship = Star(name="Экипаж «Вояджера»", kind="work", owner_id=people["mila"].id, role_permissions=rules.stored_role_permissions(None))
     db.add(ship)
@@ -157,7 +157,8 @@ async def crew(db, people):
         db.add(StarMember(star_id=ship.id, user_id=people[name].id, role=role))
     bridge = StarChannel(star_id=ship.id, kind="satellite", name="мостик", position=0)
     news = StarChannel(star_id=ship.id, kind="satellite", name="бортовой журнал", position=1, announcement=True)
-    db.add_all([bridge, news, StarChannel(star_id=ship.id, kind="satellite", name="камбуз", position=2)])
+    galley = StarChannel(star_id=ship.id, kind="satellite", name="камбуз", position=2)
+    db.add_all([bridge, news, galley])
     db.add_all([
         StarChannel(id=CREW_ROOM, star_id=ship.id, kind="planet", name="Рубка", position=0, room_kind="meeting", capacity=8),
         StarChannel(star_id=ship.id, kind="planet", name="Каюта капитана", position=1, room_kind="meeting", access="invite", capacity=4),
@@ -183,6 +184,32 @@ async def crew(db, people):
     db.add_all([StarPollVote(poll_id=poll.id, user_id=people["mila"].id, option=0), StarPollVote(poll_id=poll.id, user_id=people["oleg"].id, option=2)])
     say("mila", "", 20, kind="poll", ref_id=poll.id)
     say("mila", "Стыковка со станцией завтра в 10:00.", 30, channel=news)
+
+    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+    morning = (now + timedelta(hours=3)).replace(hour=0, minute=0) - timedelta(hours=3)
+
+    def book(who, title, starts, minutes, *guests):
+        db.add(StarBooking(star_id=ship.id, channel_id=CREW_ROOM, title=title, starts_at=starts, ends_at=starts + timedelta(minutes=minutes), created_by=people[who].id, attendees=[people[g].id for g in guests]))
+
+    book("mila", "Сверка курса", now - timedelta(minutes=20), 45, "rita", "pavel")
+    for day, hour, minutes, who, title in ((1, 10, 60, "oleg", "Планёрка смены"), (1, 13, 90, "mila", "Учебная тревога"), (2, 11, 30, "oleg", "Осмотр двигателя"), (-1, 15, 60, "mila", "Разбор полёта")):
+        book(who, title, morning + timedelta(days=day, hours=hour), minutes, *(["rita", "pavel"] if who == "mila" else []))
+
+    party = StarLfg(star_id=ship.id, channel_id=galley.id, title="Настолки в невесомости", slots=4, starts_at=morning + timedelta(days=1, hours=19), created_by=people["mila"].id)
+    db.add(party)
+    await db.flush()
+    db.add(StarLfgMember(lfg_id=party.id, user_id=people["mila"].id))
+    say("mila", "", 40, channel=galley, kind="lfg", ref_id=party.id)
+
+    # Сюда вступают по ссылке.
+    dock = Star(name="Космопорт «Байкал»", kind="gaming", owner_id=people["mila"].id, role_permissions=rules.stored_role_permissions(None))
+    db.add(dock)
+    await db.flush()
+    db.add_all([
+        StarMember(star_id=dock.id, user_id=people["mila"].id, role="owner"),
+        StarChannel(star_id=dock.id, kind="satellite", name="зал ожидания", position=0),
+        StarInvite(code="baikal-dock", star_id=dock.id, created_by=people["mila"].id),
+    ])
 
 
 def fake_calls():

@@ -4,6 +4,7 @@ import ru.quazarmsg.core.api.Chat
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.api.Presence
 import ru.quazarmsg.core.api.User
+import ru.quazarmsg.core.star.Gathering
 import ru.quazarmsg.core.star.Poll
 
 /** Что стоит у времени последнего сообщения. */
@@ -31,7 +32,11 @@ data class StarPart(
     val closable: Boolean = false,
     /** Ответы в ветке и новые среди них. */
     val replies: Int = 0, val fresh: Int = 0,
+    val gathering: GatheringPart? = null,
 )
+
+/** Сбор группы: names — кто записался; manager — может начать, отменить и настроить; member — не гость по ссылке. */
+data class GatheringPart(val lfg: Gathering, val names: List<String>, val joined: Boolean, val manager: Boolean, val member: Boolean, val work: Boolean)
 
 /** notes — служебные строки («Вера теперь в Звезде»); underRoot — строка под корнем открытой ветки. */
 data class StarParts(val parts: Map<String, StarPart> = emptyMap(), val notes: Set<String> = emptySet(), val underRoot: String? = null)

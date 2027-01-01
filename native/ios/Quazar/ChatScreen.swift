@@ -114,6 +114,7 @@ private struct Bottom: View {
     @State private var choosingFile = false
     @State private var rounding = false
     @State private var stickering = false
+    @State private var polling = false
     @State private var items: [PhotosPickerItem] = []
     @FocusState private var typing: Bool
     @Environment(\.scenePhase) private var phase
@@ -151,6 +152,7 @@ private struct Bottom: View {
         .sheet(isPresented: $stickering) {
             StickerPanel(stickers: model.desk.stickers) { stickering = false; model.send($0) }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $polling) { NewPollView(model: model) }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.item]) { model.take(file: $0) }
         .onChange(of: phase) { _, now in if now == .background { recorder.pause() } }
         .onDisappear { recorder.drop() }
@@ -181,6 +183,7 @@ private struct Bottom: View {
                         Button("Фото или видео", systemImage: "photo") { choosingPhoto = true }
                         if !plain { Button("Кружок", systemImage: "video.circle") { typing = false; rounding = true } }
                         Button("Файл", systemImage: "doc") { choosingFile = true }
+                        if view.satellite?.pollable == true { Button("Опрос", systemImage: "chart.bar") { typing = false; polling = true } }
                     } label: { Image(systemName: "plus").font(.system(size: 20)).foregroundStyle(Tone.muted).frame(width: 44, height: 48).contentShape(.rect) }
                         .disabled(!model.canAttach).accessibilityLabel("Прикрепить")
                 }

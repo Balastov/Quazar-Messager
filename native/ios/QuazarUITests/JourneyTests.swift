@@ -314,7 +314,7 @@ final class JourneyTests: XCTestCase {
 
         // Своя Звезда: Спутник, опрос, ссылка.
         switchStar("Создать Звезду")
-        fill("name", "Клуб «Перигей»")
+        fill("name", "Клуб «Перигей»\n")
         press("Игры", starts: true)
         sleep(1)
         shot("new-star")

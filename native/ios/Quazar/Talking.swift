@@ -246,7 +246,9 @@ private final class Curtain {
     private var window: UIWindow?
 
     func open(_ desk: Desk) {
-        guard window == nil, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        // Пока система о чём-то спрашивает, экран не активен, но он на месте; отключённые и фоновые не подходят.
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard window == nil, let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first(where: { $0.activationState == .foregroundInactive }) ?? scenes.first else { return }
         // Клавиатура осталась бы поверх разговора.
         scene.windows.forEach { $0.endEditing(true) }
         let fresh = UIWindow(windowScene: scene)

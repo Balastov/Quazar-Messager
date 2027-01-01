@@ -13,6 +13,13 @@ final class JourneyTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    /// Не прошло — оставляем, что было на экране.
+    override func tearDown() async throws {
+        guard testRun?.hasSucceeded == false else { return }
+        shot("failed-\(name.filter(\.isLetter))")
+        print(app.debugDescription)
+    }
+
     func testSignIn() {
         app.launch()
         signOutIfNeeded()
@@ -456,7 +463,9 @@ final class JourneyTests: XCTestCase {
 
     /// Кнопка в левом верхнем углу: в дереве экрана рядом бывают и кнопки списка, который под чатом.
     private func tapBack() {
-        let corner = app.navigationBars.buttons.allElementsBoundByIndex.first { $0.isHittable && $0.frame.minX < 60 }
+        let all = app.navigationBars.buttons.allElementsBoundByIndex
+        // На iPad слева ещё и список со своими кнопками.
+        let corner = (pad ? all.first { $0.identifier == "BackButton" && $0.isHittable } : nil) ?? all.first { $0.isHittable && $0.frame.minX < 60 }
         XCTAssertNotNil(corner, "нет кнопки «Назад»")
         corner?.tap()
     }
@@ -565,7 +574,7 @@ final class JourneyTests: XCTestCase {
         sleep(2)
         shot("guide-meeting")
         wide("guide-meeting")
-        app.buttons["Решить: Ирина"].tap()
+        press("Решить: Ирина")
         let newcomer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Новый ученик'")).firstMatch
         XCTAssert(newcomer.waitForExistence(timeout: 10), "нечего решать")
         sleep(1)

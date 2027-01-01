@@ -60,7 +60,7 @@ final class JourneyTests: XCTestCase {
     /// Двое переписываются по очереди на одном устройстве: ключи после выхода остаются.
     func testConversation() {
         let first = pad ? "9990000013" : "9990000012", second = pad ? "9990000015" : "9990000014"
-        let firstName = pad ? "Олег Рябов" : "Людмила Сомова", secondName = pad ? "Павел Ершов" : "Нина Белова"
+        let firstName = pad ? "Олег Рябов" : "Людмила Сомова", secondName = pad ? "Павел Ершов" : "Маргарита Белова"
         app.launch()
         // Чтобы ей можно было написать, у неё уже должен быть ключ.
         enter(second)

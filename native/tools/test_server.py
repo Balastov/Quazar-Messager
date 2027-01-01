@@ -44,7 +44,7 @@ PEOPLE = [("alice", "+79990000001", "Алиса", "Волкова"), ("bob", "+7
           ("ira", "+79990000009", "Ирина", "Лапина"), ("kirill", "+79990000010", "Кирилл", "Дубов"),
           ("lena", "+79990000011", "Елена", "Маркова"),
           ("mila", "+79990000012", "Людмила", "Сомова"), ("oleg", "+79990000013", "Олег", "Рябов"),
-          ("nina", "+79990000014", "Нина", "Белова"), ("pavel", "+79990000015", "Павел", "Ершов")]
+          ("rita", "+79990000014", "Маргарита", "Белова"), ("pavel", "+79990000015", "Павел", "Ершов")]
 PASSWORD = "quazar-test-1"
 
 
@@ -94,7 +94,7 @@ async def seed():
                         password_hash=hash_password(PASSWORD))
             db.add(people[username])
         # Входят звонком: номер подтверждён заранее. По паролю, как остальных, сервер их уже не пустит.
-        for name in ("mila", "nina", "oleg", "pavel"):
+        for name in ("mila", "rita", "oleg", "pavel"):
             people[name].phone_verified_at = datetime.now(timezone.utc)
         await db.flush()
         db.add(UserIdentity(user_id=people["alice"].id, provider="yandex", subject="ya-alice"))

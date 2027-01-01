@@ -73,6 +73,9 @@ import ru.quazarmsg.next.ui.CabinetView
 import ru.quazarmsg.next.ui.CabinetActs
 import ru.quazarmsg.next.ui.Cabinet
 import ru.quazarmsg.core.star.StarKind
+import ru.quazarmsg.core.guide.Board
+import ru.quazarmsg.core.guide.BoardItem
+import ru.quazarmsg.core.guide.BoardPoint
 import ru.quazarmsg.core.guide.QueueEntry
 import ru.quazarmsg.core.guide.SavedVisit
 import ru.quazarmsg.core.guide.Visit
@@ -461,6 +464,7 @@ class ScreensTest {
         override fun enter() {}
         override fun giveUp() {}
         override fun chat(room: VisitRoom) {}
+        override fun board(room: VisitRoom) {}
         override fun forget() {}
     }
     @Test fun visitMeet() = shot("visit-meet") { VisitScreen(Visit("abc", teacher), false, null, "Соня", noVisit) }
@@ -470,7 +474,7 @@ class ScreensTest {
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun visitSmall() = shot("visit-small", false) { VisitScreen(visit("waiting", approved = false), false, "Нет связи с сервером Quazar", "", noVisit) }
     @Test fun visitTalk() = shot("visit-talk") {
         val stay = Stay("g1", "k0", "Ваша Комната", phase = StayPhase.Inside, guest = RoomGuest("abc", "guest-p1", "Соня"))
-        RoomScreen(RoomView(stay, visitStar(stay, stay.guest!!, mapOf("t" to "Анна Петровна")), me.copy(id = "guest-p1"), setOf("t"), unread = 2), MutableStateFlow(mapOf("t" to 0.5f)), NoRoom, film = ::Picturesque)
+        RoomScreen(RoomView(stay, visitStar(stay, stay.guest!!, mapOf("t" to "Анна Петровна")), me.copy(id = "guest-p1"), setOf("t"), unread = 2, board = true), MutableStateFlow(mapOf("t" to 0.5f)), NoRoom, film = ::Picturesque)
     }
     @Test fun visitChat() = shot("visit-chat") {
         val anna = User("by:Анна Петровна", "Анна Петровна")
@@ -478,6 +482,64 @@ class ScreensTest {
         ChatScreen(visitChat("k0", "Анна Петровна", "guest-p1", StarFeed(listOf(
             said("1", anna, "Соня, к пятнице прочитайте вторую главу", 90), said("2", anna, "", 89, StarFile("0f8fad5b-d9cb-469f-a165-70867728950e", "Глава 2.pdf", "application/pdf", 240_000.0)), said("3", User("guest-p1", "Соня"), "Хорошо, спасибо!", 80),
         ), complete = true)), NoChat)
+    }
+    private fun line(id: String, color: String, who: String, vararg at: Pair<Int, Int>) = BoardItem(id, BoardItem.STROKE, color, 1, at.map { (x, y) -> BoardPoint(x.toDouble(), y.toDouble()) }, updatedBy = who)
+    private val slate = listOf(
+        line("l1", "white", "t", 120 to 200, 180 to 120, 240 to 200), line("l2", "white", "t", 145 to 168, 215 to 168), line("l3", "green", "guest-p1", *Array(60) { (320 + it * 8) to (300 + (80 * kotlin.math.sin(it / 6.0)).toInt()) }),
+        BoardItem("n1", BoardItem.NOTE, "amber", 2, x = 860.0, y = 60.0, text = "Present Perfect: have или has и третья форма глагола"), BoardItem("n2", BoardItem.CARD, "pink", 3, x = 860.0, y = 260.0, text = "Домашнее задание: упражнения 4 и 5"),
+    )
+    private class Hand : BoardActs {
+        val put = mutableListOf<BoardItem>(); val removed = mutableListOf<String>(); val written = mutableListOf<BoardItem>()
+        override fun back() {}
+        override fun put(item: BoardItem) { put += item }
+        override fun remove(item: BoardItem) { removed += item.id }
+        override fun undo() {}
+        override fun write(item: BoardItem) { written += item }
+        override fun mute(on: Boolean) {}
+    }
+    private fun board(editable: Boolean = true, error: String? = null) = BoardView(Board(slate, editable = editable, loaded = true, error = error), "guest-p1", true)
+    @Test fun visitBoard() = shot("visit-board") { BoardScreen(board(), Hand()) }
+    @Test fun visitBoardClosed() = shot("visit-board-closed", false) { BoardScreen(board(editable = false).copy(speaks = null), Hand()) }
+    @Test @Config(qualifiers = "+w640dp-h360dp-land") fun visitBoardWide() = shot("visit-board-wide") { BoardScreen(board(), Hand()) }
+    @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.5f) fun visitBoardSmall() = shot("visit-board-small", false) { BoardScreen(board(error = "На доске уже 300 объектов — удалите ненужные"), Hand()) }
+    @Test fun visitBoardNote() = shot("visit-board-note") { NoteBody(slate[3], false, false, null, {}) {} }
+    @Test fun visitBoardDraws() {
+        val hand = Hand()
+        shot("visit-board-draws") { BoardScreen(board(), hand) }
+        val slate = compose.onNodeWithTag("slate")
+        // Место на доске → место на экране: доска вписана по ширине и стоит посередине.
+        fun androidx.compose.ui.test.TouchInjectionScope.at(x: Int, y: Int) = center + androidx.compose.ui.geometry.Offset((x - 600f), (y - 350f)) * (width / 1200f)
+        slate.performTouchInput { down(at(400, 500)); moveTo(at(500, 520)); moveTo(at(700, 600)); up() }
+        slate.performTouchInput { down(at(900, 600)); up() }
+        val (long, dot) = hand.put
+        assertEquals(listOf("stroke", "green", "guest-p1", 0), listOf(long.kind, long.color, long.updatedBy, long.revision))
+        assertEquals(400.0, long.points.first().x, 3.0); assertEquals(600.0, long.points.last().y, 3.0)
+        assertEquals(2, dot.points.size)
+        // Двумя пальцами приближаем, а не рисуем.
+        slate.performTouchInput { down(0, at(500, 350)); down(1, at(700, 350)); repeat(5) { moveBy(0, androidx.compose.ui.geometry.Offset(-20f, 0f)); moveBy(1, androidx.compose.ui.geometry.Offset(20f, 0f)) }; up(0); up(1) }
+        assertEquals(2, hand.put.size)
+        // Приблизили вокруг точки между пальцами: та же длина на экране теперь короче на доске.
+        slate.performTouchInput { down(at(600, 350)); moveTo(at(700, 350)); moveTo(at(800, 350)); up() }
+        hand.put.last().points.let { assertEquals(600.0, it.first().x, 3.0); assert(it.last().x in 660.0..740.0) { "${it.last()}" } }
+        compose.onRoot().captureRoboImage("build/screens/visit-board-zoomed.png")
+    }
+    @Test fun visitBoardMoves() {
+        val hand = Hand()
+        shot("visit-board-moves") { BoardScreen(board(), hand) }
+        val slate = compose.onNodeWithTag("slate")
+        fun androidx.compose.ui.test.TouchInjectionScope.at(x: Int, y: Int) = center + androidx.compose.ui.geometry.Offset((x - 600f), (y - 350f)) * (width / 1200f)
+        compose.onNodeWithContentDescription("Двигать").performClick()
+        slate.performTouchInput { down(at(900, 100)); moveTo(at(700, 100)); moveTo(at(500, 300)); up() }
+        assertEquals("n1", hand.put.single().id)
+        assertEquals(460.0, hand.put.single().x, 3.0); assertEquals(260.0, hand.put.single().y, 3.0)
+        slate.performTouchInput { down(at(900, 300)); up() }
+        assertEquals("n2", hand.written.single().id)
+        compose.onNodeWithContentDescription("Ластик").performClick()
+        slate.performTouchInput { down(at(180, 160)); up() }
+        slate.performTouchInput { down(at(600, 650)); up() }
+        assertEquals(listOf("l2"), hand.removed)
+        compose.onNodeWithContentDescription("Добавить заметку").performClick()
+        assertEquals(0, hand.written.last().revision)
     }
     @Test fun starPickerTeachers() = shot("star-picker-teachers") {
         StarPicker(listOf(StarInfo("s1", office.name, "work")), "s1", emptyMap(), listOf(SavedVisit("abc", "g1", teacher.starName, teacher.teacher)), {}, {}, {}) {}
@@ -643,6 +705,7 @@ class ScreensTest {
         override fun calendar() {}
         override fun callIn() {}
         override fun watch() {}
+        override fun board() {}
         override fun person(userId: String) {}
         override fun leave() {}
         override fun minimize() {}

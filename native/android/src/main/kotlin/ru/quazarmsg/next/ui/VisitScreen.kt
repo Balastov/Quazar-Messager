@@ -93,12 +93,13 @@ interface VisitActs {
     fun enter()
     fun giveUp()
     fun chat(room: VisitRoom)
+    fun board(room: VisitRoom)
     fun forget()
 }
 
 /** Пока экран или чат ссылки видны, спрашиваем сервер сами: ученику он событий не шлёт. */
 @Composable
-private fun FollowVisit(account: Account, code: String) {
+internal fun FollowVisit(account: Account, code: String) {
     val scope = rememberCoroutineScope()
     LifecycleStartEffect(code) {
         val job = scope.launch { account.visits.follow(code) }
@@ -107,7 +108,7 @@ private fun FollowVisit(account: Account, code: String) {
 }
 
 @Composable
-fun VisitRoute(account: Account, code: String, app: CoroutineScope, onBack: () -> Unit, onChat: (channelId: String) -> Unit) {
+fun VisitRoute(account: Account, code: String, app: CoroutineScope, onBack: () -> Unit, onBoard: (channelId: String) -> Unit, onChat: (channelId: String) -> Unit) {
     val visits = account.visits
     val doing = rememberDoing(app)
     val all by visits.all.collectAsStateWithLifecycle()
@@ -125,6 +126,7 @@ fun VisitRoute(account: Account, code: String, app: CoroutineScope, onBack: () -
         override fun enter() = doing.run({ visits.enter(code) }) {}
         override fun giveUp() = doing.run({ visits.giveUp(code) }) {}
         override fun chat(room: VisitRoom) = onChat(room.channelId)
+        override fun board(room: VisitRoom) = onBoard(room.channelId)
         override fun forget() { visits.forget(code); onBack() }
     })
 }
@@ -193,6 +195,7 @@ private fun ColumnScope.Inside(visit: Visit, state: VisitState, busy: Boolean, a
     }
     if (state.approved && room != null) {
         SecondButton(if (visit.unread > 0) "Чат и файлы · ${visit.unread}" else "Чат и файлы", { act.chat(room) })
+        SecondButton(BOARD, { act.board(room) })
         Hint("Писать и отправлять файлы можно в любое время, не только на встрече.", center = true)
     }
     if (!state.waiting) LinkButton("Я не ${state.name}", act::notMe, enabled = !busy)
@@ -242,6 +245,9 @@ internal fun visitChat(channelId: String, teacher: String, me: String, feed: Sta
     )
 }
 
+/** Комнату закрыли или это уже другой человек. */
+internal fun Visit.lost(channelId: String) = info != null && me == null || state?.let { s -> s.rooms.none { it.channelId == channelId } } == true
+
 @Composable
 fun VisitChatRoute(account: Account, code: String, channelId: String, model: ChatModel, onBack: () -> Unit) {
     val visits = account.visits
@@ -250,8 +256,7 @@ fun VisitChatRoute(account: Account, code: String, channelId: String, model: Cha
     FollowVisit(account, code)
     LifecycleStartEffect(code, channelId) { visits.reads(code, channelId, true); onStopOrDispose { visits.reads(code, channelId, false) } }
     val feed by remember(code, channelId) { visits.feed(code, channelId) }.collectAsStateWithLifecycle()
-    // Комнату закрыли или это уже другой человек.
-    val gone = visit.info != null && visit.me == null || visit.state?.let { s -> s.rooms.none { it.channelId == channelId } } == true
+    val gone = visit.lost(channelId)
     LaunchedEffect(gone) { if (gone) onBack() }
     if (gone) return
     val pending by visits.pending.collectAsStateWithLifecycle()

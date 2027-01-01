@@ -139,7 +139,7 @@ struct Quoted: View {
 // MARK: текст
 
 struct MarkupText: View {
-    let blocks: [any Block]
+    let blocks: [any TextBlock]
     let ink: Color
     let quiet: Color
 
@@ -147,15 +147,15 @@ struct MarkupText: View {
         VStack(alignment: .leading, spacing: 6) { ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in part(block) } }.tint(ink == Tone.outgoingText ? ink : Tone.accentText)
     }
 
-    private func part(_ block: any Block) -> AnyView {
+    private func part(_ block: any TextBlock) -> AnyView {
         switch block {
-        case let p as BlockParagraph: AnyView(line(p.spans))
-        case let code as BlockCode:
+        case let p as TextBlockParagraph: AnyView(line(p.spans))
+        case let code as TextBlockCode:
             AnyView(Text(code.text).font(.system(size: 14, design: .monospaced)).foregroundStyle(ink).padding(8).background(ink.opacity(0.1), in: .rect(cornerRadius: 8)))
-        case let quote as BlockQuote:
+        case let quote as TextBlockQuote:
             AnyView(VStack(alignment: .leading, spacing: 4) { ForEach(Array(quote.blocks.enumerated()), id: \.offset) { _, b in part(b) } }
                 .padding(.leading, 11).overlay(alignment: .leading) { Rectangle().fill(quiet).frame(width: 3) })
-        case let list as BlockItems:
+        case let list as TextBlockItems:
             AnyView(VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(list.items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -169,7 +169,7 @@ struct MarkupText: View {
         }
     }
 
-    private func line(_ spans: [QuazarCore.Span]) -> some View {
+    private func line(_ spans: [TextSpan]) -> some View {
         var out = AttributedString()
         for span in spans {
             var piece = AttributedString(span.text)

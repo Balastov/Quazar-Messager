@@ -1009,7 +1009,8 @@ class LiveServerTest {
         val answer = PasskeyAnswer.signed(finger, ask, ByteArray(32))
         assertEquals(32, answer.prf?.size)
         assertEquals(JsonObject(emptyMap()), answer.json["clientExtensionResults"])
-        assertFalse("prf" in answer.json.toString())
+        // Ищем ключ с кавычками: в случайной подписи буквы prf иногда встречаются сами.
+        assertFalse("\"prf\"" in answer.json.toString())
     }
 
     @Test fun wholeConversation() = runBlocking {

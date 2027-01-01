@@ -18,13 +18,7 @@ final class JourneyTests: XCTestCase {
         signOutIfNeeded()
         XCTAssert(app.buttons["Яндекс ID"].waitForExistence(timeout: 20), "сервер не ответил, какие входы включены")
         shot("login")
-        if pad {
-            XCUIDevice.shared.orientation = .landscapeLeft
-            sleep(2)
-            shot("login-wide")
-            XCUIDevice.shared.orientation = .portrait
-            sleep(1)
-        }
+        wide("login")
         let phone = app.textFields["phone"]
         phone.tap()
         phone.typeText("89990000001")
@@ -99,13 +93,7 @@ final class JourneyTests: XCTestCase {
         line.tap()
         let hello = app.staticTexts["Привет! Это первое сообщение с \(pad ? "iPad" : "iPhone")."]
         XCTAssert(hello.waitForExistence(timeout: 15), "сообщение не расшифровалось")
-        if pad {
-            XCUIDevice.shared.orientation = .landscapeLeft
-            sleep(2)
-            shot("split")
-            XCUIDevice.shared.orientation = .portrait
-            sleep(1)
-        }
+        wide("chat")
         hello.press(forDuration: 0.8)
         app.buttons["Ответить"].tap()
         write("Вижу! И отвечаю с цитатой 🎉")
@@ -159,6 +147,7 @@ final class JourneyTests: XCTestCase {
         XCTAssert(app.buttons["Фото"].firstMatch.waitForExistence(timeout: 30), "фото не дошло до ленты")
         sleep(2)
         shot("photo")
+        wide("photo")
         back()
     }
 
@@ -206,6 +195,7 @@ final class JourneyTests: XCTestCase {
         let before = XCUIScreen.main.screenshot().pngRepresentation
         usleep(400_000)
         XCTAssertNotEqual(before, XCUIScreen.main.screenshot().pngRepresentation, "стикер не двигается")
+        wide("sticker")
     }
 
     /// Звезда «Экипаж «Вояджера»» из test_server.py: Спутники, опрос, ветка, поиск и люди в Комнатах.
@@ -222,11 +212,13 @@ final class JourneyTests: XCTestCase {
         XCTAssert(room.staticTexts["Людмила Сомова"].waitForExistence(timeout: 15) || room.label.contains("Людмила Сомова"), "не видно, кто в Комнате")
         sleep(1)
         shot("stars")
+        wide("stars")
 
         room.tap()
         XCTAssert(app.buttons["Чат Комнаты"].waitForExistence(timeout: 10))
         sleep(1)
         shot("star-room")
+        wide("star-room")
         app.buttons["Чат Комнаты"].tap()
         write("Я на месте")
         XCTAssert(app.staticTexts["Я на месте"].waitForExistence(timeout: 10), "чат Комнаты не открылся")
@@ -239,6 +231,7 @@ final class JourneyTests: XCTestCase {
         XCTAssert(app.staticTexts["3 голоса"].waitForExistence(timeout: 10), "голос не засчитан")
         sleep(1)
         shot("satellite")
+        wide("satellite")
 
         app.buttons["replies"].tap()
         XCTAssert(app.staticTexts["Кофе это не вернёт."].waitForExistence(timeout: 10), "ветка не открылась")
@@ -246,6 +239,7 @@ final class JourneyTests: XCTestCase {
         XCTAssert(app.staticTexts["3 ответа"].waitForExistence(timeout: 10), "ответ не дошёл до ветки")
         sleep(1)
         shot("thread")
+        wide("thread")
         if !pad { app.navigationBars.buttons.element(boundBy: 0).tap(); backToStars() }
 
         app.buttons["satellite-бортовой журнал"].tap()
@@ -261,6 +255,7 @@ final class JourneyTests: XCTestCase {
         XCTAssert(hit.waitForExistence(timeout: 15), "сервер не нашёл сообщение")
         sleep(1)
         shot("star-search")
+        wide("star-search")
         hit.tap()
         XCTAssert(app.staticTexts["3 ответа"].waitForExistence(timeout: 10), "ветка из поиска не открылась")
         if !pad { app.navigationBars.buttons.element(boundBy: 0).tap(); backToStars() }
@@ -268,6 +263,7 @@ final class JourneyTests: XCTestCase {
         theme("Светлая")
         sleep(1)
         shot("stars-light")
+        wide("stars-light")
         theme("Тёмная")
         app.buttons["side-chats"].tap()
         XCTAssert(app.navigationBars["Чаты"].waitForExistence(timeout: 5))
@@ -388,6 +384,16 @@ final class JourneyTests: XCTestCase {
         XCTAssert(sure.waitForExistence(timeout: 20), "нет вопроса о выходе")
         sure.tap()
         XCTAssert(phone.waitForExistence(timeout: 30), "после выхода нет экрана входа")
+    }
+
+    /// Тот же экран на iPad в альбомной ориентации; iPhone так не держат.
+    private func wide(_ name: String) {
+        guard pad else { return }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        shot("\(name)-wide")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(1)
     }
 
     private func shot(_ name: String) {

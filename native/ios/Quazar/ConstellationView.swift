@@ -33,7 +33,7 @@ struct ConstellationView: View {
                 case .satellite: if let star = desk.stars.star { NewSatelliteView(desk: desk, star: star) }
                 case let .build(floor): if let star = desk.stars.star { NewRoomView(desk: desk, star: star, floor: floor ?? star.floor) }
                 case .members: if let star = desk.stars.star { MembersView(star: star, pictures: desk.pictures) { sheet = .invite } }
-                case let .room(id): if let star = desk.stars.star, let room = star.rooms.first(where: { $0.channel.id == id }) { RoomView(star: star, room: room, pictures: desk.pictures, onCalendar: { desk.spot = .calendar(star.id, id) }) { desk.spot = Spot(star: star.id, channel: id) } }
+                case let .room(id): if let star = desk.stars.star, let room = star.rooms.first(where: { $0.channel.id == id }) { RoomView(star: star, room: room, pictures: desk.pictures, talking: desk.talking, onCalendar: { desk.spot = .calendar(star.id, id) }) { desk.spot = Spot(star: star.id, channel: id) } }
                 }
             }
     }
@@ -319,6 +319,7 @@ private struct RoomView: View {
     let star: StarView
     let room: OfficeRoom
     let pictures: Pictures
+    let talking: Talking
     let onCalendar: () -> Void
     let onChat: () -> Void
     @Environment(\.dismiss) private var close
@@ -345,12 +346,18 @@ private struct RoomView: View {
                 }
                 .frame(minHeight: 48)
             }
+            switch room.way {
+            case .inside: MainButton(title: planet ? "Вернуться на Планету" : "Вернуться в Комнату") { close(); talking.show(.room) }
+            case .open: MainButton(title: planet ? "Отправиться на Планету" : "Войти в Комнату") { close(); talking.enter(star.id, room.channel.id) }
+            case .knock: MainButton(title: "Постучаться") { close(); talking.rooms.knock(starId: star.id, roomId: room.channel.id) }
+            case .knocking: Hint(text: "Вы постучались, ждём ответа", center: true)
+            default: Hint(text: "Все места заняты", center: true)
+            }
             if !room.channel.isLobby {
                 let chat = planet ? "Чат Планеты" : "Чат Комнаты"
-                MainButton(title: room.unread > 0 ? "\(chat), новых: \(room.unread)" : chat) { close(); onChat() }
+                SecondButton(title: room.unread > 0 ? "\(chat), новых: \(room.unread)" : chat) { close(); onChat() }
             }
             if room.bookable { SecondButton(title: "Календарь броней") { close(); onCalendar() } }
-            Hint(text: "Голос и видео на iPhone и iPad появятся в одном из следующих обновлений. Пока войти можно на сайте.", center: true)
         }
         .presentationDetents([.medium, .large])
     }

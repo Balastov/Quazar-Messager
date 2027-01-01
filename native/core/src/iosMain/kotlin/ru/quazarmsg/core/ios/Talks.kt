@@ -78,6 +78,8 @@ class Shot(val data: NSData, val width: Int, val height: Int) { internal fun fil
 class Talks internal constructor(internal val account: Account, internal val scope: CoroutineScope, internal val screens: CoroutineScope) {
     val me: User get() = account.user
     val stars = Constellation(this)
+    val rooms = RoomDesk(this)
+    val calls = CallDesk(this)
     /** Личный чат или группа глазами экрана чата. */
     fun talk(chatId: String): Talk = ChatTalk(this, chatId)
     private val problems = MutableSharedFlow<String>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)

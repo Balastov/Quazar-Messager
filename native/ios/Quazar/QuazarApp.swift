@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 struct QuazarApp: App {
-    @State private var session = Session(core: makeCore())
+    @State private var session = Session()
     @Environment(\.scenePhase) private var phase
     @AppStorage(ThemeChoice.key) private var theme = ThemeChoice.system
 
@@ -13,8 +13,8 @@ struct QuazarApp: App {
         }
         .onChange(of: phase, initial: true) { _, now in
             switch now {
-            case .active: session.core.wake()
-            case .background: session.core.sleep()
+            case .active: session.wake()
+            case .background: session.sleep()
             default: break
             }
         }
@@ -25,20 +25,38 @@ struct QuazarApp: App {
 @MainActor @Observable
 final class Session {
     let core: AppCore
+    private let studio = Studio()
     private(set) var state: SessionState = SessionStateLoading.shared
     /// Переписка вошедшего; живёт от входа до выхода.
     private(set) var desk: Desk?
     @ObservationIgnored private var watch: Watch?
 
-    init(core: AppCore) {
-        self.core = core
+    init() {
+        core = makeCore(studio)
         watch = core.watchSession { [weak self] now in MainActor.assumeIsolated { self?.enter(now) } }
         core.start()
     }
 
     private func enter(_ now: SessionState) {
         state = now
-        desk = (now as? SessionStateSignedIn).map { Desk(core: core, talks: core.talks(signedIn: $0)) }
+        desk?.talking.close()
+        desk = (now as? SessionStateSignedIn).map { Desk(core: core, talks: core.talks(signedIn: $0), studio: studio) }
+        desk?.talking.onSilence = { [weak self] in if self?.asleep == true { self?.core.sleep() } }
+    }
+
+    @ObservationIgnored private var asleep = false
+
+    func wake() {
+        asleep = false
+        core.wake()
+        desk?.talking.visible(true)
+    }
+
+    /// В фоне ядро спит, но не посреди разговора: он продолжается и за чужим экраном.
+    func sleep() {
+        asleep = true
+        desk?.talking.visible(false)
+        if desk?.talking.busy != true { core.sleep() }
     }
 }
 

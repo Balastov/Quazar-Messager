@@ -62,7 +62,7 @@ data class SatelliteLine(val channel: Channel, val unread: Int, val mentioned: B
 /** Человек в Комнате; name = null — кто это, скрыто. */
 data class Inmate(val id: String, val name: String?, val face: String?, val guest: Boolean, val mute: Boolean, val silenced: Boolean, val deaf: Boolean, val hand: Boolean)
 
-data class OfficeRoom(val channel: Channel, val people: List<Inmate>, val unread: Int, val bookable: Boolean)
+data class OfficeRoom(val channel: Channel, val people: List<Inmate>, val unread: Int, val bookable: Boolean, val way: Way)
 
 /** id = null — Комнаты без этажа. */
 data class FloorLine(val id: String?, val name: String, val rooms: List<OfficeRoom>) { val people get() = rooms.sumOf { it.people.size } }
@@ -115,18 +115,20 @@ class Constellation internal constructor(private val talks: Talks) {
     private val account get() = talks.account
     private val stars get() = account.stars
 
-    private class Known(val list: List<StarInfo>?, val all: Map<String, Star>, val place: StarPlace, val unread: Map<String, StarUnread>)
+    private class Known(val list: List<StarInfo>?, val all: Map<String, Star>, val place: StarPlace, val unread: Map<String, StarUnread>, val near: Pair<String?, String?>)
 
     fun watch(onEach: (StarsView) -> Unit): Watch {
-        val now = combine(combine(stars.list, stars.stars, stars.place, stars.unread, ::Known), account.connected, stars.error, account.presence) { now, connected, error, presence ->
+        /** В какой Комнате мы и в какую стучимся. */
+        val near = combine(account.rooms.now, account.rooms.knock) { stay, knock -> stay?.channelId to knock?.channelId }
+        val now = combine(combine(stars.list, stars.stars, stars.place, stars.unread, near, ::Known), account.connected, stars.error, account.presence) { now, connected, error, presence ->
             val id = now.list?.let { all -> all.firstOrNull { it.id == now.place.star } ?: all.firstOrNull() }?.id
-            StarsView(now.list?.map { info -> StarLine(info, now.unread.values.sumOf { if (it.starId == info.id) it.count else 0 }) }, now.all[id]?.let { view(it, now.unread, presence, now.place) }, connected, error, now.place.folded)
+            StarsView(now.list?.map { info -> StarLine(info, now.unread.values.sumOf { if (it.starId == info.id) it.count else 0 }) }, now.all[id]?.let { view(it, now.unread, presence, now.place, now.near) }, connected, error, now.place.folded)
         }
         return with(talks) { now.watch(onEach) }
     }
 
-    private fun view(star: Star, unread: Map<String, StarUnread>, presence: Map<String, Presence>, place: StarPlace): StarView {
-        fun line(room: Channel) = OfficeRoom(room, star.people(room).map { it.seen(star) }, unread[room.id]?.count ?: 0, RoomDays.bookable(star, room))
+    private fun view(star: Star, unread: Map<String, StarUnread>, presence: Map<String, Presence>, place: StarPlace, near: Pair<String?, String?>): StarView {
+        fun line(room: Channel) = OfficeRoom(room, star.people(room).map { it.seen(star) }, unread[room.id]?.count ?: 0, RoomDays.bookable(star, room), star.way(room, account.myId, near.first, near.second))
         return StarView(
             star.id, star.name, star.avatarUrl, star.isWork, star.isGuide,
             star.satellites.map { c -> SatelliteLine(c, unread[c.id]?.count ?: 0, (unread[c.id]?.mentions ?: 0) > 0) }, star.rooms.map(::line),

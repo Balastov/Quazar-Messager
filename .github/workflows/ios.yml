@@ -63,13 +63,14 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: |
-          brew install --quiet postgresql@16 redis
+          brew install --quiet postgresql@16 redis livekit
           bin="$(brew --prefix postgresql@16)/bin"
           # С простой локалью C поиск не узнаёт «юпитер» в «Юпитере»: русские буквы она к одному виду не приводит.
           "$bin/initdb" -D "$RUNNER_TEMP/pg" -U quazar --auth=trust --encoding=UTF8 --locale=C --locale-provider=icu --icu-locale=ru > /dev/null
           "$bin/pg_ctl" -D "$RUNNER_TEMP/pg" -l "$RUNNER_TEMP/pg.log" -o "-k $RUNNER_TEMP" -w start
           "$bin/createdb" -h 127.0.0.1 -U quazar quazar_native
           redis-server --daemonize yes > /dev/null
+          echo "QUAZAR_LIVEKIT=$(brew --prefix)/bin/livekit-server" >> "$GITHUB_ENV"
       - name: Walk through the app
         run: bash native/tools/with_server.sh bash native/tools/simulators.sh ${{ matrix.device }}
       - uses: actions/upload-artifact@v4

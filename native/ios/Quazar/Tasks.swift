@@ -128,8 +128,11 @@ private struct TaskScreen: View {
     @State private var watch: Watch?
     @State private var editing = false
     @State private var doing = Doing()
-    @State private var days = "", hours = ""
-    @State private var logHours = "", logMinutes = "", comment = ""
+    @State private var days = ""
+    @State private var hours = ""
+    @State private var logHours = ""
+    @State private var logMinutes = ""
+    @State private var comment = ""
     /// Меняется после удачной записи: повтор после обрыва связи не спишет время дважды.
     @State private var request = UUID().uuidString.lowercased()
     @State private var doomed: TaskTime?
@@ -262,7 +265,8 @@ struct TaskForm: View {
     @State private var title = ""
     @State private var person: String?
     @State private var due: Date?
-    @State private var days = "", hours = ""
+    @State private var days = ""
+    @State private var hours = ""
     @State private var satellite: String?
     @State private var request = UUID().uuidString.lowercased()
     @State private var doing = Doing()

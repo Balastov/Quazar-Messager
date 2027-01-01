@@ -31,6 +31,9 @@ struct ChatScreen: View {
                     Button(followed ? "Отписаться от ветки" : "Следить за веткой", systemImage: followed ? "bell.fill" : "bell") { model.star?.follow(on: !followed) }.tint(followed ? Tone.accentText : Tone.muted)
                 }
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                if model.view?.line.type == "direct", model.view?.line.person != nil { Button("Позвонить", systemImage: "phone") { model.desk.talking.dial(model.id) }.tint(Tone.muted) }
+            }
             ToolbarItem(placement: .topBarTrailing) { if model.view?.satellite?.kind != .thread, model.view != nil, model.query == nil { Button("Поиск в чате", systemImage: "magnifyingglass") { model.find("") }.tint(Tone.muted) } }
         }
         .sheet(item: $model.menu) { row in MessageMenu(model: model, row: row, type: model.view?.line.type ?? "", satellite: model.view?.satellite) }

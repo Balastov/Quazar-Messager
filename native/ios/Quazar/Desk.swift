@@ -2,7 +2,7 @@ import QuazarCore
 import SwiftUI
 
 /// Какой список слева.
-enum Side: String { case chats, stars }
+enum Side: String { case chats, calls, stars }
 
 /// Что открыто из Звезды: Спутник, чат Комнаты, ветка в них или раздел.
 struct Spot: Hashable {
@@ -23,6 +23,8 @@ final class Desk {
     let talks: Talks
     let pictures: Pictures
     let stickers: Stickers
+    /// Комнаты и звонки.
+    @ObservationIgnored private(set) var talking: Talking!
     private(set) var list = ChatList(lines: [], loaded: false, connected: false, keys: KeyStatusChecking.shared)
     private(set) var stars = StarsView(list: nil, star: nil, connected: false, error: nil, folded: [])
     var side = Side.chats { didSet { focus() } }
@@ -33,7 +35,7 @@ final class Desk {
     /// Ветка поверх него.
     var branch: Spot? { didSet { focus() } }
     /// Справа (а на iPhone — на весь экран) что-то открыто.
-    var showing: Bool { side == .chats ? open != nil : spot != nil }
+    var showing: Bool { side == .stars ? spot != nil : side == .chats && open != nil }
     /// Короткое сообщение о неудаче.
     var problem: String?
     @ObservationIgnored private var chats: [String: ChatModel] = [:]
@@ -41,11 +43,12 @@ final class Desk {
     @ObservationIgnored private var focused: ChatModel?
     @ObservationIgnored private nonisolated(unsafe) var watches: [Watch] = []
 
-    init(core: AppCore, talks: Talks) {
+    init(core: AppCore, talks: Talks, studio: Studio) {
         self.core = core
         self.talks = talks
         pictures = Pictures(talks: talks)
         stickers = Stickers(talks: talks)
+        talking = Talking(desk: self, studio: studio)
         watches = [
             talks.watchList { [weak self] now in MainActor.assumeIsolated { self?.list = now } },
             talks.stars.watch { [weak self] now in MainActor.assumeIsolated { self?.stars = now } },
@@ -85,7 +88,7 @@ final class Desk {
     /// Какая переписка перед глазами, решаем здесь, а не по onAppear экрана: на iPhone NavigationStack внутри
     /// NavigationSplitView зовёт его не каждый раз, и второй открытый Спутник оставался пустым.
     private func focus() {
-        let now = side == .chats ? open.map { chat($0) } : (branch ?? spot).flatMap { $0.kind == .talk ? chat($0) : nil }
+        let now = side == .calls ? nil : side == .chats ? open.map { chat($0) } : (branch ?? spot).flatMap { $0.kind == .talk ? chat($0) : nil }
         guard now !== focused else { return }
         focused?.disappear()
         focused = now
@@ -97,7 +100,7 @@ final class Desk {
     func sleep() { focused?.hide() }
 
     /// Вернулись к списку.
-    func leave() { if side == .chats { open = nil } else { spot = nil } }
+    func leave() { if side == .chats { open = nil } else if side == .stars { spot = nil } }
 
     func write(to user: User) { talks.openDirect(userId: user.id) { [weak self] id in MainActor.assumeIsolated { self?.open = id } } }
     func openNotes() { talks.openSaved { [weak self] id in MainActor.assumeIsolated { self?.open = id } } }

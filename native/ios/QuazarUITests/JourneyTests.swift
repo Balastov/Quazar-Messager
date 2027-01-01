@@ -507,6 +507,80 @@ final class JourneyTests: XCTestCase {
         signOutIfNeeded()
     }
 
+    /// Комната: войти, поднять руку, свернуть и выйти. Потом звонит человек с сайта, роль которого играет сама проверка.
+    func testRouteThroughRooms() async throws {
+        app.launch()
+        if !app.buttons["Настройки"].waitForExistence(timeout: 15) { enter(pad ? "9990000015" : "9990000014") }
+        app.buttons["side-stars"].tap()
+        XCTAssert(app.buttons["satellite-мостик"].waitForExistence(timeout: 20), "Звезда не открылась")
+        for who in ["mila", "oleg"] {
+            _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:8000/test/rooms/joined/00000000-0000-4000-8000-00000000c0de/\(who)")!)
+        }
+        app.buttons["room-Рубка"].tap()
+        press("Войти в Комнату")
+        allow()
+        let state = app.staticTexts["room-state"]
+        XCTAssert(state.waitForExistence(timeout: 15), "экран Комнаты не открылся")
+        let inside = NSPredicate(format: "label BEGINSWITH 'Комната'")
+        let result = await XCTWaiter().fulfillment(of: [XCTNSPredicateExpectation(predicate: inside, object: state)], timeout: 30)
+        XCTAssertEqual(result, .completed, "не соединились с Комнатой: \(state.label)")
+        XCTAssert(app.buttons["soul-Людмила Сомова"].waitForExistence(timeout: 15), "не видно, кто рядом")
+        sleep(2)
+        shot("talk")
+        wide("talk")
+
+        app.buttons["soul-Людмила Сомова"].tap()
+        XCTAssert(app.buttons["Не слышать"].waitForExistence(timeout: 10), "нет громкости человека")
+        sleep(1)
+        shot("talk-person")
+        app.buttons["Закрыть"].firstMatch.tap()
+
+        let hand = app.buttons["Поднять руку"]
+        XCTAssert(hand.waitForExistence(timeout: 10), "нет кнопки руки")
+        hand.tap()
+        XCTAssert(app.buttons["Опустить руку"].waitForExistence(timeout: 10), "рука не поднялась")
+        app.buttons["Свернуть"].tap()
+        XCTAssert(app.buttons["capsule"].waitForExistence(timeout: 10), "нет полоски свёрнутой Комнаты")
+        sleep(1)
+        shot("talk-capsule")
+        app.buttons["capsule"].tap()
+        XCTAssert(app.buttons["Выйти из Комнаты"].waitForExistence(timeout: 10))
+        app.buttons["Выйти из Комнаты"].tap()
+        XCTAssert(app.buttons["room-Рубка"].waitForExistence(timeout: 15), "из Комнаты не вышли")
+
+        let caller = try await Caller(phone: "+79990000010")
+        try await caller.ring(pad ? "pavel" : "rita")
+        XCTAssert(app.buttons["Принять"].waitForExistence(timeout: 15), "входящий звонок не показался")
+        XCTAssert(app.staticTexts["Кирилл Дубов"].exists, "не видно, кто звонит")
+        sleep(1)
+        shot("call-incoming")
+        wide("call-incoming")
+        app.buttons["Принять"].tap()
+        allow()
+        XCTAssert(app.buttons["Завершить звонок"].waitForExistence(timeout: 15), "звонок не принялся")
+        sleep(1)
+        shot("call")
+        wide("call")
+        app.buttons["Завершить звонок"].tap()
+        XCTAssert(app.buttons["Перезвонить"].waitForExistence(timeout: 10), "нет итога звонка")
+        shot("call-ended")
+        app.buttons["Закрыть"].firstMatch.tap()
+        XCTAssert(app.buttons["side-calls"].waitForExistence(timeout: 10))
+        app.buttons["side-calls"].tap()
+        XCTAssert(app.buttons["Позвонить: Кирилл Дубов"].waitForExistence(timeout: 15), "звонка нет в журнале")
+        sleep(1)
+        shot("calls")
+        wide("calls")
+        app.buttons["side-chats"].tap()
+        caller.leave()
+    }
+
+    /// Система спрашивает о микрофоне один раз: если спросила — разрешаем.
+    private func allow() {
+        let sure = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.element(boundBy: 1)
+        if sure.waitForExistence(timeout: 5) { sure.tap() }
+    }
+
     private func signInElsewhere(_ phone: String) async throws {
         let api = URL(string: "http://127.0.0.1:8000/api")!
         var login = URLRequest(url: api.appending(path: "auth/login"))
@@ -580,5 +654,37 @@ final class JourneyTests: XCTestCase {
         picture.name = "\(pad ? "ipad" : "iphone")-\(name)"
         picture.lifetime = .keepAlways
         add(picture)
+    }
+}
+
+/// Человек с сайта: входит паролем и звонит, как это делает браузер. Самого голоса у него нет.
+private final class Caller {
+    private static let api = URL(string: "http://127.0.0.1:8000/api")!
+    private let token: String
+    private let socket: URLSessionWebSocketTask
+
+    init(phone: String) async throws {
+        let answer = try await Self.ask("auth/login", body: ["phone": phone, "password": "quazar-test-1"], token: nil) as? [String: Any]
+        token = try XCTUnwrap(answer?["access_token"] as? String)
+        socket = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:8000/ws?token=\(token)")!)
+        socket.resume()
+    }
+
+    func ring(_ name: String) async throws {
+        let found = try await Self.ask("users/search?q=\(name)", body: nil, token: token) as? [[String: Any]]
+        let id = try XCTUnwrap(found?.first { $0["username"] as? String == name }?["id"] as? String, "не нашли \(name)")
+        let chat = try await Self.ask("chats/direct", body: ["user_id": id], token: token) as? [String: Any]
+        let invite: [String: Any] = ["type": "call_invite", "chat_id": try XCTUnwrap(chat?["id"] as? String), "callee_id": id, "media": ["audio": true, "video": false]]
+        try await socket.send(.string(String(decoding: JSONSerialization.data(withJSONObject: invite), as: UTF8.self)))
+    }
+
+    func leave() { socket.cancel(with: .goingAway, reason: nil) }
+
+    private static func ask(_ path: String, body: [String: Any]?, token: String?) async throws -> Any {
+        var request = URLRequest(url: URL(string: "\(api.absoluteString)/\(path)")!)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let body { request.httpMethod = "POST"; request.httpBody = try JSONSerialization.data(withJSONObject: body) }
+        return try await JSONSerialization.jsonObject(with: URLSession.shared.data(for: request).0)
     }
 }

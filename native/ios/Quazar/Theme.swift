@@ -11,6 +11,8 @@ enum Tone {
     static let online = Color(night: 0x34D399, day: 0x0B7D57), onOnline = Color(night: 0x052E1F, day: 0xFFFFFF), danger = Color(night: 0xF87171, day: 0xC81E1E)
     static let button = LinearGradient(colors: [Color(night: 0x9A48E6, day: 0x9A5CF0), Color(hex: 0x7C3AED)], startPoint: .topLeading, endPoint: .bottomTrailing)
     static let ring = Color(night: 0xA78BFA, day: 0x6D28D9), jet = Color(night: 0x2EE59D, day: 0x059669)
+    /// «Завершить» и «Выйти».
+    static let end = Color(hex: 0xDC2F4B)
     static let star = Color(night: 0xFFFFFF, day: 0xF4F2FA)
     static let incoming = Color(night: 0x241F38, day: 0xFFFFFF), outgoingText = Color(night: 0xFFFFFF, day: 0x140E26)
     static let outgoingMuted = Color(night: 0xE3D0FA, day: 0x65597F), readTick = Color(night: 0x6EE7B7, day: 0x0B7D57)

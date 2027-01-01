@@ -10,13 +10,25 @@ struct HomeView: View {
     @State private var front = NavigationSplitViewColumn.sidebar
 
     var body: some View {
+        VStack(spacing: 0) {
+            // Разговор свёрнут: вернуться в него можно с любого экрана.
+            if let call = desk.talking.call, desk.talking.place == nil, call.call.phase != .ended { CallCapsule(desk: desk, now: call) }
+            else if let room = desk.talking.room, desk.talking.place == nil { RoomCapsule(now: room, onOpen: { desk.talking.show(.room) }) { desk.talking.rooms.leave() } }
+            split
+        }
+        .background(Tone.surface)
+        .overlay(alignment: .top) { DoorCards(desk: desk) }
+    }
+
+    private var split: some View {
         NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $front) {
-            Group { switch desk.side { case .chats: ChatListView(desk: desk); case .stars: ConstellationView(desk: desk) } }
+            Group { switch desk.side { case .chats: ChatListView(desk: desk); case .calls: CallsView(desk: desk); case .stars: ConstellationView(desk: desk) } }
                 .safeAreaInset(edge: .bottom, spacing: 0) { BottomMenu(desk: desk) }
                 .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 420)
         } detail: {
             switch desk.side {
             case .chats: if let id = desk.open { ChatScreen(model: desk.chat(id)).id(id) } else { Nothing(text: "Выберите чат слева или начните новый.") }
+            case .calls: Nothing(text: "Выберите, кому позвонить или написать.")
             case .stars:
                 if let spot = desk.spot {
                     NavigationStack {
@@ -55,13 +67,14 @@ private struct Nothing: View {
     }
 }
 
-/// «Чаты» и «Созвездие» под списком.
+/// «Чаты», «Звонки» и «Созвездие» под списком.
 private struct BottomMenu: View {
     let desk: Desk
 
     var body: some View {
         HStack(spacing: 0) {
             item(.chats, "Чаты", "bubble.left.and.bubble.right", desk.list.lines.reduce(0) { $0 + Int($1.unread) })
+            item(.calls, "Звонки", "phone", 0)
             item(.stars, "Созвездие", "sparkles", Int(desk.stars.fresh))
         }
         .padding(.top, 6).padding(.bottom, 2).background { Tone.surface.ignoresSafeArea(edges: .bottom) }.overlay(alignment: .top) { Rectangle().fill(Tone.line).frame(height: 1) }

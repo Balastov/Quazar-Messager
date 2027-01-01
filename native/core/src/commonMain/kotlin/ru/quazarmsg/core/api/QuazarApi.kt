@@ -37,6 +37,8 @@ import ru.quazarmsg.core.call.IceServers
 import ru.quazarmsg.core.chat.NoticeLevel
 import ru.quazarmsg.core.chat.NoticeRule
 import ru.quazarmsg.core.chat.NoticeScope
+import ru.quazarmsg.core.guide.BoardItem
+import ru.quazarmsg.core.guide.BoardPage
 import ru.quazarmsg.core.guide.Decided
 import ru.quazarmsg.core.guide.GuideRoom
 import ru.quazarmsg.core.guide.GuideState
@@ -387,6 +389,13 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
         return call(HttpMethod.Get, link.url, timeoutMs = TRANSFER_MS).readRawBytes()
     }
     @Serializable private data class FileLink(val url: String)
+    internal suspend fun visitBoard(code: String, me: VisitProfile, channelId: String) = post<BoardPage>(visit(code, "/board")) { key(me); put("channel_id", channelId) }
+    internal suspend fun visitDraw(code: String, me: VisitProfile, channelId: String, item: BoardItem): BoardItem = decode(call(HttpMethod.Put, visit(code, "/board/${seg(item.id)}"), json {
+        key(me); put("channel_id", channelId); put("item", QuazarJson.encodeToJsonElement(item))
+    }))
+    internal suspend fun visitErase(code: String, me: VisitProfile, channelId: String, item: BoardItem) {
+        call(HttpMethod.Post, visit(code, "/board/${seg(item.id)}/delete"), json { key(me); put("channel_id", channelId); put("revision", item.revision) })
+    }
 
     // --- Звездочёт ---
 

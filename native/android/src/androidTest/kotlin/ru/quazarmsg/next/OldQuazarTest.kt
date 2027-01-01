@@ -36,12 +36,13 @@ class OldQuazarTest {
     @Before fun startOver() { assertTrue(prefs.edit().clear().commit()) }
 
     @Test fun takesWhatTheOldAppLeft() = runBlocking {
-        leave()
+        val site = leave()
         // Не сохранилось — ничего не стираем и повторяем в следующий раз.
         try { OldQuazar(app).handOver { throw IOException("нет места") }; fail("ошибка потерялась") } catch (_: IOException) {}
 
         var got: OldApp? = null
         OldQuazar(app).handOver { got = it }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(site::destroy)
         val old = got!!
         assertEquals("token-1", old.token)
         assertEquals("\"alice\"", old.user!!.jsonObject["id"].toString())
@@ -59,7 +60,8 @@ class OldQuazarTest {
         assertFalse(File(app.applicationInfo.dataDir, "app_webview").exists())
     }
 
-    private fun leave() {
+    /** Страницу закрываем, только когда записи прочитаны: localStorage уходит из неё не сразу, и закрытая раньше времени теряет вход. */
+    private fun leave(): WebView {
         val done = CountDownLatch(1)
         lateinit var view: WebView
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -73,7 +75,7 @@ class OldQuazarTest {
             }
         }
         assertTrue("страница не записала", done.await(30, TimeUnit.SECONDS))
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(view::destroy)
+        return view
     }
 
     // Не page.postDelayed: у страницы, которой нет на экране, он ждёт, пока её покажут.

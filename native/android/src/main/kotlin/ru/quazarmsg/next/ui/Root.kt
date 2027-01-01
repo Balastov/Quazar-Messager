@@ -105,6 +105,7 @@ private const val GUIDE_ROOM = "guide-room/"
 /** visit/<код> и visit-chat/<код>/<Комната> — «Путеводная» ученика. */
 private const val VISITS = "visit/"
 private const val VISIT_CHAT = "visit-chat/"
+private const val VISIT_BOARD = "visit-board/"
 private const val NEW_ROOM = "new-room/"
 private const val NEW_SATELLITE = "new-satellite/"
 
@@ -254,11 +255,12 @@ private fun Home(app: QuazarApp, account: Account) {
                             SatelliteRoute(account, star, channel, root, model, finder, app.scope, goal?.takeIf { screenOf(it) == screen }?.id, { goal = null }, ::pop, { push("$SATELLITES$star/$channel/$it") }) { goal = it; push(screenOf(it)) }
                         }
                         screen == ROOM -> RoomRoute(app, account, entrance, ::pop, { star, room -> push("$CALENDAR$star/$room") }, { code, channel -> push("$VISIT_CHAT$code/$channel") }) { star, channel -> push("$SATELLITES$star/$channel") }
-                        screen.startsWith(VISITS) -> screen.removePrefix(VISITS).let { code -> VisitRoute(account, code, app.scope, ::pop) { push("$VISIT_CHAT$code/$it") } }
+                        screen.startsWith(VISITS) -> screen.removePrefix(VISITS).let { code -> VisitRoute(account, code, app.scope, ::pop, { push("$VISIT_BOARD$code/$it") }) { push("$VISIT_CHAT$code/$it") } }
                         screen.startsWith(VISIT_CHAT) -> screen.removePrefix(VISIT_CHAT).split('/').let { (code, channel) ->
                             val model = viewModel(key = "${account.hashCode()}/$screen") { ChatModel(VisitTalk(account, code, channel), app.scope) { file -> Movie(app, app.scope, file) { app.files.bytes(account, channel, file) } } }
                             VisitChatRoute(account, code, channel, model, ::pop)
                         }
+                        screen.startsWith(VISIT_BOARD) -> screen.removePrefix(VISIT_BOARD).split('/').let { (code, channel) -> VisitBoardScreenRoute(account, code, channel, app.scope, ::pop) }
                         screen == DIAL -> NewChatRoute(account, ::pop, calling = true) { chat -> pop(); dial(chat) }
                         screen == KEYS -> KeysRoute(app, account, viewModel(key = "keys/${account.hashCode()}") { KeysModel(account) }, ::pop)
                         screen.startsWith(SAFETY) -> SafetyRoute(account, screen.removePrefix(SAFETY), ::pop)

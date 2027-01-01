@@ -28,7 +28,9 @@ final class JourneyTests: XCTestCase {
         let phone = app.textFields["phone"]
         phone.tap()
         phone.typeText("89990000001")
-        XCTAssertEqual(phone.value as? String, "", "«8» в начале — код страны, дальше только десять цифр")
+        XCTAssertEqual(phone.value as? String, "+7 (999) 000-00-01", "«8» в начале — код страны")
+        phone.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "12345")
+        XCTAssertEqual(phone.value as? String, "+7 (999) 001-23-45", "стирание проходит сквозь дефисы")
     }
 
     func testCallThenRestartThenSignOut() {
@@ -52,10 +54,13 @@ final class JourneyTests: XCTestCase {
         XCTAssert(app.textFields["phone"].waitForExistence(timeout: 15), "после выхода вход вернулся")
     }
 
-    func testCodeScreen() {
+    func testCodeScreen() async throws {
+        let person = pad ? "9990000004" : "9990000003"
+        // Код приходит туда, где человек уже вошёл: пусть у него будет такое устройство.
+        try await signInElsewhere("+7" + person)
         app.launch()
         signOutIfNeeded()
-        type(phone: pad ? "9990000004" : "9990000003")
+        type(phone: person)
         app.buttons["Получить код в Quazar"].tap()
         let code = app.textFields["code"]
         XCTAssert(code.waitForExistence(timeout: 10))
@@ -101,6 +106,19 @@ final class JourneyTests: XCTestCase {
         agree.tap()
         XCTAssert(app.staticTexts["Алиса Волкова"].waitForExistence(timeout: 30))
         signOutIfNeeded()
+    }
+
+    private func signInElsewhere(_ phone: String) async throws {
+        let api = URL(string: "http://127.0.0.1:8000/api")!
+        var login = URLRequest(url: api.appending(path: "auth/login"))
+        login.httpMethod = "POST"
+        login.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        login.httpBody = try JSONSerialization.data(withJSONObject: ["phone": phone, "password": "quazar-test-1"])
+        let answer = try await URLSession.shared.data(for: login).0
+        let token = try XCTUnwrap((JSONSerialization.jsonObject(with: answer) as? [String: Any])?["access_token"] as? String)
+        var me = URLRequest(url: api.appending(path: "users/me"))
+        me.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        _ = try await URLSession.shared.data(for: me)
     }
 
     private func type(phone number: String) {

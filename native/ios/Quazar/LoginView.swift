@@ -192,7 +192,8 @@ private struct CallStep: View {
 
     var body: some View {
         Text("Позвоните с номера \(state.number) на проверочный номер").onest(17).lineSpacing(3).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-        Text(Phone.shared.display(e164: step.callPhone)).onest(24, 600).foregroundStyle(Night.accentText).textSelection(.enabled)
+        Text(Phone.shared.display(e164: step.callPhone)).onest(24, 600).foregroundStyle(Night.accentText)
+            .contextMenu { Button("Скопировать") { UIPasteboard.general.string = step.callPhone } }
         // С iPad не позвонить: номер набирают на телефоне.
         if UIDevice.current.userInterfaceIdiom == .phone {
             MainButton(title: "Позвонить", busy: state.busy) { if let url = URL(string: "tel:\(step.callPhone)") { open(url) } }

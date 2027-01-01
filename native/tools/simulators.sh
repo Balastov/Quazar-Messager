@@ -26,7 +26,8 @@ for test in json.loads((raw / "manifest.json").read_text()):
     for a in test["attachments"]:
         # К имени, которое дал тест, Xcode дописывает номер и код.
         name = re.sub(r"_\d+_[0-9A-F-]{36}", "", a["suggestedHumanReadableName"])
-        shutil.copy(raw / a["exportedFileName"], out / name)
+        # Остальное — то, что Xcode приложил к сбоям: имена там с кавычками, GitHub такие не принимает.
+        shutil.copy(raw / a["exportedFileName"], out / re.sub(r'["<>|*?:\r\n/\\]', "", name)[:120])
 P
 done
 exit $failed

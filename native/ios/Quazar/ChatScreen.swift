@@ -8,7 +8,6 @@ struct ChatScreen: View {
     @State private var away = false
     @State private var safety = false
     @State private var keys = false
-    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         VStack(spacing: 0) {
@@ -34,9 +33,6 @@ struct ChatScreen: View {
             }
             ToolbarItem(placement: .topBarTrailing) { if model.view?.satellite?.kind != .thread, model.view != nil, model.query == nil { Button("Поиск в чате", systemImage: "magnifyingglass") { model.find("") }.tint(Tone.muted) } }
         }
-        .onAppear { model.appear() }
-        .onDisappear { model.disappear() }
-        .onChange(of: phase) { _, now in if now == .active { model.appear() } else if now == .background { model.hide() } }
         .sheet(item: $model.menu) { row in MessageMenu(model: model, row: row, type: model.view?.line.type ?? "", satellite: model.view?.satellite) }
         .sheet(isPresented: $keys) { KeysView(talks: model.talks) }
         .sheet(isPresented: $safety) { if let peer = model.view?.line.person { SafetyView(model: model, peer: peer) } }

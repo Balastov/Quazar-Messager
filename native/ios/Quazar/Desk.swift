@@ -20,18 +20,20 @@ final class Desk {
     let stickers: Stickers
     private(set) var list = ChatList(lines: [], loaded: false, connected: false, keys: KeyStatusChecking.shared)
     private(set) var stars = StarsView(list: nil, star: nil, connected: false, error: nil, folded: [])
-    var side = Side.chats
+    var side = Side.chats { didSet { focus() } }
     /// Открытый чат.
-    var open: String?
+    var open: String? { didSet { focus() } }
     /// Открытый Спутник или чат Комнаты.
-    var spot: Spot? { didSet { if spot != oldValue { branch = nil } } }
+    var spot: Spot? { didSet { if spot != oldValue { branch = nil }; focus() } }
     /// Ветка поверх него.
-    var branch: Spot?
+    var branch: Spot? { didSet { focus() } }
     /// Справа (а на iPhone — на весь экран) что-то открыто.
     var showing: Bool { side == .chats ? open != nil : spot != nil }
     /// Короткое сообщение о неудаче.
     var problem: String?
     @ObservationIgnored private var chats: [String: ChatModel] = [:]
+    /// Переписка перед глазами.
+    @ObservationIgnored private var focused: ChatModel?
     @ObservationIgnored private nonisolated(unsafe) var watches: [Watch] = []
 
     init(core: AppCore, talks: Talks) {
@@ -74,6 +76,20 @@ final class Desk {
         chats[model.id] = nil
         if branch.map(key) == model.id { branch = nil } else if spot.map(key) == model.id { spot = nil }
     }
+
+    /// Какая переписка перед глазами, решаем здесь, а не по onAppear экрана: на iPhone NavigationStack внутри
+    /// NavigationSplitView зовёт его не каждый раз, и второй открытый Спутник оставался пустым.
+    private func focus() {
+        let now = side == .chats ? open.map { chat($0) } : (branch ?? spot).map { chat($0) }
+        guard now !== focused else { return }
+        focused?.disappear()
+        focused = now
+        now?.appear()
+    }
+
+    /// Приложение открыли или свернули.
+    func wake() { focused?.appear() }
+    func sleep() { focused?.hide() }
 
     /// Вернулись к списку.
     func leave() { if side == .chats { open = nil } else { spot = nil } }

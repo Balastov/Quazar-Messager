@@ -55,8 +55,8 @@ final class ChatModel {
     /// Сообщение, которого в ленте ещё нет: перейдём, как только появится.
     @ObservationIgnored fileprivate var wanted: String?
     @ObservationIgnored private var draftBeforeEdit = ""
-    @ObservationIgnored private var search: Watch?
-    @ObservationIgnored private var watch: Watch?
+    @ObservationIgnored private nonisolated(unsafe) var search: Watch?
+    @ObservationIgnored private nonisolated(unsafe) var watch: Watch?
 
     var talks: Talks { desk.talks }
     var pictures: Pictures { desk.pictures }
@@ -68,10 +68,12 @@ final class ChatModel {
         self.desk = desk
     }
 
+    deinit { watch?.stop(); search?.stop() }
+
     /// Спутник, чат Комнаты или ветка; у личного чата — nil.
     var star: StarTalk? { talk as? StarTalk }
 
-    /// Чат перед глазами: его сообщения прочитаны.
+    /// Чат перед глазами: его сообщения прочитаны. Зовёт Desk.
     func appear() {
         if watch == nil {
             watch = talk.watch { [weak self] now in MainActor.assumeIsolated { self?.show(now) } }

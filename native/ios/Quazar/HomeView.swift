@@ -4,6 +4,7 @@ import SwiftUI
 /// На iPhone чат открывается поверх списка, на iPad список слева, чат справа.
 struct HomeView: View {
     @Bindable var desk: Desk
+    @Environment(\.scenePhase) private var phase
     @State private var columns = NavigationSplitViewVisibility.all
     /// Что видно, когда помещается только одно.
     @State private var front = NavigationSplitViewColumn.sidebar
@@ -27,6 +28,7 @@ struct HomeView: View {
         }
         // Чат Комнаты открывают из её окошка, а не строкой списка: показываем его сами.
         .onChange(of: desk.showing) { _, now in front = now ? .detail : .sidebar }
+        .onChange(of: phase) { _, now in if now == .active { desk.wake() } else if now == .background { desk.sleep() } }
         .onChange(of: front) { _, now in if now == .sidebar { desk.leave() } }
         .navigationSplitViewStyle(.balanced)
         .overlay(alignment: .bottom) { if let problem = desk.problem { Toast(text: problem) { desk.problem = nil }.id(problem) } }

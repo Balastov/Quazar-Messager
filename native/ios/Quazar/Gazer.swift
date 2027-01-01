@@ -84,7 +84,7 @@ struct GazerView: View {
         VStack(spacing: 10) {
             Image(systemName: "sparkles").font(.system(size: 46)).foregroundStyle(Tone.accentText).padding(.top, 12)
             Text("Спросите о жизни Звезды").onest(20, 600).foregroundStyle(Tone.text)
-            Hint(text: "Звездочёт ищет в чатах, расшифровках и итогах встреч «\(star?.name ?? "")» — только в том, что открыто вам.", center: true).padding(.bottom, 8)
+            Hint(text: "Звездочёт ищет в чатах, расшифровках и итогах встреч этой Звезды — только в том, что открыто вам.", center: true).padding(.bottom, 8)
             ForEach([star?.isAdmin == true ? "Кто вчера посещал «Переговорную»?" : "Что обсуждали в чатах на этой неделе?", "Какие записи встреч появились за неделю?", "Дай итоги последней встречи и состав участников", "Сколько пользователей присоединились к Звезде за 30 дней?"], id: \.self) { text in
                 SecondButton(title: text) { ask(text) }.disabled(doing.busy)
             }

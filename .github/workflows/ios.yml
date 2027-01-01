@@ -23,6 +23,8 @@ jobs:
     # Каждому симулятору свой Mac: два сразу он не тянет, а по очереди вдвое дольше.
     strategy:
       fail-fast: false
+      # Вторую машину Mac GitHub часто не даёт и через 15 минут снимает проверку: идём по очереди.
+      max-parallel: 1
       matrix:
         device: [iPhone, iPad]
     runs-on: macos-26

@@ -425,7 +425,7 @@ struct DockButton: View {
             }
             .frame(maxWidth: .infinity).contentShape(.rect)
         }
-        .buttonStyle(.plain).accessibilityElement(children: .ignore).accessibilityLabel(label).accessibilityAddTraits(.isButton)
+        .buttonStyle(.plain).accessibilityLabel(label)
     }
 }
 

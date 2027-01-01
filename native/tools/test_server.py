@@ -91,6 +91,8 @@ async def seed():
             people[username] = User(username=username, phone=phone, first_name=first, last_name=last, phone_discoverable=True,
                         password_hash=hash_password(PASSWORD))
             db.add(people[username])
+        # Входят звонком: для этого номер должен быть подтверждён заранее. Остальные входят другими способами.
+        people["ira"].phone_verified_at = people["kirill"].phone_verified_at = datetime.now(timezone.utc)
         await db.flush()
         db.add(UserIdentity(user_id=people["alice"].id, provider="yandex", subject="ya-alice"))
         # Рабочие Звёзды создают только с Quazar Premium.

@@ -36,12 +36,12 @@ final class JourneyTests: XCTestCase {
     func testCallThenRestartThenSignOut() {
         app.launch()
         signOutIfNeeded()
-        type(phone: pad ? "9990000002" : "9990000001")
+        type(phone: pad ? "9990000010" : "9990000009")
         shot("login-phone")
         app.buttons["Войти по звонку"].tap()
         XCTAssert(app.staticTexts["+7 (800) 123-45-67"].waitForExistence(timeout: 10))
         shot("login-call")
-        let name = app.staticTexts[pad ? "Борис Громов" : "Алиса Волкова"]
+        let name = app.staticTexts[pad ? "Кирилл Дубов" : "Ирина Лапина"]
         XCTAssert(name.waitForExistence(timeout: 20))
         shot("home")
         // Вход лежит в зашифрованном хранилище и переживает перезапуск.
@@ -132,8 +132,12 @@ final class JourneyTests: XCTestCase {
         let phone = app.textFields["phone"], leave = app.buttons["Выйти"]
         XCTAssert(phone.waitForExistence(timeout: 10) || leave.waitForExistence(timeout: 1))
         guard leave.exists else { return }
+        let sure = app.alerts.buttons["Выйти"]
         leave.tap()
-        app.alerts.buttons["Выйти"].tap()
+        // Сразу после страницы Яндекса первое нажатие может достаться ещё ей.
+        if !sure.waitForExistence(timeout: 5) { leave.tap() }
+        XCTAssert(sure.waitForExistence(timeout: 5))
+        sure.tap()
         XCTAssert(phone.waitForExistence(timeout: 15))
     }
 

@@ -28,6 +28,8 @@ for test in json.loads((raw / "manifest.json").read_text()):
         name = re.sub(r"_\d+_[0-9A-F-]{36}", "", a["suggestedHumanReadableName"])
         # Остальное — то, что Xcode приложил к сбоям: имена там с кавычками, GitHub такие не принимает.
         shutil.copy(raw / a["exportedFileName"], out / re.sub(r'["<>|*?:\r\n/\\]', "", name)[:120])
+        # Что было на экране при сбое: журнал читать быстрее, чем снимки.
+        if name.startswith("Debug description"): print("---", test["testIdentifier"], name, (raw / a["exportedFileName"]).read_text(errors="replace")[:6000], sep="\n")
 P
 done
 exit $failed

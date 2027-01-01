@@ -30,7 +30,8 @@ class Watch internal constructor(private val job: Job) { fun stop() = job.cancel
 class AppCore(server: String, client: ClientInfo, crypto: PlatformCrypto, storeDir: String, cacheDir: String, key: StoreKey) {
     private val quiet = CoroutineExceptionHandler { _, e -> NSLog("Quazar: сбой в фоне: ${e.stackTraceToString().replace("%", "%%")}") }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + quiet)
-    private val screens = CoroutineScope(SupervisorJob() + Dispatchers.Main + quiet)
+    // immediate: набранная буква возвращается на экран сразу. Иначе поле, перерисованное чуть раньше, стёрло бы её.
+    private val screens = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + quiet)
 
     private val messenger = Messenger(
         darwinEngine(), server, client, DeviceStore(storeDir, crypto, key), FileBlobs(cacheDir), crypto, scope,

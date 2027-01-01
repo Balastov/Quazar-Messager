@@ -6,11 +6,15 @@ plugins {
 }
 
 // Общее ядро клиентов Quazar: шифрование, API, события, состояние переписки. Без Android и без интерфейса.
-// Android берёт вариант jvm. Для iPhone, iPad и Mac сюда добавятся цели ios*/macos* — код в commonMain
-// уже не зависит от JVM, платформенное (случайность, AES, хранилище) передаётся через интерфейсы.
+// Android берёт вариант jvm, iPhone и iPad — библиотеку QuazarCore (её собирает Xcode, см. native/ios). Код в commonMain
+// от системы не зависит, платформенное (случайность, AES, хранилище) передаётся через интерфейсы.
 kotlin {
     jvm {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+    }
+    // Телефон и симулятор на Mac с Apple silicon. Собрать библиотеку можно только на Mac.
+    listOf(iosArm64(), iosSimulatorArm64()).forEach {
+        it.binaries.framework { baseName = "QuazarCore"; isStatic = true; binaryOption("bundleId", "ru.quazarmsg.core") }
     }
     sourceSets {
         commonMain.dependencies {
@@ -20,6 +24,7 @@ kotlin {
             implementation(libs.ktor.client.websockets)
         }
         jvmMain.dependencies { implementation(libs.ktor.client.okhttp) }
+        iosMain.dependencies { implementation(libs.ktor.client.darwin) }
         jvmTest { kotlin.srcDir("src/testSupport/kotlin") }
         commonTest.dependencies {
             implementation(kotlin("test"))

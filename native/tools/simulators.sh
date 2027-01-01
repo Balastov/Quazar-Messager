@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Проверки приложения для iPhone и iPad в симуляторах: bash native/tools/with_server.sh bash native/tools/simulators.sh
+# Собрать заранее: xcodebuild build-for-testing … -derivedDataPath native/ios/build. Снимки экранов — native/ios/build/screens.
+set -uo pipefail
+cd "$(dirname "$0")/../ios"
+# Самые новые iPhone и iPad из тех, что есть на этом Mac.
+pick() {
+  xcrun simctl list devices available -j | python3 -c '
+import json, re, sys
+found = [(tuple(map(int, re.findall(r"\d+", runtime))), d["name"], d["udid"]) for runtime, all in json.load(sys.stdin)["devices"].items() if "iOS" in runtime for d in all if re.fullmatch(sys.argv[1], d["name"])]
+print("\t".join(max(found)[1:]))' "$1"
+}
+failed=0
+for kind in 'iPhone \d+ Pro' 'iPad (Air|Pro) .*1[13].*'; do
+  IFS=$'\t' read -r name id <<< "$(pick "$kind")"
+  echo "=== $name ==="
+  result="build/$id.xcresult"; rm -rf "$result"
+  xcodebuild test-without-building -project Quazar.xcodeproj -scheme Quazar -derivedDataPath build -destination "id=$id" \
+    -parallel-testing-enabled NO -resultBundlePath "$result" > "build/$id.log" 2>&1 || failed=1
+  grep -E "^Test [Cc]ase.*(passed|failed)|error:|Executed|\*\* TEST" "build/$id.log"
+  raw="build/raw-$id"; rm -rf "$raw"
+  xcrun xcresulttool export attachments --path "$result" --output-path "$raw" > /dev/null && python3 - "$raw" build/screens <<'P'
+import json, pathlib, re, shutil, sys
+raw, out = map(pathlib.Path, sys.argv[1:]); out.mkdir(parents=True, exist_ok=True)
+for test in json.loads((raw / "manifest.json").read_text()):
+    for a in test["attachments"]:
+        # К имени, которое дал тест, Xcode дописывает номер и код.
+        name = re.sub(r"_\d+_[0-9A-F-]{36}", "", a["suggestedHumanReadableName"])
+        shutil.copy(raw / a["exportedFileName"], out / name)
+P
+done
+exit $failed

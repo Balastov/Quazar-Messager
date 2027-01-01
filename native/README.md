@@ -1,10 +1,11 @@
 # Нативный Quazar
 
 - `core/` — общее ядро: шифрование, вход, чаты, живое соединение, очередь отправки. Kotlin Multiplatform,
-  код в `commonMain` не зависит от Android: на нём же будут стоять приложения для iPhone, iPad и Mac.
+  код в `commonMain` не зависит от Android: на нём же стоит приложение для iPhone и iPad.
 - `android/` — приложение на Jetpack Compose. С версии 4.0.0 заменяет прежнее приложение (`ru.quazarmsg.app`).
   Без особых настроек собирается как «Quazar Next» (`ru.quazarmsg.app.next`) и ставится рядом. Android 8 и новее.
-- `tools/` — сервер для проверок и прогон на эмуляторе.
+- `ios/` — приложение для iPhone и iPad на SwiftUI, пока только вход (ниже). iOS 17 и новее.
+- `tools/` — сервер для проверок и прогоны на эмуляторе и в симуляторах.
 
 ## Сборка
 
@@ -17,6 +18,27 @@ QUAZAR_SERVER=http://10.0.2.2:8000 ./gradlew :android:assembleDebug   # со с�
 
 Quazar Next с подписью собирает `.github/workflows/native.yml` (файл `quazar-next-apk` в сборке): номер сборки растёт,
 поэтому новая ставится поверх прежней.
+
+## iPhone и iPad
+
+Одно приложение на оба. Открыть `ios/Quazar.xcodeproj` в Xcode 26, выбрать симулятор или свой iPhone и нажать ▶. Нужна Java 17
+или новее: ядро (`QuazarCore`) Xcode собирает сам, через Gradle. Android SDK для этого не нужен.
+
+- Вход общий с Android: шаги, проверки и тексты ошибок — `core/login`, на Swift только экраны. Swift видит ядро через `AppCore`.
+- Криптографию ядро берёт у системы, кроме AES-GCM: она есть только в CryptoKit, и её отдаёт приложение (`SystemAes`).
+- Вход и ключи лежат в зашифрованных файлах (`DeviceStore`), ключ к ним — в Keychain. В iCloud они не попадают.
+- Исключение Kotlin, о котором Swift не предупредили (`@Throws`), закрывает приложение. Поэтому экраны зовут только то, что не бросает.
+- Новые файлы в `ios/Quazar` Xcode подхватывает сам, проект править не нужно.
+
+Проверки идут на Mac, `.github/workflows/ios.yml`: `InteropTests` сверяет шифрование с сайтом, `JourneyTests` входит на настоящем
+сервере в симуляторах iPhone и iPad. У себя:
+
+```
+(cd ios && xcodebuild build-for-testing -project Quazar.xcodeproj -scheme Quazar -derivedDataPath build -destination 'generic/platform=iOS Simulator')
+bash tools/with_server.sh bash tools/simulators.sh      # снимки экранов — ios/build/screens
+```
+
+Входа ключом доступа пока нет: ему нужна учётка Apple Developer.
 
 ## Оформление
 

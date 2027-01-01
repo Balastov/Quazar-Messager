@@ -163,7 +163,13 @@ import ru.quazarmsg.core.star.StarReply
 import ru.quazarmsg.core.star.StarTask
 import ru.quazarmsg.core.star.StarUnread
 import ru.quazarmsg.core.star.TaskTime
+import ru.quazarmsg.core.login.LoginActions
+import ru.quazarmsg.core.login.LoginState
+import ru.quazarmsg.core.login.LoginStep
+import ru.quazarmsg.core.login.NameCheck
+import ru.quazarmsg.core.login.Signup
 import ru.quazarmsg.next.ui.*
+import kotlin.time.toKotlinInstant
 import ru.quazarmsg.next.ui.BookingBody
 import ru.quazarmsg.next.ui.BookingForm
 import ru.quazarmsg.next.ui.BookingFormBody
@@ -245,9 +251,9 @@ class ScreensTest {
     @Test @Config(qualifiers = "+w320dp-h568dp", fontScale = 1.3f) fun loginSmall() = shot("login-small") { LoginScreen(LoginState(providers = LoginProviders(true, true)), null, NoLogin) }
     @Test fun loginError() = shot("login-error") { LoginScreen(LoginState(phone = "999", providers = LoginProviders(true, true), error = "Слишком много попыток. Подождите немного"), null, NoLogin) }
     @Test fun loginCall() = shot("login-call") {
-        LoginScreen(LoginState(LoginStep.Call("+78001234567", Instant.now().plusSeconds(290)), "9990000001"), null, NoLogin)
+        LoginScreen(LoginState(LoginStep.Call("+78001234567", Instant.now().plusSeconds(290).toKotlinInstant()), "9990000001"), null, NoLogin)
     }
-    @Test fun loginCode() = shot("login-code") { LoginScreen(LoginState(LoginStep.Code(Instant.now().plusSeconds(40)), "9990000001"), null, NoLogin) }
+    @Test fun loginCode() = shot("login-code") { LoginScreen(LoginState(LoginStep.Code(Instant.now().plusSeconds(40).toKotlinInstant()), "9990000001"), null, NoLogin) }
 
     private fun keys(state: KeysState): @Composable () -> Unit = { KeysScreen(KeyStatus.NeedsKeys(true), state, {}, {}, {}, {}, {}) }
     @Test fun keysChoice() = shot("keys", content = keys(KeysState()))

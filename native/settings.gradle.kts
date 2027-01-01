@@ -21,4 +21,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "quazar-native"
 include(":core")
-include(":android")
+// Xcode собирает только ядро: Android SDK на таком Mac может не быть.
+if (System.getenv("QUAZAR_APPLE") == null) include(":android")

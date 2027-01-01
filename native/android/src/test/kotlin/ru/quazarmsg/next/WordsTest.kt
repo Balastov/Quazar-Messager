@@ -9,7 +9,7 @@ import org.junit.Test
 import ru.quazarmsg.core.api.Presence
 import ru.quazarmsg.next.ui.present
 import ru.quazarmsg.next.ui.Dates
-import ru.quazarmsg.next.ui.Phone
+import ru.quazarmsg.core.login.Phone
 import ru.quazarmsg.next.ui.PhoneMask
 import ru.quazarmsg.next.ui.fileSize
 import ru.quazarmsg.next.ui.initials

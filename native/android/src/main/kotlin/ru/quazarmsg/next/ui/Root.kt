@@ -64,7 +64,7 @@ fun Root(app: QuazarApp) = Box(Modifier.fillMaxSize().background(colors.backgrou
     val session by app.messenger.session.collectAsStateWithLifecycle()
     when (val s = session) {
         SessionState.Loading -> {}
-        is SessionState.SignedOut -> LoginRoute(app, viewModel { LoginModel(app.messenger, createSavedStateHandle()) }, s.notice)
+        is SessionState.SignedOut -> LoginRoute(app, viewModel { LoginModel(app.messenger, createSavedStateHandle()) }.login, s.notice)
         is SessionState.SignedIn -> key(s.account) { Home(app, s.account) }
     }
 }

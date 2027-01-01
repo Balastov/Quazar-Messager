@@ -28,30 +28,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.quazarmsg.core.api.OAuthProvider
-
-/** Свободен ли никнейм. */
-sealed interface NameCheck {
-    data object Idle : NameCheck
-    data object Checking : NameCheck
-    data object Free : NameCheck
-    /** Сервер не ответил. */
-    data object Failed : NameCheck
-    data class Bad(val why: String) : NameCheck
-}
-
-/** Анкета нового аккаунта. Шаги и правила — как на сайте (web/src/pages/AuthPage.tsx и YandexAuthPage.tsx). */
-data class Signup(
-    /** Без @. */
-    val nickname: String = "", val check: NameCheck = NameCheck.Idle,
-    val firstName: String = "", val lastName: String = "", val email: String = "",
-    /** Можно ли найти по номеру; null — ещё не выбрано, готового ответа не подставляем. */
-    val discoverable: Boolean? = null,
-    /** Через кого пришёл новичок; null — по номеру. */
-    val provider: OAuthProvider? = null,
-    /** Номер, который уже подтвердил Яндекс. */
-    val confirmedPhone: String? = null,
-    val phoneTaken: Boolean = false,
-)
+import ru.quazarmsg.core.login.LoginActions
+import ru.quazarmsg.core.login.LoginState
+import ru.quazarmsg.core.login.NameCheck
+import ru.quazarmsg.core.login.Phone
+import ru.quazarmsg.core.login.Signup
 
 val OAuthProvider.title get() = if (this == OAuthProvider.Yandex) "Яндекс ID" else "Битрикс24"
 
@@ -86,7 +67,7 @@ fun ProfileStep(state: LoginState, form: Signup, act: LoginActions) {
         form.email, { act.profile(form.copy(email = it.trim().take(254))) }, "Почта", Modifier.semantics { contentType = ContentType.EmailAddress }, enabled = free,
         keyboard = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
     )
-    Hint(if (form.provider == null) "Имя, фамилию и почту можно не указывать." else "Имя и фамилию можно не указывать.${if (form.email.isEmpty()) "" else " К аккаунту привяжется почта ${form.email} из ${form.provider.title}."}")
+    Hint(if (form.provider == null) "Имя, фамилию и почту можно не указывать." else "Имя и фамилию можно не указывать.${if (form.email.isEmpty()) "" else " К аккаунту привяжется почта ${form.email} из ${form.provider?.title}."}")
 
     Text("Разрешить искать меня в Quazar по моему номеру?", Modifier.padding(top = 4.dp), fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
     Column(Modifier.selectableGroup(), Arrangement.spacedBy(10.dp)) {
@@ -100,7 +81,8 @@ fun ProfileStep(state: LoginState, form: Signup, act: LoginActions) {
         when (form.check) { NameCheck.Idle -> "Введите никнейм."; is NameCheck.Bad -> "Исправьте никнейм."; else -> null },
         "Выберите, можно ли найти вас по номеру.".takeIf { form.discoverable == null },
     )
-    if (state.error != null) Hint(state.error, live.fillMaxWidth(), center = true, color = colors.danger)
+    val error = state.error
+    if (error != null) Hint(error, live.fillMaxWidth(), center = true, color = colors.danger)
     else if (missing.isNotEmpty()) Hint(missing.joinToString(" "), Modifier.fillMaxWidth(), center = true)
     MainButton("Создать аккаунт", act::create, enabled = (form.check == NameCheck.Free && form.discoverable != null) || state.busy, busy = state.busy)
 }

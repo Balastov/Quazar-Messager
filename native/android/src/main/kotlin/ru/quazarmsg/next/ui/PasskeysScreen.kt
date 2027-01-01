@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.Passkey
+import ru.quazarmsg.core.login.Phone
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.core.chat.KeyStatus
 import ru.quazarmsg.core.chat.PasskeyCancelled

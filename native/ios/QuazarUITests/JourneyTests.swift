@@ -148,7 +148,8 @@ final class JourneyTests: XCTestCase {
         let photo = app.scrollViews.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info'")).firstMatch
         XCTAssert(photo.waitForExistence(timeout: 20), "выбор фото не открылся")
         sleep(1)
-        photo.tap()
+        // Сетку «Фото» рисует другой процесс: система считает снимок недоступным для нажатия, поэтому жмём по месту.
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         for name in ["Добавить", "Готово", "Add", "Done"] where app.buttons[name].exists { app.buttons[name].firstMatch.tap(); break }
         let send = app.buttons["Отправить"]
         XCTAssert(send.waitForExistence(timeout: 20), "фото не подготовилось")
@@ -240,7 +241,7 @@ final class JourneyTests: XCTestCase {
         signOutIfNeeded()
         type(phone: number)
         app.buttons["Войти по звонку"].tap()
-        XCTAssert(app.buttons["Настройки"].waitForExistence(timeout: 20))
+        XCTAssert(app.buttons["Настройки"].waitForExistence(timeout: 60), "вход по звонку не закончился")
     }
 
     private func write(_ text: String) {

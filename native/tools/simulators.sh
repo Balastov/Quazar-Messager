@@ -14,6 +14,9 @@ failed=0
 for kind in 'iPhone \d+ Pro' 'iPad (Air|Pro) .*1[13].*'; do
   IFS=$'\t' read -r name id <<< "$(pick "$kind")"
   echo "=== $name ==="
+  # Сначала дождаться загрузки: пока симулятор готовится, Mac так занят, что запросы не укладываются в 30 секунд.
+  xcrun simctl boot "$id" 2> /dev/null || true
+  xcrun simctl bootstatus "$id" > /dev/null
   result="build/$id.xcresult"; rm -rf "$result"
   xcodebuild test-without-building -project Quazar.xcodeproj -scheme Quazar -derivedDataPath build -destination "id=$id" \
     -parallel-testing-enabled NO -resultBundlePath "$result" > "build/$id.log" 2>&1 || failed=1
@@ -31,5 +34,7 @@ for test in json.loads((raw / "manifest.json").read_text()):
         # Что было на экране при сбое: журнал читать быстрее, чем снимки.
         if name.startswith("Debug description"): print("---", test["testIdentifier"], name, (raw / a["exportedFileName"]).read_text(errors="replace")[:6000], sep="\n")
 P
+  # Два симулятора сразу Mac на GitHub не тянет.
+  xcrun simctl shutdown "$id" 2> /dev/null || true
 done
 exit $failed

@@ -229,6 +229,7 @@ final class JourneyTests: XCTestCase {
         XCTAssert(option.waitForExistence(timeout: 15), "опроса нет в ленте")
         option.tap()
         XCTAssert(app.staticTexts["3 голоса"].waitForExistence(timeout: 10), "голос не засчитан")
+        XCTAssert(app.staticTexts["Людмила Сомова, \(pad ? "Павел Ершов" : "Маргарита Белова")"].exists || app.buttons["option"].firstMatch.label.contains("Людмила Сомова"), "не видно, кто за что")
         sleep(1)
         shot("satellite")
         wide("satellite")
@@ -240,7 +241,7 @@ final class JourneyTests: XCTestCase {
         sleep(1)
         shot("thread")
         wide("thread")
-        if !pad { app.navigationBars.buttons.element(boundBy: 0).tap(); backToStars() }
+        if !pad { leaveBranch(); backToStars() }
 
         app.buttons["satellite-бортовой журнал"].tap()
         XCTAssert(app.staticTexts["Здесь пишут только владелец и админы"].waitForExistence(timeout: 10))
@@ -258,7 +259,7 @@ final class JourneyTests: XCTestCase {
         wide("star-search")
         hit.tap()
         XCTAssert(app.staticTexts["3 ответа"].waitForExistence(timeout: 10), "ветка из поиска не открылась")
-        if !pad { app.navigationBars.buttons.element(boundBy: 0).tap(); backToStars() }
+        if !pad { leaveBranch(); backToStars() }
 
         theme("Светлая")
         sleep(1)
@@ -270,8 +271,23 @@ final class JourneyTests: XCTestCase {
     }
 
     private func backToStars() {
-        if !pad { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        if !pad { tapBack() }
         XCTAssert(app.buttons["satellite-мостик"].waitForExistence(timeout: 10), "не вернулись к Звезде")
+        sleep(1)
+    }
+
+    /// Из ветки — в её Спутник, а не сразу к списку.
+    private func leaveBranch() {
+        tapBack()
+        XCTAssert(app.buttons["replies"].waitForExistence(timeout: 10), "из ветки вернулись не в Спутник")
+        sleep(1)
+    }
+
+    /// Кнопка в левом верхнем углу: в дереве экрана рядом бывают и кнопки списка, который под чатом.
+    private func tapBack() {
+        let corner = app.navigationBars.buttons.allElementsBoundByIndex.first { $0.isHittable && $0.frame.minX < 60 }
+        XCTAssertNotNil(corner, "нет кнопки «Назад»")
+        corner?.tap()
     }
 
     func testCodeScreen() async throws {

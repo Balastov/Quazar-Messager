@@ -28,7 +28,7 @@ struct PollCard: View {
                 if part.closable { Button("Закрыть опрос") { model.star?.closePoll(message: message) }.buttonStyle(.plain).onest(13, 600).foregroundStyle(ink).frame(minHeight: 36) }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading).transaction { $0.animation = nil }
     }
 
     private func row(_ at: Int, _ option: PollOption) -> some View {
@@ -41,10 +41,11 @@ struct PollCard: View {
                 Image(systemName: poll.multiple ? chosen ? "checkmark.square.fill" : "square" : chosen ? "largecircle.fill.circle" : "circle").font(.system(size: 18)).foregroundStyle(ink.opacity(0.8))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(option.text).onest(15).foregroundStyle(ink).multilineTextAlignment(.leading)
-                    if results && !names.isEmpty { Text(names.joined(separator: ", ")).onest(12).foregroundStyle(quiet).lineLimit(1) }
+                    if results && !names.isEmpty { Text(names.joined(separator: ", ")).onest(12).foregroundStyle(quiet).lineLimit(1).transition(.identity) }
                 }
                 Spacer(minLength: 4)
-                if results { Text("\(option.votes)").onest(14, 600).foregroundStyle(ink) }
+                // Без переходов: в ячейке таблицы появившийся текст так и оставался прозрачным.
+                Text("\(option.votes)").onest(14, 600).foregroundStyle(ink).opacity(results ? 1 : 0).accessibilityHidden(!results)
             }
             .padding(.horizontal, 12).padding(.vertical, 7).frame(minHeight: 48)
             .background(alignment: .leading) {

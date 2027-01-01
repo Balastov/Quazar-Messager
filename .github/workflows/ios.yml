@@ -19,7 +19,12 @@ concurrency:
 
 jobs:
   simulators:
-    name: Симуляторы iPhone и iPad
+    name: Симулятор ${{ matrix.device }}
+    # Каждому симулятору свой Mac: два сразу он не тянет, а по очереди вдвое дольше.
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
     runs-on: macos-26
     timeout-minutes: 60
     env:
@@ -65,11 +70,11 @@ jobs:
           "$bin/createdb" -h 127.0.0.1 -U quazar quazar_native
           redis-server --daemonize yes > /dev/null
       - name: Walk through the app
-        run: bash native/tools/with_server.sh bash native/tools/simulators.sh
+        run: bash native/tools/with_server.sh bash native/tools/simulators.sh ${{ matrix.device }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-screens
+          name: ios-screens-${{ matrix.device }}
           retention-days: 7
           path: |
             native/ios/build/screens

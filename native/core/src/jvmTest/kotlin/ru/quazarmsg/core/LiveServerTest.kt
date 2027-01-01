@@ -20,6 +20,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import ru.quazarmsg.core.guide.BoardItem
+import ru.quazarmsg.core.guide.BoardPoint
 import ru.quazarmsg.core.guide.Visits
 import ru.quazarmsg.core.guide.Visit
 import ru.quazarmsg.core.api.*
@@ -624,6 +626,28 @@ class LiveServerTest {
         val file = (Payloads.open(mine.last().asMessage().payload).content as Content.File).ref
         assertEquals("ответ", pupil.attachment(room, file.id, file.key)?.decodeToString())
 
+        // Доска: рисует, правит и стирает, а сервер отдаёт то же, что на экране.
+        val slate = visits.board(code, room)!!
+        val watching = launch { slate.follow() }
+        slate.now.until("доска открылась") { it.loaded && it.editable }
+        val stroke = BoardItem.new(BoardItem.STROKE, "blue", me.identity).through(BoardPoint(10.0, 10.0)).through(BoardPoint(50.0, 60.0))
+        val dot = BoardItem.new(BoardItem.STROKE, "green", me.identity).through(BoardPoint(0.0, 0.0)).finished()
+        slate.put(stroke); slate.put(dot)
+        slate.now.until("линии сохранены") { now -> now.items.size == 2 && now.items.all { it.revision > 0 } }
+        val note = BoardItem.new(BoardItem.NOTE, "amber", me.identity).movedTo(0.0, 0.0).copy(text = "Правило")
+        slate.save(note)
+        val kept = slate.now.value.items.single { it.id == note.id }
+        assertEquals(listOf(0.0, 0.0, "Правило"), listOf(kept.x, kept.y, kept.text))
+        slate.save(kept.movedTo(300.0, 9_000.0))
+        // Со старой версией поверх новой не записать, и на доске остаётся новая.
+        assertEquals(409, assertFailsWith<ApiException> { slate.save(kept.copy(text = "Старое")) }.status)
+        assertEquals(580.0, slate.now.value.items.single { it.id == note.id }.y)
+        slate.undo(); slate.undo()
+        slate.now.until("обе линии убраны") { now -> now.items.map { it.id } == listOf(note.id) && !now.busy(stroke.id) && !now.busy(dot.id) }
+        assertNull(slate.now.value.error)
+        val raw = TestLogin.pupil(server, code, "board", """{"identity":"${me.identity}","secret":"${me.secret}","channel_id":"$room"}""")
+        assertTrue("Правило" in raw && stroke.id !in raw, raw)
+
         // Учитель закончил: ученица снаружи и сама обратно не просится.
         guides.end(star.id, room)
         eventually("сервер закончил встречу") { "admitted" !in TestLogin.pupil(server, code, "state", """{"identity":"${me.identity}","secret":"${me.secret}"}""") }
@@ -632,6 +656,10 @@ class LiveServerTest {
         assertEquals("Встреча закончилась", pupil.rooms.notice.until("сказали об этом") { it != null })
         TestLogin.room(server, room, me.identity, inside = false)
         now("ждать нечего") { it.state?.status == "idle" }
+        assertEquals(1, slate.now.until("после встречи доску только смотрят") { !it.editable }.items.size)
+        slate.remove(slate.now.value.items.single())
+        slate.now.until("сказали почему") { it.error == "Сначала войдите в Комнату" && it.items.size == 1 }
+        watching.cancel()
         assertNull(visits.admitted.value)
         // Просится снова — теперь её знают; передумала.
         visits.enter(code)

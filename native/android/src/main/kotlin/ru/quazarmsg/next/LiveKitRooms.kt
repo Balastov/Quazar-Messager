@@ -27,6 +27,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -48,6 +49,8 @@ import java.io.IOException
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /** Голос в Комнатах через LiveKit. */
 class LiveKitRooms(private val context: Context) : RoomLines {
@@ -111,6 +114,8 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
     val mirror: StateFlow<Boolean> get() = lens.front
     private var camera: CameraVideoCapturer? = null
     @Volatile private var filmed: LocalVideoTrack? = null
+    /** Когда убрали прежнюю камеру. */
+    private var dropped: TimeSource.Monotonic.ValueTimeMark? = null
     private val mayFilm = MutableStateFlow(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var hushed: Set<String> = emptySet()
@@ -231,7 +236,7 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
         if (!on) {
             val old = filmed
             filmed = null; camera = null
-            if (old != null) { look(); drop(old) }
+            if (old != null) { look(); drop(old); dropped = TimeSource.Monotonic.markNow() }
             seat()
             // Иначе прежнее право примем за новое, а его как раз забирают.
             withTimeoutOrNull(PATIENCE_MS) { mayFilm.first { !it } }
@@ -240,6 +245,9 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
         seat()
         // Право приходит от LiveKit чуть позже ответа сервера.
         withTimeoutOrNull(PATIENCE_MS) { mayFilm.first { it } } ?: throw IOException("Нет права на камеру")
+        // Комнату свернули и сразу вернулись: LiveKit (2.32) ещё договаривается с сервером, что прежней камеры нет. Новая, добавленная
+        // в этот миг, ломает его предложение («order of m-lines»), повторить его он не догадывается, и нас не видно до конца встречи.
+        dropped?.let { delay(SETTLE - it.elapsedNow()) }
         val fresh = lens.open() ?: return events.dark(Lens.NONE)
         val track = room.localParticipant.createVideoTrack("camera", fresh, LocalVideoTrackOptions(captureParams = VideoCaptureParameter(Lens.WIDTH, Lens.HEIGHT, Lens.RATE)))
         camera = fresh; filmed = track
@@ -287,6 +295,7 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
 
     private companion object {
         const val PATIENCE_MS = 5_000L
+        val SETTLE = 1.seconds
         val REPORTED = listOf(
             "rid", "active", "frameWidth", "frameHeight", "framesSent", "framesEncoded", "keyFramesEncoded", "packetsSent", "targetBitrate", "qualityLimitationReason", "encoderImplementation",
             "packetsReceived", "framesReceived", "framesDecoded", "keyFramesDecoded", "framesDropped", "decoderImplementation", "pliCount", "firCount", "nackCount",

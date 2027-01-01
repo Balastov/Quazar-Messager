@@ -148,8 +148,8 @@ fun RoomNews(account: Account, entrance: Entrance) {
     LaunchedEffect(asked) { if (asked != null) { account.rooms.dismiss(asked); entrance.enter(asked.starId, asked.channelId) } }
 }
 
-/** watching — null, пока о «Совместном просмотре» не знаем. star — null, пока её подробности не пришли; unread — в чате Комнаты; pictures — чьи камеры и экраны можно смотреть. */
-data class RoomView(val stay: Stay, val star: Star?, val me: User, val open: Set<String>? = null, val speaker: Boolean = true, val unread: Int = 0, val pictures: Set<Picture> = emptySet(), val watching: Watching? = null)
+/** board — есть ли в приложении доска этой Комнаты. watching — null, пока о «Совместном просмотре» не знаем. star — null, пока её подробности не пришли; unread — в чате Комнаты; pictures — чьи камеры и экраны можно смотреть. */
+data class RoomView(val stay: Stay, val star: Star?, val me: User, val open: Set<String>? = null, val speaker: Boolean = true, val unread: Int = 0, val pictures: Set<Picture> = emptySet(), val watching: Watching? = null, val board: Boolean = false)
 
 interface RoomActs {
     fun mute(on: Boolean)
@@ -162,6 +162,7 @@ interface RoomActs {
     fun calendar()
     fun callIn()
     fun watch()
+    fun board()
     fun person(userId: String)
     fun leave()
     fun minimize()
@@ -199,7 +200,9 @@ fun RoomRoute(app: QuazarApp, account: Account, entrance: Entrance, onBack: () -
         rooms.hidden(false)
         onStopOrDispose { if (context.findActivity()?.isChangingConfigurations != true) rooms.hidden(true) }
     }
-    KeepScreenOn(pictures.isNotEmpty())
+    /** Открыта доска ученика. */
+    var drawing by rememberSaveable { mutableStateOf(false) }
+    KeepScreenOn(pictures.isNotEmpty() || drawing)
     val guides by account.guides.all.collectAsStateWithLifecycle()
     /** О ком в Очереди решаем. */
     var deciding by rememberSaveable { mutableStateOf<String?>(null) }
@@ -222,7 +225,7 @@ fun RoomRoute(app: QuazarApp, account: Account, entrance: Entrance, onBack: () -
             val me = if (guest != null) account.user.copy(id = guest.id) else account.user
             val shown = if (guest != null) remember(now, guest, names) { visitStar(now, guest, names) } else stars[now.starId]
             val fresh = if (guest != null) visits[guest.code]?.unread else unread[now.channelId]?.count
-            RoomScreen(RoomView(now, shown, me, open, speaker, fresh ?: 0, pictures, together), rooms.voices, object : RoomActs {
+            RoomScreen(RoomView(now, shown, me, open, speaker, fresh ?: 0, pictures, together, guest != null), rooms.voices, object : RoomActs {
                 override fun mute(on: Boolean) = mute(on)
                 override fun camera(on: Boolean) {
                     if (!on || context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) rooms.camera(on)
@@ -234,6 +237,7 @@ fun RoomRoute(app: QuazarApp, account: Account, entrance: Entrance, onBack: () -
                 override fun speaker(on: Boolean) = app.center.audio.speaker(on)
                 override fun callIn() { calling = true }
                 override fun watch() { watchingNow = true }
+                override fun board() { drawing = true }
                 override fun person(userId: String) { asked = userId }
                 override fun chat() = if (guest != null) onVisitChat(guest.code, now.channelId) else onChat(now.starId, now.channelId)
                 override fun calendar() = onCalendar(now.starId, now.channelId)
@@ -252,6 +256,13 @@ fun RoomRoute(app: QuazarApp, account: Account, entrance: Entrance, onBack: () -
                 val reel = line?.reel(picture) ?: return@RoomScreen
                 val front by line.mirror.collectAsStateWithLifecycle()
                 key(reel) { FilmView(reel, line.graphics, fit, front && picture == Picture(me.id), modifier) }
+            }
+            // Поверх Комнаты, как и просмотр: камера и голос продолжаются.
+            if (drawing && guest != null) {
+                BackHandler { drawing = false }
+                Box(Modifier.fillMaxSize().background(colors.background).pointerInput(Unit) {}) {
+                    VisitBoardRoute(account, guest.code, now.channelId, app.scope, { drawing = false }, now.speaks) { mute(it) }
+                }
             }
             val star = stars[now.starId].takeIf { guest == null }
             FollowGuide(account, star)
@@ -341,6 +352,7 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
     // Сервер прежней версии о руках не знает.
     val hands = here && star != null && room != null && star.people(room).any { it.userId == view.me.id && it.hand != null }
     val watch = here && room != null && view.watching != null
+    val board = here && view.board
     val watched = view.watching?.video?.playing == true
     // На боку эти кнопки — в шапке: иначе они отняли бы место у экрана.
     val low = LocalWindowInfo.current.containerDpSize.height <= 480.dp
@@ -356,6 +368,7 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
             )
         }
         if (hands && low) IconAction(Icons.Hand, if (stay.hand) "Опустить руку" else "Поднять руку", { act.hand(!stay.hand) }, tint = if (stay.hand) EjectYellow else colors.online)
+        if (board && low) IconAction(Icons.Board, BOARD, act::board, tint = colors.online)
         if (watch && low) IconAction(Icons.Watch, if (watched) "Идёт просмотр" else WATCH, act::watch, tint = colors.online)
         if (room != null && star.callsInto(room, view.me.id)) IconAction(Icons.Invite, if (stay.work) "Позвать в Комнату" else "Позвать на Планету", act::callIn, tint = colors.online, enabled = here)
         if (room != null && RoomDays.bookable(star, room)) IconAction(Icons.Calendar, "Календарь броней", act::calendar, tint = colors.online)
@@ -388,8 +401,9 @@ fun RoomScreen(view: RoomView, voices: StateFlow<Map<String, Float>>, act: RoomA
         center = true,
     )
     above()
-    if ((hands || watch) && !low) FlowRow(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 12.dp).padding(top = 8.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) {
+    if ((hands || watch || board) && !low) FlowRow(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 12.dp).padding(top = 8.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) {
         if (hands) Pill(Icons.Hand, if (stay.hand) "Опустить руку" else "Поднять руку", EjectYellow.takeIf { stay.hand }, OnEjectYellow) { act.hand(!stay.hand) }
+        if (board) Pill(Icons.Board, BOARD, null, colors.text, onClick = act::board)
         if (watch) Pill(Icons.Watch, if (watched) "Идёт просмотр" else WATCH, colors.online.takeIf { watched }, colors.onOnline, onClick = act::watch)
     }
     Row(

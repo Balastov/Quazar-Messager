@@ -438,6 +438,17 @@ class Visits internal constructor(
         return api.visitFile(code, visit(code).me ?: throw ApiException(410, "Откройте свою ссылку ещё раз"), channelId, id)
     }
 
+    // --- доска ---
+
+    private val boards = MutableStateFlow<Map<String, VisitBoard>>(emptyMap())
+    /** Доска Комнаты; null — ещё не сказали, кто мы. У каждого человека этого телефона своя: чужую показать нельзя. */
+    fun board(code: String, channelId: String): VisitBoard? {
+        val me = visit(code).me ?: return null
+        val key = "${me.identity}/${place(code, channelId)}"
+        boards.update { if (key in it) it else it + (key to VisitBoard(api, scope, turn, code, me, channelId)) }
+        return boards.value.getValue(key)
+    }
+
     private fun time(text: String): Instant = runCatching { Instant.parse(text) }.getOrDefault(Instant.DISTANT_PAST)
 
     companion object {

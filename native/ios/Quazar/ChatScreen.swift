@@ -27,12 +27,17 @@ struct ChatScreen: View {
         .background(Sky())
         .navigationBarTitleDisplayMode(.inline).toolbarBackground(Tone.surface, for: .navigationBar).toolbarBackground(.visible, for: .navigationBar)
         .toolbar { ToolbarItem(placement: .principal) { if let view = model.view { Head(view: view, pictures: model.pictures) { safety = true } } }
-            ToolbarItem(placement: .topBarTrailing) { if model.view != nil, model.query == nil { Button("Поиск в чате", systemImage: "magnifyingglass") { model.find("") }.tint(Tone.muted) } }
+            ToolbarItem(placement: .topBarTrailing) {
+                if let followed = model.view?.satellite?.followed?.boolValue {
+                    Button(followed ? "Отписаться от ветки" : "Следить за веткой", systemImage: followed ? "bell.fill" : "bell") { model.star?.follow(on: !followed) }.tint(followed ? Tone.accentText : Tone.muted)
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) { if model.view?.satellite?.kind != .thread, model.view != nil, model.query == nil { Button("Поиск в чате", systemImage: "magnifyingglass") { model.find("") }.tint(Tone.muted) } }
         }
         .onAppear { model.appear() }
         .onDisappear { model.disappear() }
         .onChange(of: phase) { _, now in if now == .active { model.appear() } else if now == .background { model.hide() } }
-        .sheet(item: $model.menu) { row in MessageMenu(model: model, row: row, type: model.view?.line.type ?? "") }
+        .sheet(item: $model.menu) { row in MessageMenu(model: model, row: row, type: model.view?.line.type ?? "", satellite: model.view?.satellite) }
         .sheet(isPresented: $keys) { KeysView(talks: model.talks) }
         .sheet(isPresented: $safety) { if let peer = model.view?.line.person { SafetyView(model: model, peer: peer) } }
         .sheet(isPresented: Binding { !model.picked.isEmpty } set: { if !$0 { model.picked = [] } }) { PickedView(model: model) }
@@ -52,9 +57,11 @@ private struct Head: View {
         let changed = view.trust?.state == .changed
         Button { if view.line.person != nil { onPerson() } } label: {
             HStack(spacing: 10) {
-                ChatAvatar(line: view.line, size: 34, pictures: pictures)
+                if let satellite = view.satellite {
+                    Image(systemName: satellite.kind.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(Tone.accentText).frame(width: 34, height: 34).background(Tone.surfaceHigh, in: .circle)
+                } else { ChatAvatar(line: view.line, size: 34, pictures: pictures) }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(view.line.title).onest(16, 600).foregroundStyle(Tone.text).lineLimit(1)
+                    Text(view.satellite?.kind == .thread ? "Ветка" : view.line.title).onest(16, 600).foregroundStyle(Tone.text).lineLimit(1)
                     if !subtitle.isEmpty { Text(subtitle).onest(12).foregroundStyle(changed && view.connected && view.typing == nil ? Tone.danger : view.typing != nil || view.line.online ? Tone.online : Tone.muted).lineLimit(1) }
                 }
             }
@@ -65,6 +72,7 @@ private struct Head: View {
 
     private var subtitle: String {
         if !view.connected { return "соединяемся…" }
+        if let satellite = view.satellite { return satellite.kind == .thread ? "в «\(view.line.title)»" : satellite.star }
         if let typing = view.typing { return view.line.type == "group" ? "\(typing) печатает…" : "печатает…" }
         switch view.line.type {
         case "saved": return "видите только вы"
@@ -82,6 +90,7 @@ private struct Silence: View {
         Group {
             if view.loading && view.connected { ProgressView().controlSize(.large) }
             else if view.error != nil || !view.connected { Hint(text: "Сообщения появятся, когда будет связь", center: true) }
+            else if let satellite = view.satellite { Hint(text: satellite.closed == nil ? "Сообщений пока нет. Напишите первым" : "Объявлений пока нет", center: true) }
             else if view.line.type == "saved" { Hint(text: "Пишите сюда заметки и сохраняйте фото. Их видите только вы.", center: true) }
             else { Hint(text: view.encrypted ? "Сообщений пока нет. Чат зашифрован: прочитать его можете только вы и собеседник." : "Сообщений пока нет", center: true) }
         }
@@ -126,7 +135,9 @@ private struct Bottom: View {
                     .padding(.horizontal, 16)
                 } else { Going(text: first.going) }
             }
-            if view.line.type == "news" { EmptyView() }
+            if let rules = view.satellite?.rules { Notice(text: "Правила Звезды: \(rules)", button: "Принимаю, можно писать") { model.star?.acceptRules() }.padding(.bottom, 8) }
+            else if let closed = view.satellite?.closed { Hint(text: closed, center: true).padding(16) }
+            else if view.line.type == "news" { EmptyView() }
             else if view.line.type == "direct" && view.line.person == nil { Hint(text: "Собеседник удалил аккаунт. Написать ему нельзя.", center: true).padding(16) }
             else if view.encrypted && view.keys is KeyStatusNeedsKeys { MainButton(title: "Открыть переписку на этом устройстве", action: onKeys).padding(12) }
             // Черновик остаётся: подтвердит ключ — допишет.
@@ -149,6 +160,9 @@ private struct Bottom: View {
         .onDisappear { recorder.drop() }
     }
 
+    /// Кружков, голосовых и стикеров в Звёздах нет.
+    private var plain: Bool { view.satellite != nil }
+
     @ViewBuilder private var writing: some View {
         if let extra = model.editing ?? model.replyTo {
             HStack(spacing: 4) {
@@ -169,20 +183,20 @@ private struct Bottom: View {
                 if model.editing == nil {
                     Menu {
                         Button("Фото или видео", systemImage: "photo") { choosingPhoto = true }
-                        Button("Кружок", systemImage: "video.circle") { typing = false; rounding = true }
+                        if !plain { Button("Кружок", systemImage: "video.circle") { typing = false; rounding = true } }
                         Button("Файл", systemImage: "doc") { choosingFile = true }
                     } label: { Image(systemName: "plus").font(.system(size: 20)).foregroundStyle(Tone.muted).frame(width: 44, height: 48).contentShape(.rect) }
                         .disabled(!model.canAttach).accessibilityLabel("Прикрепить")
                 }
-                TextField("", text: $model.draft, prompt: Text("Сообщение").foregroundStyle(Tone.muted), axis: .vertical)
+                TextField("", text: $model.draft, prompt: Text(view.satellite?.kind == .thread ? "Ответить в ветке" : "Сообщение").foregroundStyle(Tone.muted), axis: .vertical)
                     .lineLimit(1...6).onest(16).foregroundStyle(Tone.text).focused($typing).padding(.vertical, 13).padding(.leading, model.editing == nil ? 2 : 16).padding(.trailing, model.editing == nil ? 0 : 14)
                     .onChange(of: model.draft) { model.typed() }.accessibilityLabel("Сообщение").accessibilityIdentifier("message")
-                if model.editing == nil {
+                if model.editing == nil && !plain {
                     Button("Стикеры", systemImage: "face.smiling") { typing = false; stickering = true }.labelStyle(.iconOnly).font(.system(size: 20)).foregroundStyle(Tone.muted).frame(width: 44, height: 48)
                 }
             }
             .frame(minHeight: 48).background(Tone.surfaceHigh, in: .rect(cornerRadius: 24))
-            if model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.editing == nil {
+            if model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.editing == nil && !plain {
                 RoundButton(symbol: "mic", label: "Записать голосовое") {
                     typing = false
                     Task { if let problem = await recorder.start() { model.desk.problem = problem } }
@@ -260,7 +274,7 @@ private struct PickedView: View {
             MainButton(title: "Отправить") {
                 let shots = model.picked
                 model.picked = []
-                model.ship([.photos(shots, caption: caption)])
+                model.ship(shots, caption: caption)
             }
         }
     }
@@ -271,6 +285,7 @@ private struct MessageMenu: View {
     let model: ChatModel
     let row: FeedRowBubble
     let type: String
+    let satellite: SatelliteView?
     @State private var all = false
     @State private var sure = false
     @State private var height: CGFloat = 320
@@ -289,14 +304,14 @@ private struct MessageMenu: View {
         }
         .scrollBounceBehavior(.basedOnSize).background(Tone.surface).presentationDetents([.height(height + 12)]).presentationDragIndicator(.visible)
         .confirmationDialog("Удалить у всех?", isPresented: $sure, titleVisibility: .visible) {
-            Button("Удалить", role: .destructive) { if let message = row.message { run { model.talks.delete(message: message) } } }
-        } message: { Text("Сообщение пропадёт и у собеседника. Вернуть его нельзя.") }
+            Button("Удалить", role: .destructive) { if let message = row.message { run { model.talk.delete(message: message) } } }
+        } message: { Text(satellite == nil ? "Сообщение пропадёт и у собеседника. Вернуть его нельзя." : row.star.map { $0.replies > 0 } == true ? "Сообщение пропадёт у всех участников Звезды вместе с веткой. Вернуть его нельзя." : "Сообщение пропадёт у всех участников Звезды. Вернуть его нельзя.") }
     }
 
     @ViewBuilder private var queued: some View {
-        if row.error != nil { Item(symbol: "paperplane", title: "Отправить ещё раз") { run { model.talks.retry(key: row.key) } } }
+        if row.error != nil { Item(symbol: "paperplane", title: "Отправить ещё раз") { run { model.talk.retry(key: row.key) } } }
         if let text = row.text { Item(symbol: "doc.on.doc", title: "Скопировать текст") { run { UIPasteboard.general.string = text } } }
-        Item(symbol: "trash", title: "Не отправлять", danger: true) { run { model.talks.discard(key: row.key) } }
+        Item(symbol: "trash", title: "Не отправлять", danger: true) { run { model.talk.discard(key: row.key) } }
     }
 
     @ViewBuilder private func sent(_ message: Message) -> some View {
@@ -307,7 +322,7 @@ private struct MessageMenu: View {
             let wide = all || Self.reactions.dropFirst(7).contains(where: mine.contains)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 8), spacing: 4) {
                 ForEach(wide ? Self.reactions : Array(Self.reactions.prefix(7)), id: \.self) { emoji in
-                    Button { run { model.talks.react(message: message, emoji: emoji) } } label: {
+                    Button { run { model.talk.react(message: message, emoji: emoji) } } label: {
                         Text(emoji).font(.system(size: 26)).frame(width: 42, height: 42).background(mine.contains(emoji) ? Tone.selected : .clear, in: .circle)
                     }
                     .buttonStyle(.plain)
@@ -315,12 +330,14 @@ private struct MessageMenu: View {
                 if !wide { Button("Все реакции", systemImage: "chevron.down") { all = true }.labelStyle(.iconOnly).foregroundStyle(Tone.muted).frame(width: 42, height: 42) }
             }
             .padding(.horizontal, 12).padding(.bottom, 8)
-            Item(symbol: "arrowshape.turn.up.left", title: "Ответить") { run { model.reply(to: message) } }
+            // В ветке цитат нет: всё и так об одном.
+            if satellite?.kind != .thread { Item(symbol: "arrowshape.turn.up.left", title: "Ответить") { run { model.reply(to: message) } } }
+            if satellite != nil && satellite?.kind != .thread { Item(symbol: "bubble.left.and.bubble.right", title: row.star.map { $0.replies > 0 } == true ? "Открыть ветку" : "Ответить в ветке") { run { model.openBranch(message.id) } } }
         }
         if let text = row.text { Item(symbol: "doc.on.doc", title: "Скопировать текст") { run { UIPasteboard.general.string = text } } }
-        if row.mine && row.opened.content is ContentText && type != "support" { Item(symbol: "pencil", title: "Изменить") { run { model.edit(row) } } }
-        if writable { Item(symbol: "eye.slash", title: "Удалить у себя") { run { model.talks.hide(message: message) } } }
-        if row.mine && writable && type != "saved" {
+        if row.mine && row.opened.content is ContentText && type != "support" && row.star?.poll == nil { Item(symbol: "pencil", title: "Изменить") { run { model.edit(row) } } }
+        if writable && satellite == nil { Item(symbol: "eye.slash", title: "Удалить у себя") { run { model.talk.hide(message: message) } } }
+        if (row.mine || satellite?.moderator == true) && writable && type != "saved" {
             Divider().padding(.horizontal, 24).padding(.vertical, 6)
             Item(symbol: "trash", title: "Удалить у всех", danger: true) { sure = true }
         }

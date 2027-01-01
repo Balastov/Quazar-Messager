@@ -26,6 +26,7 @@ struct Upload {
 @MainActor @Observable
 final class ChatModel {
     let id: String
+    let talk: any Talk
     unowned let desk: Desk
     private(set) var view: ChatView?
     var draft = ""
@@ -51,6 +52,8 @@ final class ChatModel {
     private(set) var deepening = false
     /// Кружок, который сейчас играет в ленте.
     private(set) var round: RoundFilm?
+    /// Сообщение, которого в ленте ещё нет: перейдём, как только появится.
+    @ObservationIgnored fileprivate var wanted: String?
     @ObservationIgnored private var draftBeforeEdit = ""
     @ObservationIgnored private var search: Watch?
     @ObservationIgnored private var watch: Watch?
@@ -59,20 +62,24 @@ final class ChatModel {
     var pictures: Pictures { desk.pictures }
     var canAttach: Bool { !preparing && (upload == nil || upload?.error != nil) }
 
-    init(id: String, desk: Desk) {
+    init(id: String, talk: any Talk, desk: Desk) {
         self.id = id
+        self.talk = talk
         self.desk = desk
     }
+
+    /// Спутник, чат Комнаты или ветка; у личного чата — nil.
+    var star: StarTalk? { talk as? StarTalk }
 
     /// Чат перед глазами: его сообщения прочитаны.
     func appear() {
         if watch == nil {
-            watch = talks.watchChat(chatId: id) { [weak self] now in MainActor.assumeIsolated { self?.show(now) } }
+            watch = talk.watch { [weak self] now in MainActor.assumeIsolated { self?.show(now) } }
         }
-        talks.enter(chatId: id)
+        talk.enter()
     }
 
-    func hide() { talks.leave(chatId: id) }
+    func hide() { talk.leave() }
 
     func disappear() {
         hide()
@@ -84,15 +91,16 @@ final class ChatModel {
 
     private func show(_ now: ChatView?) {
         // Чата не стало: его удалили на другом устройстве.
-        if now == nil { if desk.list.loaded, desk.open == id { desk.open = nil }; return }
+        guard let now else { desk.gone(self); return }
         view = now
+        if let key = wanted, now.rows.contains(where: { $0.key == key }) { wanted = nil; target = key }
         // Сообщение из очереди ушло, пока меню открыто: «Не отправлять» уже неправда.
-        if let open = menu, open.message == nil, now?.rows.contains(where: { $0.key == open.key }) == false { menu = nil }
+        if let open = menu, open.message == nil, !now.rows.contains(where: { $0.key == open.key }) { menu = nil }
     }
 
     // MARK: набор
 
-    func typed() { if editing == nil, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { talks.typing(chatId: id) } }
+    func typed() { if editing == nil, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { talk.typing() } }
 
     func reply(to message: Message) { cancelEdit(); replyTo = message }
 
@@ -117,11 +125,11 @@ final class ChatModel {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if let message = editing {
-            talks.edit(message: message, text: text)
+            talk.edit(message: message, text: text)
             cancelEdit()
             return
         }
-        talks.send(chatId: id, text: text, replyTo: replyTo)
+        talk.send(text: text, replyTo: replyTo)
         draft = ""
         replyTo = nil
     }
@@ -129,6 +137,30 @@ final class ChatModel {
     // MARK: лента
 
     func jump(to key: String) { target = key }
+
+    /// Найденное: сначала долистать до него, потом показать.
+    func show(_ hit: Found) {
+        if let root = hit.root, let spot = desk.spot, spot.root == nil {
+            find(nil)
+            let branch = Spot(star: spot.star, channel: spot.channel, root: root)
+            desk.chat(branch).wanted = hit.id
+            desk.branch = branch
+            return
+        }
+        deepening = true
+        talk.reach(id: hit.id) { [weak self] error in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.deepening = false
+                if let error { self.desk.problem = error; return }
+                self.find(nil)
+                // Лента могла ещё не показать то, до чего уже долистали.
+                if self.view?.rows.contains(where: { $0.key == hit.id }) == true { self.target = hit.id } else { self.wanted = hit.id }
+            }
+        }
+    }
+
+    func openBranch(_ key: String) { if let spot = desk.spot { desk.branch = Spot(star: spot.star, channel: spot.channel, root: key) } }
 
     func arrived(_ key: String) {
         flash = key
@@ -144,14 +176,14 @@ final class ChatModel {
         search?.stop()
         search = nil
         guard let text else { findings = nil; return }
-        search = talks.watchSearch(chatId: id, query: text) { [weak self] now in MainActor.assumeIsolated { if let self, self.query != nil { self.findings = now } } }
+        search = talk.watchSearch(query: text) { [weak self] now in MainActor.assumeIsolated { if let self, self.query != nil { self.findings = now } } }
     }
 
     /// Искать дальше в прошлом.
     func deeper() {
         guard !deepening else { return }
         deepening = true
-        talks.deeper(chatId: id) { [weak self] error in
+        talk.deeper { [weak self] error in
             MainActor.assumeIsolated {
                 self?.deepening = false
                 if let error { self?.desk.problem = error }
@@ -162,7 +194,7 @@ final class ChatModel {
     // MARK: отправка вложений
 
     func send(_ sticker: ContentSticker) {
-        talks.sendSticker(chatId: id, pack: sticker.pack, id: sticker.id, replyTo: replyTo)
+        talk.sendSticker(pack: sticker.pack, id: sticker.id, replyTo: replyTo)
         replyTo = nil
     }
 
@@ -171,6 +203,12 @@ final class ChatModel {
         upload = Upload(what: what, replyTo: replyTo)
         replyTo = nil
         next()
+    }
+
+    /// В Звёздах фото уходят по одному, подпись — у первого.
+    func ship(_ shots: [Shot], caption: String) {
+        let step = Int(talk.album)
+        ship(stride(from: 0, to: shots.count, by: step).map { .photos(Array(shots[$0..<min($0 + step, shots.count)]), caption: $0 == 0 ? caption : "") })
     }
 
     func retryUpload() { upload?.error = nil; next() }
@@ -187,10 +225,10 @@ final class ChatModel {
             }
         }
         switch first {
-        case let .photos(shots, caption): talks.sendPhotos(chatId: id, shots: shots, caption: caption, replyTo: now.replyTo, done: done)
-        case let .video(data, name, meta, cover): talks.sendFile(chatId: id, data: data, name: name, mime: "video/mp4", video: meta, cover: cover, replyTo: now.replyTo, done: done)
-        case let .file(data, name, mime): talks.sendFile(chatId: id, data: data, name: name, mime: mime, video: nil, cover: nil, replyTo: now.replyTo, done: done)
-        case let .voice(data, seconds, levels): talks.sendVoice(chatId: id, data: data, seconds: seconds, levels: levels.map { KotlinInt(int: Int32($0)) }, replyTo: now.replyTo, done: done)
+        case let .photos(shots, caption): talk.sendPhotos(shots: shots, caption: caption, replyTo: now.replyTo, done: done)
+        case let .video(data, name, meta, cover): talk.sendFile(data: data, name: name, mime: "video/mp4", video: meta, cover: cover, replyTo: now.replyTo, done: done)
+        case let .file(data, name, mime): talk.sendFile(data: data, name: name, mime: mime, video: nil, cover: nil, replyTo: now.replyTo, done: done)
+        case let .voice(data, seconds, levels): talk.sendVoice(data: data, seconds: seconds, levels: levels.map { KotlinInt(int: Int32($0)) }, replyTo: now.replyTo, done: done)
         }
     }
 

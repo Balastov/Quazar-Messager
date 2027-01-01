@@ -17,7 +17,7 @@ import socket
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -68,8 +68,15 @@ class SitePrefix:
 
 
 async def rooms(what, channel_id, user_id):
-    from app.core import voice
+    from sqlalchemy import select
 
+    from app.core import voice
+    from app.core.database import AsyncSessionLocal
+    from app.models.user import User
+
+    # Приложение для iPhone своих номеров людей не знает: пускаем и по никнейму.
+    async with AsyncSessionLocal() as db:
+        user_id = await db.scalar(select(User.id).where(User.username == user_id)) or user_id
     await voice.handle_webhook({"event": f"participant_{what}", "room": {"name": voice.room_name(channel_id)}, "participant": {"identity": user_id}})
 
 
@@ -103,6 +110,7 @@ async def seed():
         # А «Путеводные» — с подпиской «Бизнес».
         people["lena"].business_kind = "gift"
         await star(db, people)
+        await crew(db, people)
         await db.commit()
 
 
@@ -131,6 +139,50 @@ async def star(db, people):
     await floors.place_room(db, studio, second)
     db.add(StarMessage(star_id=office.id, channel_id=talk.id, sender_id=people["galya"].id, text="Созвон сегодня в **15:00**", kind="text"))
     db.add(StarTask(id=str(uuid4()), star_id=office.id, title="Подготовить презентацию", created_by=people["galya"].id, assignee_id=people["fedor"].id, status="open", estimate_hours=20))
+
+
+CREW_ROOM = "00000000-0000-4000-8000-00000000c0de"
+
+
+async def crew(db, people):
+    """Звезда для тех, кто входит звонком (iPhone и iPad): опрос, ветка, объявления и два этажа."""
+    from app.core import floors
+    from app.core import stars as rules
+    from app.models.star import Star, StarChannel, StarMember, StarMessage, StarPoll, StarPollVote
+
+    ship = Star(name="Экипаж «Вояджера»", kind="work", owner_id=people["mila"].id, role_permissions=rules.stored_role_permissions(None))
+    db.add(ship)
+    await db.flush()
+    for name, role in (("mila", "owner"), ("oleg", "admin"), ("rita", "member"), ("pavel", "member")):
+        db.add(StarMember(star_id=ship.id, user_id=people[name].id, role=role))
+    bridge = StarChannel(star_id=ship.id, kind="satellite", name="мостик", position=0)
+    news = StarChannel(star_id=ship.id, kind="satellite", name="бортовой журнал", position=1, announcement=True)
+    db.add_all([bridge, news, StarChannel(star_id=ship.id, kind="satellite", name="камбуз", position=2)])
+    db.add_all([
+        StarChannel(id=CREW_ROOM, star_id=ship.id, kind="planet", name="Рубка", position=0, room_kind="meeting", capacity=8),
+        StarChannel(star_id=ship.id, kind="planet", name="Каюта капитана", position=1, room_kind="meeting", access="invite", capacity=4),
+    ])
+    await db.flush()
+    await floors.ensure_floors(db, ship)
+    await floors.create_floor(db, ship.id, "Нижняя палуба")
+    start = datetime.now(timezone.utc) - timedelta(hours=3)
+
+    def say(who, text, minute, channel=bridge, **more):
+        message = StarMessage(star_id=ship.id, channel_id=channel.id, sender_id=people[who].id, text=text, created_at=start + timedelta(minutes=minute), **more)
+        db.add(message)
+        return message
+
+    say("mila", "Всем доброе утро! Сегодня проходим **пояс астероидов**, пристегнитесь.", 0)
+    root = say("oleg", "Кто выключил искусственную гравитацию? Мой кофе улетел.", 4)
+    await db.flush()
+    say("mila", "Это плановая проверка, через пять минут вернём.", 6, thread_id=root.id)
+    say("oleg", "Кофе это не вернёт.", 7, thread_id=root.id)
+    poll = StarPoll(star_id=ship.id, question="Куда летим после обеда?", options=["Туманность Ориона", "Пояс Койпера", "Домой"], created_by=people["mila"].id)
+    db.add(poll)
+    await db.flush()
+    db.add_all([StarPollVote(poll_id=poll.id, user_id=people["mila"].id, option=0), StarPollVote(poll_id=poll.id, user_id=people["oleg"].id, option=2)])
+    say("mila", "", 20, kind="poll", ref_id=poll.id)
+    say("mila", "Стыковка со станцией завтра в 10:00.", 30, channel=news)
 
 
 def fake_calls():

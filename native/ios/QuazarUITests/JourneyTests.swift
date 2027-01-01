@@ -208,6 +208,76 @@ final class JourneyTests: XCTestCase {
         XCTAssertNotEqual(before, XCUIScreen.main.screenshot().pngRepresentation, "стикер не двигается")
     }
 
+    /// Звезда «Экипаж «Вояджера»» из test_server.py: Спутники, опрос, ветка, поиск и люди в Комнатах.
+    func testRouteThroughStars() async throws {
+        app.launch()
+        if !app.buttons["Настройки"].waitForExistence(timeout: 15) { enter(pad ? "9990000015" : "9990000014") }
+        app.buttons["side-stars"].tap()
+        let bridge = app.buttons["satellite-мостик"]
+        XCTAssert(bridge.waitForExistence(timeout: 20), "Звезда не открылась")
+        for who in ["mila", "oleg"] {
+            _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:8000/test/rooms/joined/00000000-0000-4000-8000-00000000c0de/\(who)")!)
+        }
+        let room = app.buttons["room-Рубка"]
+        XCTAssert(room.staticTexts["Людмила Сомова"].waitForExistence(timeout: 15) || room.label.contains("Людмила Сомова"), "не видно, кто в Комнате")
+        sleep(1)
+        shot("stars")
+
+        room.tap()
+        XCTAssert(app.buttons["Чат Комнаты"].waitForExistence(timeout: 10))
+        sleep(1)
+        shot("star-room")
+        app.buttons["Чат Комнаты"].tap()
+        write("Я на месте")
+        XCTAssert(app.staticTexts["Я на месте"].waitForExistence(timeout: 10), "чат Комнаты не открылся")
+        backToStars()
+
+        bridge.tap()
+        let option = app.buttons.matching(identifier: "option").firstMatch
+        XCTAssert(option.waitForExistence(timeout: 15), "опроса нет в ленте")
+        option.tap()
+        XCTAssert(app.staticTexts["3 голоса"].waitForExistence(timeout: 10), "голос не засчитан")
+        sleep(1)
+        shot("satellite")
+
+        app.buttons["replies"].tap()
+        XCTAssert(app.staticTexts["Кофе это не вернёт."].waitForExistence(timeout: 10), "ветка не открылась")
+        write("Кофе уже на пути к Юпитеру")
+        XCTAssert(app.staticTexts["3 ответа"].waitForExistence(timeout: 10), "ответ не дошёл до ветки")
+        sleep(1)
+        shot("thread")
+        if !pad { app.navigationBars.buttons.element(boundBy: 0).tap(); backToStars() }
+
+        app.buttons["satellite-бортовой журнал"].tap()
+        XCTAssert(app.staticTexts["Здесь пишут только владелец и админы"].waitForExistence(timeout: 10))
+        backToStars()
+
+        // Нашли в ветке — открылась ветка.
+        bridge.tap()
+        XCTAssert(app.buttons["Поиск в чате"].waitForExistence(timeout: 10))
+        app.buttons["Поиск в чате"].tap()
+        app.textFields["chat-search"].typeText("юпитер")
+        let hit = app.buttons["hit"].firstMatch
+        XCTAssert(hit.waitForExistence(timeout: 15), "сервер не нашёл сообщение")
+        sleep(1)
+        shot("star-search")
+        hit.tap()
+        XCTAssert(app.staticTexts["3 ответа"].waitForExistence(timeout: 10), "ветка из поиска не открылась")
+        if !pad { app.navigationBars.buttons.element(boundBy: 0).tap(); backToStars() }
+
+        theme("Светлая")
+        sleep(1)
+        shot("stars-light")
+        theme("Тёмная")
+        app.buttons["side-chats"].tap()
+        XCTAssert(app.navigationBars["Чаты"].waitForExistence(timeout: 5))
+    }
+
+    private func backToStars() {
+        if !pad { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        XCTAssert(app.buttons["satellite-мостик"].waitForExistence(timeout: 10), "не вернулись к Звезде")
+    }
+
     func testCodeScreen() async throws {
         let person = pad ? "9990000004" : "9990000003"
         // Код приходит туда, где человек уже вошёл: пусть у него будет такое устройство.

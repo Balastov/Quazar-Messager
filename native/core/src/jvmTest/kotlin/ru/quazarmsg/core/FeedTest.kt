@@ -9,6 +9,8 @@ import ru.quazarmsg.core.chat.Feed
 import ru.quazarmsg.core.chat.FeedRow
 import ru.quazarmsg.core.chat.LineMark
 import ru.quazarmsg.core.chat.OutboxItem
+import ru.quazarmsg.core.chat.StarPart
+import ru.quazarmsg.core.chat.StarParts
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -44,6 +46,16 @@ class FeedTest {
         assertSame(before[0], after[0])
         assertEquals(2, (after[1] as FeedRow.Bubble).reactions.single().count)
         assertTrue((after[1] as FeedRow.Bubble).reactions.single().mine)
+    }
+
+    @Test fun satellite() {
+        val messages = listOf(message("1", "ira", "2027-01-01T10:00:00Z"), message("2", "ira", "2027-01-01T10:01:00Z"), message("3", "ira", "2027-01-01T10:02:00Z"), message("4", "me", "2027-01-01T10:03:00Z"))
+        val rows = feed.rows(chat.copy(type = "group"), messages, emptyList(), StarParts(mapOf("3" to StarPart(replies = 2)), setOf("2"), "3 ответа"))
+        assertEquals(listOf("4", "3", "2", "under-root", "1"), rows.map { it.key }.dropLast(1))
+        assertEquals("3 ответа", (rows[3] as FeedRow.Note).text)
+        val third = rows[1] as FeedRow.Bubble
+        assertEquals(listOf("Ирина", false, 2), listOf(third.author, third.joined, third.star?.replies), "после служебной строки ряд начинается заново")
+        assertNull((rows[0] as FeedRow.Bubble).mark, "в Спутнике галочек нет")
     }
 
     @Test fun lines() {

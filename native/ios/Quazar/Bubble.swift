@@ -29,6 +29,7 @@ struct Bubble: View {
                     Hint(text: "Не отправлено: \(error). Нажмите на сообщение, чтобы повторить или удалить", color: Tone.danger)
                 }
                 if !row.reactions.isEmpty { reactions }
+                if let star = row.star, star.replies > 0 { RepliesChip(count: Int(star.replies), fresh: Int(star.fresh)) { model.openBranch(row.key) } }
             }
             .frame(maxWidth: 480, alignment: mine ? .trailing : .leading)
             if !mine { Spacer(minLength: 52) }
@@ -49,7 +50,7 @@ struct Bubble: View {
                 }
                 .buttonStyle(.plain).padding(.horizontal, 9).padding(.bottom, 6)
             }
-            content
+            if let star = row.star, let poll = star.poll, let message = row.message { PollCard(part: star, poll: poll, message: message, model: model, ink: ink, quiet: quiet).padding(.horizontal, 12) } else { content }
             if let link = row.opened.link { LinkCard(link: link, ink: ink, quiet: quiet).padding(.horizontal, 12).padding(.top, 6) }
         }
         .padding(.top, bare ? 4 : 9)
@@ -91,7 +92,7 @@ struct Bubble: View {
     private var reactions: some View {
         HStack(spacing: 4) {
             ForEach(row.reactions, id: \.emoji) { r in
-                Button { if let message = row.message { model.talks.react(message: message, emoji: r.emoji) } } label: {
+                Button { if let message = row.message { model.talk.react(message: message, emoji: r.emoji) } } label: {
                     HStack(spacing: 4) {
                         Text(r.emoji).font(.system(size: 16))
                         if r.count > 1 { Text("\(r.count)").onest(13, 600).foregroundStyle(r.mine ? Tone.onSelected : Tone.text) }

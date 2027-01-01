@@ -5,13 +5,29 @@ import SwiftUI
 struct HomeView: View {
     @Bindable var desk: Desk
     @State private var columns = NavigationSplitViewVisibility.all
+    /// Что видно, когда помещается только одно.
+    @State private var front = NavigationSplitViewColumn.sidebar
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columns) {
-            ChatListView(desk: desk).navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 420)
+        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $front) {
+            Group { switch desk.side { case .chats: ChatListView(desk: desk); case .stars: ConstellationView(desk: desk) } }
+                .safeAreaInset(edge: .bottom, spacing: 0) { BottomMenu(desk: desk) }
+                .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 420)
         } detail: {
-            if let id = desk.open { ChatScreen(model: desk.chat(id)).id(id) } else { Nothing() }
+            switch desk.side {
+            case .chats: if let id = desk.open { ChatScreen(model: desk.chat(id)).id(id) } else { Nothing(text: "Выберите чат слева или начните новый.") }
+            case .stars:
+                if let spot = desk.spot {
+                    NavigationStack {
+                        ChatScreen(model: desk.chat(spot)).navigationDestination(item: $desk.branch) { ChatScreen(model: desk.chat($0)) }
+                    }
+                    .id(spot)
+                } else { Nothing(text: "Выберите Спутник слева.") }
+            }
         }
+        // Чат Комнаты открывают из её окошка, а не строкой списка: показываем его сами.
+        .onChange(of: desk.showing) { _, now in front = now ? .detail : .sidebar }
+        .onChange(of: front) { _, now in if now == .sidebar { desk.leave() } }
         .navigationSplitViewStyle(.balanced)
         .overlay(alignment: .bottom) { if let problem = desk.problem { Toast(text: problem) { desk.problem = nil }.id(problem) } }
         .animation(.default, value: desk.problem)
@@ -19,15 +35,43 @@ struct HomeView: View {
 }
 
 private struct Nothing: View {
+    let text: String
+
     var body: some View {
         ZStack {
             Sky()
             VStack(spacing: 12) {
                 GlowingMark(size: 120)
-                Hint(text: "Выберите чат слева или начните новый.", center: true)
+                Hint(text: text, center: true)
             }
             .padding(24)
         }
+    }
+}
+
+/// «Чаты» и «Созвездие» под списком.
+private struct BottomMenu: View {
+    let desk: Desk
+
+    var body: some View {
+        HStack(spacing: 0) {
+            item(.chats, "Чаты", "bubble.left.and.bubble.right", desk.list.lines.reduce(0) { $0 + Int($1.unread) })
+            item(.stars, "Созвездие", "sparkles", Int(desk.stars.fresh))
+        }
+        .padding(.top, 6).padding(.bottom, 2).background { Tone.surface.ignoresSafeArea(edges: .bottom) }.overlay(alignment: .top) { Rectangle().fill(Tone.line).frame(height: 1) }
+    }
+
+    private func item(_ side: Side, _ title: String, _ symbol: String, _ fresh: Int) -> some View {
+        let chosen = desk.side == side
+        return Button { desk.side = side } label: {
+            VStack(spacing: 2) {
+                Image(systemName: symbol).symbolVariant(chosen ? .fill : .none).font(.system(size: 20)).frame(width: 60, height: 30).background(chosen ? Tone.selected : .clear, in: .capsule)
+                    .overlay(alignment: .topTrailing) { if fresh > 0 { Counter(count: fresh).scaleEffect(0.85).offset(x: 6, y: -4) } }
+                Text(title).onest(12, chosen ? 600 : 400)
+            }
+            .foregroundStyle(chosen ? Tone.onSelected : Tone.muted).frame(maxWidth: .infinity, minHeight: 50).contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityLabel(title).accessibilityAddTraits(chosen ? .isSelected : []).accessibilityIdentifier("side-\(side.rawValue)")
     }
 }
 

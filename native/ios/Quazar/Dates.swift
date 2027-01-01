@@ -37,6 +37,12 @@ enum Dates {
         return (days <= 0 ? clock : days < 7 ? weekday : short).string(from: date)
     }
 
+    /// Когда что-то закончится: «18:00» сегодня, иначе с датой.
+    static func until(_ value: String) -> String {
+        guard let date = parse(value) else { return "" }
+        return calendar.isDateInToday(date) ? clock.string(from: date) : "\(full(date)), \(clock.string(from: date))"
+    }
+
     static func presence(_ p: Presence?) -> String {
         guard let p else { return "" }
         if p.online { return p.status == "away" ? "отошёл(ла)" : "в сети" }

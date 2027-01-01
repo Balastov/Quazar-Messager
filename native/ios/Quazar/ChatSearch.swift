@@ -10,7 +10,7 @@ struct SearchBar: View {
         HStack(spacing: 4) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Tone.muted).accessibilityHidden(true)
-                TextField("", text: Binding { model.query ?? "" } set: { model.find($0) }, prompt: Text("Поиск в этом чате").foregroundStyle(Tone.muted))
+                TextField("", text: Binding { model.query ?? "" } set: { model.find($0) }, prompt: Text(model.star == nil ? "Поиск в этом чате" : "Поиск в этой переписке").foregroundStyle(Tone.muted))
                     .onest(16).foregroundStyle(Tone.text).focused($typing).submitLabel(.search).autocorrectionDisabled()
                     .accessibilityLabel("Поиск в этом чате").accessibilityIdentifier("chat-search")
             }
@@ -31,10 +31,12 @@ struct SearchResults: View {
             LazyVStack(spacing: 0) {
                 if let hits = model.findings?.hits {
                     ForEach(hits, id: \.id) { hit in
-                        Button { model.find(nil); model.jump(to: hit.id) } label: { Row(hit: hit) }.buttonStyle(.plain).accessibilityIdentifier("hit")
+                        Button { model.show(hit) } label: { Row(hit: hit) }.buttonStyle(.plain).accessibilityIdentifier("hit")
                     }
                     status(hits.count)
-                } else { Hint(text: "Введите хотя бы две буквы.").padding(16) }
+                } else if let error = model.findings?.error { Hint(text: error, color: Tone.danger).padding(16) }
+                else if model.findings?.served == true, (model.query ?? "").trimmingCharacters(in: .whitespaces).count >= 2 { ProgressView().padding(24) }
+                else { Hint(text: "Введите хотя бы две буквы.").padding(16) }
             }
             .frame(maxWidth: 860).frame(maxWidth: .infinity)
         }
@@ -45,8 +47,8 @@ struct SearchResults: View {
         let whole = model.findings?.complete == true
         let found = count == 0 ? "Ничего не нашлось" : "Найдено: \(count)"
         VStack(spacing: 8) {
-            Hint(text: whole ? "\(found). Просмотрена вся история" : "\(found) в загруженных сообщениях", center: true)
-            if model.deepening { ProgressView() } else if !whole { LinkButton(title: "Искать глубже в истории") { model.deeper() } }
+            Hint(text: model.findings?.served == true ? found : whole ? "\(found). Просмотрена вся история" : "\(found) в загруженных сообщениях", center: true)
+            if model.deepening { ProgressView() } else if !whole { LinkButton(title: model.findings?.served == true ? "Показать ещё" : "Искать глубже в истории") { model.deeper() } }
         }
         .padding(16)
     }
@@ -57,7 +59,7 @@ struct SearchResults: View {
         var body: some View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
-                    Text(hit.author).onest(13, 600).foregroundStyle(Tone.accentText).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(hit.root == nil ? hit.author : "\(hit.author), в ветке").onest(13, 600).foregroundStyle(Tone.accentText).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                     Text(Dates.brief(hit.at)).onest(12).foregroundStyle(Tone.muted)
                 }
                 Text(marked).onest(15).foregroundStyle(Tone.text).lineLimit(3).multilineTextAlignment(.leading)

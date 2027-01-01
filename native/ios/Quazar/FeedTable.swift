@@ -59,7 +59,7 @@ struct FeedTable: UIViewRepresentable {
                 let row = self?.rows[key]
                 cell.contentConfiguration = UIHostingConfiguration {
                     // Переворачиваем саму строку: поворот ячейки таблица сбрасывает, когда показывает новую.
-                    Group { if let bubble = row as? FeedRowBubble { Bubble(row: bubble, model: model) } else if let day = row as? FeedRowDay { DayMark(at: day.at) } }.scaleEffect(x: 1, y: -1)
+                    Group { if let bubble = row as? FeedRowBubble { Bubble(row: bubble, model: model) } else if let day = row as? FeedRowDay { DayMark(text: Dates.day(day.at)) } else if let note = row as? FeedRowNote { DayMark(text: note.text) } }.scaleEffect(x: 1, y: -1)
                 }
                 .margins(.all, 0).minSize(width: 0, height: 0)
                 return cell
@@ -114,7 +114,7 @@ struct FeedTable: UIViewRepresentable {
         }
 
         func tableView(_ table: UITableView, willDisplay cell: UITableViewCell, forRowAt path: IndexPath) {
-            if !complete, path.row >= keys.count - 12 { model.talks.loadOlder(chatId: model.id) }
+            if !complete, path.row >= keys.count - 12 { model.talk.loadOlder() }
         }
 
         @objc private func hold(_ press: UILongPressGestureRecognizer) {
@@ -127,10 +127,10 @@ struct FeedTable: UIViewRepresentable {
 }
 
 private struct DayMark: View {
-    let at: String
+    let text: String
 
     var body: some View {
-        Text(Dates.day(at)).onest(13).foregroundStyle(Tone.muted).padding(.horizontal, 14).padding(.vertical, 5).background(Tone.surfaceHigh, in: .capsule)
-            .frame(maxWidth: .infinity).padding(.vertical, 12)
+        Text(text).onest(13).multilineTextAlignment(.center).foregroundStyle(Tone.muted).padding(.horizontal, 14).padding(.vertical, 5).background(Tone.surfaceHigh, in: .rect(cornerRadius: 15))
+            .frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 12)
     }
 }

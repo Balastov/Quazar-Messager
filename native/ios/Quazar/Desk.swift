@@ -1,6 +1,16 @@
 import QuazarCore
 import SwiftUI
 
+/// Какой список слева.
+enum Side: String { case chats, stars }
+
+/// Спутник, чат Комнаты или ветка в них.
+struct Spot: Hashable {
+    let star: String
+    let channel: String
+    var root: String?
+}
+
 /// Переписка вошедшего: список чатов, открытый чат и то, что в чатах набрано, но не отправлено.
 @MainActor @Observable
 final class Desk {
@@ -9,8 +19,16 @@ final class Desk {
     let pictures: Pictures
     let stickers: Stickers
     private(set) var list = ChatList(lines: [], loaded: false, connected: false, keys: KeyStatusChecking.shared)
+    private(set) var stars = StarsView(list: nil, star: nil, connected: false, error: nil, folded: [])
+    var side = Side.chats
     /// Открытый чат.
     var open: String?
+    /// Открытый Спутник или чат Комнаты.
+    var spot: Spot? { didSet { if spot != oldValue { branch = nil } } }
+    /// Ветка поверх него.
+    var branch: Spot?
+    /// Справа (а на iPhone — на весь экран) что-то открыто.
+    var showing: Bool { side == .chats ? open != nil : spot != nil }
     /// Короткое сообщение о неудаче.
     var problem: String?
     @ObservationIgnored private var chats: [String: ChatModel] = [:]
@@ -23,6 +41,7 @@ final class Desk {
         stickers = Stickers(talks: talks)
         watches = [
             talks.watchList { [weak self] now in MainActor.assumeIsolated { self?.list = now } },
+            talks.stars.watch { [weak self] now in MainActor.assumeIsolated { self?.stars = now } },
             talks.watchProblems { [weak self] text in MainActor.assumeIsolated { self?.problem = text } },
         ]
     }
@@ -31,10 +50,33 @@ final class Desk {
 
     func chat(_ id: String) -> ChatModel {
         if let known = chats[id] { return known }
-        let fresh = ChatModel(id: id, desk: self)
+        let fresh = ChatModel(id: id, talk: talks.talk(chatId: id), desk: self)
         chats[id] = fresh
         return fresh
     }
+
+    func chat(_ spot: Spot) -> ChatModel {
+        let id = key(spot)
+        if let known = chats[id] { return known }
+        let fresh = ChatModel(id: id, talk: talks.stars.talk(starId: spot.star, channelId: spot.channel, root: spot.root), desk: self)
+        chats[id] = fresh
+        return fresh
+    }
+
+    private func key(_ spot: Spot) -> String { [spot.star, spot.channel, spot.root ?? ""].joined(separator: "/") }
+
+    /// Переписки больше нет: её удалили или нас из неё убрали.
+    func gone(_ model: ChatModel) {
+        if model.star == nil {
+            if list.loaded, open == model.id { open = nil }
+            return
+        }
+        chats[model.id] = nil
+        if branch.map(key) == model.id { branch = nil } else if spot.map(key) == model.id { spot = nil }
+    }
+
+    /// Вернулись к списку.
+    func leave() { if side == .chats { open = nil } else { spot = nil } }
 
     func write(to user: User) { talks.openDirect(userId: user.id) { [weak self] id in MainActor.assumeIsolated { self?.open = id } } }
     func openNotes() { talks.openSaved { [weak self] id in MainActor.assumeIsolated { self?.open = id } } }

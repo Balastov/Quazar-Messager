@@ -52,16 +52,18 @@ data class ChatView(
     /** Новые сверху. */
     val rows: List<FeedRow>,
     val loading: Boolean, val complete: Boolean, val error: String?,
+    /** Это Спутник, чат Комнаты или ветка, а не личная переписка. */
+    val satellite: SatelliteView? = null,
 )
 
 /** people — null, пока ответа нет. */
 data class People(val people: List<User>? = null, val error: String? = null)
 
-/** Найденное в чате сообщение: parts — кусок текста вокруг совпадения. */
-data class Found(val id: String, val author: String, val at: String, val parts: List<Search.Part>)
+/** Найденное в чате сообщение: parts — кусок текста вокруг совпадения, root — корень ветки, если сообщение в ней. */
+data class Found(val id: String, val author: String, val at: String, val parts: List<Search.Part>, val root: String? = null)
 
-/** hits — null, пока искать нечего; complete — просмотрена вся история. */
-data class Findings(val hits: List<Found>?, val complete: Boolean)
+/** hits — null, пока искать нечего или ответа ещё нет; complete — просмотрена вся история; served — ищет сервер. */
+data class Findings(val hits: List<Found>?, val complete: Boolean, val served: Boolean = false, val error: String? = null)
 
 /** Картинка или файл сообщения. Оба пусты — вложение больше не хранится. */
 data class Loaded(val data: NSData?, val error: String?)
@@ -73,18 +75,21 @@ class Shot(val data: NSData, val width: Int, val height: Int) { internal fun fil
  * Переписка вошедшего глазами Swift. Ничего не бросает: о неудаче говорит watchProblems или ответ done.
  * Состояния и ответы приходят в главном потоке, вся работа идёт не в нём.
  */
-class Talks internal constructor(private val account: Account, private val scope: CoroutineScope, private val screens: CoroutineScope) {
+class Talks internal constructor(internal val account: Account, internal val scope: CoroutineScope, internal val screens: CoroutineScope) {
     val me: User get() = account.user
+    val stars = Constellation(this)
+    /** Личный чат или группа глазами экрана чата. */
+    fun talk(chatId: String): Talk = ChatTalk(this, chatId)
     private val problems = MutableSharedFlow<String>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-    private fun day(at: String): Int? {
+    internal fun day(at: String): Int? {
         val seconds = time(at).epochSeconds
         if (seconds <= 0) return null
         val shift = NSTimeZone.localTimeZone.secondsFromGMTForDate(NSDate.dateWithTimeIntervalSince1970(seconds.toDouble()))
         return ((seconds + shift) / 86_400).toInt()
     }
 
-    private fun <T> Flow<T>.watch(onEach: (T) -> Unit) = Watch(screens.launch { distinctUntilChanged().conflate().flowOn(Dispatchers.Default).collect { onEach(it) } })
+    internal fun <T> Flow<T>.watch(onEach: (T) -> Unit) = Watch(screens.launch { distinctUntilChanged().conflate().flowOn(Dispatchers.Default).collect { onEach(it) } })
 
     fun watchProblems(onEach: (String) -> Unit) = Watch(screens.launch { problems.collect { onEach(it) } })
 
@@ -193,7 +198,7 @@ class Talks internal constructor(private val account: Account, private val scope
     /** levels — громкость во время записи, по порядку. */
     fun sendVoice(chatId: String, data: NSData, seconds: Double, levels: List<Int>, replyTo: Message?, done: (String?) -> Unit) =
         ship(done) { account.sendVoice(chatId, data.toBytes(), "audio/mp4", seconds, VoiceRef.wave(levels), replyTo) }
-    private fun ship(done: (String?) -> Unit, work: suspend () -> Unit) = ask(done = { ok: Unit?, error -> done(if (ok != null) null else error ?: "Не отправлено") }, work)
+    internal fun ship(done: (String?) -> Unit, work: suspend () -> Unit) = ask(done = { ok: Unit?, error -> done(if (ok != null) null else error ?: "Не отправлено") }, work)
 
     fun attachment(chatId: String, id: String, key: String, done: (Loaded) -> Unit) =
         ask(done = { found: Loaded?, error -> done(found ?: Loaded(null, error ?: "Не загрузилось")) }) { Loaded(account.attachment(chatId, id, key)?.toData(), null) }
@@ -232,11 +237,11 @@ class Talks internal constructor(private val account: Account, private val scope
 
     // --- как это устроено ---
 
-    private fun attempt(work: suspend () -> Unit) {
+    internal fun attempt(work: suspend () -> Unit) {
         scope.launch { try { work() } catch (e: CancellationException) { throw e } catch (e: Exception) { problems.tryEmit(e.message ?: "Не получилось. Попробуйте ещё раз") } }
     }
 
-    private fun <T> ask(done: (T?, String?) -> Unit, work: suspend () -> T) {
+    internal fun <T> ask(done: (T?, String?) -> Unit, work: suspend () -> T) {
         screens.launch {
             var error: String? = null
             val result = try { withContext(Dispatchers.Default) { work() } } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message; null }

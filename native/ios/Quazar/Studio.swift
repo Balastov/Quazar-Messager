@@ -169,7 +169,7 @@ private final class RoomVoice: NSObject, RoomSound, RoomDelegate, @unchecked Sen
 
     func room(_: LiveKit.Room, didDisconnectWithError error: LiveKitError?) {
         guard !over else { return }
-        let why: RoomEnd = switch error?.type { case .participantRemoved: .removed; case .roomDeleted: .closed; case .duplicateIdentity: .otherDevice; default: .broken }
+        let why: RoomEnd = switch error?.type { case .participantRemoved: .removed; case .roomDeleted: .closed; case .duplicateIdentity: .otherdevice; default: .broken }
         signals.ended(why: why)
     }
 }

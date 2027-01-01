@@ -58,6 +58,7 @@ jobs:
           mkdir -p build
           xcodebuild build-for-testing -project Quazar.xcodeproj -scheme Quazar -derivedDataPath build \
             -destination 'generic/platform=iOS Simulator' > build/build.log 2>&1 || { grep -E "error:|^e: |FAILURE|\*\* " build/build.log | sort -u | head -60; exit 1; }
+          grep -E "^ +[A-Za-z-]+: https?://.* @ " build/build.log | sort -u || true
       # На машинах Mac нет Docker, поэтому база и Redis — из Homebrew.
       - name: Start the database and Redis
         env:

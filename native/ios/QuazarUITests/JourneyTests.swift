@@ -64,9 +64,9 @@ final class JourneyTests: XCTestCase {
         app.launch()
         // Чтобы ей можно было написать, у неё уже должен быть ключ.
         enter(second)
+        theme("Тёмная")
         app.buttons["Новый чат"].tap()
-        XCTAssert(app.staticTexts["Записная книжка"].waitForExistence(timeout: 5))
-        app.staticTexts["Записная книжка"].tap()
+        app.buttons["notes"].tap()
         write("Ключ от квартиры, где **деньги** лежат")
         XCTAssert(app.staticTexts["Ключ от квартиры, где деньги лежат"].waitForExistence(timeout: 10))
         back()
@@ -99,12 +99,6 @@ final class JourneyTests: XCTestCase {
         line.tap()
         let hello = app.staticTexts["Привет! Это первое сообщение с \(pad ? "iPad" : "iPhone")."]
         XCTAssert(hello.waitForExistence(timeout: 15), "сообщение не расшифровалось")
-        hello.press(forDuration: 0.8)
-        app.buttons["Ответить"].tap()
-        write("Вижу! И отвечаю с цитатой 🎉")
-        XCTAssert(app.staticTexts["Вижу! И отвечаю с цитатой 🎉"].waitForExistence(timeout: 10))
-        sleep(1)
-        shot("reply")
         if pad {
             XCUIDevice.shared.orientation = .landscapeLeft
             sleep(2)
@@ -112,25 +106,34 @@ final class JourneyTests: XCTestCase {
             XCUIDevice.shared.orientation = .portrait
             sleep(1)
         }
+        hello.press(forDuration: 0.8)
+        app.buttons["Ответить"].tap()
+        write("Вижу! И отвечаю с цитатой 🎉")
+        XCTAssert(app.staticTexts["Вижу! И отвечаю с цитатой 🎉"].waitForExistence(timeout: 10))
+        sleep(1)
+        shot("reply")
         app.buttons["chat-head"].tap()
         XCTAssert(app.buttons["Коды совпали"].waitForExistence(timeout: 5))
         sleep(1)
         shot("safety")
         app.buttons["Закрыть"].tap()
         back()
-        app.buttons["Настройки"].tap()
-        app.buttons["Светлая"].tap()
-        sleep(1)
-        shot("settings-light")
-        app.buttons["Закрыть"].tap()
+        theme("Светлая")
         line.tap()
         XCTAssert(hello.waitForExistence(timeout: 10))
         sleep(1)
         shot("chat-light")
         back()
+        sleep(1)
+        shot("list-light")
+        theme("Тёмная")
+    }
+
+    private func theme(_ name: String) {
         app.buttons["Настройки"].tap()
-        app.buttons["Тёмная"].tap()
+        app.buttons[name].tap()
         app.buttons["Закрыть"].tap()
+        XCTAssert(app.buttons["Настройки"].waitForExistence(timeout: 5))
     }
 
     /// Фото из «Фото» доходит до ленты. Снимки в симуляторе есть сразу.
@@ -138,7 +141,7 @@ final class JourneyTests: XCTestCase {
         app.launch()
         enter(pad ? "9990000015" : "9990000014")
         app.buttons["Новый чат"].tap()
-        app.staticTexts["Записная книжка"].tap()
+        app.buttons["notes"].tap()
         XCTAssert(app.buttons["Прикрепить"].waitForExistence(timeout: 10))
         app.buttons["Прикрепить"].tap()
         app.buttons["Фото или видео"].tap()

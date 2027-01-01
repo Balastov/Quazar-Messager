@@ -56,10 +56,10 @@ struct FeedTable: UIViewRepresentable {
             source = UITableViewDiffableDataSource(tableView: table) { [weak self] table, path, key in
                 let cell = table.dequeueReusableCell(withIdentifier: "row", for: path)
                 cell.backgroundColor = .clear
-                cell.contentView.transform = CGAffineTransform(scaleX: 1, y: -1)
                 let row = self?.rows[key]
                 cell.contentConfiguration = UIHostingConfiguration {
-                    if let bubble = row as? FeedRowBubble { Bubble(row: bubble, model: model) } else if let day = row as? FeedRowDay { DayMark(at: day.at) }
+                    // Переворачиваем саму строку: поворот ячейки таблица сбрасывает, когда показывает новую.
+                    Group { if let bubble = row as? FeedRowBubble { Bubble(row: bubble, model: model) } else if let day = row as? FeedRowDay { DayMark(at: day.at) } }.scaleEffect(x: 1, y: -1)
                 }
                 .margins(.all, 0).minSize(width: 0, height: 0)
                 return cell

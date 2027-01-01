@@ -13,6 +13,7 @@ private enum Sheet: String, Identifiable { case settings, new, keys; var id: Str
 struct ChatListView: View {
     @Bindable var desk: Desk
     @State private var query = ""
+    @State private var finding = false
     @State private var filter = ChatFilter.all
     @State private var sheet: Sheet?
     @State private var finder = Finder()
@@ -26,7 +27,10 @@ struct ChatListView: View {
         .listStyle(.plain).scrollContentBackground(.hidden).background(Sky())
         .overlay { if !searching && desk.list.lines.isEmpty { Empty(list: desk.list) } }
         .refreshable { await withCheckedContinuation { (back: CheckedContinuation<Void, Never>) in desk.talks.refresh { back.resume() } } }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск в Quazar")
+        .focusEffectDisabled()
+        .searchable(text: $query, isPresented: $finding, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск в Quazar")
+        // Чат нашли и открыли: вернутся уже к списку, а не к поиску.
+        .onChange(of: desk.open) { _, now in if now != nil { query = ""; finding = false } }
         .onChange(of: query) { _, now in finder.look(for: now, in: desk.talks) }
         .navigationTitle(desk.list.connected ? "Чаты" : "Соединяемся…")
         .toolbar {
@@ -68,7 +72,7 @@ struct ChatListView: View {
         let known = Set(chats.compactMap { $0.person?.id })
         if !chats.isEmpty { Subtitle(text: "Чаты").plainRow() }
         ForEach(chats, id: \.id) { line in row(line) }
-        PeopleRows(found: finder.found, query: query, skip: known, quiet: !chats.isEmpty, pictures: desk.pictures) { query = ""; desk.write(to: $0) }
+        PeopleRows(found: finder.found, query: query, skip: known, quiet: !chats.isEmpty, pictures: desk.pictures) { desk.write(to: $0) }
     }
 
     private func row(_ line: ChatLine) -> some View {
@@ -220,7 +224,7 @@ struct NewChatView: View {
                         }
                         .padding(.horizontal, 16).frame(minHeight: 64).contentShape(.rect)
                     }
-                    .buttonStyle(.plain).plainRow()
+                    .buttonStyle(.plain).plainRow().accessibilityIdentifier("notes")
                 }
                 if !known.isEmpty { Subtitle(text: "Контакты").plainRow() }
                 ForEach(known, id: \.user.id) { c in PersonRow(user: c.user, title: c.title, subtitle: "@\(c.user.username)", pictures: desk.pictures) { pick(c.user) }.plainRow() }

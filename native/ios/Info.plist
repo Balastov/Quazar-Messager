@@ -27,8 +27,10 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Чтобы записывать кружки и сканировать код собеседника.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Чтобы записывать голосовые сообщения.</string>
+	<string>Чтобы записывать голосовые сообщения и кружки.</string>
 	<key>QuazarServer</key>
 	<string>$(QUAZAR_SERVER)</string>
 	<key>UIAppFonts</key>

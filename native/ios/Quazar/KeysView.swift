@@ -75,6 +75,9 @@ struct KeysView: View {
 struct SafetyView: View {
     let model: ChatModel
     let peer: User
+    /// Что показал сканер.
+    @State private var match: Bool?
+    @State private var scanning = false
 
     var body: some View {
         Card(title: "Проверка шифрования") {
@@ -82,18 +85,49 @@ struct SafetyView: View {
                 let words = words(trust.state)
                 Text(words.status).onest(18, 600).foregroundStyle(words.color).multilineTextAlignment(.center)
                 Hint(text: words.about, center: true)
-                VStack(spacing: 8) {
+                VStack(spacing: 16) {
+                    QrCode(text: code.qr)
                     // Четыре строки по три числа: так удобнее читать вслух.
-                    ForEach(0..<4, id: \.self) { line in HStack { ForEach(0..<3, id: \.self) { i in Text(code[line * 3 + i]).onest(20, 500).monospacedDigit().tracking(1).frame(maxWidth: .infinity) } } }
+                    VStack(spacing: 8) {
+                        ForEach(0..<4, id: \.self) { line in HStack { ForEach(0..<3, id: \.self) { i in Text(code.groups[line * 3 + i]).onest(20, 500).monospacedDigit().tracking(1).frame(maxWidth: .infinity) } } }
+                    }
+                    .accessibilityElement(children: .combine)
                 }
                 .padding(20).background(Tone.surface, in: .rect(cornerRadius: 28)).overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(Tone.line) }
-                .accessibilityElement(children: .combine)
-                Hint(text: "\(peer.title) увидит такой же код, если откроет проверку шифрования в чате с вами.", center: true)
-                if trust.state == .changed { MainButton(title: "Доверяю новому ключу") { model.talks.verifyPeer(userId: peer.id, key: trust) } }
-                else if trust.state != .verified { MainButton(title: "Коды совпали") { model.talks.verifyPeer(userId: peer.id, key: trust) } }
+                .onChange(of: code.digits) { match = nil }
+                .fullScreenCover(isPresented: $scanning) { ScanView(name: peer.title) { compare($0, with: code, trust) } }
+                switch match {
+                case true?: Hint(text: "Коды совпали: ключ настоящий", center: true, color: Tone.online)
+                case false?: Hint(text: "Коды не совпадают. Возможно, ключ подменили: не пишите ничего важного и сверьтесь лично.", center: true, color: Tone.danger)
+                case nil: Hint(text: "\(peer.title) увидит такой же код, если откроет проверку шифрования в чате с вами.", center: true)
+                }
+                switch trust.state {
+                case .verified: SecondButton(title: "Отсканировать код собеседника", action: scan)
+                case .changed:
+                    SecondButton(title: "Отсканировать код собеседника", action: scan)
+                    MainButton(title: "Доверяю новому ключу") { verify(trust) }.disabled(match == false)
+                default:
+                    MainButton(title: "Отсканировать код собеседника", action: scan)
+                    SecondButton(title: "Я проверил код") { verify(trust) }.disabled(match == false)
+                }
             } else { Hint(text: missing, center: true).padding(.top, 24) }
         }
         .onAppear { model.talks.checkPeer(userId: peer.id) }
+    }
+
+    private func verify(_ trust: PeerKey) { model.talks.verifyPeer(userId: peer.id, key: trust) }
+
+    private func scan() {
+        match = nil
+        Task { if await Lens.allowed() { scanning = true } else { model.desk.problem = "Без камеры код не отсканировать. Сверьте цифры или разрешите камеру в Настройках" } }
+    }
+
+    private func compare(_ text: String, with code: SafetyCode, _ trust: PeerKey) -> Bool {
+        guard let found = SafetyCode.companion.parse(text: text) else { return false }
+        match = found.digits == code.digits
+        // О смене сверенного ключа решает человек: ему мало одного совпадения, надо прочитать, что случилось.
+        if match == true, trust.state != .changed, trust.state != .verified { verify(trust) }
+        return true
     }
 
     private var missing: String {

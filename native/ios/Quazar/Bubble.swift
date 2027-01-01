@@ -73,7 +73,7 @@ struct Bubble: View {
             else { FileRow(ref: file.ref, model: model, ink: ink, quiet: quiet).padding(.horizontal, 12) }
             caption
         case let sticker as ContentSticker:
-            if let emoji = sticker.emoji { Text(emoji).font(.system(size: 110)) } else { Text("Стикер").onest(16, 500).foregroundStyle(ink).padding(.horizontal, 12) }
+            StickerView(sticker: sticker, stickers: model.desk.stickers)
         case is ContentLocked: Label { Text("Сообщение пока не читается на этом устройстве").onest(15) } icon: { Image(systemName: "lock") }.foregroundStyle(quiet).padding(.horizontal, 12)
         default:
             VStack(alignment: .leading, spacing: 2) {
@@ -275,11 +275,16 @@ private struct VideoCover: View {
 
     var body: some View {
         let size = video.round ? CGSize(width: 220, height: 220) : Photos.fit(thumb)
-        Photo(ref: thumb, model: model, hint: video.round ? "Кружок" : "Видео") { model.look([(ref.id, ref.key, ref.name)], at: 0) }
+        let film = model.round?.id == ref.id ? model.round : nil
+        Photo(ref: thumb, model: model, hint: video.round ? "Кружок" : "Видео") { if video.round { model.play(ref) } else { model.look([(ref.id, ref.key, ref.name)], at: 0) } }
+            .overlay { if let film { FilmView(player: film.player).allowsHitTesting(false) } }
             .frame(width: size.width, height: size.height).clipShape(.rect(cornerRadius: video.round ? 110 : 16))
             .overlay {
-                Group { if model.fetching == ref.id { ProgressView().tint(.white) } else { Image(systemName: "play.fill").font(.system(size: 20)).foregroundStyle(.white) } }
-                    .frame(width: 52, height: 52).background(.black.opacity(0.45), in: .circle).allowsHitTesting(false)
+                if film == nil || film?.paused == true {
+                    Group { if model.fetching == ref.id { ProgressView().tint(.white) } else { Image(systemName: "play.fill").font(.system(size: 20)).foregroundStyle(.white) } }
+                        .frame(width: 52, height: 52).background(.black.opacity(0.45), in: .circle).allowsHitTesting(false)
+                }
+                if let film { Ring(share: film.progress).allowsHitTesting(false) }
             }
             .overlay(alignment: video.round ? .bottom : .bottomLeading) {
                 if video.dur > 0 {

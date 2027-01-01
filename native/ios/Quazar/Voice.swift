@@ -19,6 +19,7 @@ final class Player: NSObject, AVAudioPlayerDelegate {
             return
         }
         stop()
+        model.closeRound()
         loading = ref.id
         Task {
             let loaded: Loaded = await withCheckedContinuation { back in model.talks.voice(chatId: model.id, ref: ref) { back.resume(returning: $0) } }

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Проверки приложения для iPhone и iPad в симуляторах: bash native/tools/with_server.sh bash native/tools/simulators.sh
+# Только на одном: … simulators.sh iPhone или … simulators.sh iPad.
 # Собрать заранее: xcodebuild build-for-testing … -derivedDataPath native/ios/build. Снимки экранов — native/ios/build/screens.
 set -uo pipefail
 cd "$(dirname "$0")/../ios"
@@ -12,6 +13,7 @@ print("\t".join(max(found)[1:]))' "$1"
 }
 failed=0
 for kind in 'iPhone \d+ Pro' 'iPad (Air|Pro) .*1[13].*'; do
+  [[ "$kind" == "${1:-}"* ]] || continue
   IFS=$'\t' read -r name id <<< "$(pick "$kind")"
   echo "=== $name ==="
   # Сначала дождаться загрузки: пока симулятор готовится, Mac так занят, что запросы не укладываются в 30 секунд.
@@ -40,7 +42,7 @@ for test in json.loads((raw / "manifest.json").read_text()):
         # Что было на экране при сбое: журнал читать быстрее, чем снимки.
         if name.startswith("Debug description"): print("---", test["testIdentifier"], name, (raw / a["exportedFileName"]).read_text(errors="replace")[:6000], sep="\n")
 P
-  # Два симулятора сразу Mac на GitHub не тянет.
+  # Два симулятора сразу Mac тянет плохо.
   xcrun simctl shutdown "$id" 2> /dev/null || true
 done
 exit $failed

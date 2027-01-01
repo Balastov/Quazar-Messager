@@ -42,7 +42,8 @@ PEOPLE = [("alice", "+79990000001", "Алиса", "Волкова"), ("bob", "+7
           ("egor", "+79990000005", "Егор", "Зимин"), ("zoya", "+79990000006", "Зоя", "Орлова"),
           ("galya", "+79990000007", "Галина", "Ветрова"), ("fedor", "+79990000008", "Фёдор", "Мельник"),
           ("ira", "+79990000009", "Ирина", "Лапина"), ("kirill", "+79990000010", "Кирилл", "Дубов"),
-          ("lena", "+79990000011", "Елена", "Маркова")]
+          ("lena", "+79990000011", "Елена", "Маркова"),
+          ("mila", "+79990000012", "Людмила", "Сомова"), ("oleg", "+79990000013", "Олег", "Рябов")]
 PASSWORD = "quazar-test-1"
 
 
@@ -91,8 +92,8 @@ async def seed():
             people[username] = User(username=username, phone=phone, first_name=first, last_name=last, phone_discoverable=True,
                         password_hash=hash_password(PASSWORD))
             db.add(people[username])
-        # Входят звонком: для этого номер должен быть подтверждён заранее. Остальные входят другими способами.
-        people["ira"].phone_verified_at = people["kirill"].phone_verified_at = datetime.now(timezone.utc)
+        # Входят звонком: номер подтверждён заранее. По паролю, как остальных, сервер их уже не пустит.
+        people["mila"].phone_verified_at = people["oleg"].phone_verified_at = datetime.now(timezone.utc)
         await db.flush()
         db.add(UserIdentity(user_id=people["alice"].id, provider="yandex", subject="ya-alice"))
         # Рабочие Звёзды создают только с Quazar Premium.

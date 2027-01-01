@@ -36,12 +36,12 @@ final class JourneyTests: XCTestCase {
     func testCallThenRestartThenSignOut() {
         app.launch()
         signOutIfNeeded()
-        type(phone: pad ? "9990000010" : "9990000009")
+        type(phone: pad ? "9990000013" : "9990000012")
         shot("login-phone")
         app.buttons["Войти по звонку"].tap()
         XCTAssert(app.staticTexts["+7 (800) 123-45-67"].waitForExistence(timeout: 10))
         shot("login-call")
-        let name = app.staticTexts[pad ? "Кирилл Дубов" : "Ирина Лапина"]
+        let name = app.staticTexts[pad ? "Олег Рябов" : "Людмила Сомова"]
         XCTAssert(name.waitForExistence(timeout: 20))
         shot("home")
         // Вход лежит в зашифрованном хранилище и переживает перезапуск.

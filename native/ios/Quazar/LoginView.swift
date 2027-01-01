@@ -50,14 +50,19 @@ struct LoginView: View {
     let notice: String?
     let act: LoginActions
 
+    /// iPad на боку. Меряем весь экран: клавиатура место отнимает, но экран не поворачивает.
+    @State private var sideways = false
+
     private var profile: Bool { state.step is LoginStepProfile }
 
     var body: some View {
         ZStack {
             Sky()
+            Color.clear.onGeometryChange(for: Bool.self) { $0.size.width > 800 && $0.size.width > $0.size.height } action: { sideways = $0 }
+                .ignoresSafeArea()
             GeometryReader { space in
-                // iPad на боку: знак слева, поля справа.
-                let wide = space.size.width > 800 && space.size.width > space.size.height && !profile
+                // На боку знак слева, поля справа.
+                let wide = sideways && !profile
                 HStack(spacing: 0) {
                     if wide { GlowingMark(size: min(space.size.width * 0.3, space.size.height * 0.8)).frame(maxWidth: .infinity, maxHeight: .infinity) }
                     ScrollView {

@@ -1,0 +1,76 @@
+name: iPhone and iPad
+
+# Quazar для iPhone и iPad (native/ios): сборка, сверка шифрования с сайтом и вход в симуляторах на настоящем сервере.
+# Людям отсюда ничего не уходит: для TestFlight нужна учётка Apple Developer.
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev, main]
+    paths: &paths ['native/ios/**', 'native/core/**', 'native/gradle/**', 'native/*.kts', 'native/tools/**', '.github/workflows/ios.yml']
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulators:
+    name: Симуляторы iPhone и iPad
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      DATABASE_URL: postgresql+asyncpg://quazar@127.0.0.1:5432/quazar_native
+      REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            native/**/*.gradle.kts
+            native/gradle/libs.versions.toml
+            native/gradle/wrapper/gradle-wrapper.properties
+      - uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('native/gradle/libs.versions.toml') }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+      - name: Build the app and its checks
+        working-directory: native/ios
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild build-for-testing -project Quazar.xcodeproj -scheme Quazar -derivedDataPath build \
+            -destination 'generic/platform=iOS Simulator' > build/build.log 2>&1 || { grep -E "error:|^e: |FAILURE|\*\* " build/build.log | sort -u | head -60; exit 1; }
+      # На машинах Mac нет Docker, поэтому база и Redis — из Homebrew.
+      - name: Start the database and Redis
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          brew install --quiet postgresql@16 redis
+          bin="$(brew --prefix postgresql@16)/bin"
+          "$bin/initdb" -D "$RUNNER_TEMP/pg" -U quazar --auth=trust --encoding=UTF8 --locale=C > /dev/null
+          "$bin/pg_ctl" -D "$RUNNER_TEMP/pg" -l "$RUNNER_TEMP/pg.log" -o "-k $RUNNER_TEMP" -w start
+          "$bin/createdb" -h 127.0.0.1 -U quazar quazar_native
+          redis-server --daemonize yes > /dev/null
+      - name: Walk through the app
+        run: bash native/tools/with_server.sh bash native/tools/simulators.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screens
+          retention-days: 7
+          path: |
+            native/ios/build/screens
+            native/ios/build/*.log

@@ -1,13 +1,8 @@
-package ru.quazarmsg.next.ui
-
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
+package ru.quazarmsg.core.login
 
 /**
  * Номер телефона. В поле лежат либо до 10 цифр российского номера без +7, либо «+» и номер другой
- * страны; маску рисует [PhoneMask]. Правила — web/src/utils/phone.ts.
+ * страны; маску рисует экран ([mask]). Правила — web/src/utils/phone.ts.
  */
 object Phone {
     private const val MAX_DIGITS = 15
@@ -38,17 +33,5 @@ object Phone {
             append(when (i) { 0 -> " ("; 3 -> ") "; 6, 8 -> "-"; else -> "" })
             append(digit)
         }
-    }
-}
-
-object PhoneMask : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        if (text.startsWith("+") || text.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
-        // ends[i] — где кончаются первые i цифр.
-        val ends = IntArray(text.length + 1) { Phone.mask(text.text.take(it)).length }
-        return TransformedText(AnnotatedString(Phone.mask(text.text)), object : OffsetMapping {
-            override fun originalToTransformed(offset: Int) = ends[offset]
-            override fun transformedToOriginal(offset: Int) = ends.indexOfLast { it <= offset }.coerceAtLeast(0)
-        })
     }
 }

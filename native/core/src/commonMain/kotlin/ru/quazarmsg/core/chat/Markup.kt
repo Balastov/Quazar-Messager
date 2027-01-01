@@ -1,10 +1,18 @@
+@file:OptIn(ExperimentalObjCName::class)
+
 package ru.quazarmsg.core.chat
+
+import kotlin.experimental.ExperimentalObjCName
+import kotlin.native.ObjCName
 
 enum class Mark { Bold, Italic, Strike, Code, Link }
 
 /** Кусок строки: text без знаков разметки; у ссылки text — её адрес. */
+@ObjCName("TextSpan")
 data class Span(val text: String, val marks: Set<Mark> = emptySet())
 
+/** Имя для Swift своё: Block и Span в ядре есть ещё в одном месте. */
+@ObjCName("TextBlock")
 sealed interface Block {
     data class Paragraph(val spans: List<Span>) : Block
     data class Code(val text: String) : Block

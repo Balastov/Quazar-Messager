@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ru.quazarmsg.core.login.Phone
 import ru.quazarmsg.next.BuildConfig
 import ru.quazarmsg.core.api.User
 import ru.quazarmsg.next.ThemeChoice

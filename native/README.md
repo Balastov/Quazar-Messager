@@ -4,7 +4,7 @@
   код в `commonMain` не зависит от Android: на нём же стоит приложение для iPhone и iPad.
 - `android/` — приложение на Jetpack Compose. С версии 4.0.0 заменяет прежнее приложение (`ru.quazarmsg.app`).
   Без особых настроек собирается как «Quazar Next» (`ru.quazarmsg.app.next`) и ставится рядом. Android 8 и новее.
-- `ios/` — приложение для iPhone и iPad на SwiftUI, пока только вход (ниже). iOS 17 и новее.
+- `ios/` — приложение для iPhone и iPad на SwiftUI, пока вход и личная переписка (ниже). iOS 17 и новее.
 - `tools/` — сервер для проверок и прогоны на эмуляторе и в симуляторах.
 
 ## Сборка
@@ -25,20 +25,25 @@ Quazar Next с подписью собирает `.github/workflows/native.yml` 
 или новее: ядро (`QuazarCore`) Xcode собирает сам, через Gradle. Android SDK для этого не нужен.
 
 - Вход общий с Android: шаги, проверки и тексты ошибок — `core/login`, на Swift только экраны. Swift видит ядро через `AppCore`.
+- Переписку Swift видит через `Talks`: готовые строки списка и ленты собирает ядро (`Feed`), неизменившиеся строки — те же объекты,
+  поэтому экран их не перерисовывает. Лента — перевёрнутая таблица (`FeedTable`): старая история догружается без прыжков.
+- Голосовые сайта (Opus в WebM и Ogg) iPhone сам не играет: ядро перекладывает их в CAF (`Opus`). Свои уходят как AAC в mp4.
+- Открытый файл или фото показывает система (QuickLook). Расшифрованная копия лежит во временной папке, пока он открыт.
 - Криптографию ядро берёт у системы, кроме AES-GCM: она есть только в CryptoKit, и её отдаёт приложение (`SystemAes`).
 - Вход и ключи лежат в зашифрованных файлах (`DeviceStore`), ключ к ним — в Keychain. В iCloud они не попадают.
 - Исключение Kotlin, о котором Swift не предупредили (`@Throws`), закрывает приложение. Поэтому экраны зовут только то, что не бросает.
 - Новые файлы в `ios/Quazar` Xcode подхватывает сам, проект править не нужно.
 
-Проверки идут на Mac, `.github/workflows/ios.yml`: `InteropTests` сверяет шифрование с сайтом, `JourneyTests` входит на настоящем
-сервере в симуляторах iPhone и iPad. У себя:
+Проверки идут на Mac, `.github/workflows/ios.yml`: `InteropTests` сверяет шифрование с сайтом, `JourneyTests` входит и переписывается
+на настоящем сервере в симуляторах iPhone и iPad. У себя:
 
 ```
 (cd ios && xcodebuild build-for-testing -project Quazar.xcodeproj -scheme Quazar -derivedDataPath build -destination 'generic/platform=iOS Simulator')
 bash tools/with_server.sh bash tools/simulators.sh      # снимки экранов — ios/build/screens
 ```
 
-Входа ключом доступа пока нет: ему нужна учётка Apple Developer.
+Входа ключом доступа пока нет: ему нужна учётка Apple Developer. Нет ещё анимированных стикеров (виден эмодзи), записи кружков,
+поиска внутри чата и сканера QR при сверке кода.
 
 ## Оформление
 

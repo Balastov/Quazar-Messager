@@ -19,8 +19,8 @@ for kind in 'iPhone \d+ Pro' 'iPad (Air|Pro) .*1[13].*'; do
   # Сначала дождаться загрузки: пока симулятор готовится, Mac так занят, что запросы не укладываются в 30 секунд.
   xcrun simctl boot "$id" 2> /dev/null || true
   xcrun simctl bootstatus "$id" > /dev/null
-  # После загрузки система ещё разбирает «Фото» и поиск: ждём, пока Mac освободится, но не дольше трёх минут.
-  for _ in $(seq 18); do
+  # После загрузки система ещё разбирает «Фото» и поиск: ждём, пока Mac освободится, но не дольше восьми минут.
+  for _ in $(seq 48); do
     sleep 10
     sysctl -n vm.loadavg | awk -v cores="$(sysctl -n hw.ncpu)" '{ exit !($2 < cores * 1.5) }' && break
   done
@@ -46,6 +46,18 @@ P
   for shot in build/screens/*-failed-*.png; do
     [[ -f "$shot" ]] || continue
     sips -s format jpeg -s formatOptions 50 -Z 900 "$shot" --out build/failed.jpg > /dev/null && { echo "=== снимок $(basename "$shot")"; base64 -i build/failed.jpg -b 1000; echo "=== конец снимка"; }
+  done
+  # Если приложение или расширение упало — где именно. Отчёт система дописывает не сразу.
+  for crash in $(find ~/Library/Logs/DiagnosticReports -name 'Quazar*.ips' -mmin -60 2> /dev/null | sort -u | head -3); do
+    echo "=== падение $(basename "$crash")"
+    python3 - "$crash" <<'P'
+import json, sys
+report = json.loads(open(sys.argv[1]).read().split("\n", 1)[1])
+print(report.get("exception"), report.get("termination"), report.get("asi"))
+images = report.get("usedImages", [])
+frames = report.get("lastExceptionBacktrace") or next((t["frames"] for t in report.get("threads", []) if t.get("triggered")), [])
+for f in frames[:25]: print(" ", images[f["imageIndex"]].get("name") if f.get("imageIndex", -1) < len(images) else "?", f.get("symbol", "?"))
+P
   done
   # Два симулятора сразу Mac тянет плохо.
   xcrun simctl shutdown "$id" 2> /dev/null || true

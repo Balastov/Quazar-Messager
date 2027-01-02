@@ -44,6 +44,8 @@ x-backend: &backend
     VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@quazar-msg.ru}
     # Уведомления в приложение для Android: ключ Firebase кладёт деплой (секрет FIREBASE_SERVICE_ACCOUNT).
     FIREBASE_SERVICE_ACCOUNT_FILE: /run/quazar-secrets/firebase-service-account.json
+    # То же для iPhone и iPad: секреты APNS_KEY, APNS_KEY_ID и APPLE_TEAM_ID.
+    APNS_KEY_FILE: /run/quazar-secrets/apns-key.json
     # Вход через Яндекс ID: ключи приложения с oauth.yandex.ru. Пусто — кнопки входа нет.
     YANDEX_CLIENT_ID: ${YANDEX_CLIENT_ID:-}
     YANDEX_CLIENT_SECRET: ${YANDEX_CLIENT_SECRET:-}

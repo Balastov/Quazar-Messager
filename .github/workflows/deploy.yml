@@ -60,6 +60,20 @@ jobs:
             echo "::add-mask::$encoded"
             echo "FIREBASE_SA_B64=$encoded" >> "$GITHUB_ENV"
           fi
+      # Ключ уведомлений Apple (iPhone и iPad), его номер и номер команды — тем же путём, одним файлом.
+      - name: Prepare the Apple push key for the server
+        env:
+          APNS_KEY: ${{ secrets.APNS_KEY }}
+          APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$APNS_KEY" ] && [ -n "$APNS_KEY_ID" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            encoded=$(python3 -c 'import json,os; e=os.environ; print(json.dumps({"key": e["APNS_KEY"].strip(), "key_id": e["APNS_KEY_ID"].strip(), "team_id": e["APPLE_TEAM_ID"].strip()}))' | base64 -w0)
+            echo "::add-mask::$encoded"
+            echo "APNS_KEY_B64=$encoded" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Нет секрета APNS_KEY, APNS_KEY_ID или APPLE_TEAM_ID: уведомления на iPhone и iPad не настроены"
+          fi
       - name: Deploy over SSH
         uses: appleboy/ssh-action@v1.2.2
         with:
@@ -68,11 +82,11 @@ jobs:
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           port: 22
           command_timeout: 25m
-          envs: FIREBASE_SA_B64
+          envs: FIREBASE_SA_B64,APNS_KEY_B64
           script: |
             set -euo pipefail
             cd /opt/quazar
-            # Ключ Firebase: файл только для владельца; битый или пустой не заменяет рабочий.
+            # Ключи Firebase и Apple: файлы только для владельца; битый или пустой не заменяет рабочий.
             ( umask 077; mkdir -p secrets
               if [ -n "${FIREBASE_SA_B64:-}" ]; then
                 printf '%s' "$FIREBASE_SA_B64" | base64 -d > secrets/firebase-service-account.json.new
@@ -82,6 +96,16 @@ jobs:
                 else
                   rm -f secrets/firebase-service-account.json.new
                   echo "==> WARN: FIREBASE_SERVICE_ACCOUNT is not a service account key — kept the previous one" >&2
+                fi
+              fi
+              if [ -n "${APNS_KEY_B64:-}" ]; then
+                printf '%s' "$APNS_KEY_B64" | base64 -d > secrets/apns-key.json.new
+                if python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert "BEGIN PRIVATE KEY" in d["key"] and len(d["key_id"])==len(d["team_id"])==10' secrets/apns-key.json.new; then
+                  mv secrets/apns-key.json.new secrets/apns-key.json
+                  echo "==> Apple push key updated"
+                else
+                  rm -f secrets/apns-key.json.new
+                  echo "==> WARN: APNS_KEY, APNS_KEY_ID or APPLE_TEAM_ID looks wrong — kept the previous key" >&2
                 fi
               fi )
             git fetch origin main

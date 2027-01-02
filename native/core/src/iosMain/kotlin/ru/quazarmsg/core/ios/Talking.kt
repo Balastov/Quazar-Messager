@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.CallRecord
 import ru.quazarmsg.core.api.Chat
 import ru.quazarmsg.core.api.Presence
@@ -194,6 +195,15 @@ class CallDesk internal constructor(private val talks: Talks) {
     fun flip() = calls.flip()
     fun hidden(on: Boolean) = calls.hidden(on)
     fun dismiss() = calls.dismiss()
+
+    /** Звонок пропустили: кто звонил и чат с ним. */
+    fun watchMissed(onEach: (name: String, chatId: String) -> Unit): Watch = Watch(talks.screens.launch {
+        calls.unanswered.collect { id ->
+            // Без ответа сервера не узнать, пропущен звонок или принят на другом устройстве.
+            val record = try { calls.missed(id) } catch (_: ApiException) { null } ?: return@collect
+            onEach(person(account.chats.value, record.chatId, record.peerId(account.myId))?.title ?: "Собеседник", record.chatId)
+        }
+    })
 
     /** null — ещё не загрузили. */
     fun watchHistory(onEach: (List<CallRow>?) -> Unit): Watch {

@@ -46,7 +46,7 @@ class Messenger(
     private val lines: CallLines? = null,
     private val roomLines: RoomLines? = null,
 ) {
-    @Serializable private data class Saved(val token: String, val user: User)
+    @Serializable internal data class Saved(val token: String, val user: User)
 
     private val _session = MutableStateFlow<SessionState>(SessionState.Loading)
     val session: StateFlow<SessionState> = _session
@@ -170,7 +170,7 @@ class Messenger(
         accountScope = null
     }
 
-    private companion object {
+    internal companion object {
         const val SESSION = "session"
         /** backend/app/core/security.py, EJECTED_DETAIL. */
         const val EJECTED = "Катапультирование: ключи на устройстве удалены. Войдите снова"

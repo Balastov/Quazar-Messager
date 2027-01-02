@@ -110,6 +110,8 @@ class Calls internal constructor(
         var theirEarly: MutableList<IceCandidate>? = mutableListOf()
         /** Сервер знает, что звонок идёт на этом устройстве. */
         var known = false
+        /** Сервер подтвердил по живому соединению, что звонок ещё звонит. */
+        var confirmed = false
         /** Экран звонка не виден: камеру на это время выключаем. */
         var hidden = false
         var meLost = false; var peerLost = false; var soundLost = false
@@ -221,12 +223,23 @@ class Calls internal constructor(
 
     // --- уведомления: приложение закрыто, живого соединения может не быть ---
 
-    suspend fun ring(push: CallPush): Unit = withContext(turn) {
+    /**
+     * true — звоним. confirm — об отмене сервер уведомлением не скажет (iPhone), поэтому, соединившись, ждём
+     * подтверждения: звонки, которые ещё звонят, он присылает заново сам.
+     */
+    suspend fun ring(push: CallPush, confirm: Boolean = false): Boolean = withContext(turn) {
+        if (live?.id == push.id) { live?.token = push.token; return@withContext true }
         val left = push.endsAt - Clock.System.now()
-        if (left <= Duration.ZERO) return@withContext
-        if (live?.id == push.id) { live?.token = push.token; return@withContext }
-        if (live != null) return@withContext
+        if (left <= Duration.ZERO || live != null) return@withContext false
         incoming(Call(push.id, push.chatId, push.callerId, CallPhase.Incoming, push.name, push.video), left, push.token)
+        if (confirm) live?.let { call ->
+            call.scope.launch {
+                realtime.connected.first { it }
+                delay(CONFIRM_MS)
+                if (!call.confirmed && _now.value?.phase == CallPhase.Incoming) lapsed()
+            }
+        }
+        true
     }
 
     /** Сервер сообщил уведомлением, что звонок больше не звонит. */
@@ -437,7 +450,8 @@ class Calls internal constructor(
     }
 
     private suspend fun invited(id: String, e: JsonObject) {
-        if (e.string("callee_id") != myId || live?.id == id) return
+        if (e.string("callee_id") != myId) return
+        if (live?.id == id) { live?.confirmed = true; return }
         if (live != null) { realtime.send(buildJsonObject { put("type", "call_reject"); put("call_id", id); put("reason", "busy") }); return }
         val video = (e["media"] as? JsonObject)?.flag("video") == true
         incoming(Call(id, e.string("chat_id") ?: return, e.string("caller_id") ?: return, CallPhase.Incoming, video = video), RING_MS.milliseconds, null)
@@ -452,6 +466,7 @@ class Calls internal constructor(
         const val DELIVER_MS = 15_000L
         /** Сервер звонит 45 секунд; это запас, если его слово не дошло. */
         const val RING_MS = 60_000L
+        const val CONFIRM_MS = 4_000L
         const val SUMMARY_MS = 6_000L
         const val DONE = "Звонок завершён"
         const val BROKE = "Связь прервалась"

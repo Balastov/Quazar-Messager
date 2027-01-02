@@ -14,9 +14,9 @@ image="system-images;android-$api;google_apis;x86_64"
 export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"; mkdir -p "$ANDROID_AVD_HOME"
 yes 2>/dev/null | "$bin/sdkmanager" --install "$image" emulator platform-tools > /dev/null || true
 echo no | "$bin/avdmanager" create avd --force -n quazar -k "$image" -d pixel_5 > /dev/null
-# Стикеры (Lottie) на Android 15 роняют сам эмулятор, если OpenGL за видеокарту считает SwiftShader напрямую:
-# дважды подряд на открытии панели. Там рисуем через ANGLE.
-gpu=swiftshader_indirect; [ "$api" -ge 35 ] && gpu=swangle_indirect
+# Если OpenGL за видеокарту считает SwiftShader напрямую, эмулятор порой падает сам: на Android 15 на панели стикеров,
+# на Android 8 в разных местах («device offline»). Поэтому рисуем через ANGLE.
+gpu=swangle_indirect
 # Экран вчетверо меньше точек, но тех же размеров в dp: рисует его процессор, и запись с камеры на Android 15
 # порой не укладывалась во время.
 config="$ANDROID_AVD_HOME/quazar.avd/config.ini"

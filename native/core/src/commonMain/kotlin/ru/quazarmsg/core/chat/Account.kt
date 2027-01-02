@@ -559,6 +559,8 @@ class Account internal constructor(
 
     suspend fun registerPush(address: String, version: String) = api.registerPush(address, version)
     suspend fun testPush(address: String) = api.testPush(address)
+    suspend fun registerApple(token: String, calls: String?, sandbox: Boolean, version: String) = api.registerApple(token, calls, sandbox, version)
+    suspend fun testApple(token: String) = api.testApple(token)
 
     suspend fun sendPhoto(chatId: String, bytes: ByteArray, mime: String, width: Int, height: Int, replyTo: Message? = null) =
         sendPhotos(chatId, listOf(PhotoFile(bytes, mime, width, height)), "", replyTo)

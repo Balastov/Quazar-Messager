@@ -25,7 +25,7 @@ from app.models.oauth_provider import OAuthAccessToken, OAuthCode
 from app.models.phone_verification import PhoneVerification
 from app.models.trusted_phone import TrustedPhone, TrustedPhoneCode
 from app.models.call import Call
-from app.models.push import FcmDevice, PushSubscription
+from app.models.push import ApnsDevice, FcmDevice, PushSubscription
 from app.models.recording import RecordingParticipant, RecordingTracks, RoomRecording
 from app.models.server_settings import ServerSettings
 from app.models.meeting_recap import MeetingRecap, RecapDraft
@@ -105,6 +105,7 @@ __all__ = [
     "SupportMessage",
     "Attachment",
     "Call",
+    "ApnsDevice",
     "FcmDevice",
     "RoomRecording",
     "RecordingParticipant",

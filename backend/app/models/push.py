@@ -29,6 +29,27 @@ class FcmDevice(Base):
     )
 
 
+class ApnsDevice(Base):
+    """iPhone или iPad с приложением Quazar: адреса в Apple Push Notification service."""
+
+    __tablename__ = "apns_devices"
+    __table_args__ = (UniqueConstraint("token", name="uq_apns_token"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    token: Mapped[str] = mapped_column(String(200), nullable=False)
+    # Отдельный адрес для звонков (PushKit).
+    voip_token: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
+    # Сборка из Xcode, а не из TestFlight или App Store: у неё другой сервер Apple.
+    sandbox: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    app_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+
 class PushSubscription(Base):
     __tablename__ = "push_subscriptions"
     __table_args__ = (UniqueConstraint("endpoint", name="uq_push_endpoint"),)

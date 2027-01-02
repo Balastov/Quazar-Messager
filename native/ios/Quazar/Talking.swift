@@ -31,6 +31,9 @@ final class Talking {
     @ObservationIgnored private nonisolated(unsafe) var watches: [Watch] = []
     /// Звонок кончился в фоне: теперь и ядру пора спать.
     @ObservationIgnored var onSilence: () -> Void = {}
+    @ObservationIgnored var onMissed: (String, String) -> Void = { _, _ in }
+    /// Входящие показывает система.
+    @ObservationIgnored weak var bell: Bell?
 
     init(desk: Desk, studio: Studio) {
         self.desk = desk
@@ -45,6 +48,7 @@ final class Talking {
             rooms.watchNotices { [weak self] text in MainActor.assumeIsolated { self?.desk?.problem = text } },
             rooms.watchHands { [weak self] in MainActor.assumeIsolated { self?.tones.play(.hand) } },
             desk.talks.guide.watchArrived { [weak self] name in MainActor.assumeIsolated { self?.desk?.problem = "\(name): ждёт в Очереди"; self?.tones.play(.hand) } },
+            calls.watchMissed { [weak self] name, chat in MainActor.assumeIsolated { self?.onMissed(name, chat) } },
             calls.watch { [weak self] now in MainActor.assumeIsolated { self?.ring(now) } },
             calls.watchVoices { [weak self] peer, mine in MainActor.assumeIsolated { self?.peerLevel = peer.floatValue; self?.myLevel = mine.floatValue } },
         ]
@@ -56,7 +60,7 @@ final class Talking {
     func close() { watches.forEach { $0.stop() }; tones.stop(); curtain.drop() }
 
     /// Разговор идёт: в фоне его не прерываем.
-    var busy: Bool { room != nil || call?.call.ours == true }
+    var busy: Bool { room != nil || call?.call.ours == true || Bell.works && call?.call.phase == .incoming }
 
     // --- Комнаты ---
 
@@ -123,13 +127,30 @@ final class Talking {
     }
 
     func accept(camera: Bool = false) {
+        filmed = camera
+        guard let id = call?.call.id, bell?.answer(id) == true else { return picked() }
+    }
+
+    /// Отвечаем с камерой.
+    @ObservationIgnored private var filmed = false
+
+    /// Ответили: на нашем экране или на системном.
+    func picked() {
         Task {
-            guard await AVAudioApplication.requestRecordPermission() else { desk?.problem = "Без микрофона не ответить. Разрешить его можно в Настройках"; return }
-            var film = camera
+            guard await AVAudioApplication.requestRecordPermission() else { desk?.problem = "Без микрофона не ответить. Разрешить его можно в Настройках"; if bell != nil, Bell.works { hangUp() }; return }
+            var film = filmed
+            filmed = false
             if film { film = await Lens.allowed() }
             calls.accept(camera: film)
         }
     }
+
+    /// Отклонить, сбросить или закончить.
+    func hangUp() { if let id = call?.call.id, bell?.end(id) == true { return }; calls.hangUp() }
+    func muteCall(_ on: Bool) { if let id = call?.call.id, bell?.mute(id, on) == true { return }; calls.mute(on: on) }
+
+    /// Система включила звук разговора: динамик выбираем заново.
+    func sounded() { if call?.call.ours == true { route() } }
 
     func filmCall(_ on: Bool) {
         if !on { return calls.camera(on: false) }
@@ -145,10 +166,13 @@ final class Talking {
     }
 
     private func ring(_ now: CallNow?) {
-        let before = call?.call, next = now?.call
+        let old = call, before = old?.call, next = now?.call
         call = now
         let ours = next?.ours == true, was = before?.ours == true
-        if next != nil, before?.id != next?.id { show(.call) }
+        bell?.follow(old, now)
+        // Входящий показывает система; наш экран — когда ответили.
+        let systems = Bell.works && next?.phase == .incoming
+        if next != nil, !systems, before?.id != next?.id || Bell.works && before?.phase == .incoming && ours { show(.call) }
         if next == nil { if place == .call { show(room != nil && behind ? .room : nil) } }
         // Звонок сменяет Комнату: звук начинаем заново, уже у уха.
         if ours, !was { begin(aloud: false) }
@@ -156,6 +180,7 @@ final class Talking {
         watching = ours && (next?.camera == true || next?.seen == true)
         if before?.phase != next?.phase || before?.id != next?.id || before?.ringing != next?.ringing {
             switch next?.phase {
+            case .incoming where systems: break
             case .incoming: if before?.phase != .incoming || before?.id != next?.id { Player.shared.stop(); tones.play(.ring) }
             // Гудки только когда у собеседника и правда звонит.
             case .outgoing: if next?.ringing == true { tones.play(.wait) } else { tones.stop() }
@@ -164,7 +189,7 @@ final class Talking {
             default: tones.stop()
             }
         }
-        if was, !ours { finish() }
+        if was || Bell.works && before?.phase == .incoming, !ours { finish() }
         awake()
     }
 
@@ -189,6 +214,8 @@ final class Talking {
     func visible(_ on: Bool) {
         rooms.hidden(on: !on || place != .room)
         calls.hidden(on: !on || place != .call)
+        // Ответили на заблокированном телефоне: окну тогда негде было появиться.
+        if on, place != nil, let desk { curtain.open(desk) }
     }
 
     /// Пока смотрят видео, экран не гаснет.

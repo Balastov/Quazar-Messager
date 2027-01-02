@@ -1,4 +1,5 @@
-"""Уведомления: Web Push (VAPID) в браузеры и PWA, Firebase Cloud Messaging — в приложение для Android.
+"""Уведомления: Web Push (VAPID) в браузеры и PWA, Firebase Cloud Messaging — в приложение для Android,
+Apple Push Notification service — в приложение для iPhone и iPad.
 Каждый канал молчит, пока на сервере нет его ключей."""
 
 from __future__ import annotations
@@ -9,12 +10,13 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import fcm
+from app.core import apns, fcm
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
-from app.models.push import FcmDevice, PushSubscription
+from app.models.push import ApnsDevice, FcmDevice, PushSubscription
 
 logger = logging.getLogger(__name__)
 _push_loop = None
@@ -41,6 +43,10 @@ async def user_has_push(user_id: str) -> bool:
             device = await db.execute(select(FcmDevice.id).where(FcmDevice.user_id == user_id).limit(1))
             if device.scalar_one_or_none() is not None:
                 return True
+        if apns.configured():
+            device = await db.execute(select(ApnsDevice.id).where(ApnsDevice.user_id == user_id).limit(1))
+            if device.scalar_one_or_none() is not None:
+                return True
         if not push_configured():
             return False
         result = await db.execute(
@@ -50,10 +56,9 @@ async def user_has_push(user_id: str) -> bool:
 
 
 async def send_push_to_user(user_id: str, payload: dict[str, Any]) -> int:
-    """Уведомление на все устройства человека: браузеры (web push) и телефоны с приложением (FCM).
+    """Уведомление на все устройства человека: браузеры (web push), телефоны с приложением (FCM) и устройства Apple (APNs).
     Возвращает, сколько отправок прошло."""
-    web, app = await asyncio.gather(_send_web(user_id, payload), _send_fcm(user_id, payload))
-    return web + app
+    return sum(await asyncio.gather(_send_web(user_id, payload), _send_fcm(user_id, payload), _send_apns(user_id, payload)))
 
 
 async def send_app_push_to_user(user_id: str, payload: dict[str, Any]) -> int:
@@ -82,6 +87,31 @@ async def _send_fcm(user_id: str, payload: dict[str, Any]) -> int:
                 await db.delete(row)
             await db.commit()
     return ok
+
+
+async def _send_apns(user_id: str, payload: dict[str, Any]) -> int:
+    if not apns.configured():
+        return 0
+    async with AsyncSessionLocal() as db:
+        rows = (await db.execute(select(ApnsDevice).where(ApnsDevice.user_id == user_id))).scalars().all()
+        devices = [apns.Device(row.token, row.voip_token, row.sandbox) for row in rows]
+    try:
+        results = await apns.deliver(devices, payload)
+    except Exception:  # noqa: BLE001 — сбой одного канала не мешает другому
+        logger.warning("apns send failed", exc_info=True)
+        return 0
+    stale = [token for token, outcome in results if outcome.stale]
+    if stale:
+        async with AsyncSessionLocal() as db:
+            await apns_forget(db, stale)
+    return sum(1 for _, outcome in results if outcome.ok)
+
+
+async def apns_forget(db: AsyncSession, tokens: list[str]) -> None:
+    """Apple эти адреса больше не знает. Адрес звонков живёт сам по себе: без него устройство остаётся."""
+    await db.execute(delete(ApnsDevice).where(ApnsDevice.token.in_(tokens)))
+    await db.execute(update(ApnsDevice).where(ApnsDevice.voip_token.in_(tokens)).values(voip_token=None))
+    await db.commit()
 
 
 async def _send_web(user_id: str, payload: dict[str, Any]) -> int:

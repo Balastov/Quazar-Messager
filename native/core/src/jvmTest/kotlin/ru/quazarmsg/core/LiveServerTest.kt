@@ -979,12 +979,24 @@ class LiveServerTest {
         val call = egor.calls.now.value!!
         zoya.calls.ring(CallPush(call.id, chat.id, egor.myId, "Егор", false, kotlin.time.Clock.System.now() + kotlin.time.Duration.parse("45s"), null))
         assertEquals("Егор", zoya.phase(CallPhase.Incoming)!!.name)
+        // Второй телефон только проснулся: сервер подтвердил звонок, и он звонит, пока не ответит первый.
+        val pad = Device(); val third = pad.signIn("zoya"); pad.messenger.sleep()
+        assertTrue(third.calls.ring(CallPush(call.id, chat.id, egor.myId, "Егор", false, kotlin.time.Clock.System.now() + kotlin.time.Duration.parse("45s"), null), confirm = true))
+        pad.messenger.wake()
+        third.connected.until("проснулся") { it }
+        kotlinx.coroutines.delay(5_000)
+        assertEquals(CallPhase.Incoming, third.calls.now.value?.phase)
         zoya.calls.accept()
         laptop.messenger.wake()
         zoya.phase(CallPhase.Active); egor.phase(CallPhase.Active)
+        third.phase(null); pad.kill()
         // Выход посреди разговора его заканчивает.
         phone.messenger.signOut(false)
         assertEquals("Звонок завершён", zoya.phase(CallPhase.Ended)!!.end)
+        // iPhone об отмене уведомлением не узнаёт: соединившись, он видит, что звонка уже нет, и замолкает сам.
+        zoya.calls.dismiss(); zoya.phase(null)
+        assertTrue(zoya.calls.ring(CallPush("gone", chat.id, egor.myId, "Егор", false, kotlin.time.Clock.System.now() + kotlin.time.Duration.parse("45s"), null), confirm = true))
+        zoya.phase(CallPhase.Incoming); zoya.phase(null)
         // Опоздавшее уведомление не звонит.
         again.calls.ring(CallPush("late", chat.id, egor.myId, "Егор", false, kotlin.time.Clock.System.now(), null))
         assertNull(again.calls.now.value)
@@ -1125,6 +1137,13 @@ class LiveServerTest {
         asleep.messenger.restore()
         val pocket = asleep.account()
         assertEquals("Ты где?", pocket.incoming(chat.id, asked.id)?.payload)
+        // То же для уведомления на iPhone: расширение видит только общее хранилище и ничего в нём не трогает.
+        val files = phone.store.files.keys.toSet()
+        fun glimpse(store: SecretStore) = Glimpse(OkHttp.create(), server!!, ClientInfo("ios-native/test", "QuazarIOS/test"), store, JvmCrypto)
+        assertEquals("Ты где?", glimpse(phone.store).words(chat.id, asked.id))
+        assertNull(glimpse(phone.store).words(chat.id, "нет такого"))
+        assertNull(glimpse(MemoryStore()).words(chat.id, asked.id))
+        assertEquals(files, phone.store.files.keys.toSet())
         assertNull(pocket.answer(chat.id, "Уже еду"))
         assertTrue(pocket.outbox.value.isEmpty())
         pocket.markRead(chat.id, asked.id)

@@ -88,13 +88,13 @@ private struct LiveCall: View {
     private var controls: some View {
         let call = now.call, talking = desk.talking
         return HStack(alignment: .top, spacing: 0) {
-            DockButton(symbol: call.muted ? "mic.slash.fill" : "mic.fill", title: "Микрофон", label: call.muted ? "Включить микрофон" : "Выключить микрофон", look: call.muted ? .off : .plain) { talking.calls.mute(on: !call.muted) }
+            DockButton(symbol: call.muted ? "mic.slash.fill" : "mic.fill", title: "Микрофон", label: call.muted ? "Включить микрофон" : "Выключить микрофон", look: call.muted ? .off : .plain) { talking.muteCall(!call.muted) }
             DockButton(symbol: call.camera ? "video.fill" : "video.slash.fill", title: "Камера", label: call.camera ? "Выключить камеру" : "Включить камеру", look: call.camera ? .on : .plain) { talking.filmCall(!call.camera) }
             if UIDevice.current.userInterfaceIdiom == .phone {
                 DockButton(symbol: "speaker.wave.2.fill", title: "Динамик", label: talking.loud ? "Выключить динамик" : "Включить динамик", look: talking.loud ? .on : .plain) { talking.speaker(!talking.loud) }
             }
             DockButton(symbol: "bubble.left.and.bubble.right.fill", title: "Чат", label: "Открыть чат", look: .plain) { talking.write() }
-            DockButton(symbol: "phone.down.fill", title: "Завершить", label: "Завершить звонок", look: .end) { talking.calls.hangUp() }
+            DockButton(symbol: "phone.down.fill", title: "Завершить", label: "Завершить звонок", look: .end) { talking.hangUp() }
         }
         .docked()
     }
@@ -159,7 +159,7 @@ private struct IncomingCall: View {
                     .buttonStyle(.plain).padding(.bottom, 18)
             }
             HStack {
-                answer("phone.down.fill", "Отклонить", Tone.end, .white) { talking.calls.hangUp() }
+                answer("phone.down.fill", "Отклонить", Tone.end, .white) { talking.hangUp() }
                 Spacer()
                 answer("phone.fill", "Принять", Tone.online, Tone.onOnline) { talking.accept() }
             }
@@ -221,7 +221,7 @@ struct CallCapsule: View {
 
     var body: some View {
         let call = now.call
-        Capsuled(label: "Вернуться к звонку", symbol: "phone.down.fill", end: "Завершить звонок", onOpen: { desk.talking.show(.call) }, onEnd: { desk.talking.calls.hangUp() }) {
+        Capsuled(label: "Вернуться к звонку", symbol: "phone.down.fill", end: "Завершить звонок", onOpen: { desk.talking.show(.call) }, onEnd: { desk.talking.hangUp() }) {
             Avatar(name: now.name, id: call.peerId, path: now.face, size: 38, pictures: desk.pictures)
             VStack(alignment: .leading, spacing: 0) {
                 Text(now.name).onest(15, 600).foregroundStyle(Tone.text).lineLimit(1)

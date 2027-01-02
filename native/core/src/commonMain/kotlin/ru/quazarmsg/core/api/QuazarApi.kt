@@ -512,6 +512,13 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun unregisterPush(address: String) { call(HttpMethod.Post, "/push/fcm/unregister", json { put("token", address) }, anonymous = true) }
     suspend fun testPush(address: String) = post<PushTest>("/push/fcm/test") { put("token", address) }
 
+    /** Адреса iPhone или iPad: token — для уведомлений, calls — для звонков. sandbox — сборка из Xcode. */
+    suspend fun registerApple(token: String, calls: String?, sandbox: Boolean, version: String) {
+        call(HttpMethod.Put, "/push/apns", json { put("token", token); put("voip_token", calls); put("sandbox", sandbox); put("app_version", version) })
+    }
+    suspend fun unregisterApple(token: String) { call(HttpMethod.Post, "/push/apns/unregister", json { put("token", token) }, anonymous = true) }
+    suspend fun testApple(token: String) = post<PushTest>("/push/apns/test") { put("token", token) }
+
     // --- запросы ---
 
     private suspend inline fun <reified T> get(path: String, noinline setup: HttpRequestBuilder.() -> Unit = {}): T =

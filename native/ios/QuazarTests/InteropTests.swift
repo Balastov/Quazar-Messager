@@ -66,12 +66,12 @@ final class InteropTests: XCTestCase {
 
     func testStoreKeepsSecretsSealed() async throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).path(percentEncoded: false)
-        let store = DeviceStore(dir: dir, crypto: crypto, key: KeychainKey())
+        let store = DeviceStore(dir: dir, crypto: crypto, key: KeychainKey(creates: true))
         let secret = bytes(Data("секрет".utf8).base64EncodedString())
         try await store.write(name: "keys/alice", value: secret)
         try await store.write(name: "keys/bob", value: secret)
         // Новое хранилище с тем же ключом из Keychain, как после перезапуска.
-        let again = DeviceStore(dir: dir, crypto: crypto, key: KeychainKey())
+        let again = DeviceStore(dir: dir, crypto: crypto, key: KeychainKey(creates: true))
         let read = try await again.read(name: "keys/alice")
         XCTAssertEqual(read?.toBase64(), secret.toBase64())
         let files = try FileManager.default.contentsOfDirectory(atPath: dir)

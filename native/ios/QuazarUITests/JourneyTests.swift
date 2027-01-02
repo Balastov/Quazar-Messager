@@ -745,7 +745,12 @@ final class JourneyTests: XCTestCase {
     private func type(phone number: String) {
         let phone = app.textFields["phone"]
         XCTAssert(phone.waitForExistence(timeout: 10))
-        phone.tap()
+        // На занятом Mac поле открывается для ввода не сразу, а иногда и нажатие пропадает.
+        for _ in 0..<3 {
+            phone.tap()
+            let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: phone)
+            if XCTWaiter().wait(for: [focused], timeout: 10) == .completed { break }
+        }
         phone.typeText(number)
     }
 

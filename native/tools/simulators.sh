@@ -19,8 +19,8 @@ for kind in 'iPhone \d+ Pro' 'iPad (Air|Pro) .*1[13].*'; do
   # Сначала дождаться загрузки: пока симулятор готовится, Mac так занят, что запросы не укладываются в 30 секунд.
   xcrun simctl boot "$id" 2> /dev/null || true
   xcrun simctl bootstatus "$id" > /dev/null
-  # После загрузки система ещё разбирает «Фото» и поиск: ждём, пока Mac освободится, но не дольше трёх минут.
-  for _ in $(seq 18); do
+  # После загрузки система ещё разбирает «Фото» и поиск: ждём, пока Mac освободится, но не дольше восьми минут.
+  for _ in $(seq 48); do
     sleep 10
     sysctl -n vm.loadavg | awk -v cores="$(sysctl -n hw.ncpu)" '{ exit !($2 < cores * 1.5) }' && break
   done

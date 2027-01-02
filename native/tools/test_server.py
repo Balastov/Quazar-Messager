@@ -47,7 +47,9 @@ PEOPLE = [("alice", "+79990000001", "Алиса", "Волкова"), ("bob", "+7
           ("rita", "+79990000014", "Маргарита", "Белова"), ("pavel", "+79990000015", "Павел", "Ершов"),
           ("tanya", "+79990000016", "Татьяна", "Озерова"),
           # Удаляет свой аккаунт в LiveServerTest.
-          ("yana", "+79990000017", "Яна", "Метелина")]
+          ("yana", "+79990000017", "Яна", "Метелина"),
+          # Учитель, к которому ходят в проверке iPhone и iPad; за Нину отвечает сама проверка.
+          ("nina", "+79990000018", "Нина", "Аистова")]
 PASSWORD = "quazar-test-1"
 
 
@@ -115,6 +117,7 @@ async def seed():
         await star(db, people)
         await crew(db, people)
         await school(db, people)
+        await studio(db, people)
         await db.commit()
 
 
@@ -247,6 +250,17 @@ async def school(db, people):
         await db.flush()
         # Страниц ожидания на самом деле нет: пусть считается, что они открыты весь прогон.
         db.add(StarQueueEntry(star_id=star.id, channel_id=room.id if room else None, device_id=device.id, created_at=now + timedelta(seconds=i), seen_at=now + timedelta(days=1)))
+
+
+async def studio(db, people):
+    """Пустая «Путеводная» Нины с известной заранее ссылкой."""
+    from app.core import stars as rules
+    from app.models.star import Star, StarMember
+
+    star = Star(name="Рисование с Ниной", kind="guide", owner_id=people["nina"].id, visit_code="risuem-s-ninoy", role_permissions=rules.stored_role_permissions(None))
+    db.add(star)
+    await db.flush()
+    db.add(StarMember(star_id=star.id, user_id=people["nina"].id, role="owner"))
 
 
 def fake_gazer():

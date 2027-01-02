@@ -24,6 +24,7 @@ from app.api.auth import router as auth_router
 from app.api.star_unread import router as star_unread_router
 from app.api.games import router as games_router
 from app.api.agent_mcp import router as agent_mcp_router
+from app.api.apple_links import router as apple_links_router
 from app.api.agents import api_router as agent_api_router, router as agents_router
 from app.api.device_pairing import router as device_pairing_router
 from app.api.login_codes import router as login_codes_router
@@ -228,6 +229,7 @@ app.include_router(star_unread_router)
 app.include_router(agents_router)
 app.include_router(agent_api_router)
 app.include_router(agent_mcp_router)
+app.include_router(apple_links_router)
 app.include_router(games_router)
 app.include_router(stars_router)
 app.include_router(star_community_router)

@@ -43,4 +43,15 @@ class BoardTest {
         assertEquals(listOf("l", "n"), busy.failed("l").failed("f").items.map { it.id })
         assertEquals(listOf("n", "f"), busy.saved("l", null).saved("f", fresh.copy(revision = 3)).items.map { it.id })
     }
+
+    @Test fun eventsNeverGoBack() {
+        val board = Board().loaded(BoardPage(listOf(line, note), true))
+        // Событие о старой правке пришло после ответа о новой.
+        assertEquals(board, board.arrived("n", note.copy(text = "Старое", revision = 1), 1))
+        assertEquals("Новое", board.arrived("n", note.copy(text = "Новое", revision = 5), 5).items.last().text)
+        assertEquals(listOf("l"), board.arrived("n", null, 3).items.map { it.id })
+        // Доску очистили, но заметку успели поправить позже.
+        assertEquals(listOf("n"), board.cleared(1).items.map { it.id })
+        assertEquals(listOf("f"), board.sending("f", BoardItem("f", BoardItem.STROKE)).cleared(9).items.map { it.id })
+    }
 }

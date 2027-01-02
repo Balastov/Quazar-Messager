@@ -59,7 +59,7 @@ struct FeedTable: UIViewRepresentable {
                 let row = self?.rows[key]
                 cell.contentConfiguration = UIHostingConfiguration {
                     // Переворачиваем саму строку: поворот ячейки таблица сбрасывает, когда показывает новую.
-                    Group { if let bubble = row as? FeedRowBubble { Bubble(row: bubble, model: model) } else if let day = row as? FeedRowDay { DayMark(text: Dates.day(day.at)) } else if let note = row as? FeedRowNote { DayMark(text: note.text) } }.scaleEffect(x: 1, y: -1)
+                    Group { if let bubble = row as? FeedRowBubble { Bubble(row: bubble, model: model) } else if let day = row as? FeedRowDay { DayMark(text: Dates.day(day.at)) } else if let note = row as? FeedRowNote { DayMark(text: note.text) } }.scaleEffect(x: 1, y: -1).environment(\.openURL, model.desk.links)
                 }
                 .margins(.all, 0).minSize(width: 0, height: 0)
                 return cell
@@ -119,7 +119,9 @@ struct FeedTable: UIViewRepresentable {
 
         @objc private func hold(_ press: UILongPressGestureRecognizer) {
             guard press.state == .began, let table, let path = table.indexPathForRow(at: press.location(in: table)),
-                  let key = source.itemIdentifier(for: path), let bubble = rows[key] as? FeedRowBubble else { return }
+                  let key = source.itemIdentifier(for: path), let bubble = rows[key] as? FeedRowBubble,
+                  // В чате ученика с отправленным файлом делать нечего, и пустое меню не открываем.
+                  model.view?.satellite?.visit != true || bubble.message == nil || bubble.text != nil else { return }
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             model.menu = bubble
         }

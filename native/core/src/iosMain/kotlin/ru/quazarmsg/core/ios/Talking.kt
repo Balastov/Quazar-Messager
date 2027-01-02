@@ -21,8 +21,10 @@ import ru.quazarmsg.core.room.Stay
 import ru.quazarmsg.core.room.Visitor
 import ru.quazarmsg.core.room.Watching
 import ru.quazarmsg.core.room.callsInto
+import ru.quazarmsg.core.room.controlsWatching
 import ru.quazarmsg.core.room.hosts
 import ru.quazarmsg.core.room.isFull
+import ru.quazarmsg.core.room.leadsWatching
 import ru.quazarmsg.core.room.moderates
 import ru.quazarmsg.core.room.opens
 import ru.quazarmsg.core.room.stopsScreen
@@ -48,9 +50,12 @@ data class RoomNow(
     val invites: Boolean, val bookable: Boolean, val talkative: Boolean, val unread: Int,
     /** Мы здесь учитель: встречу заканчиваем мы. */
     val teaches: Boolean,
-    val watching: Watching?,
+    /** null — о «Совместном просмотре» не знаем: мы гость или сервер ещё не ответил. */
+    val cinema: CinemaNow?,
     /** Кого можно позвать: участники, которых здесь нет, кто в сети — первыми. */
     val absent: List<MemberLine>, val called: Set<String>, val volumes: Map<String, Float>,
+    /** Можем стереть всю доску. */
+    val clears: Boolean = false,
 )
 
 /** Новости у дверей: нас зовут, к нам стучатся, мы стучимся сами. */
@@ -58,6 +63,7 @@ data class Doors(val open: List<OpenDoor>, val visitors: List<Visitor>, val knoc
 
 /** Комнаты с голосом глазами Swift. */
 class RoomDesk internal constructor(private val talks: Talks) {
+    val cinema = CinemaDesk(talks)
     private val account get() = talks.account
     private val rooms get() = account.rooms
 
@@ -71,16 +77,16 @@ class RoomDesk internal constructor(private val talks: Talks) {
         val now: Flow<RoomNow?> = combine(inside, around, visits) { inside, around, (visits, stars) ->
             val stay = inside.stay ?: return@combine null
             val guest = stay.guest
-            if (guest != null) visiting(stay, guest.id, inside, visits[guest.code]?.unread ?: 0) else view(stay, stars[stay.starId], inside, around)
+            if (guest != null) visiting(stay, guest.id, inside, visits[guest.code]?.unread ?: 0, around.volumes) else view(stay, stars[stay.starId], inside, around)
         }
         return with(talks) { now.watch(onEach) }
     }
 
     /** Ученик о составе знает только от связи. */
-    private fun visiting(stay: Stay, me: String, inside: Inside, unread: Int) = RoomNow(
+    private fun visiting(stay: Stay, me: String, inside: Inside, unread: Int, volumes: Map<String, Float>) = RoomNow(
         stay, me, stay.name, null,
         inside.people.map { (id, name) -> Neighbour(id, name, null, false, false, inside.open?.contains(id) == false, false, false, false, false, false, Picture(id, screen = true) in inside.pictures, false, false, false) },
-        inside.pictures.toList(), hands = true, unfilmed = false, invites = false, bookable = false, talkative = true, unread = unread, teaches = false, watching = null, absent = emptyList(), called = emptySet(), volumes = emptyMap(),
+        inside.pictures.toList(), hands = true, unfilmed = false, invites = false, bookable = false, talkative = true, unread = unread, teaches = false, cinema = null, absent = emptyList(), called = emptySet(), volumes = volumes,
     )
 
     private fun view(stay: Stay, star: Star?, inside: Inside, around: Around): RoomNow {
@@ -99,10 +105,12 @@ class RoomDesk internal constructor(private val talks: Talks) {
             },
             inside.pictures.toList(), hands = mine?.hand != null, unfilmed = stay.listenOnly || mine?.unfilmed == true,
             invites = room != null && star.callsInto(room, me), bookable = room != null && RoomDays.bookable(star, room), talkative = room?.isLobby == false, unread = around.unread[stay.channelId]?.count ?: 0,
-            teaches = star?.isGuide == true && star.myRole != "visitor", watching = around.watching,
+            teaches = star?.isGuide == true && star.myRole != "visitor", cinema = around.watching?.takeIf { star != null && room != null && it.channelId == room.id }?.let { now ->
+                CinemaNow(now, star!!.controlsWatching(room!!, now, me), star.leadsWatching(room, now, me), star.members.firstOrNull { it.user.id == now.video?.ownerId }?.user?.title)
+            },
             absent = star?.members.orEmpty().filter { m -> m.user.id != me && people.none { it.userId == m.user.id } }.map { MemberLine(it.user, it.role, around.presence[it.user.id]?.online == true) }
                 .sortedWith(compareBy({ !it.online }, { it.user.title.lowercase() })),
-            called = around.called, volumes = around.volumes,
+            called = around.called, volumes = around.volumes, clears = star?.isStaff == true || mine?.host == true,
         )
     }
 
@@ -133,10 +141,19 @@ class RoomDesk internal constructor(private val talks: Talks) {
     fun answer(visitor: Visitor, reply: KnockReply) = rooms.answer(visitor, reply)
     fun dismiss(door: OpenDoor) = rooms.dismiss(door)
 
+    /** Доска Комнаты, в которой мы сейчас; null — мы не в Комнате. */
+    fun board(): Slate? {
+        val guest = rooms.now.value?.guest
+        val board = if (guest != null) account.visits.board(guest.code, rooms.now.value?.channelId ?: return null) else rooms.board.value
+        return board?.let { Slate(talks, it) }
+    }
+
     fun leave() = account.guides.leave()
     fun mute(on: Boolean) = rooms.mute(on)
     fun camera(on: Boolean) = rooms.camera(on)
     fun flip() = rooms.flip()
+    /** Занять или отдать место для показа своего экрана. done(текст) — нельзя. */
+    fun screen(on: Boolean, done: (String?) -> Unit) = talks.ask(done = { ok: Unit?, error -> done(if (ok != null) null else error ?: "Не удалось показать экран. Попробуйте ещё раз") }) { rooms.screen(on) }
     fun deaf(on: Boolean) = rooms.deaf(on)
     fun hand(up: Boolean) = rooms.hand(up)
     /** Экран Комнаты скрыт: камера на это время гаснет. */

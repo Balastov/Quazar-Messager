@@ -35,6 +35,8 @@ struct RoomScreen: View {
     /// Кого попросили крупно; чьи экраны, наоборот, с большого экрана убрали.
     @State private var chosen: String?
     @State private var away: Set<String> = []
+    /// Кто из снимающих говорил последним: его и возьмём с собой, свернув Quazar.
+    @State private var speaker: String?
     /// Касание большого экрана прячет всё остальное.
     @State private var bare = false
     @State private var about: String?
@@ -44,7 +46,11 @@ struct RoomScreen: View {
     private var talking: Talking { desk.talking }
 
     var body: some View {
-        if let now = talking.room { content(now) } else {
+        if let now = talking.room {
+            if talking.drawing, let slate = talking.rooms.board() { BoardScreen(slate: slate, speaks: now.stay.silenced || now.stay.listenOnly ? nil : now.stay.speaks, clears: now.clears, onMute: talking.mute) { talking.drawing = false } } else if talking.cinema, let cinema = now.cinema {
+                CinemaScreen(desk: talking.rooms.cinema, now: cinema, me: now.me, speaks: now.stay.silenced || now.stay.listenOnly ? nil : now.stay.speaks, deaf: now.stay.deaf, onMute: talking.mute, onProblem: { desk.problem = $0 }) { talking.cinema = false }
+            } else { content(now) }
+        } else {
             // Экран открывается одновременно со входом и может его опередить.
             ProgressView().controlSize(.large).tint(Tone.accent).task { try? await Task.sleep(for: .seconds(2)); if talking.room == nil { talking.show(nil) } }
         }
@@ -54,6 +60,8 @@ struct RoomScreen: View {
         let stay = now.stay, souls = people(now), seats = seats(souls, now.pictures)
         let big = seats.first { $0.screen != nil && $0.id == chosen } ?? seats.first { $0.screen == true && !away.contains($0.id) }
         let hidden = bare && big != nil
+        let others = seats.filter { $0.screen == false && !$0.soul.me }, loudest = others.filter(\.soul.speaks).max { $0.soul.level < $1.soul.level }?.id
+        let peep = (big?.soul.me == true ? nil : big) ?? others.first { $0.id == speaker } ?? others.first
         return VStack(spacing: 0) {
             if !hidden { head(now) }
             Group {
@@ -76,10 +84,16 @@ struct RoomScreen: View {
             if !hidden {
                 if let trouble = trouble(stay) { Bubbled(text: trouble) }
                 if now.teaches, let guide = desk.guide { MeetingStrip(desk: desk, guide: guide, here: stay.channelId) }
-                if now.hands { Pill(symbol: "hand.raised.fill", text: stay.hand ? "Опустить руку" : "Поднять руку", bright: stay.hand) { talking.rooms.hand(up: !stay.hand) }.padding(.top, 8) }
+                ViewThatFits(in: .horizontal) {
+                    pills(now)
+                    ScrollView(.horizontal) { pills(now).padding(.horizontal, 12) }.scrollIndicators(.hidden)
+                }
+                .padding(.top, 8)
                 dock(now)
             }
         }
+        .background(PeepSpot(reel: peep.flatMap { talking.studio.films?.tracks[$0.id] }.map(Reel.room)))
+        .onChange(of: loudest) { _, now in if let now { speaker = now } }
         .onChange(of: seats.filter { $0.screen != nil }.map(\.id)) { _, films in
             if let old = chosen, !films.contains(old) { chosen = nil }
             away.formIntersection(films)
@@ -90,6 +104,21 @@ struct RoomScreen: View {
         }
         .sheet(isPresented: $calling) { CallInView(desk: desk) }
         .sheet(item: Binding(get: { desk.deciding.map(Entry.init) }, set: { if $0 == nil { desk.deciding = nil } })) { DecideView(desk: desk, id: $0.id) }
+    }
+
+    private func pills(_ now: RoomNow) -> some View {
+        HStack(spacing: 8) {
+            if now.hands { Pill(symbol: "hand.raised.fill", text: now.stay.hand ? "Опустить руку" : "Поднять руку", bright: now.stay.hand) { talking.rooms.hand(up: !now.stay.hand) } }
+            Pill(symbol: "scribble.variable", text: "Доска", bright: false) { talking.drawing = true }
+            if let cinema = now.cinema {
+                let on = cinema.watching.video?.playing == true
+                Pill(symbol: "play.rectangle.fill", text: on ? "Идёт просмотр" : "Смотреть вместе", bright: on) { talking.cinema = true }
+            }
+            if Screening.works, let screening = talking.screening {
+                let on = screening.phase != .idle
+                Pill(symbol: "rectangle.on.rectangle", text: on ? "Остановить показ" : "Экран", label: on ? "Остановить показ экрана" : "Показать экран", bright: on, action: screening.toggle).disabled(screening.phase == .starting || now.stay.phase != .inside)
+            }
+        }
     }
 
     private func people(_ now: RoomNow) -> [Soul] {
@@ -125,7 +154,7 @@ struct RoomScreen: View {
             Spacer(minLength: 4)
             if now.invites { RoundButton(symbol: "person.badge.plus", label: stay.work ? "Позвать в Комнату" : "Позвать на Планету", tint: Tone.online) { calling = true }.disabled(stay.phase != .inside) }
             if now.bookable { RoundButton(symbol: "calendar", label: "Календарь броней", tint: Tone.online) { talking.calendar() } }
-            if now.talkative, stay.guest == nil {
+            if now.talkative {
                 RoundButton(symbol: "bubble.left.and.bubble.right", label: stay.work ? "Чат Комнаты" : "Чат Планеты", tint: Tone.online) { talking.chat() }
                     .overlay(alignment: .topTrailing) { if now.unread > 0 { Counter(count: Int(now.unread)).scaleEffect(0.85) } }
             }
@@ -439,6 +468,7 @@ extension View {
 private struct Pill: View {
     let symbol: String
     let text: String
+    var label: String?
     let bright: Bool
     let action: () -> Void
 
@@ -447,7 +477,7 @@ private struct Pill: View {
             Label(text, systemImage: symbol).onest(15, 600).foregroundStyle(bright ? Tone.onEject : Tone.text).padding(.horizontal, 16).frame(minHeight: 46)
                 .background(bright ? Tone.eject : Tone.surfaceHigh, in: .capsule).overlay { Capsule().strokeBorder(Tone.line) }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).accessibilityLabel(label ?? text)
     }
 }
 

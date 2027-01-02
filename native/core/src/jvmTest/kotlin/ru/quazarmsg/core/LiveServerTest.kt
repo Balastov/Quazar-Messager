@@ -648,6 +648,21 @@ class LiveServerTest {
         val raw = TestLogin.pupil(server, code, "board", """{"identity":"${me.identity}","secret":"${me.secret}","channel_id":"$room"}""")
         assertTrue("Правило" in raw && stroke.id !in raw, raw)
 
+        // Учитель видит ту же доску, а ученица — его линию.
+        teacher.rooms.enter(star.id, room)
+        TestLogin.room(server, room, teacher.myId, inside = true)
+        val desks = teacher.rooms.board.until("доска учителя") { it != null }!!
+        val teaching = launch { desks.follow() }
+        desks.now.until("учитель видит заметку") { it.editable && it.items.singleOrNull()?.text == "Правило" }
+        desks.put(BoardItem.new(BoardItem.STROKE, "pink", teacher.myId).through(BoardPoint(5.0, 5.0)).finished())
+        slate.now.until("линия учителя у ученицы") { it.items.size == 2 }
+        desks.undo()
+        slate.now.until("линии учителя нет") { it.items.size == 1 }
+        teaching.cancel()
+        teacher.rooms.leave()
+        teacher.rooms.board.until("вышел, и доски нет") { it == null }
+        TestLogin.room(server, room, teacher.myId, inside = false)
+
         // Учитель закончил: ученица снаружи и сама обратно не просится.
         guides.end(star.id, room)
         eventually("сервер закончил встречу") { "admitted" !in TestLogin.pupil(server, code, "state", """{"identity":"${me.identity}","secret":"${me.secret}"}""") }
@@ -718,6 +733,25 @@ class LiveServerTest {
         TestLogin.room(server, talk.id, fedor.myId, inside = true)
         fedor.rooms.camera(true)
         eventually("снимаем") { line.films }
+
+        // Доска: чужая правка приходит событием.
+        val slate = fedor.rooms.board.value!!
+        val drawing = launch { slate.follow() }
+        slate.now.until("доска открылась") { it.loaded && it.editable }
+        slate.save(BoardItem.new(BoardItem.NOTE, "blue", slate.myId).copy(text = "План"))
+        galya.rooms.enter(star.id, talk.id)
+        TestLogin.room(server, talk.id, galya.myId, inside = true)
+        val theirs = galya.rooms.board.until("доска Галины") { it != null }!!
+        val reading = launch { theirs.follow() }
+        theirs.now.until("заметка у Галины") { it.items.singleOrNull()?.text == "План" }
+        drawing.cancel()
+        theirs.put(theirs.now.value.items.single().movedTo(500.0, 300.0))
+        slate.now.until("передвинутая заметка — событием") { it.items.singleOrNull()?.x == 500.0 }
+        theirs.clear()
+        slate.now.until("чистая доска — событием") { it.items.isEmpty() }
+        reading.cancel()
+        galya.rooms.leave()
+        TestLogin.room(server, talk.id, galya.myId, inside = false)
         // Экран Комнаты скрыли — камера гаснет, показали — включается снова.
         fedor.rooms.hidden(true)
         eventually("не снимаем") { !line.films }
@@ -1151,6 +1185,14 @@ class LiveServerTest {
         assertEquals(Message.READ, bob.history(chat.id).until("ответ из шторки") { h -> h.messages.any { it.payload == "Уже еду" } }.messages.single { it.id == asked.id }.status)
         assertEquals("написано без связи", bob.history(chat.id).value.messages.dropLast(1).last().payload)
         assertFalse(pocket.connected.value)
+        // «Поделиться» на iPhone: отправляет само, но в общем хранилище ничего не меняет.
+        val shared = MemoryStore().also { it.files.putAll(phone.store.files) }
+        val before = shared.files.toMap()
+        fun courier(store: SecretStore) = Courier(OkHttp.create(), server!!, ClientInfo("ios-native/test", "QuazarIOS/test"), store, JvmCrypto, CoroutineScope(SupervisorJob()))
+        courier(shared).open().let { assertNull(it.answer(chat.id, "Смотри, что нашёл")); it.sendFile(chat.id, byteArrayOf(1, 2, 3), "план.txt", "text/plain") }
+        bob.history(chat.id).until("присланное из «Поделиться»") { h -> h.messages.any { it.payload == "Смотри, что нашёл" } && "план.txt" in h.messages.last().payload }
+        assertEquals(before, shared.files.toMap())
+        assertFailsWith<KeyException> { courier(MemoryStore()).open() }
         kotlinx.coroutines.delay(1_000)
         asleep.kill()
 

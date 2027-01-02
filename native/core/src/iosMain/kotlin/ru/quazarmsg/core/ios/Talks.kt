@@ -87,6 +87,8 @@ class Talks internal constructor(internal val account: Account, internal val sco
     val calls = CallDesk(this)
     val guide = GuideDesk(this)
     val gazer = GazerDesk(this)
+    val visits = VisitDesk(this)
+    val passkeys = PasskeyDesk(this)
     /** Личный чат или группа глазами экрана чата. */
     fun talk(chatId: String): Talk = ChatTalk(this, chatId)
     private val problems = MutableSharedFlow<String>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -196,6 +198,11 @@ class Talks internal constructor(internal val account: Account, internal val sco
     fun react(message: Message, emoji: String) = attempt { account.react(message, emoji) }
     fun retry(key: String) = account.retry(key)
     fun discard(key: String) = account.discard(key)
+
+    /** Отправить сразу и дождаться: очереди у «Поделиться» нет. */
+    fun deliver(chatId: String, text: String, done: (String?) -> Unit) = ship(done) {
+        account.answer(chatId, text)?.let { account.discard(it.clientId); error(it.error ?: "Нет связи с сервером Quazar") }
+    }
 
     // --- вложения; done(null) — ушло ---
 

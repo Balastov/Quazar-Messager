@@ -50,6 +50,7 @@ internal interface RoomPass {
     val guest: RoomGuest
     suspend fun ticket(): RoomTicket
     suspend fun camera(on: Boolean)
+    suspend fun screen(on: Boolean)
     suspend fun quiet(micOff: Boolean, soundOff: Boolean)
     suspend fun hand(up: Boolean)
     /** Войти не вышло. */

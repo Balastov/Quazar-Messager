@@ -1,5 +1,7 @@
 package ru.quazarmsg.core.ios
 
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -109,7 +111,12 @@ data class SatelliteView(
     val followed: Boolean?,
     /** Можно спросить всех. */
     val pollable: Boolean,
+    /** Чат ученика «Путеводной»: писать и прикреплять, остальное — у участников. */
+    val visit: Boolean = false,
 )
+
+/** Моя встреча в одной из Звёзд. */
+data class Agenda(val star: StarInfo, val booking: Booking)
 
 /** «Созвездие» глазами Swift. О неудачах говорит Talks.watchProblems. */
 class Constellation internal constructor(private val talks: Talks) {
@@ -143,6 +150,11 @@ class Constellation internal constructor(private val talks: Talks) {
 
     fun choose(starId: String) = stars.choose(starId)
     fun fold(what: String) = stars.fold(what)
+    /** Мои встречи на ближайшие сутки с половиной, по времени; null — не загрузились. */
+    fun agenda(done: (List<Agenda>?) -> Unit) = talks.ask(done = { found: List<Agenda>?, _ -> done(found) }) {
+        val now = Clock.System.now()
+        checkNotNull(stars.list.value).flatMap { star -> stars.bookings(star.id, now, now + 36.hours).filter { it.of(account.myId) }.map { Agenda(star, it) } }.sortedBy { it.booking.starts }
+    }
     fun refresh(done: () -> Unit) = talks.ask(done = { _: Unit?, _ -> done() }) { stars.refresh() }
 
     // --- создать, позвать, вступить; done(ответ, null) или done(null, почему не вышло) ---
@@ -156,6 +168,8 @@ class Constellation internal constructor(private val talks: Talks) {
     fun link(invite: StarInvite) = stars.link(invite)
     /** Код из ссылки-приглашения; null — это не она. */
     fun code(text: String): String? = StarInvite.code(text)
+    /** То же для ссылки, которую нажали: только нашего сайта. */
+    fun own(link: String): String? = if (link.startsWith(stars.link(""))) StarInvite.code(link) else null
     fun preview(code: String, done: (InvitePreview?, String?) -> Unit) = talks.ask(done) { stars.preview(code) }
     fun join(code: String, done: (Star?, String?) -> Unit) = talks.ask(done) { stars.join(code) }
     fun createSatellite(starId: String, name: String, announcement: Boolean, done: (Channel?, String?) -> Unit) = talks.ask(done) { stars.createSatellite(starId, name, announcement) }

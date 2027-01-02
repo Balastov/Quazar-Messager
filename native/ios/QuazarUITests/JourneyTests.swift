@@ -767,6 +767,20 @@ final class JourneyTests: XCTestCase {
         app.buttons["Закрыть"].firstMatch.tap()
     }
 
+    /// Приглашение в Звезду нажали в другом приложении, а Quazar ещё не открыт.
+    func testLinkOfSite() async throws {
+        app.launch()
+        if !app.buttons["Настройки"].waitForExistence(timeout: 15) { enter(pad ? "9990000015" : "9990000014") }
+        app.terminate()
+        app.launchEnvironment["QUAZAR_LINK"] = "http://127.0.0.1:8000/invite/\(try await Caller(phone: "+79990000007").invite())"
+        app.launch()
+        XCTAssert(app.staticTexts["Квазар Офис"].waitForExistence(timeout: 30), "приглашение по ссылке не открылось")
+        XCTAssert(app.buttons["Вступить"].exists)
+        sleep(1)
+        shot("link-invite")
+        app.buttons["Закрыть"].firstMatch.tap()
+    }
+
     /// Сообщение приходит, когда приложение свёрнуто: в уведомлении только имя, текста сервер не кладёт.
     /// Расширение, которое дописывает текст, simctl push не запускает, поэтому его работу после нажатия повторяет приложение.
     func testNotice() async throws {
@@ -951,9 +965,15 @@ private final class Caller {
         XCTAssertNotNil(made?["revision"], "сервер не принял заметку: \(made ?? [:])")
     }
 
-    private func star() async throws -> String {
-        let stars = try await Self.ask("stars?guide=true", body: nil, token: token) as? [[String: Any]]
-        return try XCTUnwrap(stars?.first?["id"] as? String, "у учителя нет Звезды")
+    func invite() async throws -> String {
+        let star = try await star(guide: false)
+        let made = try await Self.ask("stars/\(star)/invites", body: [:], token: token) as? [String: Any]
+        return try XCTUnwrap(made?["code"] as? String, "приглашение не создалось")
+    }
+
+    private func star(guide: Bool = true) async throws -> String {
+        let stars = try await Self.ask("stars?guide=\(guide)", body: nil, token: token) as? [[String: Any]]
+        return try XCTUnwrap(stars?.first?["id"] as? String, "нет Звезды")
     }
 
     func leave() { socket.cancel(with: .goingAway, reason: nil) }

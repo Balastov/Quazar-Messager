@@ -50,6 +50,9 @@ jobs:
           # Ставим временную подпись без сертификата: настоящую поверх неё положит отправка.
           codesign --force --sign - --entitlements QuazarNotices.entitlements "$app/PlugIns/QuazarNotices.appex"
           codesign --force --sign - --entitlements Quazar.entitlements "$app"
+          # Запасная подпись без ссылок сайта: их Apple разрешает отдельной галочкой у App ID.
+          cp Quazar.entitlements build/plain.entitlements
+          /usr/libexec/PlistBuddy -c 'Delete :com.apple.developer.associated-domains' build/plain.entitlements
       - name: Send to TestFlight
         working-directory: native/ios
         env:
@@ -78,9 +81,14 @@ jobs:
             options "build/$1.plist" "$1"
             xcodebuild -exportArchive -archivePath build/Quazar.xcarchive -exportOptionsPlist "build/$1.plist" -exportPath "build/$1" \
               -allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-              > "build/$1.log" 2>&1 || { grep -E "error|\*\* " "build/$1.log" | sort -u | head -40; exit 1; }
+              > "build/$1.log" 2>&1 || { grep -E "error|\*\* " "build/$1.log" | sort -u | head -40; return 1; }
           }
-          send export
+          send export || {
+            echo "::warning::Apple не дала права Associated Domains: в этой сборке ссылки quazar-msg.ru открывает браузер, вход ключом доступа не работает"
+            codesign --force --sign - --entitlements build/plain.entitlements build/Quazar.xcarchive/Products/Applications/Quazar.app
+            rm -rf build/export build/export.plist
+            send export
+          }
           unzip -q build/export/*.ipa -d build/ipa
           rights() { codesign -d --entitlements - --xml "$1" 2> /dev/null | plutil -convert json -o - - ; }
           rights build/ipa/Payload/Quazar.app | grep -q '"aps-environment":"production"' || { echo "::error::В подписи приложения нет права на уведомления"; exit 1; }

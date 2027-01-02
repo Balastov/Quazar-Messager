@@ -83,6 +83,13 @@ server {
         proxy_set_header Authorization $http_authorization;
     }
 
+    location = /.well-known/apple-app-site-association {
+        set $wk_upstream api;
+        proxy_pass http://$wk_upstream:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
     location ^~ /.well-known/oauth- {
         set $wk_upstream api;
         proxy_pass http://$wk_upstream:8000;

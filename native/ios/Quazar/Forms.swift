@@ -153,7 +153,8 @@ struct NewStarView: View {
 
 struct JoinStarView: View {
     let desk: Desk
-    @State private var link = ""
+    /// Приглашение уже известно: сразу показываем, куда зовут.
+    @State var link = ""
     @State private var preview: InvitePreview?
     @State private var doing = Doing()
     @Environment(\.dismiss) private var close
@@ -176,6 +177,7 @@ struct JoinStarView: View {
                 Hint(text: "Переписка в Звёздах не защищена сквозным шифрованием, в отличие от личных чатов.")
             }
         }
+        .onAppear { if !link.isEmpty, preview == nil, !doing.busy { next() } }
     }
 
     private func next() {

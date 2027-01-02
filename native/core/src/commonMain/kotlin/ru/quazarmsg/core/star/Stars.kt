@@ -162,7 +162,8 @@ class Stars internal constructor(
     /** hours и uses — null, если без срока и без счёта. */
     suspend fun invite(starId: String, hours: Int?, uses: Int?) = api.createStarInvite(starId, hours, uses)
     suspend fun revoke(starId: String, invite: StarInvite) = api.revokeStarInvite(starId, invite.code)
-    fun link(invite: StarInvite) = "${api.server}/invite/${invite.code}"
+    fun link(invite: StarInvite) = link(invite.code)
+    internal fun link(code: String) = "${api.server}/invite/$code"
 
     suspend fun preview(code: String) = api.invitePreview(code)
     suspend fun join(code: String): Star = adopt(api.joinStar(code))

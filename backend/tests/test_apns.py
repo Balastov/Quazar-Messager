@@ -13,9 +13,11 @@ import httpx
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from jose import jwt
 from sqlalchemy import select
 
+from app.api import apple_links
 from app.api import push as push_api
 from app.core import apns, push
 from app.core.config import settings
@@ -53,6 +55,30 @@ class FakeApple:
         token = request.url.path.rsplit("/", 1)[1]
         self.sent.append({"host": request.url.host, "token": token, "headers": request.headers, "body": json.loads(request.content)})
         return self.answers.get(token, httpx.Response(200))
+
+
+class LinksTest(unittest.TestCase):
+    """Каким приложением Apple открывает ссылки сайта."""
+
+    def setUp(self):
+        app = FastAPI()
+        app.include_router(apple_links.router)
+        self.client = TestClient(app)
+
+    def test_the_team_comes_from_the_key(self):
+        FakeApple(self)
+        answer = self.client.get("/.well-known/apple-app-site-association")
+        self.assertEqual(answer.headers["content-type"], "application/json")
+        detail = answer.json()["applinks"]["details"][0]
+        self.assertEqual(detail["appIDs"], ["TEAM1.ru.quazarmsg.app"])
+        self.assertEqual(detail["components"], [{"/": "/invite/*"}, {"/": "/visit/*"}])
+        self.assertEqual(answer.json()["webcredentials"]["apps"], ["TEAM1.ru.quazarmsg.app"])
+
+    def test_no_key_no_file(self):
+        apns.reset()
+        self.addCleanup(apns.reset)
+        with mock.patch.object(settings, "APNS_KEY_FILE", ""):
+            self.assertEqual(self.client.get("/.well-known/apple-app-site-association").status_code, 404)
 
 
 class RequestTest(unittest.TestCase):

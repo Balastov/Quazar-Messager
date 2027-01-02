@@ -17,6 +17,7 @@ struct HomeView: View {
         }
         .background(Tone.surface)
         .overlay(alignment: .top) { DoorCards(desk: desk) }
+        .sheet(item: $desk.invited) { JoinStarView(desk: desk, link: $0.link) }
         .environment(\.openURL, desk.links)
     }
 

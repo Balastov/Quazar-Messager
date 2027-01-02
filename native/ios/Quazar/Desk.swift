@@ -21,6 +21,9 @@ struct Spot: Hashable {
     static func pupil(_ code: String, _ room: String) -> Spot { Spot(star: code, channel: room, kind: .pupil) }
 }
 
+/// Нажатая ссылка-приглашение.
+struct Invited: Identifiable { let link: String; var id: String { link } }
+
 /// Что открыто поверх списка на узком экране.
 enum Front: Hashable { case chat(String), spot(Spot) }
 
@@ -153,13 +156,28 @@ final class Desk {
 
     func go(visit code: String) { side = .stars; spot = .visit(code) }
 
-    /// Ссылку учителя открываем сами, остальное — система.
-    var links: OpenURLAction {
-        OpenURLAction { [weak self] url in
-            guard let self, let code = talks.visits.own(link: url.absoluteString) else { return .systemAction }
-            go(visit: code)
-            return .handled
-        }
+    /// Приглашение в Звезду, по которому пришли.
+    var invited: Invited?
+
+    /// Приглашение и ссылку учителя открываем сами, остальное — система.
+    var links: OpenURLAction { OpenURLAction { [weak self] url in self?.follow(url) == true ? .handled : .systemAction } }
+
+    /// Наша ли это ссылка; если да — открываем.
+    func follow(_ url: URL) -> Bool {
+        let link = url.absoluteString
+        if let code = talks.visits.own(link: link) {
+            clear { self.go(visit: code) }
+        } else if talks.stars.own(link: link) != nil {
+            clear { self.side = .stars; self.invited = Invited(link: link) }
+        } else { return false }
+        return true
+    }
+
+    /// Поверх экрана может быть открыта карточка или разговор: сначала убираем их.
+    private func clear(_ then: @escaping () -> Void) {
+        talking.show(nil)
+        let top = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
+        if let top, top.presentedViewController != nil { top.dismiss(animated: true, completion: then) } else { then() }
     }
 
     /// Приложение открыли или свернули.

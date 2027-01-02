@@ -158,6 +158,8 @@ class Constellation internal constructor(private val talks: Talks) {
     fun link(invite: StarInvite) = stars.link(invite)
     /** Код из ссылки-приглашения; null — это не она. */
     fun code(text: String): String? = StarInvite.code(text)
+    /** То же для ссылки, которую нажали: только нашего сайта. */
+    fun own(link: String): String? = if (link.startsWith(stars.link(""))) StarInvite.code(link) else null
     fun preview(code: String, done: (InvitePreview?, String?) -> Unit) = talks.ask(done) { stars.preview(code) }
     fun join(code: String, done: (Star?, String?) -> Unit) = talks.ask(done) { stars.join(code) }
     fun createSatellite(starId: String, name: String, announcement: Boolean, done: (Channel?, String?) -> Unit) = talks.ask(done) { stars.createSatellite(starId, name, announcement) }

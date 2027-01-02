@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var ejecting = false
     @State private var hasBackup = true
     @State private var deleting = false
+    @State private var unlocking = false
     @State private var busy = false
     @State private var error: String?
     @State private var checking = false
@@ -56,6 +57,12 @@ struct SettingsView: View {
             }
             .padding(.top, 10)
             .onChange(of: phase, initial: true) { _, now in if now == .active { Task { await notices.look() } } }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Вход").onest(14, 600).foregroundStyle(Tone.muted)
+                SecondButton(title: "Ключи доступа") { unlocking = true }
+                Hint(text: "Вход по Face ID или Touch ID вместо звонка. На новом устройстве и переписка откроется сама.")
+            }
+            .padding(.top, 10)
             if let error { Hint(text: error, center: true, color: Tone.danger) }
             SecondButton(title: "Выйти") { leaving = true }.disabled(busy).padding(.top, 10)
             Button { desk.talks.hasBackup { has in MainActor.assumeIsolated { hasBackup = has.boolValue; ejecting = true } } } label: {
@@ -66,6 +73,7 @@ struct SettingsView: View {
             Button { deleting = true } label: { Text("Удалить аккаунт").onest(15, 600).foregroundStyle(Tone.danger).frame(maxWidth: .infinity, minHeight: 48) }.buttonStyle(.plain).disabled(busy)
             Hint(text: "Quazar \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")", center: true).padding(.top, 8)
         }
+        .sheet(isPresented: $unlocking) { PasskeysView(talks: desk.talks) }
         .sheet(isPresented: $deleting) { DeletionView(desk: desk) }
         .alert("Выйти из аккаунта?", isPresented: $leaving) {
             Button("Выйти") { desk.core.signOut(forgetKeys: false) }

@@ -88,6 +88,7 @@ class Talks internal constructor(internal val account: Account, internal val sco
     val guide = GuideDesk(this)
     val gazer = GazerDesk(this)
     val visits = VisitDesk(this)
+    val passkeys = PasskeyDesk(this)
     /** Личный чат или группа глазами экрана чата. */
     fun talk(chatId: String): Talk = ChatTalk(this, chatId)
     private val problems = MutableSharedFlow<String>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)

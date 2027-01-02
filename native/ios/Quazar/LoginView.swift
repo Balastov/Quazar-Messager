@@ -6,6 +6,7 @@ import SwiftUI
 @MainActor @Observable
 final class LoginModel {
     let login: Login
+    @ObservationIgnored private let core: AppCore
     private(set) var state = LoginModel.blank
     /// Страница Яндекса или Битрикс24, которую пора открыть.
     var page: URL?
@@ -15,11 +16,14 @@ final class LoginModel {
 
     init(core: AppCore) {
         login = core.login
+        self.core = core
         watches = [
             core.watchLogin { [weak self] now in MainActor.assumeIsolated { self?.state = now } },
             core.watchPages { [weak self] url in MainActor.assumeIsolated { self?.page = URL(string: url) } },
         ]
     }
+
+    func passkey() { core.signIn(keys: FaceDesk.shared) }
 
     deinit { watches.forEach { $0.stop() } }
 }
@@ -35,7 +39,7 @@ struct LoginRoute: View {
     }
 
     var body: some View {
-        LoginView(state: model.state, notice: notice, act: model.login)
+        LoginView(state: model.state, notice: notice, act: model.login, onPasskey: model.passkey)
             .task(id: model.page) {
                 guard let page = model.page else { return }
                 // Закрыл страницу сам — остаёмся на экране входа, сообщать нечего.
@@ -49,6 +53,7 @@ struct LoginView: View {
     let state: LoginState
     let notice: String?
     let act: LoginActions
+    let onPasskey: () -> Void
 
     /// iPad на боку. Меряем весь экран: клавиатура место отнимает, но экран не поворачивает.
     @State private var sideways = false
@@ -102,7 +107,7 @@ struct LoginView: View {
                 LinkButton(title: wait > 0 ? "Новый код через \(wait) с" : "Отправить код ещё раз", action: act.codeLogin).disabled(wait > 0 || state.busy)
             }
         case is LoginStepProfile: if let form = state.signup { ProfileStep(state: state, form: form, act: act) }
-        default: if let form = state.signup { SignupPhone(state: state, form: form, act: act) } else { PhoneStep(state: state, notice: notice, act: act) }
+        default: if let form = state.signup { SignupPhone(state: state, form: form, act: act) } else { PhoneStep(state: state, notice: notice, act: act, onPasskey: onPasskey) }
         }
         if state.signup == nil {
             if !(state.step is LoginStepPhone) { LinkButton(title: "Другой номер или способ", action: act.back) }
@@ -136,12 +141,14 @@ private struct PhoneStep: View {
     let state: LoginState
     let notice: String?
     let act: LoginActions
+    let onPasskey: () -> Void
 
     var body: some View {
         Lead(text: state.error == nil ? notice ?? "Войдите по номеру телефона" : "Войдите по номеру телефона")
         PhoneEntry(state: state, act: act)
         MainButton(title: state.byTelegram ? "Войти с кодом из Telegram" : "Войти по звонку", busy: state.busy, action: act.verify).disabled(state.e164 == nil)
         SecondButton(title: "Получить код в Quazar", action: act.codeLogin).disabled(state.e164 == nil || state.busy)
+        SecondButton(title: "Войти ключом доступа", action: onPasskey) { Image(systemName: FaceDesk.symbol).font(.system(size: 20)).foregroundStyle(Tone.accentText) }.disabled(state.busy)
         if state.providers.yandex || state.providers.bitrix24 {
             HStack(spacing: 12) {
                 Rectangle().fill(Tone.line).frame(height: 1)

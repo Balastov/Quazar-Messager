@@ -52,7 +52,7 @@ import kotlin.time.Duration.Companion.hours
 class LiveServerTest {
     private val server = System.getenv("QUAZAR_TEST_SERVER")
     private val password = "quazar-test-1"
-    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003", "yana" to "+79990000017", "dasha" to "+79990000004", "egor" to "+79990000005", "zoya" to "+79990000006", "galya" to "+79990000007", "fedor" to "+79990000008", "ira" to "+79990000009", "kirill" to "+79990000010", "lena" to "+79990000011", "nina" to "+79990000018", "timur" to "+79990000019")
+    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003", "yana" to "+79990000017", "dasha" to "+79990000004", "egor" to "+79990000005", "zoya" to "+79990000006", "galya" to "+79990000007", "fedor" to "+79990000008", "ira" to "+79990000009", "kirill" to "+79990000010", "lena" to "+79990000011", "marta" to "+79990000018", "timur" to "+79990000019")
 
     private class MemoryStore : SecretStore {
         val files = ConcurrentHashMap<String, ByteArray>()
@@ -91,8 +91,8 @@ class LiveServerTest {
     /** Своя линия для телефонов без Google: приложение спит (соединения /ws нет), а сообщения и звонки доходят. */
     @Test fun liveLine() = runBlocking {
         if (server == null) return@runBlocking
-        val caller = Device().signIn("nina")
-        caller.keys.until("ключ Нины") { it == KeyStatus.Ready }
+        val caller = Device().signIn("marta")
+        caller.keys.until("ключ Марты") { it == KeyStatus.Ready }
         val sleeper = Device(awake = false)
         val asleep = sleeper.signIn("timur")
         asleep.syncKeys()

@@ -98,29 +98,30 @@ class JourneyTest {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as QuazarApp
         val manager = NotificationManagerCompat.from(app)
         fun cards() = manager.activeNotifications.map { it.tag ?: "служба:${it.notification.channelId}" }
-        fun <T> wait(what: String, block: suspend () -> T): T = runBlocking { withTimeoutOrNull(60_000) { block() } ?: throw AssertionError("не дождались: $what. В шторке: ${cards()}") }
+        fun wait(what: String, block: suspend () -> Unit) = runBlocking { withTimeoutOrNull(60_000) { block(); true } ?: throw AssertionError("не дождались: $what. В шторке: ${cards()}") }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val timur = Messenger(okHttpEngine(), BuildConfig.SERVER, ClientInfo("android-native/test", "QuazarAndroid/test"), Journey.MemoryStore(), Journey.MemoryBlobs(), JvmCrypto, scope, lines = SoftLines(), roomLines = SoftRooms())
         // Вход мог остаться от другой проверки.
         runBlocking { app.signedIn()?.let { app.messenger.signOut(true) }; app.pushes.google.value = false; app.background.turn(true) }
         try {
             runBlocking { app.messenger.signIn(TestLogin.token(BuildConfig.SERVER, "+79990000018")); timur.signIn(TestLogin.token(BuildConfig.SERVER, "+79990000019")) }
-            val nina = app.account!!
+            val marta = app.account!!
             val his = (timur.session.value as SessionState.SignedIn).account
-            wait("ключ Нины") { nina.keys.first { it == KeyStatus.Ready } }
+            wait("ключ Марты") { marta.keys.first { it == KeyStatus.Ready } }
             wait("линия") { app.background.line.first { it != null }!!.connected.first { it } }
             wait("значок") { while ("служба:line" !in cards()) delay(200) }
             compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-            wait("сон") { app.messenger.sleep(); nina.connected.first { !it } }
+            wait("сон") { app.messenger.sleep(); marta.connected.first { !it } }
 
-            val chat = runBlocking { his.openDirect(nina.myId) }
+            val chat = runBlocking { his.openDirect(marta.myId) }
             runBlocking { his.sendText(chat.id, "Это по своей линии") }
             fun words() = manager.activeNotifications.firstOrNull { it.tag == Place.Chat(chat.id).key }
                 ?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it.notification) }?.messages.orEmpty().map { it.text.toString() }
             wait("сообщение") { while (words() != listOf("Это по своей линии")) delay(200) }
-            his.calls.start(chat.id, nina.myId)
+            his.calls.start(chat.id, marta.myId)
             wait("звонок") { while (cards().none { it.startsWith("call:") }) delay(200) }
             his.calls.hangUp()
+            wait("пропущенный звонок") { while (manager.activeNotifications.none { it.notification.channelId == CallCenter.MISSED }) delay(200) }
 
             // Выключили: службы нет, сервер адрес забыл, и звонящему сразу говорят правду.
             app.background.turn(false)
@@ -128,7 +129,7 @@ class JourneyTest {
             wait("прежний звонок кончился") { his.calls.now.first { it == null } }
             wait("недоступна") {
                 var end: String? = null
-                while (end != "Собеседник не в сети") { his.calls.start(chat.id, nina.myId); end = his.calls.now.first { it?.phase == CallPhase.Ended }!!.end; his.calls.now.first { it == null } }
+                while (end != "Собеседник не в сети") { his.calls.start(chat.id, marta.myId); end = his.calls.now.first { it?.phase == CallPhase.Ended }!!.end; his.calls.now.first { it == null } }
             }
         } finally {
             runBlocking { app.messenger.signOut(true) }

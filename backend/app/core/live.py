@@ -81,7 +81,9 @@ async def send(user_id: str, payload: dict[str, Any], token: str | None = None, 
         if not rows:
             return 0
         await db.execute(delete(FcmDevice).where(FcmDevice.id.in_([r.id for r in rows]), FcmDevice.updated_at <= now - FORGET_AFTER))
-        rows = (await db.execute(select(FcmDevice.id, FcmDevice.app_version).where(FcmDevice.id.in_([r.id for r in rows])))).all()
+        # Держим строки до конца: телефон, который прямо сейчас выходит из аккаунта, сорвал бы отправку и остальным.
+        rows = (await db.execute(select(FcmDevice.id, FcmDevice.app_version).where(FcmDevice.id.in_([r.id for r in rows]))
+                                 .order_by(FcmDevice.id).with_for_update(read=True, key_share=True))).all()
         devices = []
         for device_id, version in rows:
             message = fcm.message_for(payload, version)

@@ -8,6 +8,7 @@ from unittest import mock
 import httpx
 from fastapi import FastAPI
 from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api import live as live_api
 from app.api import push as push_api
@@ -92,6 +93,21 @@ class LiveTest(StarsTestBase):
         _, again = self.open(device)
         self.assertEqual((await self.read(again))["id"], got["id"])
         await self.client.post("/push/live/received", json={"address": PHONE, "ids": [got["id"]]})
+        self.assertEqual(await self.waiting(), 0)
+
+    async def test_a_phone_signing_out_meanwhile_does_not_break_sending(self):
+        await self.register()
+        leaving, flush = [], AsyncSession.flush
+
+        async def slow_flush(db, *args):
+            if not leaving:
+                leaving.append(asyncio.create_task(self.client.post("/push/fcm/unregister", json={"token": PHONE})))
+                await asyncio.sleep(0.3)
+            await flush(db, *args)
+
+        with mock.patch.object(AsyncSession, "flush", slow_flush):
+            self.assertEqual(await live.send(self.users["bob"].id, CALL, sessions=self.Session), 1)
+        self.assertEqual((await asyncio.wait_for(leaving[0], 5)).status_code, 200)
         self.assertEqual(await self.waiting(), 0)
 
     async def test_messages_wait_for_a_sleeping_phone_but_not_forever(self):

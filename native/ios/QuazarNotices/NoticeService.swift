@@ -15,6 +15,8 @@ final class NoticeService: UNNotificationServiceExtension {
         lock.withLock { show = handler; plain = request.content }
         let data = request.content.userInfo
         guard let chat = data["chatId"] as? String, let id = data["messageId"] as? String else { return finish(nil) }
+        // Приложение на экране посчитает точнее и само.
+        if data["kind"] as? String == "message" { Glance.bump(chat: chat, name: request.content.title) }
         Self.reader.words(chatId: chat, messageId: id) { [weak self] in self?.finish($0) }
     }
 

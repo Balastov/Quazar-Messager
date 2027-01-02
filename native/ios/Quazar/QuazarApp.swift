@@ -59,7 +59,7 @@ final class Session {
         desk?.notices = notices
         bell.talking = desk?.talking
         notices.desk = desk
-        if now is SessionStateSignedOut { notices.clear(); Lock.shared.forget() }
+        if now is SessionStateSignedOut { notices.clear(); Lock.shared.forget(); Glance.now = nil }
         if let link { follow(link) }
     }
 

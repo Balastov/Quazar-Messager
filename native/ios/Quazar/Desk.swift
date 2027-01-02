@@ -76,8 +76,8 @@ final class Desk {
         stickers = Stickers(talks: talks)
         made = Talking(desk: self, studio: studio)
         watches = [
-            talks.watchList { [weak self] now in MainActor.assumeIsolated { self?.list = now } },
-            talks.stars.watch { [weak self] now in MainActor.assumeIsolated { self?.stars = now } },
+            talks.watchList { [weak self] now in MainActor.assumeIsolated { self?.list = now; self?.glance() } },
+            talks.stars.watch { [weak self] now in MainActor.assumeIsolated { self?.stars = now; self?.glance(); if self?.planned == false, now.list != nil { self?.planned = true; self?.plan() } } },
             talks.visits.watchSaved { [weak self] now in MainActor.assumeIsolated { self?.teachers = now } },
             talks.watchProblems { [weak self] text in MainActor.assumeIsolated { self?.problem = text } },
         ]
@@ -165,11 +165,23 @@ final class Desk {
     /// Наша ли это ссылка; если да — открываем.
     func follow(_ url: URL) -> Bool {
         let link = url.absoluteString
+        if url.scheme == "quazar" { return glanced(url) }
         if let code = talks.visits.own(link: link) {
             clear { self.go(visit: code) }
         } else if talks.stars.own(link: link) != nil {
             clear { self.side = .stars; self.invited = Invited(link: link) }
         } else { return false }
+        return true
+    }
+
+    /// Нажали на виджет.
+    private func glanced(_ url: URL) -> Bool {
+        let path = url.pathComponents.filter { $0 != "/" }
+        switch (url.host(), path.count) {
+        case ("chat", 1): clear { self.side = .chats; self.open = path[0] }
+        case ("room", 2): clear { self.side = .stars; self.talks.stars.choose(starId: path[0]); self.spot = .calendar(path[0], path[1]) }
+        default: return false
+        }
         return true
     }
 
@@ -181,8 +193,46 @@ final class Desk {
     }
 
     /// Приложение открыли или свернули.
-    func wake() { focused?.appear(); read() }
-    func sleep() { focused?.hide() }
+    func wake() { focused?.appear(); read(); plan() }
+    func sleep() { focused?.hide(); glance(now: true) }
+
+    // --- виджет ---
+
+    @ObservationIgnored private var meetings: [Glance.Meeting]?
+    @ObservationIgnored private var planned = false
+    @ObservationIgnored private var glancing: Task<Void, Never>?
+
+    /// Встречи для виджета.
+    private func plan() {
+        talks.stars.agenda { [weak self] found in
+            MainActor.assumeIsolated {
+                guard let self, let found else { return }
+                self.meetings = found.compactMap { one in
+                    guard let starts = Dates.parse(one.booking.startsAt), let ends = Dates.parse(one.booking.endsAt) else { return nil }
+                    return Glance.Meeting(star: one.star.id, room: one.booking.channelId, title: one.booking.title, place: one.star.name, starts: starts, ends: ends)
+                }
+                self.glance()
+            }
+        }
+    }
+
+    /// Список меняется часто, а виджет система перерисовывает неохотно: пишем, когда всё улеглось.
+    func glance(now: Bool = false) {
+        glancing?.cancel()
+        if now { return settle() }
+        glancing = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { self?.settle() }
+        }
+    }
+
+    private func settle() {
+        guard list.loaded else { return }
+        let hidden = Latch.on, fresh = list.lines.filter { $0.unread > 0 }
+        Glance.now = Glance(
+            unread: fresh.reduce(0) { $0 + Int($1.unread) }, stars: Int(stars.fresh), chats: fresh.prefix(3).map { Glance.Chat(id: $0.id, name: hidden ? "" : $0.title, count: Int($0.unread)) },
+            meetings: (meetings ?? Glance.now?.meetings ?? []).map { Glance.Meeting(star: $0.star, room: $0.room, title: hidden ? "" : $0.title, place: hidden ? "" : $0.place, starts: $0.starts, ends: $0.ends) }, hidden: hidden)
+    }
 
     /// Вернулись к списку.
     func leave() { if side == .chats { open = nil } else if side == .stars { spot = nil } }

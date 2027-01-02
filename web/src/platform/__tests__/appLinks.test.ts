@@ -38,10 +38,11 @@ it("offers only links people share, not ordinary pages or sign-in flows", () => 
 
 it("builds app addresses for the desktop and Android apps", () => {
   expect(desktopLinkUrl("/invite/x?a=1")).toBe("quazar-desktop://app/open?to=%2Finvite%2Fx%3Fa%3D1");
-  const intent = androidLinkUrl("https://quazar-msg.ru", "/guest/abc")!;
-  expect(intent.startsWith("intent://quazar-msg.ru/guest/abc#Intent;scheme=https;package=ru.quazarmsg.app;")).toBe(true);
-  expect(decodeURIComponent(intent.match(/S\.browser_fallback_url=([^;]+)/)![1])).toBe("https://quazar-msg.ru/guest/abc?qz_app=missing");
-  expect(androidLinkUrl("https://quazar-msg.ru", "/connect#pair=1")).toBeNull();
+  const intent = androidLinkUrl("https://quazar-msg.ru", "/invite/abc")!;
+  expect(intent.startsWith("intent://quazar-msg.ru/invite/abc#Intent;scheme=https;package=ru.quazarmsg.app;")).toBe(true);
+  expect(decodeURIComponent(intent.match(/S\.browser_fallback_url=([^;]+)/)![1])).toBe("https://quazar-msg.ru/invite/abc?qz_app=missing");
+  // Экранов для этих ссылок в приложении для Android нет.
+  for (const path of ["/connect#pair=1", "/guest/abc", "/?star=s&channel=c"]) expect(androidLinkUrl("https://quazar-msg.ru", path), path).toBeNull();
   expect(linkApp({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" })).toBe("desktop");
   expect(linkApp({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 0 })).toBe("desktop");
   expect(linkApp({ userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8)" })).toBe("android");

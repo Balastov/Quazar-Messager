@@ -114,7 +114,11 @@ class Journey(
     private val borisLines: CallLines = if (sound) WebRtc(InstrumentationRegistry.getInstrumentation().targetContext, microphone = false) else SoftLines()
     private val borisRooms: RoomLines = if (sound) LiveKitRooms(InstrumentationRegistry.getInstrumentation().targetContext) else SoftRooms()
 
+    /** Приглашение в «Гараж». */
+    private var garage = ""
+
     fun run() {
+        claims()
         val boris = signInBoris()
         try {
             tap(hasText("Номер телефона") and hasSetTextAction(), type = "9990000001")
@@ -234,9 +238,19 @@ class Journey(
             // Яндекс: браузер подменяем, остальное настоящее — сервер, возврат по quazar://, обмен кода.
             val link = AtomicReference<String>()
             app.openPage = { _, url, _ -> thread { link.set(redirects(url)) } }
+            // Без входа ссылку учителя отдаём сайту, а приглашение дождётся входа.
+            val site = AtomicReference<String>()
+            app.openInBrowser = { _, url -> site.set(url); true }
+            siteLink("${BuildConfig.SERVER}/visit/abc123")
+            ui.waitUntil(LONG) { site.get() == "${BuildConfig.SERVER}/visit/abc123" }
+            siteLink(garage)
             tap(hasText("Яндекс ID"))
             ui.waitUntil(20_000) { link.get() != null }
             comeBack(link.get())
+            see("Открыть Звезду")
+            see("Гараж")
+            shot("7-link")
+            tap(hasContentDescription("Назад"))
             see("Чаты")
             see("Борис Громов")
             shot("7-yandex")
@@ -1000,6 +1014,7 @@ class Journey(
         // В чужую зовут ссылкой: нажали на неё в переписке, и вступление открылось здесь же, а не в браузере.
         val theirs = runBlocking { boris.stars.create("Гараж", StarKind.Gaming) }
         val invite = runBlocking { boris.stars.link(boris.stars.invite(theirs.id, null, null)) }
+        garage = invite
         runBlocking { boris.stars.send(mine.id, loot.id, invite) }
         see(invite)
         ui.onNode(hasText(invite, substring = true)).performFirstLinkClick()
@@ -1163,7 +1178,11 @@ class Journey(
         fun settled(name: String) = ui.waitUntil("мы в «$name»", LONG) { me.rooms.now.value.let { it?.name == name && it.phase == StayPhase.Inside } }
         fun description(text: String) = ui.appears(hasContentDescription(text), LONG)
         /** Голос дошёл до Бориса: звук приходит, даже если это тишина эмулятора. */
-        fun heard() { if (sound) wait("голос доходит") { boris.rooms.voices.first { me.myId in it } } }
+        fun heard() {
+            if (!sound) return
+            try { wait("голос доходит") { boris.rooms.voices.first { me.myId in it } } }
+            catch (e: AssertionError) { throw AssertionError("${e.message}\nБорис: ${(borisRooms as LiveKitRooms).last?.tracks()}\nмы: ${(app.roomLines as LiveKitRooms).last?.tracks()}", e) }
+        }
         val moderator = TestLogin.token(BuildConfig.SERVER, "+79990000002")
         /** Голос порой слышно раньше, чем сервер узнал от LiveKit, что мы вошли; до этого и модератору нас не видно. */
         fun moderate(room: Channel, what: String, body: String = "") {
@@ -1297,6 +1316,18 @@ class Journey(
     }
 
     private fun comeBack(link: String) = open(Intent(Intent.ACTION_VIEW, link.toUri()).setPackage(app.packageName).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    /** Ссылка с сайта, нажатая в другом приложении. Проверочный сервер в манифест не вписан, поэтому экран называем прямо. */
+    private fun siteLink(link: String) = open(Intent(Intent.ACTION_VIEW, link.toUri()).setClass(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    /** Какие адреса сайта приложение берёт себе. */
+    private fun claims() {
+        fun ours(path: String) = app.packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_VIEW, "https://quazar-msg.ru$path".toUri()).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(app.packageName), 0,
+        ).isNotEmpty()
+        listOf("/invite/abc", "/visit/abc").forEach { check(ours(it)) { "$it не открывается в приложении" } }
+        listOf("/", "/guest/abc", "/connect", "/auth/yandex").forEach { check(!ours(it)) { "$it должна остаться браузеру" } }
+    }
 
     private fun send(text: String) {
         ui.appears(composer, LONG)

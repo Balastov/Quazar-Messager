@@ -394,8 +394,10 @@ async def main():
 
 
 async def serve(app, livekit):
+    # На сайте соединения держит nginx, больше минуты, а uvicorn сам закрывает их через 5 секунд тишины. Запрос, ушедший в этот миг,
+    # iOS не повторяет, и приложение пишет «Нет связи с сервером».
     server = uvicorn.Server(uvicorn.Config(SitePrefix(app), host="127.0.0.1", port=PORT,
-                                           log_level="warning"))
+                                           log_level="warning", timeout_keep_alive=75))
     task = asyncio.create_task(server.serve())
     while not server.started:
         if task.done():

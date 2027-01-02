@@ -57,8 +57,9 @@ export function desktopLinkUrl(path: string): string {
  */
 export function androidLinkUrl(origin: string, path: string): string | null {
   const url = new URL(path, origin);
-  // У intent:-ссылки своя часть после «#» — ссылку с #… (QR подключения) так не передать.
-  if (url.hash) return null;
+  // Приложение для Android (native/android) открывает приглашения. Гостевые ссылки, подключение устройства и ссылки из
+  // уведомлений остаются на сайте. Страница «Путеводной» (/visit/) не спрашивает: ученику приложение не нужно.
+  if (!url.pathname.startsWith("/invite/") || url.hash) return null;
   const fallback = new URL(url.href);
   fallback.searchParams.set(APP_MISSING_PARAM, "missing");
   return `intent://${url.host}${url.pathname}${url.search}${url.hash}#Intent;scheme=https;package=${ANDROID_PACKAGE};` +

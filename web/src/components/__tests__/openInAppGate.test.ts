@@ -73,9 +73,9 @@ it("stays out of the way for ordinary pages, phones without an app and a remembe
 
 it("comes back from Android without the app straight to the download offer", async () => {
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Linux; Android 14; Pixel 8)");
-  window.history.replaceState(null, "", "/guest/g1?qz_app=missing");
-  await render("/guest/g1", true);
+  window.history.replaceState(null, "", "/invite/g1?qz_app=missing");
+  await render("/invite/g1", true);
   expect(host.textContent).toContain("Quazar для Android не установлен");
-  expect(window.location.pathname + window.location.search).toBe("/guest/g1");
+  expect(window.location.pathname + window.location.search).toBe("/invite/g1");
   expect(navigate).not.toHaveBeenCalled();
 });

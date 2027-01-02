@@ -82,7 +82,7 @@ struct ChatListView: View {
 
 /// На iPad система обводит выбранную строку прямоугольной рамкой, и `focusEffectDisabled` на список не действует:
 /// рамку рисует ячейка. Выбранный чат и так виден по заливке.
-private struct NoFocusFrame: UIViewRepresentable {
+struct NoFocusFrame: UIViewRepresentable {
     final class Probe: UIView {
         override func didMoveToWindow() { super.didMoveToWindow(); clear() }
         override func layoutSubviews() { super.layoutSubviews(); clear() }
@@ -138,8 +138,7 @@ private struct ChatRow: View {
                     Text(line.typing ? "печатает…" : line.preview).onest(14).foregroundStyle(line.typing ? Tone.online : Tone.muted).lineLimit(1)
                     Spacer(minLength: 0)
                     if line.unread > 0 {
-                        Text(line.unread > 999 ? "999+" : "\(line.unread)").onest(12, 700).foregroundStyle(Tone.onOnline).padding(.horizontal, 6)
-                            .frame(minWidth: 22, minHeight: 22).background(Tone.online, in: .capsule).accessibilityLabel("Непрочитанных: \(line.unread)")
+                        Counter(count: Int(line.unread))
                     }
                 }
                 .frame(minHeight: 22)

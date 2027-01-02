@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var leaving = false
     @State private var ejecting = false
     @State private var hasBackup = true
+    @State private var deleting = false
     @State private var busy = false
     @State private var error: String?
 
@@ -41,8 +42,10 @@ struct SettingsView: View {
                     .foregroundStyle(Tone.onEject).frame(maxWidth: .infinity, minHeight: 56).background(Tone.eject, in: .rect(cornerRadius: 28))
             }
             .buttonStyle(.plain).disabled(busy)
+            Button { deleting = true } label: { Text("Удалить аккаунт").onest(15, 600).foregroundStyle(Tone.danger).frame(maxWidth: .infinity, minHeight: 48) }.buttonStyle(.plain).disabled(busy)
             Hint(text: "Quazar \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")", center: true).padding(.top, 8)
         }
+        .sheet(isPresented: $deleting) { DeletionView(desk: desk) }
         .alert("Выйти из аккаунта?", isPresented: $leaving) {
             Button("Выйти") { desk.core.signOut(forgetKeys: false) }
             Button("Выйти и стереть ключи", role: .destructive) { desk.core.signOut(forgetKeys: true) }
@@ -61,5 +64,94 @@ struct SettingsView: View {
             // Слова — как на сайте (web/src/components/exit/ExitButtons.tsx).
             Text("Вы действительно хотите выйти на всех устройствах и удалить ключи шифрования на них? Повторный вход будет возможен только через доверенный номер." + (hasBackup ? "" : "\n\nКопии ключа на сервере нет: после удаления старую переписку будет не прочитать ни на одном устройстве."))
         }
+    }
+}
+
+/// Удаление аккаунта: что пропадёт, подтверждение, что это владелец, и последний вопрос.
+struct DeletionView: View {
+    private enum Step { case terms, proof(String, String?), sure }
+
+    let desk: Desk
+    @State private var plan: DeletionPlan?
+    @State private var step = Step.terms
+    /// Чем доказываем: null — в аккаунте нет подтверждённого номера.
+    @State private var proof: String?
+    @State private var code = ""
+    @State private var call: Watch?
+    @State private var doing = Doing()
+    @Environment(\.dismiss) private var close
+    @Environment(\.openURL) private var open
+
+    var body: some View {
+        Card(title: "Удалить аккаунт") {
+            switch step {
+            case .terms: terms
+            case let .proof(token, phone): if let phone { ring(phone) } else { telegram(token) }
+            case .sure:
+                Headline(text: "Удалить аккаунт насовсем?")
+                Hint(text: "Отменить это будет нельзя, и мы не сможем помочь.", center: true)
+                problem
+                Button { doing.run({ done in desk.core.deleteAccount(proof: proof) { why in done(why == nil ? true : nil, why) } }) { (_: Bool) in } } label: {
+                    Text(doing.busy ? "Удаляем…" : "Удалить насовсем").onest(17, 600).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 56).background(Tone.end, in: .rect(cornerRadius: 28))
+                }
+                .buttonStyle(.plain).disabled(doing.busy)
+                SecondButton(title: "Оставить аккаунт") { close() }.disabled(doing.busy)
+            }
+        }
+        .interactiveDismissDisabled(doing.busy)
+        .onAppear { if plan == nil { doing.run({ desk.talks.deletionPlan(done: $0) }) { plan = $0 } } }
+        .onDisappear { call?.stop(); call = nil }
+    }
+
+    @ViewBuilder private var problem: some View { if let error = doing.error { Hint(text: error, color: Tone.danger) } }
+
+    @ViewBuilder private var terms: some View {
+        if let plan {
+            VStack(alignment: .leading, spacing: 14) {
+                point("person.crop.circle.badge.xmark", "Профиль, номер телефона, контакты и «Избранное» сотрутся сразу.")
+                point("bubble.left.and.bubble.right", "Ваши сообщения у собеседников и в Звёздах останутся, но без вашего имени.")
+                ForEach(plan.stars, id: \.id) { star in
+                    if let heir = star.heir { point("crown", "Звезда «\(star.name)» перейдёт к участнику \(heir).") } else { point("trash", "Звезда «\(star.name)» удалится вместе с чатами и файлами: других участников в ней нет.") }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            problem
+            MainButton(title: "Продолжить", busy: doing.busy, action: start)
+            SecondButton(title: "Оставить аккаунт") { close() }
+        } else if let error = doing.error { Hint(text: error, center: true) } else { ProgressView().controlSize(.large).padding(30) }
+    }
+
+    private func point(_ symbol: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 17)).foregroundStyle(Tone.accentText).frame(width: 26)
+            Text(text).onest(16).foregroundStyle(Tone.text)
+        }
+    }
+
+    private func start() {
+        doing.run({ desk.talks.startProof(done: $0) }) { (found: Proof) in
+            guard let token = found.token else { step = .sure; return }
+            step = .proof(token, found.callPhone)
+            guard found.callPhone != nil else { return }
+            call = desk.talks.watchProof(token: token) { why in
+                MainActor.assumeIsolated { if let why { doing.error = why; step = .terms } else { proof = token; step = .sure } }
+            }
+        }
+    }
+
+    @ViewBuilder private func ring(_ phone: String) -> some View {
+        Hint(text: "Подтвердите, что это вы: позвоните со своего номера \(desk.talks.me.phone.map { Phone.shared.display(e164: $0) } ?? "")", center: true)
+        Text(Phone.shared.display(e164: phone)).onest(24, 600).foregroundStyle(Tone.accentText).contextMenu { Button("Скопировать") { UIPasteboard.general.string = phone } }
+        if UIDevice.current.userInterfaceIdiom == .phone { MainButton(title: "Позвонить") { if let url = URL(string: "tel:\(phone)") { open(url) } } }
+        Hint(text: "Говорить ничего не нужно. После звонка спросим ещё раз, и только потом удалим.", center: true)
+        ProgressView()
+        SecondButton(title: "Оставить аккаунт") { close() }
+    }
+
+    @ViewBuilder private func telegram(_ token: String) -> some View {
+        Hint(text: "Подтвердите, что это вы: код пришёл вам в Telegram.", center: true)
+        Field(label: "Код") { TextField("", text: $code).keyboardType(.numberPad).textContentType(.oneTimeCode) }
+        problem
+        MainButton(title: "Подтвердить", busy: doing.busy) { doing.run({ desk.talks.checkProof(token: token, code: code, done: $0) }) { (_: KotlinUnit) in proof = token; step = .sure } }.disabled(code.count < 4)
     }
 }

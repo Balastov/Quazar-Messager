@@ -28,7 +28,7 @@ private fun darwinEngine(): HttpClientEngine = Darwin.create {
 class Watch internal constructor(private val job: Job) { fun stop() = job.cancel() }
 
 /** Ядро глазами Swift: одно на приложение. Всё, что зовут экраны, не бросает исключений и не требует ждать. */
-class AppCore(server: String, client: ClientInfo, crypto: PlatformCrypto, storeDir: String, cacheDir: String, key: StoreKey) {
+class AppCore(server: String, client: ClientInfo, crypto: PlatformCrypto, storeDir: String, cacheDir: String, key: StoreKey, sound: SoundMaker) {
     private val quiet = CoroutineExceptionHandler { _, e -> NSLog("Quazar: сбой в фоне: ${e.stackTraceToString().replace("%", "%%")}") }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + quiet)
     // immediate: набранная буква возвращается на экран сразу. Иначе поле, перерисованное чуть раньше, стёрло бы её.
@@ -37,7 +37,7 @@ class AppCore(server: String, client: ClientInfo, crypto: PlatformCrypto, storeD
     private val messenger = Messenger(
         darwinEngine(), server, client, DeviceStore(storeDir, crypto, key), FileBlobs(cacheDir), crypto, scope,
         // Соединяемся, только когда приложение на экране.
-        awake = false,
+        awake = false, lines = AppleCalls(sound), roomLines = AppleRooms(sound),
     )
 
     // Страница Яндекса или Битрикс24 открывается поверх приложения, и оно остаётся в памяти: секрету хватит её.
@@ -48,7 +48,13 @@ class AppCore(server: String, client: ClientInfo, crypto: PlatformCrypto, storeD
     fun sleep() { scope.launch { messenger.sleep() } }
     fun talks(signedIn: SessionState.SignedIn) = Talks(signedIn.account, scope, screens)
     /** Выйти везде и стереть ключи. done(null) — вышли, иначе почему не получилось. */
-    fun eject(done: (String?) -> Unit) { screens.launch { done(try { messenger.eject(); null } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: "Не получилось. Попробуйте ещё раз" }) } }
+    fun eject(done: (String?) -> Unit) = quit(done) { messenger.eject() }
+    /** Удалить аккаунт насовсем; proof — подтверждение звонком. */
+    fun deleteAccount(proof: String?, done: (String?) -> Unit) = quit(done) { messenger.deleteAccount(proof) }
+
+    private fun quit(done: (String?) -> Unit, ask: suspend () -> Unit) {
+        screens.launch { done(try { ask(); null } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: "Не получилось. Попробуйте ещё раз" }) }
+    }
     fun signOut(forgetKeys: Boolean) { scope.launch { messenger.signOut(forgetKeys) } }
 
     // Состояния приходят в главном потоке.

@@ -83,6 +83,13 @@ data class Chat(
 data class Token(@SerialName("access_token") val accessToken: String)
 
 /** Проверка номера: звонок (+7) или код в Telegram (другие страны). */
+/** heir — кто станет владельцем Звезды; null — других участников нет, и она удалится. */
+@Serializable
+data class DeletionPlan(val stars: List<Own>) {
+    @Serializable
+    data class Own(val id: String, val name: String, val heir: String? = null)
+}
+
 @Serializable
 data class PhoneCheck(
     val state: String,

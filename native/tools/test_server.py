@@ -17,7 +17,7 @@ import socket
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -44,7 +44,10 @@ PEOPLE = [("alice", "+79990000001", "Алиса", "Волкова"), ("bob", "+7
           ("ira", "+79990000009", "Ирина", "Лапина"), ("kirill", "+79990000010", "Кирилл", "Дубов"),
           ("lena", "+79990000011", "Елена", "Маркова"),
           ("mila", "+79990000012", "Людмила", "Сомова"), ("oleg", "+79990000013", "Олег", "Рябов"),
-          ("rita", "+79990000014", "Маргарита", "Белова"), ("pavel", "+79990000015", "Павел", "Ершов")]
+          ("rita", "+79990000014", "Маргарита", "Белова"), ("pavel", "+79990000015", "Павел", "Ершов"),
+          ("tanya", "+79990000016", "Татьяна", "Озерова"),
+          # Удаляет свой аккаунт в LiveServerTest.
+          ("yana", "+79990000017", "Яна", "Метелина")]
 PASSWORD = "quazar-test-1"
 
 
@@ -68,8 +71,15 @@ class SitePrefix:
 
 
 async def rooms(what, channel_id, user_id):
-    from app.core import voice
+    from sqlalchemy import select
 
+    from app.core import voice
+    from app.core.database import AsyncSessionLocal
+    from app.models.user import User
+
+    # Приложение для iPhone своих номеров людей не знает: пускаем и по никнейму.
+    async with AsyncSessionLocal() as db:
+        user_id = await db.scalar(select(User.id).where(User.username == user_id)) or user_id
     await voice.handle_webhook({"event": f"participant_{what}", "room": {"name": voice.room_name(channel_id)}, "participant": {"identity": user_id}})
 
 
@@ -94,7 +104,7 @@ async def seed():
                         password_hash=hash_password(PASSWORD))
             db.add(people[username])
         # Входят звонком: номер подтверждён заранее. По паролю, как остальных, сервер их уже не пустит.
-        for name in ("mila", "rita", "oleg", "pavel"):
+        for name in ("mila", "rita", "oleg", "pavel", "tanya"):
             people[name].phone_verified_at = datetime.now(timezone.utc)
         await db.flush()
         db.add(UserIdentity(user_id=people["alice"].id, provider="yandex", subject="ya-alice"))
@@ -103,6 +113,8 @@ async def seed():
         # А «Путеводные» — с подпиской «Бизнес».
         people["lena"].business_kind = "gift"
         await star(db, people)
+        await crew(db, people)
+        await school(db, people)
         await db.commit()
 
 
@@ -131,6 +143,136 @@ async def star(db, people):
     await floors.place_room(db, studio, second)
     db.add(StarMessage(star_id=office.id, channel_id=talk.id, sender_id=people["galya"].id, text="Созвон сегодня в **15:00**", kind="text"))
     db.add(StarTask(id=str(uuid4()), star_id=office.id, title="Подготовить презентацию", created_by=people["galya"].id, assignee_id=people["fedor"].id, status="open", estimate_hours=20))
+
+
+CREW_STAR = "00000000-0000-4000-8000-0000000057a2"
+CREW_ROOM = "00000000-0000-4000-8000-00000000c0de"
+
+
+async def crew(db, people):
+    """Звезда для тех, кто входит звонком (iPhone и iPad): опрос, ветка, объявления и два этажа."""
+    from app.core import floors
+    from app.core import stars as rules
+    from app.models.star import Star, StarBooking, StarChannel, StarInvite, StarLfg, StarLfgMember, StarMember, StarMessage, StarPoll, StarPollVote
+
+    ship = Star(id=CREW_STAR, name="Экипаж «Вояджера»", kind="work", owner_id=people["mila"].id, role_permissions=rules.stored_role_permissions(None))
+    db.add(ship)
+    await db.flush()
+    for name, role in (("mila", "owner"), ("oleg", "admin"), ("rita", "member"), ("pavel", "member")):
+        db.add(StarMember(star_id=ship.id, user_id=people[name].id, role=role))
+    bridge = StarChannel(star_id=ship.id, kind="satellite", name="мостик", position=0)
+    news = StarChannel(star_id=ship.id, kind="satellite", name="бортовой журнал", position=1, announcement=True)
+    galley = StarChannel(star_id=ship.id, kind="satellite", name="камбуз", position=2)
+    db.add_all([bridge, news, galley])
+    db.add_all([
+        StarChannel(id=CREW_ROOM, star_id=ship.id, kind="planet", name="Рубка", position=0, room_kind="meeting", capacity=8),
+        StarChannel(star_id=ship.id, kind="planet", name="Каюта капитана", position=1, room_kind="meeting", access="invite", capacity=4),
+    ])
+    await db.flush()
+    await floors.ensure_floors(db, ship)
+    await floors.create_floor(db, ship.id, "Нижняя палуба")
+    start = datetime.now(timezone.utc) - timedelta(hours=3)
+
+    def say(who, text, minute, channel=bridge, **more):
+        message = StarMessage(star_id=ship.id, channel_id=channel.id, sender_id=people[who].id, text=text, created_at=start + timedelta(minutes=minute), **more)
+        db.add(message)
+        return message
+
+    say("mila", "Всем доброе утро! Сегодня проходим **пояс астероидов**, пристегнитесь.", 0)
+    root = say("oleg", "Кто выключил искусственную гравитацию? Мой кофе улетел.", 4)
+    await db.flush()
+    say("mila", "Это плановая проверка, через пять минут вернём.", 6, thread_id=root.id)
+    say("oleg", "Кофе это не вернёт.", 7, thread_id=root.id)
+    poll = StarPoll(star_id=ship.id, question="Куда летим после обеда?", options=["Туманность Ориона", "Пояс Койпера", "Домой"], created_by=people["mila"].id)
+    db.add(poll)
+    await db.flush()
+    db.add_all([StarPollVote(poll_id=poll.id, user_id=people["mila"].id, option=0), StarPollVote(poll_id=poll.id, user_id=people["oleg"].id, option=2)])
+    say("mila", "", 20, kind="poll", ref_id=poll.id)
+    say("mila", "Стыковка со станцией завтра в 10:00.", 30, channel=news)
+
+    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+    morning = (now + timedelta(hours=3)).replace(hour=0, minute=0) - timedelta(hours=3)
+
+    def book(who, title, starts, minutes, *guests):
+        db.add(StarBooking(star_id=ship.id, channel_id=CREW_ROOM, title=title, starts_at=starts, ends_at=starts + timedelta(minutes=minutes), created_by=people[who].id, attendees=[people[g].id for g in guests]))
+
+    book("mila", "Сверка курса", now - timedelta(minutes=20), 45, "rita", "pavel")
+    for day, hour, minutes, who, title in ((1, 10, 60, "oleg", "Планёрка смены"), (1, 13, 90, "mila", "Учебная тревога"), (2, 11, 30, "oleg", "Осмотр двигателя"), (-1, 15, 60, "mila", "Разбор полёта")):
+        book(who, title, morning + timedelta(days=day, hours=hour), minutes, *(["rita", "pavel"] if who == "mila" else []))
+
+    party = StarLfg(star_id=ship.id, channel_id=galley.id, title="Настолки в невесомости", slots=4, starts_at=morning + timedelta(days=1, hours=19), created_by=people["mila"].id)
+    db.add(party)
+    await db.flush()
+    db.add(StarLfgMember(lfg_id=party.id, user_id=people["mila"].id))
+    say("mila", "", 40, channel=galley, kind="lfg", ref_id=party.id)
+
+    # Сюда вступают по ссылке.
+    dock = Star(name="Космопорт «Байкал»", kind="gaming", owner_id=people["mila"].id, role_permissions=rules.stored_role_permissions(None))
+    db.add(dock)
+    await db.flush()
+    db.add_all([
+        StarMember(star_id=dock.id, user_id=people["mila"].id, role="owner"),
+        StarChannel(star_id=dock.id, kind="satellite", name="зал ожидания", position=0),
+        StarInvite(code="baikal-dock", star_id=dock.id, created_by=people["mila"].id),
+    ])
+
+
+async def school(db, people):
+    """«Путеводная» Татьяны: у Сони встреча по графику, и она ждёт; пришла и незнакомая Ирина; у Марка урок завтра."""
+    from app.core import guide
+    from app.core import stars as rules
+    from app.models.guide import StarPerson, StarPersonDevice, StarQueueEntry, StarRoomAccess
+    from app.models.star import Star, StarBooking, StarChannel, StarMember, StarMessage
+
+    teacher, now = people["tanya"].id, datetime.now(timezone.utc).replace(second=0, microsecond=0)
+    star = Star(name="Английский с Татьяной", kind="guide", owner_id=teacher, visit_code=guide.new_code(), role_permissions=rules.stored_role_permissions(None))
+    db.add(star)
+    await db.flush()
+    db.add(StarMember(star_id=star.id, user_id=teacher, role="owner"))
+    rooms = {}
+    for i, name in enumerate(("Соня", "Марк")):
+        rooms[name] = StarChannel(star_id=star.id, kind="planet", name=name, position=i, capacity=rules.DEFAULT_PLANET_CAPACITY)
+        person = StarPerson(star_id=star.id, name=name)
+        db.add_all([rooms[name], person])
+        await db.flush()
+        db.add(StarRoomAccess(star_id=star.id, channel_id=rooms[name].id, person_id=person.id))
+        if name == "Соня":
+            sonya = person
+    db.add(StarMessage(star_id=star.id, channel_id=rooms["Соня"].id, sender_id=teacher, text="К уроку: **неправильные глаголы**, страница 12", kind="text"))
+    for name, starts in (("Соня", now - timedelta(minutes=5)), ("Марк", now + timedelta(days=1))):
+        db.add(StarBooking(star_id=star.id, channel_id=rooms[name].id, title="Урок", starts_at=starts, ends_at=starts + timedelta(hours=3), created_by=teacher, attendees=[]))
+    for i, (name, person, room) in enumerate((("Соня", sonya, rooms["Соня"]), ("Ирина", None, None))):
+        device = StarPersonDevice(star_id=star.id, person_id=person.id if person else None, key_hash=guide.key_hash(name), guest_name=name, label="Safari · iPhone")
+        db.add(device)
+        await db.flush()
+        # Страниц ожидания на самом деле нет: пусть считается, что они открыты весь прогон.
+        db.add(StarQueueEntry(star_id=star.id, channel_id=room.id if room else None, device_id=device.id, created_at=now + timedelta(seconds=i), seen_at=now + timedelta(days=1)))
+
+
+def fake_gazer():
+    """Звездочёт без модели: отвечает всегда одно и то же, но источник и данные — как настоящие."""
+    from sqlalchemy import select
+
+    from app.core import stargazer
+    from app.models.star import StarChannel, StarMessage
+
+    async def answer(db, star, member, question, tz_name, history, rewrite):
+        found = (await db.execute(select(StarMessage, StarChannel).join(StarChannel, StarChannel.id == StarMessage.channel_id).where(
+            StarMessage.star_id == star.id, StarMessage.text.contains("гравитацию"), StarMessage.thread_id.is_(None)))).first()
+        # Настоящая модель думает несколько секунд.
+        await asyncio.sleep(2)
+        today = datetime.now(timezone.utc)
+        return {
+            "answer": "Утром **Олег** заметил, что выключили гравитацию [1]. Это была плановая проверка." + (" Кофе спасти не удалось." if rewrite else ""),
+            "sources": [{"number": 1, "kind": "message", "title": found[1].name, "channel_id": found[1].id, "message_id": found[0].id, "thread_id": None, "date": found[0].created_at.isoformat()}],
+            # Карточку о посещениях видят только админы, а спрашивают в проверке участники.
+            "cards": [{"type": "task_time", "since": str(today.date()), "until": str(today.date()), "minutes": 210, "count": 2, "more": False, "items": [
+                {"title": "Вернуть гравитацию", "minutes": 150, "status": "in_progress", "estimate_hours": 4}, {"title": "Найти кофе", "minutes": 60, "status": "done", "estimate_hours": None}],
+                "people": [{"name": "Олег Рябов", "minutes": 120}, {"name": "Людмила Сомова", "minutes": 90}]}],
+        }
+
+    settings.STARGAZER_STAR_ID, settings.STARGAZER_PROVIDER = CREW_STAR, "openai"
+    stargazer._answer = answer
 
 
 def fake_calls():
@@ -197,6 +339,7 @@ async def main():
     from app.main import app
 
     fake_yandex()
+    fake_gazer()
     fake_calls()
     # uvicorn, остановившись, повторяет сигнал: без этого он убил бы нас раньше, чем мы остановим LiveKit.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))

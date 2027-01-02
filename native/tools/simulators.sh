@@ -42,6 +42,11 @@ for test in json.loads((raw / "manifest.json").read_text()):
         # Что было на экране при сбое: журнал читать быстрее, чем снимки.
         if name.startswith("Debug description"): print("---", test["testIdentifier"], name, (raw / a["exportedFileName"]).read_text(errors="replace")[:6000], sep="\n")
 P
+  # Экран в миг сбоя — прямо в журнал: base64 -d, и видно, что пошло не так, даже когда архив со снимками недоступен.
+  for shot in build/screens/*-failed-*.png; do
+    [[ -f "$shot" ]] || continue
+    sips -s format jpeg -s formatOptions 50 -Z 900 "$shot" --out build/failed.jpg > /dev/null && { echo "=== снимок $(basename "$shot")"; base64 -i build/failed.jpg -b 1000; echo "=== конец снимка"; }
+  done
   # Два симулятора сразу Mac тянет плохо.
   xcrun simctl shutdown "$id" 2> /dev/null || true
 done

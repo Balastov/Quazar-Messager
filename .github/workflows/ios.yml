@@ -1,7 +1,7 @@
 name: iPhone and iPad
 
 # Quazar для iPhone и iPad (native/ios): сборка, сверка шифрования с сайтом и вход в симуляторах на настоящем сервере.
-# Людям отсюда ничего не уходит: для TestFlight нужна учётка Apple Developer.
+# Людям отсюда ничего не уходит: в TestFlight отправляет testflight.yml.
 on:
   workflow_dispatch:
   push:
@@ -23,6 +23,8 @@ jobs:
     # Каждому симулятору свой Mac: два сразу он не тянет, а по очереди вдвое дольше.
     strategy:
       fail-fast: false
+      # Вторую машину Mac GitHub часто не даёт и через 15 минут снимает проверку: идём по очереди.
+      max-parallel: 1
       matrix:
         device: [iPhone, iPad]
     runs-on: macos-26
@@ -58,17 +60,20 @@ jobs:
           mkdir -p build
           xcodebuild build-for-testing -project Quazar.xcodeproj -scheme Quazar -derivedDataPath build \
             -destination 'generic/platform=iOS Simulator' > build/build.log 2>&1 || { grep -E "error:|^e: |FAILURE|\*\* " build/build.log | sort -u | head -60; exit 1; }
+          grep -E "^ +[A-Za-z-]+: https?://.* @ " build/build.log | sort -u || true
       # На машинах Mac нет Docker, поэтому база и Redis — из Homebrew.
       - name: Start the database and Redis
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: |
-          brew install --quiet postgresql@16 redis
+          brew install --quiet postgresql@16 redis livekit
           bin="$(brew --prefix postgresql@16)/bin"
-          "$bin/initdb" -D "$RUNNER_TEMP/pg" -U quazar --auth=trust --encoding=UTF8 --locale=C > /dev/null
+          # С простой локалью C поиск не узнаёт «юпитер» в «Юпитере»: русские буквы она к одному виду не приводит.
+          "$bin/initdb" -D "$RUNNER_TEMP/pg" -U quazar --auth=trust --encoding=UTF8 --locale=C --locale-provider=icu --icu-locale=ru > /dev/null
           "$bin/pg_ctl" -D "$RUNNER_TEMP/pg" -l "$RUNNER_TEMP/pg.log" -o "-k $RUNNER_TEMP" -w start
           "$bin/createdb" -h 127.0.0.1 -U quazar quazar_native
           redis-server --daemonize yes > /dev/null
+          echo "QUAZAR_LIVEKIT=$(brew --prefix)/bin/livekit-server" >> "$GITHUB_ENV"
       - name: Walk through the app
         run: bash native/tools/with_server.sh bash native/tools/simulators.sh ${{ matrix.device }}
       - uses: actions/upload-artifact@v4

@@ -6,7 +6,7 @@ import UIKit
 
 /// Собирает ядро: сервер, имя приложения, папки и ключ хранилища.
 @MainActor
-func makeCore() -> AppCore {
+func makeCore(_ studio: Studio) -> AppCore {
     let info = Bundle.main.infoDictionary ?? [:]
     let version = info["CFBundleShortVersionString"] as? String ?? "0"
     var server = info["QuazarServer"] as? String ?? "https://quazar-msg.ru"
@@ -23,7 +23,8 @@ func makeCore() -> AppCore {
         crypto: AppleCrypto(aes: SystemAes()),
         storeDir: files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "store").path(percentEncoded: false),
         cacheDir: files.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "blobs").path(percentEncoded: false),
-        key: KeychainKey()
+        key: KeychainKey(),
+        sound: SoundDesk(studio: studio)
     )
 }
 

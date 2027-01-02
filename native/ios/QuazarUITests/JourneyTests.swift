@@ -13,24 +13,30 @@ final class JourneyTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    /// Не прошло — оставляем, что было на экране.
+    override func tearDown() async throws {
+        guard testRun.map({ $0.totalFailureCount > 0 }) == true else { return }
+        shot("failed-\(name.filter(\.isLetter))")
+        print(app.debugDescription)
+    }
+
     func testSignIn() {
         app.launch()
         signOutIfNeeded()
         XCTAssert(app.buttons["Яндекс ID"].waitForExistence(timeout: 20), "сервер не ответил, какие входы включены")
         shot("login")
-        if pad {
-            XCUIDevice.shared.orientation = .landscapeLeft
-            sleep(2)
-            shot("login-wide")
-            XCUIDevice.shared.orientation = .portrait
-            sleep(1)
-        }
+        wide("login")
         let phone = app.textFields["phone"]
         phone.tap()
         phone.typeText("89990000001")
-        XCTAssertEqual(phone.value as? String, "+7 (999) 000-00-01", "«8» в начале — код страны")
+        XCTAssert(becomes(phone, "+7 (999) 000-00-01"), "«8» в начале — код страны: \(phone.value ?? "")")
         phone.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "12345")
-        XCTAssertEqual(phone.value as? String, "+7 (999) 001-23-45", "стирание проходит сквозь дефисы")
+        XCTAssert(becomes(phone, "+7 (999) 001-23-45"), "стирание проходит сквозь дефисы: \(phone.value ?? "")")
+    }
+
+    /// Последняя цифра появляется в поле на миг позже, чем закончился набор.
+    private func becomes(_ field: XCUIElement, _ value: String) -> Bool {
+        XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: field)], timeout: 5) == .completed
     }
 
     func testCallThenRestartThenSignOut() {
@@ -99,13 +105,7 @@ final class JourneyTests: XCTestCase {
         line.tap()
         let hello = app.staticTexts["Привет! Это первое сообщение с \(pad ? "iPad" : "iPhone")."]
         XCTAssert(hello.waitForExistence(timeout: 15), "сообщение не расшифровалось")
-        if pad {
-            XCUIDevice.shared.orientation = .landscapeLeft
-            sleep(2)
-            shot("split")
-            XCUIDevice.shared.orientation = .portrait
-            sleep(1)
-        }
+        wide("chat")
         hello.press(forDuration: 0.8)
         app.buttons["Ответить"].tap()
         write("Вижу! И отвечаю с цитатой 🎉")
@@ -159,6 +159,7 @@ final class JourneyTests: XCTestCase {
         XCTAssert(app.buttons["Фото"].firstMatch.waitForExistence(timeout: 30), "фото не дошло до ленты")
         sleep(2)
         shot("photo")
+        wide("photo")
         back()
     }
 
@@ -206,6 +207,272 @@ final class JourneyTests: XCTestCase {
         let before = XCUIScreen.main.screenshot().pngRepresentation
         usleep(400_000)
         XCTAssertNotEqual(before, XCUIScreen.main.screenshot().pngRepresentation, "стикер не двигается")
+        wide("sticker")
+    }
+
+    /// Звезда «Экипаж «Вояджера»» из test_server.py: Спутники, опрос, ветка, поиск и люди в Комнатах.
+    func testRouteThroughStars() async throws {
+        app.launch()
+        if !app.buttons["Настройки"].waitForExistence(timeout: 15) { enter(pad ? "9990000015" : "9990000014") }
+        app.buttons["side-stars"].tap()
+        let bridge = app.buttons["satellite-мостик"]
+        XCTAssert(bridge.waitForExistence(timeout: 20), "Звезда не открылась")
+        for who in ["mila", "oleg"] {
+            _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:8000/test/rooms/joined/00000000-0000-4000-8000-00000000c0de/\(who)")!)
+        }
+        let room = app.buttons["room-Рубка"]
+        XCTAssert(room.staticTexts["Людмила Сомова"].waitForExistence(timeout: 15) || room.label.contains("Людмила Сомова"), "не видно, кто в Комнате")
+        sleep(1)
+        shot("stars")
+        wide("stars")
+
+        room.tap()
+        XCTAssert(app.buttons["Чат Комнаты"].waitForExistence(timeout: 10))
+        sleep(1)
+        shot("star-room")
+        wide("star-room")
+        app.buttons["Чат Комнаты"].tap()
+        write("Я на месте")
+        XCTAssert(app.staticTexts["Я на месте"].waitForExistence(timeout: 10), "чат Комнаты не открылся")
+        backToStars()
+
+        bridge.tap()
+        let option = app.buttons.matching(identifier: "option").firstMatch
+        XCTAssert(option.waitForExistence(timeout: 15), "опроса нет в ленте")
+        option.tap()
+        XCTAssert(app.staticTexts["3 голоса"].waitForExistence(timeout: 10), "голос не засчитан")
+        XCTAssert(app.staticTexts["Людмила Сомова, \(pad ? "Павел Ершов" : "Маргарита Белова")"].exists || app.buttons["option"].firstMatch.label.contains("Людмила Сомова"), "не видно, кто за что")
+        sleep(1)
+        shot("satellite")
+        wide("satellite")
+
+        app.buttons["replies"].tap()
+        XCTAssert(app.staticTexts["Кофе это не вернёт."].waitForExistence(timeout: 10), "ветка не открылась")
+        write("Кофе уже на пути к Юпитеру")
+        XCTAssert(app.staticTexts["3 ответа"].waitForExistence(timeout: 10), "ответ не дошёл до ветки")
+        sleep(1)
+        shot("thread")
+        wide("thread")
+        if !pad { leaveBranch(); backToStars() }
+
+        app.buttons["satellite-бортовой журнал"].tap()
+        XCTAssert(app.staticTexts["Здесь пишут только владелец и админы"].waitForExistence(timeout: 10))
+        backToStars()
+
+        // Нашли в ветке — открылась ветка.
+        bridge.tap()
+        XCTAssert(app.buttons["Поиск в чате"].waitForExistence(timeout: 10))
+        app.buttons["Поиск в чате"].tap()
+        app.textFields["chat-search"].typeText("юпитер")
+        let hit = app.buttons["hit"].firstMatch
+        XCTAssert(hit.waitForExistence(timeout: 15), "сервер не нашёл сообщение")
+        sleep(1)
+        shot("star-search")
+        wide("star-search")
+        hit.tap()
+        XCTAssert(app.staticTexts["3 ответа"].waitForExistence(timeout: 10), "ветка из поиска не открылась")
+        if !pad { leaveBranch(); backToStars() }
+
+        theme("Светлая")
+        sleep(1)
+        shot("stars-light")
+        wide("stars-light")
+        theme("Тёмная")
+        app.buttons["side-chats"].tap()
+        XCTAssert(app.navigationBars["Чаты"].waitForExistence(timeout: 5))
+    }
+
+    /// Задачи рабочей Звезды, своя Звезда с опросом и вступление по ссылке.
+    func testRouteThroughTasks() {
+        app.launch()
+        if !app.buttons["Настройки"].waitForExistence(timeout: 15) { enter(pad ? "9990000015" : "9990000014") }
+        app.buttons["side-stars"].tap()
+        let tasks = app.buttons["tasks"]
+        if !tasks.waitForExistence(timeout: 20) { shot("no-tasks"); XCTFail("нет раздела «Задачи»") }
+        tasks.tap()
+        let add = app.buttons["Новая задача"].firstMatch
+        XCTAssert(add.waitForExistence(timeout: 10), "нельзя завести задачу")
+        add.tap()
+        let title = "Починить гравитацию"
+        fill("title", title)
+        fill("Дни", "1")
+        sleep(1)
+        shot("task-form")
+        press("Создать задачу")
+        let row = app.buttons["task-\(title)"]
+        XCTAssert(row.waitForExistence(timeout: 15), "задачи нет в списке")
+        sleep(1)
+        shot("tasks")
+        row.tap()
+        press("В работе")
+        fill("Часов", "2")
+        fill("comment", "Проверили гироскопы")
+        press("Списать")
+        XCTAssert(app.staticTexts["Списано 2 ч"].waitForExistence(timeout: 15), "время не списалось")
+        XCTAssert(app.buttons["В работе"].isSelected, "статус не сохранился")
+        sleep(1)
+        shot("task")
+        wide("task")
+        tapBack()
+        XCTAssert(row.waitForExistence(timeout: 10))
+        if !pad { tapBack() }
+
+        // Своя Звезда: Спутник, опрос, ссылка.
+        switchStar("Создать Звезду")
+        fill("name", "Клуб «Перигей»\n")
+        press("Игры", starts: true)
+        sleep(1)
+        shot("new-star")
+        press("Создать Звезду")
+        let invite = app.buttons["Пригласить людей"]
+        XCTAssert(invite.waitForExistence(timeout: 20), "новая Звезда не открылась")
+        invite.tap()
+        press("7 дней")
+        press("Создать ссылку")
+        XCTAssert(app.buttons["Отозвать"].firstMatch.waitForExistence(timeout: 10), "ссылки нет")
+        sleep(1)
+        shot("invite")
+        app.buttons["Закрыть"].tap()
+        app.buttons["Новый Спутник"].tap()
+        fill("name", "стратегия")
+        press("Создать")
+        let attach = app.buttons["Прикрепить"].firstMatch
+        XCTAssert(attach.waitForExistence(timeout: 15), "новый Спутник не открылся")
+        attach.tap()
+        press("Опрос")
+        fill("question", "Во что играем в субботу?")
+        fill("option-1", "Шахматы")
+        fill("option-2", "Го")
+        sleep(1)
+        shot("new-poll")
+        press("Опубликовать")
+        XCTAssert(app.buttons["option"].firstMatch.waitForExistence(timeout: 15), "опроса нет в ленте")
+        if !pad { tapBack() }
+
+        switchStar("Вступить по ссылке")
+        fill("link", "https://quazar-msg.ru/invite/baikal-dock")
+        press("Проверить")
+        XCTAssert(app.buttons["Вступить"].waitForExistence(timeout: 10), "приглашение не прочиталось")
+        sleep(1)
+        shot("join")
+        press("Вступить")
+        XCTAssert(app.buttons["satellite-зал ожидания"].waitForExistence(timeout: 20), "не вступили")
+        // Следующим проверкам нужна прежняя Звезда.
+        app.buttons["star"].tap()
+        press("Экипаж", starts: true)
+        XCTAssert(tasks.waitForExistence(timeout: 20))
+        app.buttons["side-chats"].tap()
+    }
+
+    /// Календарь броней и сбор группы.
+    func testRouteThroughCalendar() {
+        app.launch()
+        if !app.buttons["Настройки"].waitForExistence(timeout: 15) { enter(pad ? "9990000015" : "9990000014") }
+        app.buttons["side-stars"].tap()
+        let calendar = app.buttons["Календарь броней: Рубка"]
+        XCTAssert(calendar.waitForExistence(timeout: 20), "у Комнаты нет календаря")
+        calendar.tap()
+        XCTAssert(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Сверка курса")).firstMatch.waitForExistence(timeout: 15), "брони не загрузились")
+        sleep(1)
+        shot("calendar")
+        wide("calendar")
+        app.buttons["День"].tap()
+        sleep(1)
+        shot("calendar-day")
+        app.buttons["Месяц"].tap()
+        sleep(1)
+        shot("calendar-month")
+        app.buttons["Неделя"].tap()
+        app.buttons["Позже"].tap()
+        press("Забронировать")
+        fill("title", "Обед на орбите")
+        sleep(1)
+        shot("booking-form")
+        press("Забронировать")
+        let mine = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Обед на орбите")).firstMatch
+        XCTAssert(mine.waitForExistence(timeout: 15), "брони нет в календаре")
+        sleep(1)
+        mine.tap()
+        press("Когда напомнить")
+        press("За сутки")
+        sleep(1)
+        shot("remind")
+        press("Сохранить")
+        sleep(1)
+        mine.tap()
+        XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "За сутки")).firstMatch.waitForExistence(timeout: 10), "напоминание не сохранилось")
+        press("Отменить бронь")
+        sleep(1)
+        press("Отменить бронь")
+        XCTAssert(mine.waitForNonExistence(timeout: 15), "бронь не отменилась")
+        if !pad { tapBack() }
+
+        app.buttons["satellite-камбуз"].tap()
+        XCTAssert(app.buttons["Записаться"].waitForExistence(timeout: 15), "сбора нет в ленте")
+        app.buttons["Записаться"].tap()
+        XCTAssert(app.buttons["Выйти из сбора"].waitForExistence(timeout: 10), "не записались")
+        sleep(1)
+        shot("gathering")
+        backToStars()
+        app.buttons["side-chats"].tap()
+    }
+
+    /// Вписать в поле по его метке; если клавиатура его закрыла — докрутить.
+    private func fill(_ id: String, _ text: String) {
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND elementType IN %@", id, [XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.textView.rawValue])).firstMatch
+        XCTAssert(field.waitForExistence(timeout: 10), "нет поля \(id)")
+        for _ in 0..<4 where !field.isHittable { app.swipeUp(velocity: .slow) }
+        field.tap()
+        field.typeText(text)
+    }
+
+    /// Нажать верхнюю кнопку с такой подписью. Клавиатуру сначала убираем: она закрывает низ листа.
+    private func press(_ label: String, starts: Bool = false) {
+        let found = app.buttons.matching(NSPredicate(format: starts ? "label BEGINSWITH %@" : "label == %@", label))
+        XCTAssert(found.firstMatch.waitForExistence(timeout: 10), "нет кнопки «\(label)»")
+        for _ in 0..<5 {
+            if let button = found.allElementsBoundByIndex.last(where: { $0.isHittable && $0.isEnabled }) { button.tap(); return }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTFail("кнопка «\(label)» не нажимается")
+    }
+
+    /// Докрутить список, чтобы строка вышла из-под нижнего меню.
+    private func uncover(_ row: XCUIElement) -> XCUIElement {
+        let menu = app.buttons["side-chats"].frame.minY
+        func point(_ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 120, dy: y)) }
+        for _ in 0..<5 where !row.exists || row.frame.maxY > menu { point(menu - 60).press(forDuration: 0.05, thenDragTo: point(menu - 300)) }
+        return row
+    }
+
+    private func switchStar(_ action: String) {
+        let picker = app.buttons["star"]
+        XCTAssert(picker.waitForExistence(timeout: 10), "нет списка Звёзд")
+        picker.tap()
+        press(action)
+        sleep(1)
+    }
+
+    private func backToStars() {
+        if !pad { tapBack() }
+        XCTAssert(app.buttons["satellite-мостик"].waitForExistence(timeout: 10), "не вернулись к Звезде")
+        sleep(1)
+    }
+
+    /// Из ветки — в её Спутник, а не сразу к списку.
+    private func leaveBranch() {
+        tapBack()
+        XCTAssert(app.buttons["replies"].waitForExistence(timeout: 10), "из ветки вернулись не в Спутник")
+        sleep(1)
+    }
+
+    /// Кнопка в левом верхнем углу: в дереве экрана рядом бывают и кнопки списка, который под чатом.
+    private func tapBack() {
+        let all = app.navigationBars.buttons.allElementsBoundByIndex
+        // На iPad слева ещё и список со своими кнопками.
+        let corner = (pad ? all.first { $0.identifier == "BackButton" && $0.isHittable } : nil) ?? all.first { $0.isHittable && $0.frame.minX < 60 }
+        XCTAssertNotNil(corner, "нет кнопки «Назад»")
+        corner?.tap()
     }
 
     func testCodeScreen() async throws {
@@ -245,6 +512,90 @@ final class JourneyTests: XCTestCase {
         shot("signup-profile")
         app.buttons["Создать аккаунт"].tap()
         XCTAssert(app.buttons["Настройки"].waitForExistence(timeout: 20))
+
+        // Этот же аккаунт и удаляем.
+        app.buttons["Настройки"].tap()
+        press("Удалить аккаунт", starts: false)
+        XCTAssert(app.buttons["Продолжить"].waitForExistence(timeout: 15), "не видно, что пропадёт")
+        sleep(1)
+        shot("delete-account")
+        app.buttons["Продолжить"].tap()
+        let sure = app.buttons["Удалить насовсем"]
+        XCTAssert(sure.waitForExistence(timeout: 30), "подтверждение звонком не закончилось")
+        sleep(1)
+        shot("delete-sure")
+        sure.tap()
+        XCTAssert(app.textFields["phone"].waitForExistence(timeout: 30), "после удаления нет экрана входа")
+        type(phone: "911" + tail)
+        app.buttons["Войти по звонку"].tap()
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'создайте аккаунт'")).firstMatch.waitForExistence(timeout: 15), "удалённый аккаунт ещё жив")
+    }
+
+    /// Спросить Звездочёта и перейти к сообщению, на которое он сослался.
+    func testRouteToGazer() {
+        app.launch()
+        if !app.buttons["Настройки"].waitForExistence(timeout: 15) { enter(pad ? "9990000015" : "9990000014") }
+        app.buttons["side-stars"].tap()
+        let gazer = app.descendants(matching: .any)["gazer"].firstMatch
+        XCTAssert(gazer.waitForExistence(timeout: 20), "нет Звездочёта")
+        gazer.tap()
+        let field = app.textFields["gazer-question"].exists ? app.textFields["gazer-question"] : app.textViews["gazer-question"]
+        XCTAssert(field.waitForExistence(timeout: 15), "Звездочёт не открылся")
+        sleep(1)
+        shot("gazer-empty")
+        field.tap()
+        field.typeText("Кто выключил гравитацию?")
+        app.buttons["Спросить"].tap()
+        XCTAssert(app.buttons["Ответить иначе"].waitForExistence(timeout: 30), "ответа нет")
+        sleep(1)
+        shot("gazer")
+        wide("gazer")
+        let source = app.buttons.matching(NSPredicate(format: "label CONTAINS 'мостик'")).firstMatch
+        XCTAssert(source.waitForExistence(timeout: 10), "нет источника")
+        source.tap()
+        XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'гравитацию? Мой кофе'")).firstMatch.waitForExistence(timeout: 20), "не показал сообщение")
+    }
+
+    /// «Путеводная» глазами учителя: Очередь, вход к ученику, решение о незнакомце, новый ученик и ссылка.
+    func testRouteToGuide() {
+        app.launch()
+        enter("9990000016")
+        app.buttons["side-stars"].tap()
+        XCTAssert(app.buttons["Впустить: Соня"].waitForExistence(timeout: 30), "в Очереди нет Сони")
+        sleep(1)
+        shot("guide")
+        wide("guide")
+
+        uncover(app.buttons["pupil-Марк"]).tap()
+        XCTAssert(app.buttons["Комната и устройства"].waitForExistence(timeout: 10), "комната ученика не открылась")
+        sleep(1)
+        shot("guide-pupil")
+        app.buttons["Закрыть"].firstMatch.tap()
+
+        app.buttons["Впустить: Соня"].tap()
+        allow()
+        XCTAssert(app.staticTexts["room-state"].waitForExistence(timeout: 20), "экран встречи не открылся")
+        XCTAssert(app.buttons["Решить: Ирина"].waitForExistence(timeout: 15), "в Комнате не видно, кто ещё ждёт")
+        sleep(2)
+        shot("guide-meeting")
+        wide("guide-meeting")
+        press("Решить: Ирина")
+        let newcomer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Новый ученик'")).firstMatch
+        XCTAssert(newcomer.waitForExistence(timeout: 10), "нечего решать")
+        sleep(1)
+        shot("guide-decide")
+        newcomer.tap()
+        XCTAssert(app.buttons["Решить: Ирина"].waitForNonExistence(timeout: 15), "Ирина всё ещё ждёт")
+        let out = app.buttons["Закончить встречу"]
+        XCTAssert(out.waitForExistence(timeout: 20))
+        out.tap()
+        XCTAssert(app.buttons["pupil-Ирина"].waitForExistence(timeout: 20), "нет Комнаты нового ученика")
+
+        uncover(app.buttons["Ссылка для учеников"]).tap()
+        XCTAssert(app.buttons["Отправить"].waitForExistence(timeout: 10), "нет ссылки")
+        sleep(1)
+        shot("guide-link")
+        app.buttons["Закрыть"].firstMatch.tap()
         signOutIfNeeded()
     }
 
@@ -260,6 +611,88 @@ final class JourneyTests: XCTestCase {
         agree.tap()
         XCTAssert(app.buttons["Настройки"].waitForExistence(timeout: 30))
         signOutIfNeeded()
+    }
+
+    /// Комната: войти, поднять руку, свернуть и выйти. Потом звонит человек с сайта, роль которого играет сама проверка.
+    func testRouteThroughRooms() async throws {
+        app.launch()
+        if !app.buttons["Настройки"].waitForExistence(timeout: 15) { enter(pad ? "9990000015" : "9990000014") }
+        app.buttons["side-stars"].tap()
+        XCTAssert(app.buttons["satellite-мостик"].waitForExistence(timeout: 20), "Звезда не открылась")
+        for who in ["mila", "oleg"] {
+            _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:8000/test/rooms/joined/00000000-0000-4000-8000-00000000c0de/\(who)")!)
+        }
+        app.buttons["room-Рубка"].tap()
+        press("Войти в Комнату")
+        let state = app.staticTexts["room-state"]
+        XCTAssert(allow(until: state), "экран Комнаты не открылся")
+        let inside = NSPredicate(format: "label BEGINSWITH 'Комната'")
+        let result = await XCTWaiter().fulfillment(of: [XCTNSPredicateExpectation(predicate: inside, object: state)], timeout: 30)
+        XCTAssertEqual(result, .completed, "не соединились с Комнатой: \(state.label)")
+        XCTAssert(app.buttons["soul-Людмила Сомова"].waitForExistence(timeout: 15), "не видно, кто рядом")
+        sleep(2)
+        shot("talk")
+        wide("talk")
+
+        app.buttons["soul-Людмила Сомова"].tap()
+        XCTAssert(app.buttons["Не слышать"].waitForExistence(timeout: 10), "нет громкости человека")
+        sleep(1)
+        shot("talk-person")
+        app.buttons["Закрыть"].firstMatch.tap()
+
+        let hand = app.buttons["Поднять руку"]
+        XCTAssert(hand.waitForExistence(timeout: 10), "нет кнопки руки")
+        hand.tap()
+        XCTAssert(app.buttons["Опустить руку"].waitForExistence(timeout: 10), "рука не поднялась")
+        app.buttons["Свернуть"].tap()
+        XCTAssert(app.buttons["capsule"].waitForExistence(timeout: 10), "нет полоски свёрнутой Комнаты")
+        sleep(1)
+        shot("talk-capsule")
+        app.buttons["capsule"].tap()
+        XCTAssert(app.buttons["Выйти из Комнаты"].waitForExistence(timeout: 10))
+        app.buttons["Выйти из Комнаты"].tap()
+        XCTAssert(app.buttons["room-Рубка"].waitForExistence(timeout: 15), "из Комнаты не вышли")
+
+        let caller = try await Caller(phone: "+79990000010")
+        try await caller.ring(pad ? "pavel" : "rita")
+        XCTAssert(app.buttons["Принять"].waitForExistence(timeout: 15), "входящий звонок не показался")
+        XCTAssert(app.staticTexts["Кирилл Дубов"].exists, "не видно, кто звонит")
+        sleep(1)
+        shot("call-incoming")
+        wide("call-incoming")
+        app.buttons["Принять"].tap()
+        XCTAssert(allow(until: app.buttons["Завершить звонок"]), "звонок не принялся")
+        sleep(1)
+        shot("call")
+        wide("call")
+        app.buttons["Завершить звонок"].tap()
+        XCTAssert(app.buttons["Перезвонить"].waitForExistence(timeout: 10), "нет итога звонка")
+        shot("call-ended")
+        app.buttons["Закрыть"].firstMatch.tap()
+        XCTAssert(app.buttons["side-calls"].waitForExistence(timeout: 10))
+        app.buttons["side-calls"].tap()
+        XCTAssert(app.buttons["Позвонить: Кирилл Дубов"].waitForExistence(timeout: 15), "звонка нет в журнале")
+        sleep(1)
+        shot("calls")
+        wide("calls")
+        app.buttons["side-chats"].tap()
+        caller.leave()
+    }
+
+    /// Система спрашивает о микрофоне один раз: если спросила — разрешаем.
+    private func allow() {
+        let sure = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.element(boundBy: 1)
+        if sure.waitForExistence(timeout: 5) { sure.tap() }
+    }
+
+    /// Когда спросит система, на занятом Mac не угадать: разрешаем, пока не откроется то, чего ждём.
+    private func allow(until goal: XCUIElement) -> Bool {
+        let sure = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.element(boundBy: 1)
+        for _ in 0..<15 {
+            if sure.exists { sure.tap() }
+            if goal.waitForExistence(timeout: 3) { return true }
+        }
+        return false
     }
 
     private func signInElsewhere(_ phone: String) async throws {
@@ -320,10 +753,52 @@ final class JourneyTests: XCTestCase {
         XCTAssert(phone.waitForExistence(timeout: 30), "после выхода нет экрана входа")
     }
 
+    /// Тот же экран на iPad в альбомной ориентации; iPhone так не держат.
+    private func wide(_ name: String) {
+        guard pad else { return }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        shot("\(name)-wide")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(1)
+    }
+
     private func shot(_ name: String) {
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picture.name = "\(pad ? "ipad" : "iphone")-\(name)"
         picture.lifetime = .keepAlways
         add(picture)
+    }
+}
+
+/// Человек с сайта: входит паролем и звонит, как это делает браузер. Самого голоса у него нет.
+private final class Caller {
+    private static let api = URL(string: "http://127.0.0.1:8000/api")!
+    private let token: String
+    private let socket: URLSessionWebSocketTask
+
+    init(phone: String) async throws {
+        let answer = try await Self.ask("auth/login", body: ["phone": phone, "password": "quazar-test-1"], token: nil) as? [String: Any]
+        token = try XCTUnwrap(answer?["access_token"] as? String)
+        socket = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:8000/ws?token=\(token)")!)
+        socket.resume()
+    }
+
+    func ring(_ name: String) async throws {
+        let found = try await Self.ask("users/search?q=\(name)", body: nil, token: token) as? [[String: Any]]
+        let id = try XCTUnwrap(found?.first { $0["username"] as? String == name }?["id"] as? String, "не нашли \(name)")
+        let chat = try await Self.ask("chats/direct", body: ["user_id": id], token: token) as? [String: Any]
+        let invite: [String: Any] = ["type": "call_invite", "chat_id": try XCTUnwrap(chat?["id"] as? String), "callee_id": id, "media": ["audio": true, "video": false]]
+        try await socket.send(.string(String(decoding: JSONSerialization.data(withJSONObject: invite), as: UTF8.self)))
+    }
+
+    func leave() { socket.cancel(with: .goingAway, reason: nil) }
+
+    private static func ask(_ path: String, body: [String: Any]?, token: String?) async throws -> Any {
+        var request = URLRequest(url: URL(string: "\(api.absoluteString)/\(path)")!)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let body { request.httpMethod = "POST"; request.httpBody = try JSONSerialization.data(withJSONObject: body) }
+        return try await JSONSerialization.jsonObject(with: URLSession.shared.data(for: request).0)
     }
 }

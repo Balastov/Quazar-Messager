@@ -51,7 +51,7 @@ import kotlin.time.Duration.Companion.hours
 class LiveServerTest {
     private val server = System.getenv("QUAZAR_TEST_SERVER")
     private val password = "quazar-test-1"
-    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003", "dasha" to "+79990000004", "egor" to "+79990000005", "zoya" to "+79990000006", "galya" to "+79990000007", "fedor" to "+79990000008", "ira" to "+79990000009", "kirill" to "+79990000010", "lena" to "+79990000011")
+    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003", "yana" to "+79990000017", "dasha" to "+79990000004", "egor" to "+79990000005", "zoya" to "+79990000006", "galya" to "+79990000007", "fedor" to "+79990000008", "ira" to "+79990000009", "kirill" to "+79990000010", "lena" to "+79990000011")
 
     private class MemoryStore : SecretStore {
         val files = ConcurrentHashMap<String, ByteArray>()
@@ -1184,6 +1184,20 @@ class LiveServerTest {
             assertTrue(device.store.files.isEmpty(), "$name: остались ${device.store.files.keys}")
             device.kill()
         }
+    }
+
+    @Test fun deletedAccountIsGoneEverywhere() = runBlocking {
+        if (server == null) { println("QUAZAR_TEST_SERVER не задан — пропуск"); return@runBlocking }
+        val phone = Device(); val tablet = Device()
+        val yana = phone.signIn("yana")
+        tablet.signIn("yana")
+        assertEquals(emptyList(), yana.deletionPlan().stars)
+        phone.messenger.deleteAccount(null)
+        assertEquals(SessionState.SignedOut(), phone.messenger.session.value)
+        assertTrue(phone.store.files.isEmpty(), "остались ${phone.store.files.keys}")
+        tablet.messenger.session.until("второе устройство вышло") { it is SessionState.SignedOut }
+        assertTrue(runCatching { Device().signIn("yana") }.isFailure, "вход в удалённый аккаунт")
+        phone.kill(); tablet.kill()
     }
 
     private fun savedSeed(store: MemoryStore) =

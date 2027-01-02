@@ -17,21 +17,26 @@ struct Avatar: View {
 
     var body: some View {
         // Цвет тот же, что в приложении для Android: человек узнаёт собеседника и по нему.
-        let paint = Self.paints[Int(id.utf16.reduce(Int32(0)) { $0 &* 31 &+ Int32($1) } & .max) % Self.paints.count]
+        let paint = Self.paints[id.hue(Self.paints.count)]
         ZStack {
             Circle().fill(LinearGradient(colors: [Color(hex: paint.0), Color(hex: paint.1)], startPoint: .topLeading, endPoint: .bottomTrailing))
             if let picture = image ?? path.flatMap(pictures.cached) { Image(uiImage: picture).resizable().scaledToFill().frame(width: size, height: size).clipShape(.circle) }
             else if let symbol { Image(systemName: symbol).font(.system(size: size * 0.42)).foregroundStyle(.white) }
-            else { Text(initials).font(Font(Onest.font(size * 0.35, 600) as CTFont)).foregroundStyle(.white) }
+            else { Text(name.initials).font(Font(Onest.font(size * 0.35, 600) as CTFont)).foregroundStyle(.white) }
         }
         .frame(width: size, height: size)
         .overlay(alignment: .bottomTrailing) { if online { Circle().fill(Tone.online).frame(width: size * 0.24, height: size * 0.24).overlay { Circle().strokeBorder(Tone.background, lineWidth: 2) } } }
         .task(id: path) { if let path { image = await pictures.avatar(path) } else { image = nil } }
         .accessibilityHidden(true)
     }
+}
 
-    private var initials: String {
-        let words = name.split(whereSeparator: \.isWhitespace).filter { $0.first.map { $0.isLetter || $0.isNumber } == true }
+extension String {
+    /// Номер цвета из count: одинаковый на всех устройствах (hashCode из Java).
+    func hue(_ count: Int) -> Int { Int(utf16.reduce(Int32(0)) { $0 &* 31 &+ Int32($1) } & .max) % count }
+
+    var initials: String {
+        let words = split(whereSeparator: \.isWhitespace).filter { $0.first.map { $0.isLetter || $0.isNumber } == true }
         return (words.isEmpty ? "?" : words.count == 1 ? String(words[0].prefix(2)) : "\(words[0].first!)\(words[1].first!)").uppercased()
     }
 }
@@ -141,4 +146,19 @@ struct Headline: View {
     let text: String
 
     var body: some View { Text(text).onest(22, 600).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader) }
+}
+
+/// Сколько непрочитанного.
+struct Counter: View {
+    let count: Int
+
+    var body: some View {
+        Text(count > 999 ? "999+" : "\(count)").onest(12, 700).foregroundStyle(Tone.onOnline).padding(.horizontal, 6)
+            .frame(minWidth: 22, minHeight: 22).background(Tone.online, in: .capsule).accessibilityLabel("Непрочитанных: \(count)")
+    }
+}
+
+/// «1 голос, 2 голоса, 5 голосов».
+func plural(_ n: Int, _ one: String, _ few: String, _ many: String) -> String {
+    (11...14).contains(n % 100) ? many : n % 10 == 1 ? one : (2...4).contains(n % 10) ? few : many
 }

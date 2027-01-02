@@ -20,7 +20,9 @@ import platform.Foundation.NSDate
 import platform.Foundation.NSTimeZone
 import platform.Foundation.dateWithTimeIntervalSince1970
 import platform.Foundation.localTimeZone
+import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.Contact
+import ru.quazarmsg.core.api.DeletionPlan
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.api.Presence
 import ru.quazarmsg.core.api.StickerPack
@@ -52,19 +54,24 @@ data class ChatView(
     /** Новые сверху. */
     val rows: List<FeedRow>,
     val loading: Boolean, val complete: Boolean, val error: String?,
+    /** Это Спутник, чат Комнаты или ветка, а не личная переписка. */
+    val satellite: SatelliteView? = null,
 )
 
 /** people — null, пока ответа нет. */
 data class People(val people: List<User>? = null, val error: String? = null)
 
-/** Найденное в чате сообщение: parts — кусок текста вокруг совпадения. */
-data class Found(val id: String, val author: String, val at: String, val parts: List<Search.Part>)
+/** Найденное в чате сообщение: parts — кусок текста вокруг совпадения, root — корень ветки, если сообщение в ней. */
+data class Found(val id: String, val author: String, val at: String, val parts: List<Search.Part>, val root: String? = null)
 
-/** hits — null, пока искать нечего; complete — просмотрена вся история. */
-data class Findings(val hits: List<Found>?, val complete: Boolean)
+/** hits — null, пока искать нечего или ответа ещё нет; complete — просмотрена вся история; served — ищет сервер. */
+data class Findings(val hits: List<Found>?, val complete: Boolean, val served: Boolean = false, val error: String? = null)
 
 /** Картинка или файл сообщения. Оба пусты — вложение больше не хранится. */
 data class Loaded(val data: NSData?, val error: String?)
+
+/** Подтверждение владельца: звонок на callPhone, а без него — код из Telegram. token — чем потом доказать, null — подтверждать нечем. */
+class Proof(val token: String?, val callPhone: String?)
 
 /** Фото, уже уменьшенное для отправки. */
 class Shot(val data: NSData, val width: Int, val height: Int) { internal fun file() = PhotoFile(data.toBytes(), "image/jpeg", width, height) }
@@ -73,18 +80,25 @@ class Shot(val data: NSData, val width: Int, val height: Int) { internal fun fil
  * Переписка вошедшего глазами Swift. Ничего не бросает: о неудаче говорит watchProblems или ответ done.
  * Состояния и ответы приходят в главном потоке, вся работа идёт не в нём.
  */
-class Talks internal constructor(private val account: Account, private val scope: CoroutineScope, private val screens: CoroutineScope) {
+class Talks internal constructor(internal val account: Account, internal val scope: CoroutineScope, internal val screens: CoroutineScope) {
     val me: User get() = account.user
+    val stars = Constellation(this)
+    val rooms = RoomDesk(this)
+    val calls = CallDesk(this)
+    val guide = GuideDesk(this)
+    val gazer = GazerDesk(this)
+    /** Личный чат или группа глазами экрана чата. */
+    fun talk(chatId: String): Talk = ChatTalk(this, chatId)
     private val problems = MutableSharedFlow<String>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-    private fun day(at: String): Int? {
+    internal fun day(at: String): Int? {
         val seconds = time(at).epochSeconds
         if (seconds <= 0) return null
         val shift = NSTimeZone.localTimeZone.secondsFromGMTForDate(NSDate.dateWithTimeIntervalSince1970(seconds.toDouble()))
         return ((seconds + shift) / 86_400).toInt()
     }
 
-    private fun <T> Flow<T>.watch(onEach: (T) -> Unit) = Watch(screens.launch { distinctUntilChanged().conflate().flowOn(Dispatchers.Default).collect { onEach(it) } })
+    internal fun <T> Flow<T>.watch(onEach: (T) -> Unit) = Watch(screens.launch { distinctUntilChanged().conflate().flowOn(Dispatchers.Default).collect { onEach(it) } })
 
     fun watchProblems(onEach: (String) -> Unit) = Watch(screens.launch { problems.collect { onEach(it) } })
 
@@ -193,7 +207,7 @@ class Talks internal constructor(private val account: Account, private val scope
     /** levels — громкость во время записи, по порядку. */
     fun sendVoice(chatId: String, data: NSData, seconds: Double, levels: List<Int>, replyTo: Message?, done: (String?) -> Unit) =
         ship(done) { account.sendVoice(chatId, data.toBytes(), "audio/mp4", seconds, VoiceRef.wave(levels), replyTo) }
-    private fun ship(done: (String?) -> Unit, work: suspend () -> Unit) = ask(done = { ok: Unit?, error -> done(if (ok != null) null else error ?: "Не отправлено") }, work)
+    internal fun ship(done: (String?) -> Unit, work: suspend () -> Unit) = ask(done = { ok: Unit?, error -> done(if (ok != null) null else error ?: "Не отправлено") }, work)
 
     fun attachment(chatId: String, id: String, key: String, done: (Loaded) -> Unit) =
         ask(done = { found: Loaded?, error -> done(found ?: Loaded(null, error ?: "Не загрузилось")) }) { Loaded(account.attachment(chatId, id, key)?.toData(), null) }
@@ -222,6 +236,25 @@ class Talks internal constructor(private val account: Account, private val scope
     fun askKeys(deviceName: String, onEach: (KeyRequestState) -> Unit): Watch = Watch(screens.launch { account.requestKeys(deviceName).flowOn(Dispatchers.Default).collect { onEach(it) } })
     fun restoreKeys(password: String, done: (String?) -> Unit) = ask(done = { ok: Unit?, error -> done(if (ok != null) null else error ?: "Не удалось открыть копию") }) { account.restoreFromBackup(password) }
     fun retryKeys(done: () -> Unit) = ask(done = { _: Unit?, _ -> done() }) { account.syncKeys() }
+    /** Что будет со своими Звёздами, если удалить аккаунт. */
+    fun deletionPlan(done: (DeletionPlan?, String?) -> Unit) = ask(done = done) { account.deletionPlan() }
+    /** Просим подтвердить, что это владелец: звонком на callPhone. null — в аккаунте нет подтверждённого номера. */
+    fun startProof(done: (Proof?, String?) -> Unit) = ask(done = done) {
+        try { account.startProof().let { Proof(it.token, it.callPhone) } } catch (e: ApiException) { if (e.status == 403) Proof(null, null) else throw e }
+    }
+    /** Ждём звонка: done(null) — дождались, иначе почему нет. */
+    fun watchProof(token: String, done: (String?) -> Unit) = Watch(screens.launch {
+        try {
+            while (true) {
+                delay(3_000)
+                val check = try { account.proofStatus(token) } catch (e: ApiException) { if (e.isTemporary) continue else throw e }
+                if (check.state == "verified") return@launch done(null)
+                if (check.state != "pending") return@launch done("Звонка не дождались. Попробуйте ещё раз")
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { done(e.message ?: "Не удалось проверить звонок") }
+    })
+    /** Код из Telegram. */
+    fun checkProof(token: String, code: String, done: (Unit?, String?) -> Unit) = ask(done = done) { check(account.proofStatus(token, code).state == "verified") { "Код не подошёл" } }
     fun hasBackup(done: (Boolean) -> Unit) = ask(done = { has: Boolean?, _ -> done(has != false) }) { account.hasBackup() }
 
     fun checkPeer(userId: String) = attempt { account.checkPeer(userId) }
@@ -232,11 +265,11 @@ class Talks internal constructor(private val account: Account, private val scope
 
     // --- как это устроено ---
 
-    private fun attempt(work: suspend () -> Unit) {
+    internal fun attempt(work: suspend () -> Unit) {
         scope.launch { try { work() } catch (e: CancellationException) { throw e } catch (e: Exception) { problems.tryEmit(e.message ?: "Не получилось. Попробуйте ещё раз") } }
     }
 
-    private fun <T> ask(done: (T?, String?) -> Unit, work: suspend () -> T) {
+    internal fun <T> ask(done: (T?, String?) -> Unit, work: suspend () -> T) {
         screens.launch {
             var error: String? = null
             val result = try { withContext(Dispatchers.Default) { work() } } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message; null }

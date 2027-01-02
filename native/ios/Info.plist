@@ -28,9 +28,9 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Чтобы записывать кружки и сканировать код собеседника.</string>
+	<string>Чтобы вас видели в звонках и Комнатах, а также для кружков и сканирования кода собеседника.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Чтобы записывать голосовые сообщения и кружки.</string>
+	<string>Чтобы вас слышали в звонках и Комнатах, а также для голосовых сообщений и кружков.</string>
 	<key>QuazarServer</key>
 	<string>$(QUAZAR_SERVER)</string>
 	<key>UIAppFonts</key>
@@ -42,6 +42,10 @@
 		<key>UIApplicationSupportsMultipleScenes</key>
 		<false/>
 	</dict>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

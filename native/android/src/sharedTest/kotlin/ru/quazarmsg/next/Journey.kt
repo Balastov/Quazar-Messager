@@ -284,11 +284,11 @@ class Journey(
         fill("Никнейм, обязательно", "alice")
         see("Этот никнейм уже занят")
         shot("9-signup")
-        fill("Никнейм, обязательно", "nina")
+        fill("Никнейм, обязательно", "ninel")
         fill("Имя", "Нина")
         finish("Нет")
         val nina = (app.messenger.session.value as SessionState.SignedIn).account
-        check(nina.user.let { it.username == "nina" && it.displayName == "Нина" }) { "анкета: ${nina.user}" }
+        check(nina.user.let { it.username == "ninel" && it.displayName == "Нина" }) { "анкета: ${nina.user}" }
         wait("ключ переписки нового аккаунта") { nina.keys.first { it == KeyStatus.Ready } }
         tap(hasText("Настройки"))
         signOut()

@@ -216,6 +216,7 @@ class Visits internal constructor(
         wants -= code
         remember(code) { list -> list.filterNot { it.identity == me.identity } }
         change(code) { it.copy(me = null, state = null, unread = 0) }
+        forgetChats(code)
         if (rooms.now.value?.guest?.code == code) rooms.leave()
         try { meet(code) } catch (e: ApiException) { change(code) { it.copy(trouble = e.message, dead = e.status == 404) } }
     }
@@ -281,6 +282,7 @@ class Visits internal constructor(
         val now = visit(code)
         wants -= code
         change(code) { it.copy(me = null, state = null, picked = null, unread = 0) }
+        forgetChats(code)
         val me = now.me
         if (me != null && now.state?.waiting == true) try { api.visitLeave(code, me) } catch (_: ApiException) {}
     } }
@@ -331,6 +333,7 @@ class Visits internal constructor(
         override val guest = RoomGuest(code, me.identity, me.name)
         override suspend fun ticket() = api.visitJoin(code, me)
         override suspend fun camera(on: Boolean) = api.visitCamera(code, me, on)
+        override suspend fun screen(on: Boolean) = api.visitScreen(code, me, on)
         override suspend fun quiet(micOff: Boolean, soundOff: Boolean) = api.visitQuiet(code, me, micOff, soundOff)
         override suspend fun hand(up: Boolean) = api.visitHand(code, me, up)
         override fun failed() { scope.launch { wants -= code } }
@@ -356,6 +359,9 @@ class Visits internal constructor(
         return feeds.value.getValue(place)
     }
 
+    /** Телефон взял другой человек: прежнюю переписку он видеть не должен и на миг. */
+    private fun forgetChats(code: String) = feeds.value.forEach { (place, feed) -> if (place.startsWith("$PLACE$code/")) feed.value = StarFeed(loading = true) }
+
     /** Чат открыт: новое в нём сразу прочитано. */
     fun reads(code: String, channelId: String, on: Boolean) { scope.launch {
         val key = "$code/$channelId"
@@ -365,9 +371,11 @@ class Visits internal constructor(
     private suspend fun refreshChat(code: String, channelId: String) {
         val me = visit(code).me ?: return
         val feed = flow(place(code, channelId))
+        val before = sent
         try {
             val page = api.visitChat(code, me, channelId, null)
-            if (visit(code).me != me) return
+            // Пока лента шла, мы отправляли: своё сообщение в ней или уже есть, и на экране их было бы два, или ещё нет, и оно бы пропало.
+            if (visit(code).me != me || sending > 0 || sent != before) return
             val fresh = page.messages.map { it.asStar(place(code, channelId), channelId, me) }
             feed.update { shown ->
                 val older = if (page.more && fresh.isNotEmpty()) shown.messages.filter { time(it.createdAt) < time(fresh.first().createdAt) } else emptyList()
@@ -421,9 +429,14 @@ class Visits internal constructor(
         catch (e: CancellationException) { failed("не дождались ответа сервера"); throw e }
     }
 
+    /** Сообщений, на которые сервер ещё не ответил, и сколько ответов было всего. */
+    private var sending = 0
+    private var sent = 0
+
     private suspend fun add(code: String, channelId: String, text: String, file: VisitUpload?) {
         val me = visit(code).me ?: throw ApiException(410, "Откройте свою ссылку ещё раз")
-        val made = api.visitSend(code, me, channelId, text, file).asStar(place(code, channelId), channelId, me)
+        sending++
+        val made = try { api.visitSend(code, me, channelId, text, file).asStar(place(code, channelId), channelId, me) } finally { sending--; sent++ }
         flow(place(code, channelId)).update { f -> if (f.messages.any { it.id == made.id }) f else f.copy(messages = f.messages + made) }
     }
 
@@ -440,14 +453,17 @@ class Visits internal constructor(
 
     // --- доска ---
 
-    private val boards = MutableStateFlow<Map<String, VisitBoard>>(emptyMap())
+    private val boards = MutableStateFlow<Map<String, RoomBoard>>(emptyMap())
     /** Доска Комнаты; null — ещё не сказали, кто мы. У каждого человека этого телефона своя: чужую показать нельзя. */
-    fun board(code: String, channelId: String): VisitBoard? {
+    fun board(code: String, channelId: String): RoomBoard? {
         val me = visit(code).me ?: return null
         val key = "${me.identity}/${place(code, channelId)}"
-        boards.update { if (key in it) it else it + (key to VisitBoard(api, scope, turn, code, me, channelId)) }
+        boards.update { if (key in it) it else it + (key to RoomBoard(PupilBoard(api, code, me, channelId), scope, turn)) }
         return boards.value.getValue(key)
     }
+
+    /** Код, если это ссылка учителя на нашем сайте. */
+    fun own(link: String): String? = if (link.startsWith("${api.server}/visit/")) code(link) else null
 
     private fun time(text: String): Instant = runCatching { Instant.parse(text) }.getOrDefault(Instant.DISTANT_PAST)
 

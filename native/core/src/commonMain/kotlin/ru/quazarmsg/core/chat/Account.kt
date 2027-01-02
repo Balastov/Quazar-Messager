@@ -736,7 +736,7 @@ class Account internal constructor(
                     calls.onEvent(type, e)
                 }
                 type.startsWith("star_") || type == "stargazer_history" -> { stars.onEvent(type, e); guides.onEvent(type, e.string("star_id")) }
-                type.startsWith("planet_") || type == "blocks_changed" || type == "room_activity_state" -> rooms.onEvent(type, e)
+                type.startsWith("planet_") || type == "blocks_changed" || type == "room_activity_state" || type.startsWith("room_board_") -> rooms.onEvent(type, e)
             }
         }
     }

@@ -27,11 +27,17 @@ enum Vault {
 
     /// Достаёт из общего хранилища текст для уведомления.
     static func reader() -> NoticeReader {
+        NoticeReader(server: server, client: client("notices"), crypto: AppleCrypto(aes: SystemAes()), storeDir: store.path(percentEncoded: false), key: KeychainKey(creates: false))
+    }
+
+    /// Отправляет из «Поделиться».
+    static func courier() -> ShareCore {
+        ShareCore(server: server, client: client("share"), crypto: AppleCrypto(aes: SystemAes()), storeDir: store.path(percentEncoded: false), key: KeychainKey(creates: false))
+    }
+
+    private static func client(_ part: String) -> ClientInfo {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
-        return NoticeReader(
-            server: server, client: ClientInfo(name: "ios-native/\(version)", userAgent: "QuazarIOS/\(version) (notices)"),
-            crypto: AppleCrypto(aes: SystemAes()), storeDir: store.path(percentEncoded: false), key: KeychainKey(creates: false)
-        )
+        return ClientInfo(name: "ios-native/\(version)", userAgent: "QuazarIOS/\(version) (\(part))")
     }
 }
 

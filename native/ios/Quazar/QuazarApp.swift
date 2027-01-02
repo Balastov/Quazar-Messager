@@ -10,12 +10,12 @@ struct QuazarApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Root(session: session).tint(Tone.accentText).onAppear { theme.apply() }.onChange(of: theme) { _, now in now.apply() }
+            Root(session: session).tint(Tone.accentText).onAppear { theme.apply() }.onChange(of: theme) { _, now in now.apply() }.onOpenURL { session.follow($0) }
         }
         .onChange(of: phase, initial: true) { _, now in
             switch now {
-            case .active: session.wake()
-            case .background: session.sleep()
+            case .active: Lock.shared.wake(); session.wake()
+            case .background: Lock.shared.hide(); session.sleep()
             default: break
             }
         }
@@ -43,6 +43,10 @@ final class Session {
         bell.onSilence = { [weak self] in self?.silence() }
         watch = core.watchSession { [weak self] now in MainActor.assumeIsolated { self?.enter(now) } }
         core.start()
+        #if DEBUG
+        // Симулятор отдаёт ссылки сайта браузеру: проверка передаёт нажатую сама.
+        if let link = ProcessInfo.processInfo.environment["QUAZAR_LINK"].flatMap(URL.init) { follow(link) }
+        #endif
     }
 
     private func enter(_ now: SessionState) {
@@ -55,7 +59,19 @@ final class Session {
         desk?.notices = notices
         bell.talking = desk?.talking
         notices.desk = desk
-        if now is SessionStateSignedOut { notices.clear() }
+        if now is SessionStateSignedOut { notices.clear(); Lock.shared.forget(); Glance.now = nil }
+        if let link { follow(link) }
+    }
+
+    /// Ссылка, по которой открыли приложение, пока мы не вошли.
+    @ObservationIgnored private var link: URL?
+
+    /// Нажали ссылку quazar-msg.ru в другом приложении.
+    func follow(_ url: URL) {
+        link = nil
+        if let desk { _ = desk.follow(url); return }
+        // К учителю на сайте пускают и без аккаунта, поэтому вход не требуем. Приглашение подождёт входа.
+        if state is SessionStateSignedOut, url.path.hasPrefix("/visit/") { UIApplication.shared.open(url) } else { link = url }
     }
 
     /// Звонок мог разбудить приложение, которого на экране ещё не было.

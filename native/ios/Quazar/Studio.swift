@@ -11,6 +11,13 @@ final class Studio {
     /// Что сейчас можно показать: одна Комната и один звонок.
     fileprivate(set) var films: Films?
     fileprivate(set) var call: CallVoice?
+    @ObservationIgnored fileprivate weak var voice: RoomVoice?
+
+    /// Отдать экран в Комнату; ответ — почему не вышло.
+    func share() async -> String? { await voice?.share() ?? "Экран показывают в Комнате. Сначала войдите в неё" }
+    func unshare() async { await voice?.unshare() }
+    /// false — показ сняли: модератор или сервер.
+    var sharing: Bool { voice?.sharing == true }
 }
 
 final class SoundDesk: SoundMaker, @unchecked Sendable {
@@ -20,7 +27,7 @@ final class SoundDesk: SoundMaker, @unchecked Sendable {
 
     func room(signals: RoomSignals) -> any RoomSound {
         let voice = RoomVoice(signals: signals)
-        Task { @MainActor [studio] in studio.films = voice.films }
+        Task { @MainActor [studio] in studio.films = voice.films; studio.voice = voice }
         return voice
     }
 
@@ -103,6 +110,8 @@ private final class RoomVoice: NSObject, RoomSound, RoomDelegate, @unchecked Sen
             for one in who.trackPublications.values where !one.isMuted {
                 guard let track = one.track as? VideoTrack else { continue }
                 let screen = one.source == .screenShareVideo
+                // Свой экран внутри своего экрана — бесконечный коридор.
+                if screen, who === hall.localParticipant { continue }
                 pictures.append(QuazarCore.Picture(userId: id, screen: screen))
                 tracks[Films.key(id, screen: screen)] = track
             }
@@ -153,6 +162,29 @@ private final class RoomVoice: NSObject, RoomSound, RoomDelegate, @unchecked Sen
     func flip() {
         Task { if let lens = (camera?.track as? LocalVideoTrack)?.capturer as? CameraCapturer { _ = try? await lens.switchCameraPosition() } }
     }
+
+    private var screen: LocalTrackPublication? { hall.localParticipant.trackPublications.values.first { $0.source == .screenShareVideo } as? LocalTrackPublication }
+    var sharing: Bool { screen?.track != nil }
+
+    /// Картинку присылает расширение QuazarScreen. Место у сервера уже есть, но LiveKit узнаёт о нём чуть позже.
+    func share() async -> String? {
+        let failed = "Не удалось показать экран. Попробуйте ещё раз"
+        let me = hall.localParticipant
+        var waited = 0
+        while !(me.permissions.canPublish && me.permissions.canPublishSources.allow(.screenShareVideo)) {
+            guard waited < 50, !over else { return failed }
+            waited += 1
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        let track = await LocalVideoTrack.createBroadcastScreenCapturerTrack(options: ScreenShareCaptureOptions(dimensions: .h1080_169, fps: 15))
+        do {
+            // Как на сайте в режиме «Текст»: чёткость важнее плавности.
+            try await me.publish(videoTrack: track, options: VideoPublishOptions(screenShareEncoding: VideoEncoding(maxBitrate: 2_500_000, maxFps: 15), degradationPreference: .maintainResolution))
+            return nil
+        } catch { return failed }
+    }
+
+    func unshare() async { if let old = screen { try? await hall.localParticipant.unpublish(publication: old) } }
 
     func deaf(on: Bool) { lock.withLock { deafened = on }; tune() }
     func gains(levels: [String: KotlinFloat]) { lock.withLock { gains = levels.mapValues(\.floatValue) }; tune() }

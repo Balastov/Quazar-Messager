@@ -29,6 +29,15 @@ for kind in 'iPhone \d+ Pro' 'iPad (Air|Pro) .*1[13].*'; do
   xcodebuild test-without-building -project Quazar.xcodeproj -scheme Quazar -derivedDataPath build -destination "id=$id" \
     -parallel-testing-enabled NO -resultBundlePath "$result" > "build/$id.log" 2>&1 || failed=1
   grep -E "^Test [Cc]ase.*(passed|failed)|error:|Executed|\*\* TEST" "build/$id.log"
+  # Что проверка делала перед сбоем: сорок последних шагов.
+  python3 - "build/$id.log" <<'P'
+import collections, sys
+steps = collections.deque(maxlen=40)
+for line in open(sys.argv[1], errors="replace"):
+    if line.startswith("Test Case") and "started" in line: steps.clear()
+    elif " t = " in line or line.startswith("приложение говорит"): steps.append(line.rstrip()[:200])
+    elif ": error: " in line and steps: print("=== шаги перед сбоем", *steps, "=== конец шагов", sep="\n"); steps.clear()
+P
   raw="build/raw-$id"; rm -rf "$raw"
   xcrun xcresulttool export attachments --path "$result" --output-path "$raw" > /dev/null && python3 - "$raw" build/screens <<'P'
 import json, pathlib, re, shutil, sys

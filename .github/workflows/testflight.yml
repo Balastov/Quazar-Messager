@@ -49,6 +49,9 @@ jobs:
           # Права (уведомления, общая папка с расширением) при отправке берут из подписи архива, а архив не подписан.
           # Ставим временную подпись без сертификата: настоящую поверх неё положит отправка.
           codesign --force --sign - --entitlements QuazarNotices.entitlements "$app/PlugIns/QuazarNotices.appex"
+          codesign --force --sign - --entitlements QuazarShare.entitlements "$app/PlugIns/QuazarShare.appex"
+          codesign --force --sign - --entitlements QuazarScreen.entitlements "$app/PlugIns/QuazarScreen.appex"
+          codesign --force --sign - --entitlements QuazarWidget.entitlements "$app/PlugIns/QuazarWidget.appex"
           codesign --force --sign - --entitlements Quazar.entitlements "$app"
       - name: Send to TestFlight
         working-directory: native/ios
@@ -78,13 +81,27 @@ jobs:
             options "build/$1.plist" "$1"
             xcodebuild -exportArchive -archivePath build/Quazar.xcarchive -exportOptionsPlist "build/$1.plist" -exportPath "build/$1" \
               -allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-              > "build/$1.log" 2>&1 || { grep -E "error|\*\* " "build/$1.log" | sort -u | head -40; exit 1; }
+              > "build/$1.log" 2>&1 || { grep -E "error|\*\* " "build/$1.log" | sort -u | head -40; return 1; }
           }
-          send export
+          # Новое право или расширение Apple может ещё не разрешать: тогда отправляем сборку без него, а не стоим.
+          app=build/Quazar.xcarchive/Products/Applications/Quazar.app
+          without() {
+            rm -rf build/export build/export.plist
+            cp Quazar.entitlements build/app.entitlements
+            for one in "$@"; do
+              case "$one" in
+                links) /usr/libexec/PlistBuddy -c 'Delete :com.apple.developer.associated-domains' build/app.entitlements ;;
+                *) [ ! -d "$app/PlugIns/$one.appex" ] || mv "$app/PlugIns/$one.appex" build/ ;;
+              esac
+            done
+            codesign --force --sign - --entitlements build/app.entitlements "$app"
+            echo "::warning::Apple не дала всех прав. Пробуем без: $*"
+          }
+          send export || { without links; send export; } || { without links QuazarShare QuazarScreen QuazarWidget; send export; }
           unzip -q build/export/*.ipa -d build/ipa
           rights() { codesign -d --entitlements - --xml "$1" 2> /dev/null | plutil -convert json -o - - ; }
           rights build/ipa/Payload/Quazar.app | grep -q '"aps-environment":"production"' || { echo "::error::В подписи приложения нет права на уведомления"; exit 1; }
-          for one in build/ipa/Payload/Quazar.app build/ipa/Payload/Quazar.app/PlugIns/QuazarNotices.appex; do
+          for one in build/ipa/Payload/Quazar.app build/ipa/Payload/Quazar.app/PlugIns/*.appex; do
             rights "$one" | grep -q 'group.ru.quazarmsg.app' || { echo "::error::В подписи $(basename "$one") нет группы group.ru.quazarmsg.app"; exit 1; }
           done
           send upload

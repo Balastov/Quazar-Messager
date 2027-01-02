@@ -6,7 +6,7 @@ enum Side: String { case chats, calls, stars }
 
 /// Что открыто из Звезды: Спутник, чат Комнаты, ветка в них или раздел.
 struct Spot: Hashable {
-    enum Kind { case talk, tasks, calendar, gazer }
+    enum Kind { case talk, tasks, calendar, gazer, visit, pupil }
     let star: String
     let channel: String
     var root: String?
@@ -15,7 +15,14 @@ struct Spot: Hashable {
     static func calendar(_ star: String, _ room: String) -> Spot { Spot(star: star, channel: room, kind: .calendar) }
     static func gazer(_ star: String) -> Spot { Spot(star: star, channel: "", kind: .gazer) }
     static func tasks(_ star: String) -> Spot { Spot(star: star, channel: "", kind: .tasks) }
+    /// Ссылка учителя; вместо Звезды — её код.
+    static func visit(_ code: String) -> Spot { Spot(star: code, channel: "", kind: .visit) }
+    /// Чат Комнаты ученика.
+    static func pupil(_ code: String, _ room: String) -> Spot { Spot(star: code, channel: room, kind: .pupil) }
 }
+
+/// Нажатая ссылка-приглашение.
+struct Invited: Identifiable { let link: String; var id: String { link } }
 
 /// Что открыто поверх списка на узком экране.
 enum Front: Hashable { case chat(String), spot(Spot) }
@@ -35,13 +42,17 @@ final class Desk {
     private(set) var stars = StarsView(list: nil, star: nil, connected: false, error: nil, folded: []) { didSet { teach() } }
     /// «Кабинет» открытой «Путеводной» или той, где идёт встреча.
     private(set) var guide: GuideNow?
+    /// К каким учителям ходим сами.
+    private(set) var teachers: [SavedVisit] = []
+    /// Открытая ссылка учителя.
+    private(set) var visit: Visit?
     /// О ком в Очереди решаем.
     var deciding: String?
     var side = Side.chats { didSet { focus(); teach() } }
     /// Открытый чат.
     var open: String? { didSet { focus() } }
     /// Открытый Спутник или чат Комнаты.
-    var spot: Spot? { didSet { if spot != oldValue { branch = nil }; focus() } }
+    var spot: Spot? { didSet { if spot != oldValue { branch = nil; attend() }; focus() } }
     /// Ветка поверх него.
     var branch: Spot? { didSet { focus() } }
     /// Что поверх списка на узком экране; nil — вернулись к списку.
@@ -65,13 +76,14 @@ final class Desk {
         stickers = Stickers(talks: talks)
         made = Talking(desk: self, studio: studio)
         watches = [
-            talks.watchList { [weak self] now in MainActor.assumeIsolated { self?.list = now } },
-            talks.stars.watch { [weak self] now in MainActor.assumeIsolated { self?.stars = now } },
+            talks.watchList { [weak self] now in MainActor.assumeIsolated { self?.list = now; self?.glance() } },
+            talks.stars.watch { [weak self] now in MainActor.assumeIsolated { self?.stars = now; self?.glance(); if self?.planned == false, now.list != nil { self?.planned = true; self?.plan() } } },
+            talks.visits.watchSaved { [weak self] now in MainActor.assumeIsolated { self?.teachers = now } },
             talks.watchProblems { [weak self] text in MainActor.assumeIsolated { self?.problem = text } },
         ]
     }
 
-    deinit { watches.forEach { $0.stop() }; taught?.watch.stop() }
+    deinit { watches.forEach { $0.stop() }; taught?.watch.stop(); attended?.watch.stop() }
 
     func chat(_ id: String) -> ChatModel {
         if let known = chats[id] { return known }
@@ -83,7 +95,7 @@ final class Desk {
     func chat(_ spot: Spot) -> ChatModel {
         let id = key(spot)
         if let known = chats[id] { return known }
-        let fresh = ChatModel(id: id, talk: talks.stars.talk(starId: spot.star, channelId: spot.channel, root: spot.root), desk: self)
+        let fresh = ChatModel(id: id, talk: spot.kind == .pupil ? talks.visits.talk(code: spot.star, channelId: spot.channel) : talks.stars.talk(starId: spot.star, channelId: spot.channel, root: spot.root), desk: self)
         chats[id] = fresh
         return fresh
     }
@@ -92,7 +104,7 @@ final class Desk {
 
     /// Переписки больше нет: её удалили или нас из неё убрали.
     func gone(_ model: ChatModel) {
-        if model.star == nil {
+        if !model.id.contains("/") {
             if list.loaded, open == model.id { open = nil }
             return
         }
@@ -103,7 +115,7 @@ final class Desk {
     /// Какая переписка перед глазами, решаем здесь, а не по onAppear экрана: NavigationStack внутри
     /// NavigationSplitView зовёт его не каждый раз, и второй открытый Спутник оставался пустым.
     private func focus() {
-        let now = side == .calls ? nil : side == .chats ? open.map { chat($0) } : (branch ?? spot).flatMap { $0.kind == .talk ? chat($0) : nil }
+        let now = side == .calls ? nil : side == .chats ? open.map { chat($0) } : (branch ?? spot).flatMap { $0.kind == .talk || $0.kind == .pupil ? chat($0) : nil }
         guard now !== focused else { return }
         focused?.disappear()
         focused = now
@@ -112,7 +124,7 @@ final class Desk {
     }
 
     /// Переписка, на которую сейчас смотрят.
-    var watched: Notices.Target? { focused == nil ? nil : side == .chats ? open.map { .chat($0) } : (branch ?? spot).map { .spot($0) } }
+    var watched: Notices.Target? { focused == nil ? nil : side == .chats ? open.map { .chat($0) } : (branch ?? spot).flatMap { $0.kind == .pupil ? nil : .spot($0) } }
     private func read() { if let watched { notices?.seen(watched) } }
 
     @ObservationIgnored private nonisolated(unsafe) var taught: (id: String, watch: Watch)?
@@ -129,80 +141,107 @@ final class Desk {
         taught = (want, talks.guide.watch(starId: want) { [weak self] now in MainActor.assumeIsolated { self?.guide = now } })
     }
 
+    @ObservationIgnored private nonisolated(unsafe) var attended: (code: String, watch: Watch)?
+
+    /// Ученику сервер новостей не шлёт: спрашиваем сами, пока открыта ссылка или её чат. Ушли — из Очереди выходим.
+    private func attend() {
+        let want = spot?.kind == .visit ? spot?.star : nil
+        guard want != attended?.code else { return }
+        if let old = attended { old.watch.stop(); talks.visits.away(code: old.code) }
+        attended = nil
+        visit = nil
+        if let want { attended = (want, talks.visits.watch(code: want) { [weak self] now in MainActor.assumeIsolated { self?.visit = now; self?.talking.awake() } }) }
+        talking.awake()
+    }
+
+    func go(visit code: String) { side = .stars; spot = .visit(code) }
+
+    /// Приглашение в Звезду, по которому пришли.
+    var invited: Invited?
+
+    /// Приглашение и ссылку учителя открываем сами, остальное — система.
+    var links: OpenURLAction { OpenURLAction { [weak self] url in self?.follow(url) == true ? .handled : .systemAction } }
+
+    /// Наша ли это ссылка; если да — открываем.
+    func follow(_ url: URL) -> Bool {
+        let link = url.absoluteString
+        if url.scheme == "quazar" { return glanced(url) }
+        if let code = talks.visits.own(link: link) {
+            clear { self.go(visit: code) }
+        } else if talks.stars.own(link: link) != nil {
+            clear { self.side = .stars; self.invited = Invited(link: link) }
+        } else { return false }
+        return true
+    }
+
+    /// Нажали на виджет.
+    private func glanced(_ url: URL) -> Bool {
+        let path = url.pathComponents.filter { $0 != "/" }
+        switch (url.host(), path.count) {
+        case ("chat", 1): clear { self.side = .chats; self.open = path[0] }
+        case ("room", 2): clear { self.side = .stars; self.talks.stars.choose(starId: path[0]); self.spot = .calendar(path[0], path[1]) }
+        default: return false
+        }
+        return true
+    }
+
+    /// Поверх экрана может быть открыта карточка или разговор: сначала убираем их.
+    private func clear(_ then: @escaping () -> Void) {
+        talking.show(nil)
+        let top = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
+        if let top, top.presentedViewController != nil { top.dismiss(animated: true, completion: then) } else { then() }
+    }
+
     /// Приложение открыли или свернули.
-    func wake() { focused?.appear(); read() }
-    func sleep() { focused?.hide() }
+    func wake() { focused?.appear(); read(); plan() }
+    func sleep() { focused?.hide(); glance(now: true) }
+
+    // --- виджет ---
+
+    @ObservationIgnored private var meetings: [Glance.Meeting]?
+    @ObservationIgnored private var planned = false
+    @ObservationIgnored private var glancing: Task<Void, Never>?
+
+    /// Встречи для виджета.
+    private func plan() {
+        talks.stars.agenda { [weak self] found in
+            MainActor.assumeIsolated {
+                guard let self, let found else { return }
+                self.meetings = found.compactMap { one in
+                    guard let starts = Dates.parse(one.booking.startsAt), let ends = Dates.parse(one.booking.endsAt) else { return nil }
+                    return Glance.Meeting(star: one.star.id, room: one.booking.channelId, title: one.booking.title, place: one.star.name, starts: starts, ends: ends)
+                }
+                self.glance()
+            }
+        }
+    }
+
+    /// Список меняется часто, а виджет система перерисовывает неохотно: пишем, когда всё улеглось.
+    func glance(now: Bool = false) {
+        glancing?.cancel()
+        if now { return settle() }
+        glancing = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { self?.settle() }
+        }
+    }
+
+    private func settle() {
+        guard list.loaded else { return }
+        let hidden = Latch.on, fresh = list.lines.filter { $0.unread > 0 }
+        var next = Glance()
+        next.hidden = hidden
+        next.unread = fresh.reduce(0) { $0 + Int($1.unread) }
+        next.stars = Int(stars.fresh)
+        next.chats = fresh.prefix(3).map { Glance.Chat(id: $0.id, name: hidden ? "" : $0.title, count: Int($0.unread)) }
+        next.meetings = meetings ?? Glance.now?.meetings ?? []
+        if hidden { next.meetings = next.meetings.map { Glance.Meeting(star: $0.star, room: $0.room, title: "", place: "", starts: $0.starts, ends: $0.ends) } }
+        Glance.now = next
+    }
 
     /// Вернулись к списку.
     func leave() { if side == .chats { open = nil } else if side == .stars { spot = nil } }
 
     func write(to user: User) { talks.openDirect(userId: user.id) { [weak self] id in MainActor.assumeIsolated { self?.open = id } } }
     func openNotes() { talks.openSaved { [weak self] id in MainActor.assumeIsolated { self?.open = id } } }
-}
-
-/// Картинки переписки и лица людей. Память держит показанное, на диске лежит только зашифрованное.
-@MainActor
-final class Pictures {
-    enum Picture { case ready(UIImage), gone, failed }
-
-    private let talks: Talks
-    private let cache = NSCache<NSString, UIImage>()
-
-    init(talks: Talks) {
-        self.talks = talks
-        cache.totalCostLimit = 96 * 1024 * 1024
-    }
-
-    func cached(_ key: String) -> UIImage? { cache.object(forKey: key as NSString) }
-
-    func avatar(_ path: String) async -> UIImage? {
-        if let known = cached(path) { return known }
-        let data: Data? = await withCheckedContinuation { back in talks.avatar(path: path) { back.resume(returning: $0) } }
-        return await show(data, as: path, side: 256)
-    }
-
-    func photo(_ chatId: String, _ ref: ImageRef) async -> Picture {
-        if let known = cached(ref.id) { return .ready(known) }
-        let loaded = await attachment(chatId, ref.id, ref.key)
-        if loaded.error != nil { return .failed }
-        return await show(loaded.data, as: ref.id, side: 1200).map { .ready($0) } ?? .gone
-    }
-
-    func attachment(_ chatId: String, _ id: String, _ key: String) async -> Loaded {
-        await withCheckedContinuation { back in talks.attachment(chatId: chatId, id: id, key: key) { back.resume(returning: $0) } }
-    }
-
-    private func show(_ data: Data?, as key: String, side: CGFloat) async -> UIImage? {
-        guard let data, let image = await Task.detached(priority: .userInitiated, operation: { Shrink.image(data, side: side) }).value else { return nil }
-        cache.setObject(image, forKey: key as NSString, cost: Int(image.size.width * image.size.height * 4))
-        return image
-    }
-}
-
-/// Уменьшение картинок: целиком большое фото в память не разворачивается.
-enum Shrink {
-    static func image(_ data: Data, side: CGFloat) -> UIImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: side,
-        ] as CFDictionary).map { UIImage(cgImage: $0) }
-    }
-
-    /// Фото для отправки: до 2048 точек, JPEG. Место съёмки и модель телефона в нём не остаются.
-    static func shot(_ data: Data) -> Shot? { image(data, side: 2048).flatMap(shot) }
-
-    static func shot(_ image: UIImage) -> Shot? {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        // Прозрачное станет белым, а не чёрным.
-        format.opaque = true
-        let size = image.size
-        let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { page in
-            UIColor.white.setFill()
-            page.fill(CGRect(origin: .zero, size: size))
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
-        return Shot(data: data, width: Int32(size.width), height: Int32(size.height))
-    }
 }

@@ -82,6 +82,18 @@ data class BoardItem(
     }
 }
 
+/** Чья доска: участник Звезды и ученик «Путеводной» ходят к ней разными путями. */
+internal interface BoardSource {
+    val me: String
+    /** Как часто перечитывать, миллисекунды. */
+    val pace: Long
+    /** null — сервер нас в Комнате ещё не видит. */
+    suspend fun load(): BoardPage?
+    suspend fun draw(item: BoardItem): BoardItem
+    suspend fun erase(item: BoardItem)
+    suspend fun clear()
+}
+
 @Serializable internal data class BoardPage(val items: List<BoardItem> = emptyList(), val editable: Boolean = false)
 
 /** Что на доске сейчас. */
@@ -108,39 +120,44 @@ data class Board(
     internal fun loaded(page: BoardPage) = copy(saved = page.items.sortedBy { it.revision }, editable = page.editable, loaded = true, lost = null)
     internal fun sending(id: String, next: BoardItem?) = copy(sending = sending + (id to next), error = null)
     internal fun saved(id: String, item: BoardItem?) = copy(saved = (saved.filterNot { it.id == id } + listOfNotNull(item)).sortedBy { it.revision }, sending = sending - id)
+    /** Чужая или наша же правка пришла событием; revision — какой стала доска. */
+    internal fun arrived(id: String, item: BoardItem?, revision: Int) =
+        if ((saved.firstOrNull { it.id == id }?.revision ?: 0) > revision) this else copy(saved = (saved.filterNot { it.id == id } + listOfNotNull(item)).sortedBy { it.revision })
+    internal fun cleared(revision: Int) = copy(saved = saved.filter { it.revision > revision }, error = null)
     internal fun failed(id: String) = copy(sending = sending - id)
 }
 
-/** Доска Комнаты глазами ученика. Событий сервер ему не шлёт, поэтому, пока доска видна, спрашиваем. */
-class VisitBoard internal constructor(
-    private val api: QuazarApi, private val scope: CoroutineScope, private val turn: CoroutineDispatcher, private val code: String, private val me: VisitProfile, private val channelId: String,
-) {
+/** Общая доска Комнаты. Участнику о чужих правках говорят события, ученику сервер их не шлёт — пока доска видна, спрашиваем. */
+class RoomBoard internal constructor(private val source: BoardSource, private val scope: CoroutineScope, private val turn: CoroutineDispatcher) {
     private val _now = MutableStateFlow(Board())
     val now: StateFlow<Board> = _now
-    val myId get() = me.identity
+    val myId get() = source.me
     /** Линии уходят по одной и в том порядке, в каком нарисованы. */
     private val queue = Mutex()
     /** Сколько правок дошло: ответ о доске, вышедший раньше правки, её не отменяет. */
     private var edits = 0
 
     /** Пока доска перед глазами. */
-    suspend fun follow(): Unit = withContext(turn) { while (true) { load(); delay(POLL_MS) } }
+    suspend fun follow(): Unit = withContext(turn) { while (true) { load(); delay(if (_now.value.loaded) source.pace else minOf(source.pace, SOON_MS)) } }
 
     private suspend fun load() {
         val before = edits
         try {
-            val page = api.visitBoard(code, me, channelId)
-            if (before == edits) _now.update { it.loaded(page) }
+            val page = source.load()
+            if (page == null) _now.update { it.copy(editable = false) } else if (before == edits) _now.update { it.loaded(page) }
         } catch (e: ApiException) { _now.update { it.copy(lost = e.message) } }
     }
+
+    internal fun arrived(id: String, item: BoardItem?, revision: Int) { edits++; _now.update { it.arrived(id, item, revision) } }
+    internal fun cleared(revision: Int) { edits++; _now.update { it.cleared(revision) } }
 
     /** Новое или изменённое. Не вышло — на доске снова то, что знает сервер, а причина — в Board.error. */
     fun put(item: BoardItem) = quietly { save(item) }
     fun remove(item: BoardItem) = quietly { erase(item) }
-    private suspend fun erase(item: BoardItem) = change(item.id, null) { api.visitErase(code, me, channelId, item); null }
+    private suspend fun erase(item: BoardItem) = change(item.id, null) { source.erase(item); null }
 
     /** То же, но ошибку видит тот, кто просил: набранный текст не должен пропасть. */
-    suspend fun save(item: BoardItem) = change(item.id, item) { api.visitDraw(code, me, channelId, item) }
+    suspend fun save(item: BoardItem) = change(item.id, item) { source.draw(item) }
 
     /** Убрать свою последнюю линию, в том числе ту, что ещё в пути. */
     fun undo() = quietly {
@@ -150,7 +167,10 @@ class VisitBoard internal constructor(
         now.items.lastOrNull { mine(it) && !now.busy(it.id) }?.let { erase(it) }
     }
 
-    fun mine(item: BoardItem) = item.isStroke && item.updatedBy == me.identity
+    /** Стереть всё у всех. Что уже нарисовано, сначала доходит: иначе оно появилось бы на чистой доске. */
+    fun clear() = quietly { queue.withLock { source.clear() }; load() }
+
+    fun mine(item: BoardItem) = item.isStroke && item.updatedBy == source.me
 
     private fun quietly(job: suspend () -> Unit) { scope.launch { try { job() } catch (e: ApiException) { _now.update { it.copy(error = e.message) } } } }
 
@@ -168,5 +188,23 @@ class VisitBoard internal constructor(
         } finally { if (!done) { _now.update { it.failed(id) }; scope.launch { load() } } }
     }
 
-    private companion object { const val POLL_MS = 2_500L }
+    private companion object { const val SOON_MS = 1_000L }
+}
+
+/** Участник Звезды. Сервер отдаёт доску, только пока видит нас в Комнате, а узнаёт он об этом от LiveKit чуть позже нас. */
+internal class MemberBoard(private val api: QuazarApi, override val me: String, private val starId: String, private val channelId: String) : BoardSource {
+    override val pace = 15_000L
+    override suspend fun load() = try { BoardPage(api.roomBoard(starId, channelId), true) } catch (e: ApiException) { if (e.status == 403) null else throw e }
+    override suspend fun draw(item: BoardItem) = api.roomDraw(starId, channelId, item)
+    override suspend fun erase(item: BoardItem) = api.roomErase(starId, channelId, item)
+    override suspend fun clear() = api.roomClearBoard(starId, channelId)
+}
+
+internal class PupilBoard(private val api: QuazarApi, private val code: String, private val profile: VisitProfile, private val channelId: String) : BoardSource {
+    override val me get() = profile.identity
+    override val pace = 2_500L
+    override suspend fun load() = api.visitBoard(code, profile, channelId)
+    override suspend fun draw(item: BoardItem) = api.visitDraw(code, profile, channelId, item)
+    override suspend fun erase(item: BoardItem) = api.visitErase(code, profile, channelId, item)
+    override suspend fun clear() = throw ApiException(403, "Очистить доску целиком может учитель")
 }

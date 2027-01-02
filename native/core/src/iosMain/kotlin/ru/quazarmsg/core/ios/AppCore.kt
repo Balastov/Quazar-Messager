@@ -43,6 +43,9 @@ class AppCore(server: String, client: ClientInfo, crypto: PlatformCrypto, storeD
     // Страница Яндекса или Битрикс24 открывается поверх приложения, и оно остаётся в памяти: секрету хватит её.
     val login = Login(messenger, crypto, screens, object : VerifierKeeper { override var verifier: String? = null })
 
+    /** Войти ключом доступа: окно Face ID показывает Swift. */
+    fun signIn(keys: FaceKeys) { login.signIn(keys.device()) }
+
     fun start() { scope.launch { messenger.restore() }; pushes.follow() }
     fun wake() { scope.launch { messenger.wake() } }
     fun sleep() { scope.launch { messenger.sleep() } }

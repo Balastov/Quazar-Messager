@@ -11,6 +11,8 @@ struct KeysView: View {
     @State private var error: String?
     @State private var watch: Watch?
     @State private var asking: Watch?
+    /// Ключи доступа, которые хранят переписку.
+    @State private var passkeys: [Passkey] = []
     @Environment(\.dismiss) private var close
 
     var body: some View {
@@ -35,7 +37,10 @@ struct KeysView: View {
                 LinkButton(title: "Отменить", action: cancel)
             } else { choice }
         }
-        .onAppear { watch = talks.watchKeys { now in MainActor.assumeIsolated { keys = now } } }
+        .onAppear {
+            watch = talks.watchKeys { now in MainActor.assumeIsolated { keys = now } }
+            talks.passkeys.list { found, _ in MainActor.assumeIsolated { passkeys = (found ?? []).filter { $0.keyBackup != nil } } }
+        }
         .onDisappear { watch?.stop(); cancel() }
     }
 
@@ -43,7 +48,10 @@ struct KeysView: View {
         Headline(text: "Откройте переписку на этом устройстве")
         Hint(text: "Личные чаты зашифрованы, ключ хранится только на ваших устройствах. Передайте его сюда с телефона или компьютера, где Quazar уже открыт.", center: true)
         if let error { Hint(text: error, center: true, color: Tone.danger) }
-        MainButton(title: "Запросить с другого устройства", action: ask).disabled(busy)
+        if passkeys.isEmpty { MainButton(title: "Запросить с другого устройства", action: ask).disabled(busy) } else {
+            MainButton(title: "Открыть ключом доступа", busy: busy, action: unlock)
+            SecondButton(title: "Запросить с другого устройства", action: ask).disabled(busy)
+        }
         if (keys as? KeyStatusNeedsKeys)?.hasBackup == true {
             Hint(text: "Или откройте резервную копию паролем, который вы для неё придумали:", center: true).padding(.top, 12)
             Field(label: "Пароль резервной копии") { SecureField("", text: $password).onest(16).submitLabel(.done).onSubmit(restore) }
@@ -59,6 +67,12 @@ struct KeysView: View {
                 if let failed = step as? KeyRequestStateFailed { error = failed.message; request = nil } else { request = step }
             }
         }
+    }
+
+    private func unlock() {
+        busy = true
+        error = nil
+        talks.passkeys.open(keys: FaceDesk.shared, passkeys: passkeys) { deed in MainActor.assumeIsolated { busy = false; error = deed.error } }
     }
 
     private func cancel() { asking?.stop(); asking = nil; request = nil }

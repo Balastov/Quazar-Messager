@@ -209,6 +209,9 @@ final class Talking {
     /// Поверх Комнаты открыта доска.
     var drawing = false { didSet { awake() } }
 
+    /// Поверх Комнаты открыт «Совместный просмотр».
+    var cinema = false { didSet { awake() } }
+
     /// Смотрим видео или снимаем сами: телефон не у уха.
     @ObservationIgnored private var watching = false
     /// Под экраном звонка был экран Комнаты.
@@ -220,7 +223,7 @@ final class Talking {
         guard next != place else { return }
         if next == .call { behind = place == .room }
         place = next
-        if next != .room { drawing = false }
+        if next != .room { drawing = false; cinema = false }
         // Камера снимает, только пока виден экран разговора: иначе легко забыть, что она включена.
         rooms.hidden(on: next != .room)
         calls.hidden(on: next != .call)
@@ -237,7 +240,7 @@ final class Talking {
 
     /// Пока смотрят видео, рисуют или ждут учителя, экран не гаснет.
     func awake() {
-        UIApplication.shared.isIdleTimerDisabled = desk?.visit?.state?.waiting == true || drawing || place == .room && room?.pictures.isEmpty == false || place == .call && (call?.call.ours == true)
+        UIApplication.shared.isIdleTimerDisabled = desk?.visit?.state?.waiting == true || drawing || cinema || place == .room && room?.pictures.isEmpty == false || place == .call && (call?.call.ours == true)
         near()
     }
 

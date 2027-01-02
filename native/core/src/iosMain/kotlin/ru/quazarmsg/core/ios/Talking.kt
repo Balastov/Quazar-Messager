@@ -21,8 +21,10 @@ import ru.quazarmsg.core.room.Stay
 import ru.quazarmsg.core.room.Visitor
 import ru.quazarmsg.core.room.Watching
 import ru.quazarmsg.core.room.callsInto
+import ru.quazarmsg.core.room.controlsWatching
 import ru.quazarmsg.core.room.hosts
 import ru.quazarmsg.core.room.isFull
+import ru.quazarmsg.core.room.leadsWatching
 import ru.quazarmsg.core.room.moderates
 import ru.quazarmsg.core.room.opens
 import ru.quazarmsg.core.room.stopsScreen
@@ -48,7 +50,8 @@ data class RoomNow(
     val invites: Boolean, val bookable: Boolean, val talkative: Boolean, val unread: Int,
     /** Мы здесь учитель: встречу заканчиваем мы. */
     val teaches: Boolean,
-    val watching: Watching?,
+    /** null — о «Совместном просмотре» не знаем: мы гость или сервер ещё не ответил. */
+    val cinema: CinemaNow?,
     /** Кого можно позвать: участники, которых здесь нет, кто в сети — первыми. */
     val absent: List<MemberLine>, val called: Set<String>, val volumes: Map<String, Float>,
     /** Можем стереть всю доску. */
@@ -60,6 +63,7 @@ data class Doors(val open: List<OpenDoor>, val visitors: List<Visitor>, val knoc
 
 /** Комнаты с голосом глазами Swift. */
 class RoomDesk internal constructor(private val talks: Talks) {
+    val cinema = CinemaDesk(talks)
     private val account get() = talks.account
     private val rooms get() = account.rooms
 
@@ -82,7 +86,7 @@ class RoomDesk internal constructor(private val talks: Talks) {
     private fun visiting(stay: Stay, me: String, inside: Inside, unread: Int, volumes: Map<String, Float>) = RoomNow(
         stay, me, stay.name, null,
         inside.people.map { (id, name) -> Neighbour(id, name, null, false, false, inside.open?.contains(id) == false, false, false, false, false, false, Picture(id, screen = true) in inside.pictures, false, false, false) },
-        inside.pictures.toList(), hands = true, unfilmed = false, invites = false, bookable = false, talkative = true, unread = unread, teaches = false, watching = null, absent = emptyList(), called = emptySet(), volumes = volumes,
+        inside.pictures.toList(), hands = true, unfilmed = false, invites = false, bookable = false, talkative = true, unread = unread, teaches = false, cinema = null, absent = emptyList(), called = emptySet(), volumes = volumes,
     )
 
     private fun view(stay: Stay, star: Star?, inside: Inside, around: Around): RoomNow {
@@ -101,7 +105,9 @@ class RoomDesk internal constructor(private val talks: Talks) {
             },
             inside.pictures.toList(), hands = mine?.hand != null, unfilmed = stay.listenOnly || mine?.unfilmed == true,
             invites = room != null && star.callsInto(room, me), bookable = room != null && RoomDays.bookable(star, room), talkative = room?.isLobby == false, unread = around.unread[stay.channelId]?.count ?: 0,
-            teaches = star?.isGuide == true && star.myRole != "visitor", watching = around.watching,
+            teaches = star?.isGuide == true && star.myRole != "visitor", cinema = around.watching?.takeIf { star != null && room != null && it.channelId == room.id }?.let { now ->
+                CinemaNow(now, star!!.controlsWatching(room!!, now, me), star.leadsWatching(room, now, me), star.members.firstOrNull { it.user.id == now.video?.ownerId }?.user?.title)
+            },
             absent = star?.members.orEmpty().filter { m -> m.user.id != me && people.none { it.userId == m.user.id } }.map { MemberLine(it.user, it.role, around.presence[it.user.id]?.online == true) }
                 .sortedWith(compareBy({ !it.online }, { it.user.title.lowercase() })),
             called = around.called, volumes = around.volumes, clears = star?.isStaff == true || mine?.host == true,

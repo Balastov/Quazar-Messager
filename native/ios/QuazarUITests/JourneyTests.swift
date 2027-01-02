@@ -650,6 +650,23 @@ final class JourneyTests: XCTestCase {
         XCTAssert(hand.waitForExistence(timeout: 10), "нет кнопки руки")
         hand.tap()
         XCTAssert(app.buttons["Опустить руку"].waitForExistence(timeout: 10), "рука не поднялась")
+        // О нашем приходе сервер узнаёт от LiveKit; здесь говорим ему сами.
+        _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:8000/test/rooms/joined/00000000-0000-4000-8000-00000000c0de/\(pad ? "pavel" : "rita")")!)
+        let watch = app.buttons["Смотреть вместе"]
+        XCTAssert(watch.waitForExistence(timeout: 40), "нет кнопки «Совместного просмотра»")
+        watch.tap()
+        let link = app.textFields["watch-link"]
+        XCTAssert(link.waitForExistence(timeout: 10), "«Совместный просмотр» не открылся")
+        link.tap()
+        link.typeText("https://example.com/film.mp4\n")
+        XCTAssert(app.staticTexts["Очередь · 1"].waitForExistence(timeout: 15), "ролик не попал в очередь")
+        sleep(1)
+        shot("cinema")
+        wide("cinema")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Убрать из очереди'")).firstMatch.tap()
+        XCTAssert(app.staticTexts["Очередь · 1"].waitForNonExistence(timeout: 15), "ролик не убрался")
+        app.buttons["Закрыть просмотр"].tap()
+
         app.buttons["Свернуть"].tap()
         XCTAssert(app.buttons["capsule"].waitForExistence(timeout: 10), "нет полоски свёрнутой Комнаты")
         sleep(1)
@@ -658,6 +675,7 @@ final class JourneyTests: XCTestCase {
         XCTAssert(app.buttons["Выйти из Комнаты"].waitForExistence(timeout: 10))
         app.buttons["Выйти из Комнаты"].tap()
         XCTAssert(app.buttons["room-Рубка"].waitForExistence(timeout: 15), "из Комнаты не вышли")
+        _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:8000/test/rooms/left/00000000-0000-4000-8000-00000000c0de/\(pad ? "pavel" : "rita")")!)
 
         let caller = try await Caller(phone: "+79990000010")
         try await caller.ring(pad ? "pavel" : "rita")

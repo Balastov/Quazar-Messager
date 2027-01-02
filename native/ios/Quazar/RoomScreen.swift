@@ -47,7 +47,9 @@ struct RoomScreen: View {
 
     var body: some View {
         if let now = talking.room {
-            if talking.drawing, let slate = talking.rooms.board() { BoardScreen(slate: slate, speaks: now.stay.silenced || now.stay.listenOnly ? nil : now.stay.speaks, clears: now.clears, onMute: talking.mute) { talking.drawing = false } } else { content(now) }
+            if talking.drawing, let slate = talking.rooms.board() { BoardScreen(slate: slate, speaks: now.stay.silenced || now.stay.listenOnly ? nil : now.stay.speaks, clears: now.clears, onMute: talking.mute) { talking.drawing = false } } else if talking.cinema, let cinema = now.cinema {
+                CinemaScreen(desk: talking.rooms.cinema, now: cinema, me: now.me, speaks: now.stay.silenced || now.stay.listenOnly ? nil : now.stay.speaks, deaf: now.stay.deaf, onMute: talking.mute, onProblem: { desk.problem = $0 }) { talking.cinema = false }
+            } else { content(now) }
         } else {
             // Экран открывается одновременно со входом и может его опередить.
             ProgressView().controlSize(.large).tint(Tone.accent).task { try? await Task.sleep(for: .seconds(2)); if talking.room == nil { talking.show(nil) } }
@@ -108,6 +110,10 @@ struct RoomScreen: View {
         HStack(spacing: 8) {
             if now.hands { Pill(symbol: "hand.raised.fill", text: now.stay.hand ? "Опустить руку" : "Поднять руку", bright: now.stay.hand) { talking.rooms.hand(up: !now.stay.hand) } }
             Pill(symbol: "scribble.variable", text: "Доска", bright: false) { talking.drawing = true }
+            if let cinema = now.cinema {
+                let on = cinema.watching.video?.playing == true
+                Pill(symbol: "play.rectangle.fill", text: on ? "Идёт просмотр" : "Смотреть вместе", bright: on) { talking.cinema = true }
+            }
             if Screening.works, let screening = talking.screening {
                 let on = screening.phase != .idle
                 Pill(symbol: "rectangle.on.rectangle", text: on ? "Остановить показ" : "Экран", label: on ? "Остановить показ экрана" : "Показать экран", bright: on, action: screening.toggle).disabled(screening.phase == .starting || now.stay.phase != .inside)

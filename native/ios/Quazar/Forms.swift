@@ -180,6 +180,8 @@ struct JoinStarView: View {
 
     private func next() {
         let stars = desk.talks.stars
+        // Ссылка учителя «Путеводной» ведёт не в Звезду, а в свою Комнату.
+        if let code = desk.talks.visits.code(text: link) { close(); desk.go(visit: code); return }
         guard let found = preview else {
             guard let code = stars.code(text: link) else { doing.error = "Вставьте ссылку-приглашение целиком"; return }
             doing.run { stars.preview(code: code, done: $0) } then: { preview = $0 }

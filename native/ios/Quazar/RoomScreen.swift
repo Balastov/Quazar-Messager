@@ -44,7 +44,9 @@ struct RoomScreen: View {
     private var talking: Talking { desk.talking }
 
     var body: some View {
-        if let now = talking.room { content(now) } else {
+        if let now = talking.room {
+            if talking.drawing, let slate = talking.rooms.board() { BoardScreen(slate: slate, speaks: now.stay.silenced || now.stay.listenOnly ? nil : now.stay.speaks, clears: now.clears, onMute: talking.mute) { talking.drawing = false } } else { content(now) }
+        } else {
             // Экран открывается одновременно со входом и может его опередить.
             ProgressView().controlSize(.large).tint(Tone.accent).task { try? await Task.sleep(for: .seconds(2)); if talking.room == nil { talking.show(nil) } }
         }
@@ -76,7 +78,11 @@ struct RoomScreen: View {
             if !hidden {
                 if let trouble = trouble(stay) { Bubbled(text: trouble) }
                 if now.teaches, let guide = desk.guide { MeetingStrip(desk: desk, guide: guide, here: stay.channelId) }
-                if now.hands { Pill(symbol: "hand.raised.fill", text: stay.hand ? "Опустить руку" : "Поднять руку", bright: stay.hand) { talking.rooms.hand(up: !stay.hand) }.padding(.top, 8) }
+                HStack(spacing: 8) {
+                    if now.hands { Pill(symbol: "hand.raised.fill", text: stay.hand ? "Опустить руку" : "Поднять руку", bright: stay.hand) { talking.rooms.hand(up: !stay.hand) } }
+                    Pill(symbol: "scribble.variable", text: "Доска", bright: false) { talking.drawing = true }
+                }
+                .padding(.top, 8)
                 dock(now)
             }
         }
@@ -125,7 +131,7 @@ struct RoomScreen: View {
             Spacer(minLength: 4)
             if now.invites { RoundButton(symbol: "person.badge.plus", label: stay.work ? "Позвать в Комнату" : "Позвать на Планету", tint: Tone.online) { calling = true }.disabled(stay.phase != .inside) }
             if now.bookable { RoundButton(symbol: "calendar", label: "Календарь броней", tint: Tone.online) { talking.calendar() } }
-            if now.talkative, stay.guest == nil {
+            if now.talkative {
                 RoundButton(symbol: "bubble.left.and.bubble.right", label: stay.work ? "Чат Комнаты" : "Чат Планеты", tint: Tone.online) { talking.chat() }
                     .overlay(alignment: .topTrailing) { if now.unread > 0 { Counter(count: Int(now.unread)).scaleEffect(0.85) } }
             }

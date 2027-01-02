@@ -20,6 +20,10 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<!-- Шифрование у нас стандартное (X25519, XSalsa20, AES, DTLS-SRTP). Таким приложениям Apple не требует документов,
+	     кроме французской декларации для App Store во Франции. Появится Франция — нужны декларация и код от Apple, см. README. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>

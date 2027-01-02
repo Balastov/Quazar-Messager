@@ -579,6 +579,12 @@ final class JourneyTests: XCTestCase {
         sleep(2)
         shot("guide-meeting")
         wide("guide-meeting")
+        app.buttons["Доска"].tap()
+        XCTAssert(app.buttons["Рисовать"].waitForExistence(timeout: 30), "учителю нельзя рисовать")
+        XCTAssert(app.buttons["Очистить доску"].exists, "учитель не может очистить доску")
+        sleep(1)
+        shot("guide-board")
+        app.buttons["Закрыть доску"].tap()
         press("Решить: Ирина")
         let newcomer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Новый ученик'")).firstMatch
         XCTAssert(newcomer.waitForExistence(timeout: 10), "нечего решать")
@@ -677,6 +683,88 @@ final class JourneyTests: XCTestCase {
         wide("calls")
         app.buttons["side-chats"].tap()
         caller.leave()
+    }
+
+    /// «Путеводная» глазами ученика: ссылка, Очередь, встреча, доска, чат. За учителя отвечает сама проверка.
+    func testRouteThroughRoomsOfTeacher() async throws {
+        app.launch()
+        if !app.buttons["Настройки"].waitForExistence(timeout: 15) { enter(pad ? "9990000015" : "9990000014") }
+        app.buttons["side-stars"].tap()
+        XCTAssert(app.buttons["satellite-мостик"].waitForExistence(timeout: 20), "Звезда не открылась")
+        switchStar("Вступить по ссылке")
+        fill("link", "http://127.0.0.1:8000/visit/risuem-s-ninoy")
+        press("Проверить")
+        let ask = app.buttons["Попроситься к учителю"]
+        XCTAssert(ask.waitForExistence(timeout: 20), "ссылка учителя не открылась")
+        press(pad ? "Я Павел" : "Я Маргарита")
+        sleep(1)
+        shot("visit-name")
+        press("Попроситься к учителю")
+        XCTAssert(app.staticTexts["waiting"].waitForExistence(timeout: 20), "не встали в Очередь")
+        sleep(1)
+        shot("visit-queue")
+        wide("visit-queue")
+
+        let teacher = try await Caller(phone: "+79990000018")
+        let room = try await teacher.welcome()
+        let state = app.staticTexts["room-state"]
+        XCTAssert(allow(until: state), "учитель впустил, а Комната не открылась")
+        let board = app.buttons["Доска"]
+        XCTAssert(board.waitForExistence(timeout: 10), "нет доски")
+        let inside = NSPredicate(format: "label BEGINSWITH 'Комната'")
+        let result = await XCTWaiter().fulfillment(of: [XCTNSPredicateExpectation(predicate: inside, object: state)], timeout: 30)
+        XCTAssertEqual(result, .completed, "не соединились с Комнатой: \(state.label)")
+        sleep(1)
+        shot("visit-room")
+
+        board.tap()
+        XCTAssert(app.buttons["Рисовать"].waitForExistence(timeout: 30), "рисовать нельзя")
+        let slate = app.descendants(matching: .any)["slate"]
+        func stroke(_ from: CGVector, _ to: CGVector) { slate.coordinate(withNormalizedOffset: from).press(forDuration: 0.05, thenDragTo: slate.coordinate(withNormalizedOffset: to)) }
+        // Доска — полосой посередине: на iPhone сверху и снизу от неё пусто.
+        stroke(CGVector(dx: 0.1, dy: 0.45), CGVector(dx: 0.3, dy: 0.55))
+        app.buttons["Розовый"].tap()
+        stroke(CGVector(dx: 0.3, dy: 0.45), CGVector(dx: 0.1, dy: 0.55))
+        func shows(_ text: String) -> Bool { XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", text), object: slate)], timeout: 15) == .completed }
+        XCTAssert(shows("Линий: 2"), "линии не нарисовались: \(slate.value ?? "")")
+        try await teacher.pin("Домашнее задание: нарисовать кота", room: room)
+        XCTAssert(shows("заметок: 1"), "заметка учителя не появилась")
+        app.buttons["Добавить заметку"].tap()
+        fill("note", "Кот будет рыжий")
+        press("Добавить на доску")
+        XCTAssert(shows("заметок: 2"), "своя заметка не появилась")
+        sleep(1)
+        shot("board")
+        wide("board")
+        if !pad {
+            app.buttons["Повернуть доску"].tap()
+            sleep(2)
+            shot("board-lying")
+            app.buttons["Повернуть доску"].tap()
+            sleep(2)
+        }
+        app.buttons["Отменить мою линию"].tap()
+        XCTAssert(shows("Линий: 1"), "линия не отменилась")
+        app.buttons["Закрыть доску"].tap()
+        let out = app.buttons["Выйти из Комнаты"]
+        XCTAssert(out.waitForExistence(timeout: 10))
+        out.tap()
+
+        press("Чат и файлы")
+        write("Спасибо за урок!")
+        XCTAssert(app.staticTexts["Спасибо за урок!"].waitForExistence(timeout: 15), "сообщение не ушло")
+        sleep(1)
+        shot("visit-chat")
+        wide("visit-chat")
+        tapBack()
+        XCTAssert(app.buttons["Войти"].waitForExistence(timeout: 15), "из чата не вернулись")
+        shot("visit")
+        if !pad { tapBack() }
+        app.buttons["star"].tap()
+        XCTAssert(app.buttons["teacher-Нина Аистова"].waitForExistence(timeout: 10), "учителя не запомнили")
+        sleep(1)
+        shot("visit-teachers")
+        app.buttons["Закрыть"].firstMatch.tap()
     }
 
     /// Сообщение приходит, когда приложение свёрнуто: в уведомлении только имя, текста сервер не кладёт.
@@ -843,13 +931,38 @@ private final class Caller {
         try await socket.send(.string(String(decoding: JSONSerialization.data(withJSONObject: invite), as: UTF8.self)))
     }
 
+    /// Учитель «Путеводной»: завести Комнату тому, кто ждёт, и впустить его. Отвечает номером Комнаты.
+    func welcome() async throws -> String {
+        let star = try await star()
+        let guide = try await Self.ask("stars/\(star)/guide", body: nil, token: token) as? [String: Any]
+        let entry = try XCTUnwrap((guide?["queue"] as? [[String: Any]])?.first?["id"] as? String, "в Очереди никого")
+        let after = try await Self.ask("stars/\(star)/guide/queue/\(entry)/decide", body: ["choice": "pupil"], token: token) as? [String: Any]
+        let room = try XCTUnwrap((after?["rooms"] as? [[String: Any]])?.first?["channel_id"] as? String, "Комнаты нет: \(after ?? [:])")
+        _ = try await Self.ask("stars/\(star)/guide/enter", body: ["channel_id": room], token: token)
+        return room
+    }
+
+    /// Учитель вошёл в Комнату и приколол заметку на доску.
+    func pin(_ text: String, room: String) async throws {
+        let star = try await star()
+        _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:8000/test/rooms/joined/\(room)/nina")!)
+        let note: [String: Any] = ["kind": "note", "color": "amber", "x": 620, "y": 120, "text": text]
+        let made = try await Self.ask("stars/\(star)/planets/\(room)/activities/board/\(UUID().uuidString.lowercased())", body: note, token: token, method: "PUT") as? [String: Any]
+        XCTAssertNotNil(made?["revision"], "сервер не принял заметку: \(made ?? [:])")
+    }
+
+    private func star() async throws -> String {
+        let stars = try await Self.ask("stars?guide=true", body: nil, token: token) as? [[String: Any]]
+        return try XCTUnwrap(stars?.first?["id"] as? String, "у учителя нет Звезды")
+    }
+
     func leave() { socket.cancel(with: .goingAway, reason: nil) }
 
-    private static func ask(_ path: String, body: [String: Any]?, token: String?) async throws -> Any {
+    private static func ask(_ path: String, body: [String: Any]?, token: String?, method: String = "POST") async throws -> Any {
         var request = URLRequest(url: URL(string: "\(api.absoluteString)/\(path)")!)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        if let body { request.httpMethod = "POST"; request.httpBody = try JSONSerialization.data(withJSONObject: body) }
+        if let body { request.httpMethod = method; request.httpBody = try JSONSerialization.data(withJSONObject: body) }
         return try await JSONSerialization.jsonObject(with: URLSession.shared.data(for: request).0)
     }
 }

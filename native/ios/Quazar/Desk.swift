@@ -6,7 +6,7 @@ enum Side: String { case chats, calls, stars }
 
 /// Что открыто из Звезды: Спутник, чат Комнаты, ветка в них или раздел.
 struct Spot: Hashable {
-    enum Kind { case talk, tasks, calendar, gazer }
+    enum Kind { case talk, tasks, calendar, gazer, visit, pupil }
     let star: String
     let channel: String
     var root: String?
@@ -15,6 +15,10 @@ struct Spot: Hashable {
     static func calendar(_ star: String, _ room: String) -> Spot { Spot(star: star, channel: room, kind: .calendar) }
     static func gazer(_ star: String) -> Spot { Spot(star: star, channel: "", kind: .gazer) }
     static func tasks(_ star: String) -> Spot { Spot(star: star, channel: "", kind: .tasks) }
+    /// Ссылка учителя; вместо Звезды — её код.
+    static func visit(_ code: String) -> Spot { Spot(star: code, channel: "", kind: .visit) }
+    /// Чат Комнаты ученика.
+    static func pupil(_ code: String, _ room: String) -> Spot { Spot(star: code, channel: room, kind: .pupil) }
 }
 
 /// Что открыто поверх списка на узком экране.
@@ -35,13 +39,17 @@ final class Desk {
     private(set) var stars = StarsView(list: nil, star: nil, connected: false, error: nil, folded: []) { didSet { teach() } }
     /// «Кабинет» открытой «Путеводной» или той, где идёт встреча.
     private(set) var guide: GuideNow?
+    /// К каким учителям ходим сами.
+    private(set) var teachers: [SavedVisit] = []
+    /// Открытая ссылка учителя.
+    private(set) var visit: Visit?
     /// О ком в Очереди решаем.
     var deciding: String?
     var side = Side.chats { didSet { focus(); teach() } }
     /// Открытый чат.
     var open: String? { didSet { focus() } }
     /// Открытый Спутник или чат Комнаты.
-    var spot: Spot? { didSet { if spot != oldValue { branch = nil }; focus() } }
+    var spot: Spot? { didSet { if spot != oldValue { branch = nil; attend() }; focus() } }
     /// Ветка поверх него.
     var branch: Spot? { didSet { focus() } }
     /// Что поверх списка на узком экране; nil — вернулись к списку.
@@ -67,11 +75,12 @@ final class Desk {
         watches = [
             talks.watchList { [weak self] now in MainActor.assumeIsolated { self?.list = now } },
             talks.stars.watch { [weak self] now in MainActor.assumeIsolated { self?.stars = now } },
+            talks.visits.watchSaved { [weak self] now in MainActor.assumeIsolated { self?.teachers = now } },
             talks.watchProblems { [weak self] text in MainActor.assumeIsolated { self?.problem = text } },
         ]
     }
 
-    deinit { watches.forEach { $0.stop() }; taught?.watch.stop() }
+    deinit { watches.forEach { $0.stop() }; taught?.watch.stop(); attended?.watch.stop() }
 
     func chat(_ id: String) -> ChatModel {
         if let known = chats[id] { return known }
@@ -83,7 +92,7 @@ final class Desk {
     func chat(_ spot: Spot) -> ChatModel {
         let id = key(spot)
         if let known = chats[id] { return known }
-        let fresh = ChatModel(id: id, talk: talks.stars.talk(starId: spot.star, channelId: spot.channel, root: spot.root), desk: self)
+        let fresh = ChatModel(id: id, talk: spot.kind == .pupil ? talks.visits.talk(code: spot.star, channelId: spot.channel) : talks.stars.talk(starId: spot.star, channelId: spot.channel, root: spot.root), desk: self)
         chats[id] = fresh
         return fresh
     }
@@ -92,7 +101,7 @@ final class Desk {
 
     /// Переписки больше нет: её удалили или нас из неё убрали.
     func gone(_ model: ChatModel) {
-        if model.star == nil {
+        if !model.id.contains("/") {
             if list.loaded, open == model.id { open = nil }
             return
         }
@@ -103,7 +112,7 @@ final class Desk {
     /// Какая переписка перед глазами, решаем здесь, а не по onAppear экрана: NavigationStack внутри
     /// NavigationSplitView зовёт его не каждый раз, и второй открытый Спутник оставался пустым.
     private func focus() {
-        let now = side == .calls ? nil : side == .chats ? open.map { chat($0) } : (branch ?? spot).flatMap { $0.kind == .talk ? chat($0) : nil }
+        let now = side == .calls ? nil : side == .chats ? open.map { chat($0) } : (branch ?? spot).flatMap { $0.kind == .talk || $0.kind == .pupil ? chat($0) : nil }
         guard now !== focused else { return }
         focused?.disappear()
         focused = now
@@ -112,7 +121,7 @@ final class Desk {
     }
 
     /// Переписка, на которую сейчас смотрят.
-    var watched: Notices.Target? { focused == nil ? nil : side == .chats ? open.map { .chat($0) } : (branch ?? spot).map { .spot($0) } }
+    var watched: Notices.Target? { focused == nil ? nil : side == .chats ? open.map { .chat($0) } : (branch ?? spot).flatMap { $0.kind == .pupil ? nil : .spot($0) } }
     private func read() { if let watched { notices?.seen(watched) } }
 
     @ObservationIgnored private nonisolated(unsafe) var taught: (id: String, watch: Watch)?
@@ -127,6 +136,30 @@ final class Desk {
         guide = nil
         guard let want else { return }
         taught = (want, talks.guide.watch(starId: want) { [weak self] now in MainActor.assumeIsolated { self?.guide = now } })
+    }
+
+    @ObservationIgnored private nonisolated(unsafe) var attended: (code: String, watch: Watch)?
+
+    /// Ученику сервер новостей не шлёт: спрашиваем сами, пока открыта ссылка или её чат. Ушли — из Очереди выходим.
+    private func attend() {
+        let want = spot?.kind == .visit ? spot?.star : nil
+        guard want != attended?.code else { return }
+        if let old = attended { old.watch.stop(); talks.visits.away(code: old.code) }
+        attended = nil
+        visit = nil
+        if let want { attended = (want, talks.visits.watch(code: want) { [weak self] now in MainActor.assumeIsolated { self?.visit = now; self?.talking.awake() } }) }
+        talking.awake()
+    }
+
+    func go(visit code: String) { side = .stars; spot = .visit(code) }
+
+    /// Ссылку учителя открываем сами, остальное — система.
+    var links: OpenURLAction {
+        OpenURLAction { [weak self] url in
+            guard let self, let code = talks.visits.own(link: url.absoluteString) else { return .systemAction }
+            go(visit: code)
+            return .handled
+        }
     }
 
     /// Приложение открыли или свернули.

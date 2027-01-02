@@ -109,6 +109,8 @@ data class SatelliteView(
     val followed: Boolean?,
     /** Можно спросить всех. */
     val pollable: Boolean,
+    /** Чат ученика «Путеводной»: писать и прикреплять, остальное — у участников. */
+    val visit: Boolean = false,
 )
 
 /** «Созвездие» глазами Swift. О неудачах говорит Talks.watchProblems. */

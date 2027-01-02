@@ -12,6 +12,8 @@ final class Doorman: NSObject, UIApplicationDelegate {
         return true
     }
 
+    func application(_: UIApplication, supportedInterfaceOrientationsFor _: UIWindow?) -> UIInterfaceOrientationMask { UIDevice.current.userInterfaceIdiom == .pad ? .all : Turn.sideways ? .allButUpsideDown : .portrait }
+
     func application(_: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) { Self.notices?.token = token.map { String(format: "%02x", $0) }.joined() }
     func application(_: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) { NSLog("Quazar: Apple не дала адрес для уведомлений: %@", error.localizedDescription) }
 }

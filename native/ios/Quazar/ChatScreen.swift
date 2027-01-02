@@ -34,7 +34,7 @@ struct ChatScreen: View {
             ToolbarItem(placement: .topBarTrailing) {
                 if model.view?.line.type == "direct", model.view?.line.person != nil { Button("Позвонить", systemImage: "phone") { model.desk.talking.dial(model.id) }.tint(Tone.muted) }
             }
-            ToolbarItem(placement: .topBarTrailing) { if model.view?.satellite?.kind != .thread, model.view != nil, model.query == nil { Button("Поиск в чате", systemImage: "magnifyingglass") { model.find("") }.tint(Tone.muted) } }
+            ToolbarItem(placement: .topBarTrailing) { if model.view?.satellite?.kind != .thread, model.view?.satellite?.visit != true, model.view != nil, model.query == nil { Button("Поиск в чате", systemImage: "magnifyingglass") { model.find("") }.tint(Tone.muted) } }
         }
         .sheet(item: $model.menu) { row in MessageMenu(model: model, row: row, type: model.view?.line.type ?? "", satellite: model.view?.satellite) }
         .sheet(isPresented: $keys) { KeysView(talks: model.talks) }
@@ -89,6 +89,7 @@ private struct Silence: View {
         Group {
             if view.loading && view.connected { ProgressView().controlSize(.large) }
             else if view.error != nil || !view.connected { Hint(text: "Сообщения появятся, когда будет связь", center: true) }
+            else if view.satellite?.visit == true { Hint(text: "Сообщений пока нет. Эту переписку видят только те, кому открыта ваша Комната.", center: true) }
             else if let satellite = view.satellite { Hint(text: satellite.closed == nil ? "Сообщений пока нет. Напишите первым" : "Объявлений пока нет", center: true) }
             else if view.line.type == "saved" { Hint(text: "Пишите сюда заметки и сохраняйте фото. Их видите только вы.", center: true) }
             else { Hint(text: view.encrypted ? "Сообщений пока нет. Чат зашифрован: прочитать его можете только вы и собеседник." : "Сообщений пока нет", center: true) }
@@ -317,7 +318,7 @@ private struct MessageMenu: View {
     }
 
     @ViewBuilder private func sent(_ message: Message) -> some View {
-        let readable = !(row.opened.content is ContentLocked), writable = type != "news"
+        let readable = !(row.opened.content is ContentLocked), writable = type != "news" && satellite?.visit != true
         if readable && writable {
             let mine = Set(row.reactions.filter(\.mine).map(\.emoji))
             // Своя реакция из дальних рядов видна сразу: иначе её не снять, не зная, где она.
@@ -337,7 +338,7 @@ private struct MessageMenu: View {
             if satellite != nil && satellite?.kind != .thread { Item(symbol: "bubble.left.and.bubble.right", title: row.star.map { $0.replies > 0 } == true ? "Открыть ветку" : "Ответить в ветке") { run { model.openBranch(message.id) } } }
         }
         if let text = row.text { Item(symbol: "doc.on.doc", title: "Скопировать текст") { run { UIPasteboard.general.string = text } } }
-        if row.mine && row.opened.content is ContentText && type != "support" && row.star?.poll == nil { Item(symbol: "pencil", title: "Изменить") { run { model.edit(row) } } }
+        if row.mine && satellite?.visit != true && row.opened.content is ContentText && type != "support" && row.star?.poll == nil { Item(symbol: "pencil", title: "Изменить") { run { model.edit(row) } } }
         if writable && satellite == nil { Item(symbol: "eye.slash", title: "Удалить у себя") { run { model.talk.hide(message: message) } } }
         if (row.mine || satellite?.moderator == true) && writable && type != "saved" {
             Divider().padding(.horizontal, 24).padding(.vertical, 6)

@@ -21,9 +21,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.QuazarApi
@@ -31,6 +33,9 @@ import ru.quazarmsg.core.api.QuazarJson
 import ru.quazarmsg.core.api.string
 import ru.quazarmsg.core.call.Call
 import ru.quazarmsg.core.call.CallPhase
+import ru.quazarmsg.core.guide.BoardItem
+import ru.quazarmsg.core.guide.MemberBoard
+import ru.quazarmsg.core.guide.RoomBoard
 import ru.quazarmsg.core.star.Channel as Planet
 import ru.quazarmsg.core.star.Occupant
 import ru.quazarmsg.core.star.Star
@@ -131,6 +136,9 @@ class Rooms internal constructor(
 
     /** «Совместный просмотр» этой Комнаты. */
     val watch = WatchTogether(api)
+    private val _board = MutableStateFlow<RoomBoard?>(null)
+    /** Доска Комнаты, в которой мы сейчас; у ученика «Путеводной» она своя — Visits.board. */
+    val board: StateFlow<RoomBoard?> = _board
 
     private var live: Live? = null
     private var patience: Job? = null
@@ -198,6 +206,7 @@ class Rooms internal constructor(
         }
         val room = stars.stars.value[starId]?.rooms?.firstOrNull { it.id == channelId }
         _now.value = Stay(starId, channelId, room?.name.orEmpty(), stars.isWork(starId), listenOnly = room?.listenOnly == true, muted = !speak || room?.listenOnly == true, trouble = if (speak) null else NOT_ALLOWED)
+        _board.value = RoomBoard(MemberBoard(api, myId, starId, channelId), scope, turn)
         stars.watch(starId)
         ours.scope.launch { settle(ours, starId, channelId) }
     }
@@ -417,6 +426,7 @@ class Rooms internal constructor(
         _pictures.value = emptySet()
         _called.value = emptySet()
         watch.clear()
+        _board.value = null
         stars.watch(null)
     }
 
@@ -494,6 +504,13 @@ class Rooms internal constructor(
         when (type) {
             "blocks_changed" -> live?.let(::hush)
             "room_activity_state" -> runCatching { QuazarJson.decodeFromJsonElement<Watching>(e) }.onSuccess { watch.take(it) }
+            "room_board_item", "room_board_reset" -> {
+                val board = _board.value?.takeIf { channelId == _now.value?.channelId } ?: return
+                val revision = (e["revision"] as? JsonPrimitive)?.intOrNull ?: return
+                if (type == "room_board_reset") return board.cleared(revision)
+                val item = e["item"]?.takeIf { it !is JsonNull }?.let { runCatching { QuazarJson.decodeFromJsonElement<BoardItem>(it) }.getOrNull() ?: return }
+                board.arrived(e.string("item_id") ?: return, item, revision)
+            }
             "planet_invite" -> open(OpenDoor(starId ?: return, channelId ?: return, room, star, DoorKind.Invited, e.string("from_name"), later(e.seconds())))
             "planet_knock" -> visitor(e)?.let { new ->
                 _visitors.update { all -> all.filterNot { it.knockId == new.knockId } + new }

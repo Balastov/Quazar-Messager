@@ -48,6 +48,7 @@ final class Talking {
             rooms.watchNotices { [weak self] text in MainActor.assumeIsolated { self?.desk?.problem = text } },
             rooms.watchHands { [weak self] in MainActor.assumeIsolated { self?.tones.play(.hand) } },
             desk.talks.guide.watchArrived { [weak self] name in MainActor.assumeIsolated { self?.desk?.problem = "\(name): ждёт в Очереди"; self?.tones.play(.hand) } },
+            desk.talks.visits.watchAdmitted { [weak self] code in MainActor.assumeIsolated { self?.admitted(code) } },
             calls.watchMissed { [weak self] name, chat in MainActor.assumeIsolated { self?.onMissed(name, chat) } },
             calls.watch { [weak self] now in MainActor.assumeIsolated { self?.ring(now) } },
             calls.watchVoices { [weak self] peer, mine in MainActor.assumeIsolated { self?.peerLevel = peer.floatValue; self?.myLevel = mine.floatValue } },
@@ -74,6 +75,14 @@ final class Talking {
             rooms.enter(starId: star, roomId: room, speak: speak) { [weak self] why in
                 MainActor.assumeIsolated { if let why { self?.desk?.problem = why } else { self?.show(.room) } }
             }
+        }
+    }
+
+    /// Учитель впустил нас по своей ссылке.
+    private func admitted(_ code: String) {
+        Task {
+            desk?.talks.visits.join(code: code, speak: await AVAudioApplication.requestRecordPermission())
+            show(.room)
         }
     }
 
@@ -105,7 +114,7 @@ final class Talking {
         guard let stay = room?.stay, let desk else { return }
         show(nil)
         desk.side = .stars
-        desk.spot = Spot(star: stay.starId, channel: stay.channelId)
+        if let guest = stay.guest { desk.spot = .visit(guest.code); desk.branch = .pupil(guest.code, stay.channelId) } else { desk.spot = Spot(star: stay.starId, channel: stay.channelId) }
     }
 
     func calendar() {
@@ -193,6 +202,9 @@ final class Talking {
         awake()
     }
 
+    /// Поверх Комнаты открыта доска.
+    var drawing = false { didSet { awake() } }
+
     /// Смотрим видео или снимаем сами: телефон не у уха.
     @ObservationIgnored private var watching = false
     /// Под экраном звонка был экран Комнаты.
@@ -204,6 +216,7 @@ final class Talking {
         guard next != place else { return }
         if next == .call { behind = place == .room }
         place = next
+        if next != .room { drawing = false }
         // Камера снимает, только пока виден экран разговора: иначе легко забыть, что она включена.
         rooms.hidden(on: next != .room)
         calls.hidden(on: next != .call)
@@ -218,9 +231,9 @@ final class Talking {
         if on, place != nil, let desk { curtain.open(desk) }
     }
 
-    /// Пока смотрят видео, экран не гаснет.
-    private func awake() {
-        UIApplication.shared.isIdleTimerDisabled = place == .room && room?.pictures.isEmpty == false || place == .call && (call?.call.ours == true)
+    /// Пока смотрят видео, рисуют или ждут учителя, экран не гаснет.
+    func awake() {
+        UIApplication.shared.isIdleTimerDisabled = desk?.visit?.state?.waiting == true || drawing || place == .room && room?.pictures.isEmpty == false || place == .call && (call?.call.ours == true)
         near()
     }
 

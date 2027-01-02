@@ -30,6 +30,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
@@ -477,6 +478,15 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun removeWatchFile(starId: String, channelId: String, id: String): Watching = decode(call(HttpMethod.Delete, watch(starId, channelId, "/videos/${seg(id)}")))
     suspend fun watchFile(starId: String, channelId: String, id: String): ByteArray =
         call(HttpMethod.Get, watch(starId, channelId, "/videos/${seg(id)}"), timeoutMs = TRANSFER_MS).readRawBytes()
+
+    // --- доска Комнаты ---
+
+    @Serializable private class WholeBoard(val board: List<BoardItem> = emptyList())
+    internal suspend fun roomBoard(starId: String, channelId: String): List<BoardItem> = get<WholeBoard>(watch(starId, channelId)).board
+    internal suspend fun roomDraw(starId: String, channelId: String, item: BoardItem): BoardItem =
+        decode(call(HttpMethod.Put, watch(starId, channelId, "/board/${seg(item.id)}"), QuazarJson.encodeToJsonElement(item).jsonObject))
+    internal suspend fun roomErase(starId: String, channelId: String, item: BoardItem) { call(HttpMethod.Delete, watch(starId, channelId, "/board/${seg(item.id)}")) { parameter("revision", item.revision) } }
+    internal suspend fun roomClearBoard(starId: String, channelId: String) { call(HttpMethod.Delete, watch(starId, channelId, "/board")) }
 
     private fun planet(starId: String, channelId: String) = "/stars/${seg(starId)}/planets/${seg(channelId)}"
     private fun channel(starId: String, channelId: String) = "/stars/${seg(starId)}/channels/${seg(channelId)}"

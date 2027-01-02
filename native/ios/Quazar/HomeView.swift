@@ -17,6 +17,7 @@ struct HomeView: View {
         }
         .background(Tone.surface)
         .overlay(alignment: .top) { DoorCards(desk: desk) }
+        .environment(\.openURL, desk.links)
     }
 
     /// Узко: один экран поверх другого. Свёрнутый NavigationSplitView не годится: «Назад» из ветки уводит сразу к списку.
@@ -48,6 +49,8 @@ struct HomeView: View {
     @ViewBuilder private func place(_ spot: Spot) -> some View {
         switch spot.kind {
         case .talk: ChatScreen(model: desk.chat(spot)).navigationDestination(item: $desk.branch) { ChatScreen(model: desk.chat($0)) }
+        case .pupil: ChatScreen(model: desk.chat(spot))
+        case .visit: VisitView(desk: desk, code: spot.star).navigationDestination(item: $desk.branch) { ChatScreen(model: desk.chat($0)) }
         case .gazer: GazerView(desk: desk, starId: spot.star)
         case .tasks: TasksView(desk: desk, starId: spot.star)
         case .calendar: RoomCalendar(desk: desk, starId: spot.star, room: spot.channel)

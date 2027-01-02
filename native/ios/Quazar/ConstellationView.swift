@@ -14,7 +14,7 @@ struct ConstellationView: View {
     var body: some View {
         List(selection: $desk.spot) { if let star = desk.stars.star { content(star) } }
             .listStyle(.plain).scrollContentBackground(.hidden).background(Sky()).environment(\.defaultMinListRowHeight, 1)
-            .overlay { if desk.stars.star == nil { NoStars(stars: desk.stars, onCreate: { sheet = .create }, onJoin: { sheet = .join }) } }
+            .overlay { if desk.stars.star == nil { NoStars(stars: desk.stars, teachers: desk.teachers, onVisit: { desk.go(visit: $0) }, onCreate: { sheet = .create }, onJoin: { sheet = .join }) } }
             .refreshable { await withCheckedContinuation { (back: CheckedContinuation<Void, Never>) in desk.talks.stars.refresh { back.resume() } } }
             .navigationTitle("Созвездие").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -129,6 +129,8 @@ private extension View {
 
 private struct NoStars: View {
     let stars: StarsView
+    let teachers: [SavedVisit]
+    let onVisit: (String) -> Void
     let onCreate: () -> Void
     let onJoin: () -> Void
 
@@ -138,6 +140,7 @@ private struct NoStars: View {
                 Planet(id: "пусто", size: 96, lit: true)
                 Text("Здесь будут ваши Звёзды").onest(18, 600).foregroundStyle(Tone.text)
                 Hint(text: "Звезда — общее место команды: Комнаты для разговоров и Спутники для переписки.", center: true)
+                ForEach(teachers.prefix(3), id: \.code) { one in SecondButton(title: "Учитель: \(one.teacher)") { onVisit(one.code) } }
                 MainButton(title: "Создать Звезду", action: onCreate)
                 SecondButton(title: "Вступить по ссылке", action: onJoin)
             } else if let error = stars.error { Hint(text: error, center: true) } else { ProgressView().controlSize(.large) }
@@ -393,6 +396,21 @@ private struct StarPicker: View {
                     .frame(minHeight: 56).contentShape(.rect)
                 }
                 .buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : [])
+            }
+            if !desk.teachers.isEmpty { Text("Ваши учителя").onest(18, 600).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8).accessibilityAddTraits(.isHeader) }
+            ForEach(desk.teachers, id: \.code) { one in
+                Button { close(); desk.go(visit: one.code) } label: {
+                    HStack(spacing: 14) {
+                        StarFace(name: one.starName, path: nil, size: 44, pictures: desk.pictures)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(one.teacher).onest(16, 600).foregroundStyle(Tone.text).lineLimit(1)
+                            Text(one.starName).onest(13).foregroundStyle(Tone.muted).lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                    }
+                    .frame(minHeight: 56).contentShape(.rect)
+                }
+                .buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityIdentifier("teacher-\(one.teacher)")
             }
             SecondButton(title: "Создать Звезду", action: onCreate).padding(.top, 8)
             SecondButton(title: "Вступить по ссылке", action: onJoin)

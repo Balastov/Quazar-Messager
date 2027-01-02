@@ -216,6 +216,7 @@ class Visits internal constructor(
         wants -= code
         remember(code) { list -> list.filterNot { it.identity == me.identity } }
         change(code) { it.copy(me = null, state = null, unread = 0) }
+        forgetChats(code)
         if (rooms.now.value?.guest?.code == code) rooms.leave()
         try { meet(code) } catch (e: ApiException) { change(code) { it.copy(trouble = e.message, dead = e.status == 404) } }
     }
@@ -281,6 +282,7 @@ class Visits internal constructor(
         val now = visit(code)
         wants -= code
         change(code) { it.copy(me = null, state = null, picked = null, unread = 0) }
+        forgetChats(code)
         val me = now.me
         if (me != null && now.state?.waiting == true) try { api.visitLeave(code, me) } catch (_: ApiException) {}
     } }
@@ -355,6 +357,9 @@ class Visits internal constructor(
         feeds.update { if (place in it) it else it + (place to MutableStateFlow(StarFeed(loading = true))) }
         return feeds.value.getValue(place)
     }
+
+    /** Телефон взял другой человек: прежнюю переписку он видеть не должен и на миг. */
+    private fun forgetChats(code: String) = feeds.value.forEach { (place, feed) -> if (place.startsWith("$PLACE$code/")) feed.value = StarFeed(loading = true) }
 
     /** Чат открыт: новое в нём сразу прочитано. */
     fun reads(code: String, channelId: String, on: Boolean) { scope.launch {
@@ -440,14 +445,17 @@ class Visits internal constructor(
 
     // --- доска ---
 
-    private val boards = MutableStateFlow<Map<String, VisitBoard>>(emptyMap())
+    private val boards = MutableStateFlow<Map<String, RoomBoard>>(emptyMap())
     /** Доска Комнаты; null — ещё не сказали, кто мы. У каждого человека этого телефона своя: чужую показать нельзя. */
-    fun board(code: String, channelId: String): VisitBoard? {
+    fun board(code: String, channelId: String): RoomBoard? {
         val me = visit(code).me ?: return null
         val key = "${me.identity}/${place(code, channelId)}"
-        boards.update { if (key in it) it else it + (key to VisitBoard(api, scope, turn, code, me, channelId)) }
+        boards.update { if (key in it) it else it + (key to RoomBoard(PupilBoard(api, code, me, channelId), scope, turn)) }
         return boards.value.getValue(key)
     }
+
+    /** Код, если это ссылка учителя на нашем сайте. */
+    fun own(link: String): String? = if (link.startsWith("${api.server}/visit/")) code(link) else null
 
     private fun time(text: String): Instant = runCatching { Instant.parse(text) }.getOrDefault(Instant.DISTANT_PAST)
 

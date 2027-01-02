@@ -24,6 +24,15 @@ enum Vault {
         get { UserDefaults(suiteName: group)?.string(forKey: "server") ?? Bundle.main.infoDictionary?["QuazarServer"] as? String ?? "https://quazar-msg.ru" }
         set { if shared != nil { UserDefaults(suiteName: group)?.set(newValue, forKey: "server") } }
     }
+
+    /// Достаёт из общего хранилища текст для уведомления.
+    static func reader() -> NoticeReader {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+        return NoticeReader(
+            server: server, client: ClientInfo(name: "ios-native/\(version)", userAgent: "QuazarIOS/\(version) (notices)"),
+            crypto: AppleCrypto(aes: SystemAes()), storeDir: store.path(percentEncoded: false), key: KeychainKey(creates: false)
+        )
+    }
 }
 
 /// AES-256-GCM из CryptoKit. Из Kotlin она недоступна, остальную криптографию ядро берёт у системы само.

@@ -5,13 +5,7 @@ import UserNotifications
 /// на устройстве, мимо Apple. Не вышло или не успели — остаётся то, что пришло.
 final class NoticeService: UNNotificationServiceExtension {
     /// Одно на процесс: система держит его живым между уведомлениями.
-    private static let reader: NoticeReader = {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
-        return NoticeReader(
-            server: Vault.server, client: ClientInfo(name: "ios-native/\(version)", userAgent: "QuazarIOS/\(version) (notices)"),
-            crypto: AppleCrypto(aes: SystemAes()), storeDir: Vault.store.path(percentEncoded: false), key: KeychainKey(creates: false)
-        )
-    }()
+    private static let reader = Vault.reader()
 
     private let lock = NSLock()
     private var show: ((UNNotificationContent) -> Void)?

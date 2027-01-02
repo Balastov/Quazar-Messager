@@ -679,7 +679,8 @@ final class JourneyTests: XCTestCase {
         caller.leave()
     }
 
-    /// Сообщение приходит, когда приложение свёрнуто. Расширение само забирает текст: сервер его в уведомление не кладёт.
+    /// Сообщение приходит, когда приложение свёрнуто: в уведомлении только имя, текста сервер не кладёт.
+    /// Расширение, которое дописывает текст, simctl push не запускает, поэтому его работу после нажатия повторяет приложение.
     func testNotice() async throws {
         app.launchEnvironment["QUAZAR_NOTICES"] = "1"
         app.launch()
@@ -696,11 +697,13 @@ final class JourneyTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         let text = "Встречаемся у \(pad ? "второго" : "первого") шлюза"
         try await Caller(phone: "+79990000010").say(text, to: pad ? "oleg" : "mila")
-        let card = notice(system, text)
-        XCTAssert(card.waitForExistence(timeout: 30), "текст в уведомлении не расшифрован")
+        let card = notice(system, "Новое сообщение")
+        XCTAssert(card.waitForExistence(timeout: 30), "уведомление о сообщении не показалось")
         shot("notice")
         card.tap()
+        XCTAssert(notice(system, text).waitForExistence(timeout: 20), "текст для уведомления не расшифрован")
         XCTAssert(app.staticTexts[text].waitForExistence(timeout: 20), "нажатие не открыло переписку")
+        sleep(6)  // Уведомление закрывает кнопку «Назад».
         back()
         // Дальше уведомления других проверок мешали бы нажатиям.
         signOutIfNeeded()

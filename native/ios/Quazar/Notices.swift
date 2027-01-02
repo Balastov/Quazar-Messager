@@ -138,7 +138,26 @@ extension Notices: UNUserNotificationCenterDelegate {
     }
 
     nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive answer: UNNotificationResponse) async {
-        guard let target = Self.target(answer.notification.request.content.userInfo) else { return }
+        let data = answer.notification.request.content.userInfo
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["QUAZAR_NOTICES"] != nil { Self.rehearse(data) }
+        #endif
+        guard let target = Self.target(data) else { return }
         await MainActor.run { open(target) }
     }
+
+    #if DEBUG
+    /// simctl push расширение не запускает. Чтобы проверить его работу в симуляторе, текст достаём тем же путём и показываем сами.
+    private nonisolated static func rehearse(_ data: [AnyHashable: Any]) {
+        guard let chat = data["chatId"] as? String, let id = data["messageId"] as? String else { return }
+        let reader = Vault.reader()
+        reader.words(chatId: chat, messageId: id) { words in
+            let card = UNMutableNotificationContent()
+            card.title = "Текст из расширения"
+            card.body = words ?? "не расшифрован"
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "rehearsal", content: card, trigger: nil))
+            _ = reader  // Пока не ответил, нужен живым.
+        }
+    }
+    #endif
 }

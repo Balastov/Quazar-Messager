@@ -75,6 +75,17 @@ if [ -n "${UPGRADE:-}" ]; then
   exit 0
 fi
 
+# Wi-Fi эмулятора (netsim) порой не поднимается вместе с системой: тогда не отвечают ни наш сервер, ни Firebase.
+# Ждём сервер; через полминуты без связи перещёлкиваем Wi-Fi. Не помогло — причину видно в журнале сразу.
+online() { [ "$(timeout 10 "$adb" shell 'echo | nc -w 3 10.0.2.2 8000 > /dev/null 2>&1 && echo ok' | tr -d '\r')" = ok ]; }
+linked=
+for try in $(seq 30); do
+  if online; then linked=1; echo "Сервер отвечает эмулятору, попытка $try"; break; fi
+  [ $((try % 10)) -ne 0 ] || { echo "Связи нет, перещёлкиваем Wi-Fi"; "$adb" shell svc wifi disable; sleep 2; "$adb" shell svc wifi enable; }
+  sleep 3
+done
+[ -n "$linked" ] || { echo "Эмулятор так и не увидел сервер"; "$adb" shell ip addr || true; }
+
 # Проверки ставим и запускаем сами: Gradle после прогона удаляет приложение вместе со снимками.
 "$adb" install -r -t android/build/outputs/apk/debug/android-debug.apk
 "$adb" install -r -t android/build/outputs/apk/androidTest/debug/android-debug-androidTest.apk

@@ -263,9 +263,10 @@ class Journey(
         fun fill(label: String, text: String) { val field = hasText(label) and hasSetTextAction(); reach(field); ui.onNode(field).performTextReplacement(text) }
         fun finish(answer: String) {
             reach(hasText("Никнейм свободен"))
+            // Пока клавиатура движется, анкета едет вместе с ней, и нажатие на ответ пролетает мимо.
+            noKeyboard(hide = true)
             reach(hasText(answer))
             tap(hasText(answer))
-            noKeyboard(hide = true)
             reach(hasText("Создать аккаунт"))
             tap(hasText("Создать аккаунт"))
             see("Чаты")

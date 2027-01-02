@@ -283,6 +283,11 @@ class LiveKitLine(context: Context, private val events: RoomEvents) : RoomLine {
     /** Сколько голосов сейчас слышим: проверки видят по нему, что звук дошёл. */
     internal val hearing get() = heard.size
 
+    /** Чьи дорожки видим и приняли ли их: проверки пишут это в отчёт, когда голос не дошёл. */
+    internal fun tracks(): String = "${room.state}, слышим $hearing" + (room.remoteParticipants.values + room.localParticipant).joinToString("") { who ->
+        "\n  ${who.name}: " + who.trackPublications.values.joinToString { one -> "${one.source} есть ${one.track != null}, принята ${one.subscribed}, выключена ${one.muted}" }.ifEmpty { "дорожек нет" }
+    }
+
     /** Что с видео в пути: проверки пишут это в журнал, когда кадры не дошли. */
     internal suspend fun report(picture: Picture): String {
         val reel = reel(picture) ?: return "дорожки нет"

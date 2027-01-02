@@ -1178,7 +1178,11 @@ class Journey(
         fun settled(name: String) = ui.waitUntil("мы в «$name»", LONG) { me.rooms.now.value.let { it?.name == name && it.phase == StayPhase.Inside } }
         fun description(text: String) = ui.appears(hasContentDescription(text), LONG)
         /** Голос дошёл до Бориса: звук приходит, даже если это тишина эмулятора. */
-        fun heard() { if (sound) wait("голос доходит") { boris.rooms.voices.first { me.myId in it } } }
+        fun heard() {
+            if (!sound) return
+            try { wait("голос доходит") { boris.rooms.voices.first { me.myId in it } } }
+            catch (e: AssertionError) { throw AssertionError("${e.message}\nБорис: ${(borisRooms as LiveKitRooms).last?.tracks()}\nмы: ${(app.roomLines as LiveKitRooms).last?.tracks()}", e) }
+        }
         val moderator = TestLogin.token(BuildConfig.SERVER, "+79990000002")
         /** Голос порой слышно раньше, чем сервер узнал от LiveKit, что мы вошли; до этого и модератору нас не видно. */
         fun moderate(room: Channel, what: String, body: String = "") {

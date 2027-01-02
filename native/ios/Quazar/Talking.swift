@@ -15,6 +15,8 @@ final class Talking {
     let rooms: RoomDesk
     let calls: CallDesk
     let studio: Studio
+    /// Показ своего экрана; появляется в init.
+    private(set) var screening: Screening?
     private(set) var room: RoomNow?
     private(set) var voices: [String: Float] = [:]
     private(set) var doors = Doors(open: [], visitors: [], knock: nil)
@@ -40,6 +42,7 @@ final class Talking {
         self.studio = studio
         rooms = desk.talks.rooms
         calls = desk.talks.calls
+        screening = Screening(talking: self) { [weak desk] in desk?.problem = $0 }
         watches = [
             rooms.watch { [weak self] now in MainActor.assumeIsolated { self?.sit(now) } },
             rooms.watchVoices { [weak self] now in MainActor.assumeIsolated { self?.voices = now.mapValues(\.floatValue) } },
@@ -58,7 +61,7 @@ final class Talking {
     deinit { watches.forEach { $0.stop() } }
 
     /// Вышли из аккаунта.
-    func close() { watches.forEach { $0.stop() }; tones.stop(); curtain.drop() }
+    func close() { watches.forEach { $0.stop() }; screening?.stop(); tones.stop(); curtain.drop() }
 
     /// Разговор идёт: в фоне его не прерываем.
     var busy: Bool { room != nil || call?.call.ours == true || Bell.works && call?.call.phase == .incoming }
@@ -93,6 +96,7 @@ final class Talking {
         if before?.stay.phase == .entering, now?.stay.phase == .inside { tones.play(.joined) }
         if now == nil, before != nil {
             voices = [:]
+            screening?.stop()
             if place == .room { show(nil) }
             finish()
         }

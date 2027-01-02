@@ -373,6 +373,7 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun visitLeave(code: String, me: VisitProfile) { call(HttpMethod.Post, visit(code, "/leave"), json { key(me) }) }
     suspend fun visitJoin(code: String, me: VisitProfile) = post<RoomTicket>(visit(code, "/join")) { key(me) }
     suspend fun visitCamera(code: String, me: VisitProfile, on: Boolean) { call(HttpMethod.Post, visit(code, "/camera"), json { key(me); put("on", on) }) }
+    suspend fun visitScreen(code: String, me: VisitProfile, on: Boolean) { call(HttpMethod.Post, visit(code, "/screen"), json { key(me); put("on", on) }) }
     suspend fun visitQuiet(code: String, me: VisitProfile, micOff: Boolean, soundOff: Boolean) {
         call(HttpMethod.Put, visit(code, "/quiet"), json { key(me); put("mic_off", micOff); put("sound_off", soundOff) })
     }
@@ -447,6 +448,8 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     /** Место для камеры: их в Комнате не больше девяти. */
     suspend fun startCamera(starId: String, channelId: String) { call(HttpMethod.Post, "${planet(starId, channelId)}/camera") }
     suspend fun stopCamera(starId: String, channelId: String) { call(HttpMethod.Delete, "${planet(starId, channelId)}/camera") }
+    suspend fun startScreen(starId: String, channelId: String) { call(HttpMethod.Post, "${planet(starId, channelId)}/screen") }
+    suspend fun stopScreen(starId: String, channelId: String) { call(HttpMethod.Delete, "${planet(starId, channelId)}/screen") }
     suspend fun callIn(starId: String, channelId: String, userId: String) { call(HttpMethod.Post, "${planet(starId, channelId)}/invite", json { put("user_id", userId) }) }
     suspend fun makeHost(starId: String, channelId: String, userId: String) { call(HttpMethod.Post, "${planet(starId, channelId)}/host", json { put("user_id", userId) }) }
     /** Наши микрофон и звук выключены или включены: это видят в списках участников. */

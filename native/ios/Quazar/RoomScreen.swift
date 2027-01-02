@@ -78,9 +78,9 @@ struct RoomScreen: View {
             if !hidden {
                 if let trouble = trouble(stay) { Bubbled(text: trouble) }
                 if now.teaches, let guide = desk.guide { MeetingStrip(desk: desk, guide: guide, here: stay.channelId) }
-                HStack(spacing: 8) {
-                    if now.hands { Pill(symbol: "hand.raised.fill", text: stay.hand ? "Опустить руку" : "Поднять руку", bright: stay.hand) { talking.rooms.hand(up: !stay.hand) } }
-                    Pill(symbol: "scribble.variable", text: "Доска", bright: false) { talking.drawing = true }
+                ViewThatFits(in: .horizontal) {
+                    pills(now)
+                    ScrollView(.horizontal) { pills(now).padding(.horizontal, 12) }.scrollIndicators(.hidden)
                 }
                 .padding(.top, 8)
                 dock(now)
@@ -96,6 +96,17 @@ struct RoomScreen: View {
         }
         .sheet(isPresented: $calling) { CallInView(desk: desk) }
         .sheet(item: Binding(get: { desk.deciding.map(Entry.init) }, set: { if $0 == nil { desk.deciding = nil } })) { DecideView(desk: desk, id: $0.id) }
+    }
+
+    private func pills(_ now: RoomNow) -> some View {
+        HStack(spacing: 8) {
+            if now.hands { Pill(symbol: "hand.raised.fill", text: now.stay.hand ? "Опустить руку" : "Поднять руку", bright: now.stay.hand) { talking.rooms.hand(up: !now.stay.hand) } }
+            Pill(symbol: "scribble.variable", text: "Доска", bright: false) { talking.drawing = true }
+            if Screening.works, let screening = talking.screening {
+                let on = screening.phase != .idle
+                Pill(symbol: "rectangle.on.rectangle", text: on ? "Остановить показ" : "Экран", label: on ? "Остановить показ экрана" : "Показать экран", bright: on, action: screening.toggle).disabled(screening.phase == .starting || now.stay.phase != .inside)
+            }
+        }
     }
 
     private func people(_ now: RoomNow) -> [Soul] {
@@ -445,6 +456,7 @@ extension View {
 private struct Pill: View {
     let symbol: String
     let text: String
+    var label: String?
     let bright: Bool
     let action: () -> Void
 
@@ -453,7 +465,7 @@ private struct Pill: View {
             Label(text, systemImage: symbol).onest(15, 600).foregroundStyle(bright ? Tone.onEject : Tone.text).padding(.horizontal, 16).frame(minHeight: 46)
                 .background(bright ? Tone.eject : Tone.surfaceHigh, in: .capsule).overlay { Capsule().strokeBorder(Tone.line) }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).accessibilityLabel(label ?? text)
     }
 }
 

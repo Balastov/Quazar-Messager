@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -345,6 +346,16 @@ class Rooms internal constructor(
     } }
 
     fun flip() { scope.launch { live?.filming?.trySend { it.flip() } } }
+
+    /**
+     * Место для показа своего экрана раздаёт сервер: на Планете показывает один, в рабочей Комнате — двое.
+     * Занято — исключение со словами для человека. Закончили показ — место отдаём.
+     */
+    suspend fun screen(on: Boolean): Unit = scope.async {
+        val stay = _now.value ?: if (on) error("Экран показывают в Комнате. Сначала войдите в неё") else return@async
+        val pass = live?.pass
+        if (pass != null) pass.screen(on) else if (on) api.startScreen(stay.starId, stay.channelId) else api.stopScreen(stay.starId, stay.channelId)
+    }.await()
 
     /** Экран Комнаты скрыли или показали снова. */
     fun hidden(on: Boolean) { scope.launch {

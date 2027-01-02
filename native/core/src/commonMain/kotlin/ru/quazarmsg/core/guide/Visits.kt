@@ -333,6 +333,7 @@ class Visits internal constructor(
         override val guest = RoomGuest(code, me.identity, me.name)
         override suspend fun ticket() = api.visitJoin(code, me)
         override suspend fun camera(on: Boolean) = api.visitCamera(code, me, on)
+        override suspend fun screen(on: Boolean) = api.visitScreen(code, me, on)
         override suspend fun quiet(micOff: Boolean, soundOff: Boolean) = api.visitQuiet(code, me, micOff, soundOff)
         override suspend fun hand(up: Boolean) = api.visitHand(code, me, up)
         override fun failed() { scope.launch { wants -= code } }

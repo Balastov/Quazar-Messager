@@ -146,6 +146,8 @@ class RoomDesk internal constructor(private val talks: Talks) {
     fun mute(on: Boolean) = rooms.mute(on)
     fun camera(on: Boolean) = rooms.camera(on)
     fun flip() = rooms.flip()
+    /** Занять или отдать место для показа своего экрана. done(текст) — нельзя. */
+    fun screen(on: Boolean, done: (String?) -> Unit) = talks.ask(done = { ok: Unit?, error -> done(if (ok != null) null else error ?: "Не удалось показать экран. Попробуйте ещё раз") }) { rooms.screen(on) }
     fun deaf(on: Boolean) = rooms.deaf(on)
     fun hand(up: Boolean) = rooms.hand(up)
     /** Экран Комнаты скрыт: камера на это время гаснет. */

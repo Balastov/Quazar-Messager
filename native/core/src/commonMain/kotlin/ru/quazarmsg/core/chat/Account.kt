@@ -143,6 +143,8 @@ class Account internal constructor(
     private val peerKeys = MutableStateFlow<Map<String, String>>(emptyMap())
     /** Чат перед глазами: новые сообщения в нём сразу прочитаны. */
     private val activeChat = MutableStateFlow<String?>(null)
+    /** Удалённые сообщения: событие об отправке или страница ленты могли уйти с сервера раньше, а прийти позже удаления. */
+    private val gone = MutableStateFlow<Set<String>>(emptySet())
     val openChat: String? get() = activeChat.value
     private val _read = MutableSharedFlow<Set<String>>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     /** Чаты, где непрочитанного больше нет: прочитали здесь или на другом устройстве. */
@@ -459,7 +461,7 @@ class Account internal constructor(
     }
 
     private fun History.merge(fresh: List<Message>): History =
-        splice(messages, complete, fresh, PAGE, { it.id }, { it.createdAt }).let { (list, all) -> History(list, all) }
+        splice(messages, complete, fresh, PAGE, { it.id }, { it.createdAt }).let { (list, all) -> History(list.filter { it.id !in gone.value }, all) }
 
     suspend fun loadOlder(chatId: String) {
         val history = historyFlow(chatId)
@@ -745,7 +747,7 @@ class Account internal constructor(
         chatsRevision.update { it + 1 }
         histories.value[message.chatId]?.update { h ->
             when {
-                h.messages.any { it.id == message.id } -> h
+                message.id in gone.value || h.messages.any { it.id == message.id } -> h
                 // Лента ещё не загружена: одно сообщение не выдаём за всю историю.
                 h.messages.isEmpty() && h.loading -> h
                 else -> h.copy(messages = (h.messages + message).let { list ->
@@ -755,7 +757,7 @@ class Account internal constructor(
         }
         _chats.update { list ->
             list.map { c ->
-                if (c.id != message.chatId || c.lastMessage?.id == message.id) return@map c
+                if (c.id != message.chatId || c.lastMessage?.id == message.id || message.id in gone.value) return@map c
                 val previous = c.lastMessage
                 if (previous != null && time(previous.createdAt) > time(message.createdAt)) return@map c
                 val unread = if (message.senderId == myId || activeChat.value == c.id) c.unreadCount else c.unreadCount + 1
@@ -784,6 +786,7 @@ class Account internal constructor(
         change(chatId, id) { m -> m.copy(reactions = m.reactions.filterNot { it.userId == userId } + listOfNotNull(emoji?.let { Reaction(userId, it) })) }
 
     private fun removed(chatId: String, id: String) {
+        gone.update { it + id }
         histories.value[chatId]?.update { h -> h.copy(messages = h.messages.filterNot { it.id == id }) }
         saveHistory(chatId)
         // Какое сообщение теперь последнее и сколько непрочитанных, знает сервер.

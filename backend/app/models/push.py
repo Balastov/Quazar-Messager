@@ -1,14 +1,15 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, JSON, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Identity, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 
 
 class FcmDevice(Base):
-    """Телефон с приложением Quazar для Android: адрес устройства в Firebase Cloud Messaging."""
+    """Телефон с приложением Quazar для Android: адрес устройства в Firebase Cloud Messaging, а у телефона
+    без сервисов Google — «live:…» (app/core/live.py)."""
 
     __tablename__ = "fcm_devices"
     __table_args__ = (UniqueConstraint("token", name="uq_fcm_token"),)
@@ -27,6 +28,17 @@ class FcmDevice(Base):
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
     )
+
+
+class LivePush(Base):
+    """Уведомление ждёт, пока телефон без сервисов Google подтвердит, что получил его (app/core/live.py)."""
+
+    __tablename__ = "live_pushes"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    device_id: Mapped[str] = mapped_column(ForeignKey("fcm_devices.id", ondelete="CASCADE"), nullable=False, index=True)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class ApnsDevice(Base):

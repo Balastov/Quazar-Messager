@@ -13,7 +13,7 @@ from sqlalchemy import text
 from app.core.avatars import avatars_dir
 from app.core.backgrounds import backgrounds_dir
 from app.core.star_assets import stars_media_dir
-from app.core import ai_providers, attachments, cluster, bitrix_tasks, migrations, news, recap_drafts, recording_tracks, scheduler, support, telescope, voice
+from app.core import ai_providers, attachments, cluster, bitrix_tasks, live, migrations, news, recap_drafts, recording_tracks, scheduler, support, telescope, voice
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, engine
 from app.models import Attachment, Call, PushSubscription, Star  # noqa: F401
@@ -78,6 +78,7 @@ from app.api.oauth import me_router as oauth_me_router
 from app.api.oauth import router as oauth_router
 from app.api.oauth_provider import router as oauth_provider_router
 from app.api.search import router as search_router
+from app.api.live import router as live_router
 from app.api.link_preview import router as link_preview_router
 from app.api.webhooks import hooks_router, router as webhooks_router
 from app.api.guest_chat import router as guest_chat_router
@@ -138,6 +139,7 @@ async def lifespan(app: FastAPI):
             logging.getLogger(__name__).exception("Телескоп: не удалось закрепить учётки OWUI")
     # Несколько копий backend: общее состояние и шина через Redis (без SHARED_STATE_URL — одна копия).
     await cluster.start()
+    live.stop_with_server()
     app.state.background = []
     if cluster.runs_background():
         # Фоновые задачи — в одной копии (роль all или worker), иначе они бы шли дважды.
@@ -224,6 +226,7 @@ app.include_router(recording_transcription_router)
 app.include_router(recording_tracks_router)
 app.include_router(calls_router)
 app.include_router(push_router)
+app.include_router(live_router)
 app.include_router(star_unread_router)
 app.include_router(agents_router)
 app.include_router(agent_api_router)

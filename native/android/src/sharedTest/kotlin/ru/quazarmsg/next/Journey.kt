@@ -1461,7 +1461,7 @@ class Journey(
         override suspend fun deleteAll(prefix: String) { data.keys.removeAll { it.startsWith(prefix) } }
     }
 
-    private class MemoryBlobs : BlobCache {
+    class MemoryBlobs : BlobCache {
         private val data = ConcurrentHashMap<String, ByteArray>()
         override suspend fun read(id: String) = data[id]
         override suspend fun write(id: String, blob: ByteArray) { data[id] = blob }

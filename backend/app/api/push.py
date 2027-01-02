@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.core import apns, fcm
+from app.core import apns, fcm, live, push
 from app.core.push import apns_forget, push_configured
 from app.models.push import ApnsDevice, FcmDevice, PushSubscription
 from app.models.user import User
@@ -189,6 +189,9 @@ async def test_fcm_device(
 ):
     """«Проверить уведомления» в приложении для Android: пробное уведомление на этот телефон и понятный
     ответ, что пошло не так (нет ключа, нет связи с Google, ключ не от того проекта…)."""
+    if live.is_live(body.token):
+        sent = await live.send(current_user.id, {"type": "app_push_test"}, body.token, sessions=push.AsyncSessionLocal)
+        return FcmTestOut(ok=bool(sent), error=None if sent else "Этот телефон не зарегистрирован для уведомлений. Откройте приложение заново.")
     if not fcm.configured():
         return FcmTestOut(ok=False, error="На сервере не настроены уведомления для приложения (нет ключа Firebase)")
     row = (await db.execute(select(FcmDevice).where(FcmDevice.token == body.token))).scalar_one_or_none()

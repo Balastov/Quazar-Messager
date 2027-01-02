@@ -1,5 +1,5 @@
 """Уведомления: Web Push (VAPID) в браузеры и PWA, Firebase Cloud Messaging — в приложение для Android,
-Apple Push Notification service — в приложение для iPhone и iPad.
+Apple Push Notification service — в приложение для iPhone и iPad, своя линия — на телефоны Android без Google.
 Каждый канал молчит, пока на сервере нет его ключей."""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import apns, fcm
+from app.core import apns, fcm, live
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.models.push import ApnsDevice, FcmDevice, PushSubscription
@@ -39,8 +39,10 @@ def push_configured() -> bool:
 
 async def user_has_push(user_id: str) -> bool:
     async with AsyncSessionLocal() as db:
+        if await db.scalar(select(FcmDevice.id).where(FcmDevice.user_id == user_id, live.fresh()).limit(1)):
+            return True
         if fcm.configured():
-            device = await db.execute(select(FcmDevice.id).where(FcmDevice.user_id == user_id).limit(1))
+            device = await db.execute(select(FcmDevice.id).where(FcmDevice.user_id == user_id, ~FcmDevice.token.startswith(live.PREFIX)).limit(1))
             if device.scalar_one_or_none() is not None:
                 return True
         if apns.configured():
@@ -56,22 +58,31 @@ async def user_has_push(user_id: str) -> bool:
 
 
 async def send_push_to_user(user_id: str, payload: dict[str, Any]) -> int:
-    """Уведомление на все устройства человека: браузеры (web push), телефоны с приложением (FCM) и устройства Apple (APNs).
-    Возвращает, сколько отправок прошло."""
-    return sum(await asyncio.gather(_send_web(user_id, payload), _send_fcm(user_id, payload), _send_apns(user_id, payload)))
+    """Уведомление на все устройства человека: браузеры (web push), телефоны с приложением (FCM или своя линия)
+    и устройства Apple (APNs). Возвращает, сколько отправок прошло."""
+    return sum(await asyncio.gather(_send_web(user_id, payload), send_app_push_to_user(user_id, payload), _send_apns(user_id, payload)))
 
 
 async def send_app_push_to_user(user_id: str, payload: dict[str, Any]) -> int:
     """Только в приложение для Android — служебные сообщения вроде «звонок окончен». В web push их не шлём:
     браузер обязан показать уведомление на каждый пуш."""
-    return await _send_fcm(user_id, payload)
+    return sum(await asyncio.gather(_send_fcm(user_id, payload), _send_live(user_id, payload)))
+
+
+async def _send_live(user_id: str, payload: dict[str, Any]) -> int:
+    try:
+        return await live.send(user_id, payload, sessions=AsyncSessionLocal)
+    except Exception:  # noqa: BLE001 — сбой одного канала не мешает другому
+        logger.warning("live send failed", exc_info=True)
+        return 0
 
 
 async def _send_fcm(user_id: str, payload: dict[str, Any]) -> int:
     if not fcm.configured():
         return 0
     async with AsyncSessionLocal() as db:
-        rows = (await db.execute(select(FcmDevice.token, FcmDevice.app_version).where(FcmDevice.user_id == user_id))).all()
+        rows = (await db.execute(select(FcmDevice.token, FcmDevice.app_version).where(
+            FcmDevice.user_id == user_id, ~FcmDevice.token.startswith(live.PREFIX)))).all()
     if not rows:
         return 0
     tokens = [token for token, _ in rows]

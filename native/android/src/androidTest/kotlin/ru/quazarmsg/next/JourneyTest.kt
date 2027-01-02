@@ -16,6 +16,9 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.printToString
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.livekit.android.LiveKit
@@ -23,6 +26,10 @@ import io.livekit.android.util.LKLog
 import io.livekit.android.util.LoggingLevel
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -35,7 +42,14 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import ru.quazarmsg.core.SoftLines
+import ru.quazarmsg.core.SoftRooms
 import ru.quazarmsg.core.TestLogin
+import ru.quazarmsg.core.api.ClientInfo
+import ru.quazarmsg.core.chat.Messenger
+import ru.quazarmsg.core.chat.SessionState
+import ru.quazarmsg.core.crypto.JvmCrypto
+import ru.quazarmsg.core.okHttpEngine
 import ru.quazarmsg.core.call.CallPhase
 import ru.quazarmsg.core.chat.KeyStatus
 
@@ -53,6 +67,8 @@ class JourneyTest {
         LiveKit.loggingLevel = LoggingLevel.INFO
         LiveKit.logger = object : LKLog.Logger { override fun log(priority: LoggingLevel, t: Throwable?, message: String) { Log.w("LiveKit", message, t) } }
         val pushes = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as QuazarApp).pushes
+        // На старом образе сервисы Google выключены (emulator.sh), а уведомления Journey приносит сама: вторые ей ни к чему.
+        pushes.google.value = true
         val before = pushes.asked.get()
         Journey(compose, rotate = ::rotate, sound = true, shot = ::shot).run()
         // Адрес для уведомлений спрашивают при входе, а не по кругу: иначе садится батарея и нагружается сервер.
@@ -74,6 +90,52 @@ class JourneyTest {
             given
         } ?: throw AssertionError("Firebase не дал адрес за две минуты", refused)
         assertTrue("адрес: ${address.length} знаков", address.length >= 20)
+    }
+
+    /** Телефон без сервисов Google: приложение свёрнуто, соединения с чатами нет, а сообщение и звонок доходят по своей линии. */
+    @Test fun withoutGoogle() {
+        if (Build.VERSION.SDK_INT >= 33) allow(Manifest.permission.POST_NOTIFICATIONS)
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as QuazarApp
+        val manager = NotificationManagerCompat.from(app)
+        fun cards() = manager.activeNotifications.map { it.tag ?: "служба:${it.notification.channelId}" }
+        fun <T> wait(what: String, block: suspend () -> T): T = runBlocking { withTimeoutOrNull(60_000) { block() } ?: throw AssertionError("не дождались: $what. В шторке: ${cards()}") }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val timur = Messenger(okHttpEngine(), BuildConfig.SERVER, ClientInfo("android-native/test", "QuazarAndroid/test"), Journey.MemoryStore(), Journey.MemoryBlobs(), JvmCrypto, scope, lines = SoftLines(), roomLines = SoftRooms())
+        // Вход мог остаться от другой проверки.
+        runBlocking { app.signedIn()?.let { app.messenger.signOut(true) }; app.pushes.google.value = false; app.background.turn(true) }
+        try {
+            runBlocking { app.messenger.signIn(TestLogin.token(BuildConfig.SERVER, "+79990000018")); timur.signIn(TestLogin.token(BuildConfig.SERVER, "+79990000019")) }
+            val nina = app.account!!
+            val his = (timur.session.value as SessionState.SignedIn).account
+            wait("ключ Нины") { nina.keys.first { it == KeyStatus.Ready } }
+            wait("линия") { app.background.line.first { it != null }!!.connected.first { it } }
+            wait("значок") { while ("служба:line" !in cards()) delay(200) }
+            compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+            wait("сон") { app.messenger.sleep(); nina.connected.first { !it } }
+
+            val chat = runBlocking { his.openDirect(nina.myId) }
+            runBlocking { his.sendText(chat.id, "Это по своей линии") }
+            fun words() = manager.activeNotifications.firstOrNull { it.tag == Place.Chat(chat.id).key }
+                ?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it.notification) }?.messages.orEmpty().map { it.text.toString() }
+            wait("сообщение") { while (words() != listOf("Это по своей линии")) delay(200) }
+            his.calls.start(chat.id, nina.myId)
+            wait("звонок") { while (cards().none { it.startsWith("call:") }) delay(200) }
+            his.calls.hangUp()
+
+            // Выключили: службы нет, сервер адрес забыл, и звонящему сразу говорят правду.
+            app.background.turn(false)
+            wait("значок убрался") { while ("служба:line" in cards()) delay(200) }
+            wait("прежний звонок кончился") { his.calls.now.first { it == null } }
+            wait("недоступна") {
+                var end: String? = null
+                while (end != "Собеседник не в сети") { his.calls.start(chat.id, nina.myId); end = his.calls.now.first { it?.phase == CallPhase.Ended }!!.end; his.calls.now.first { it == null } }
+            }
+        } finally {
+            runBlocking { app.messenger.signOut(true) }
+            app.background.turn(true)
+            app.pushes.google.value = true
+            scope.cancel()
+        }
     }
 
     @Test fun keystoreKeepsRecords() = runBlocking {

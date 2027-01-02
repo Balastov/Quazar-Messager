@@ -38,6 +38,8 @@ import ru.quazarmsg.core.api.Passkey
 import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.Chat
 import ru.quazarmsg.core.api.Contact
+import ru.quazarmsg.core.api.LiveLine
+import ru.quazarmsg.core.api.LivePush
 import ru.quazarmsg.core.api.Message
 import ru.quazarmsg.core.api.Premium
 import ru.quazarmsg.core.api.Presence
@@ -559,6 +561,9 @@ class Account internal constructor(
 
     suspend fun registerPush(address: String, version: String) = api.registerPush(address, version)
     suspend fun testPush(address: String) = api.testPush(address)
+    /** Уведомления без сервисов Google. Адрес придумывает само приложение: «live:» и случайные знаки. */
+    fun liveLine(address: String, version: String, now: () -> Long, onPush: suspend (LivePush) -> Unit) =
+        LiveLine(api, address, now, { api.registerPush(address, version) }, onPush)
     suspend fun registerApple(token: String, calls: String?, sandbox: Boolean, version: String) = api.registerApple(token, calls, sandbox, version)
     suspend fun testApple(token: String) = api.testApple(token)
 

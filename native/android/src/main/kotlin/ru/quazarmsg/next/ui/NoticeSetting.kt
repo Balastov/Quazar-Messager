@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.edit
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import ru.quazarmsg.core.chat.Account
 import ru.quazarmsg.next.QuazarApp
@@ -34,9 +35,10 @@ fun noticeSetting(app: QuazarApp, account: Account): NoticeSetting {
     if (!allowed) return NoticeSetting("Включить уведомления", "Сейчас они выключены в настройках Android. Кнопка откроет нужную страницу.") {
         context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
     }
+    val google by app.pushes.google.collectAsStateWithLifecycle()
     var checking by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
-    return NoticeSetting(if (checking) "Проверяем…" else "Проверить уведомления", result ?: "Текст сообщений расшифровывает сам телефон: Google видит только то, что пришло что-то новое.") {
+    return NoticeSetting(if (checking) "Проверяем…" else "Проверить уведомления", result ?: if (google) "Текст сообщений расшифровывает сам телефон: Google видит только то, что пришло что-то новое." else "Без Google: Quazar сам держит связь с сервером.") {
         if (!checking) { checking = true; scope.launch { try { result = app.pushes.test(account) } finally { checking = false } } }
     }
 }

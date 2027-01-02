@@ -51,6 +51,7 @@ open class QuazarApp : Application() {
     lateinit var voices: Voices private set
     lateinit var notices: Notices private set
     lateinit var pushes: Pushes private set
+    lateinit var background: Background private set
     lateinit var center: CallCenter private set
     /** null — это Quazar Next: он сам не обновляется. */
     val updates by lazy { if (BuildConfig.REPLACES) Updates(this, scope) else null }
@@ -113,6 +114,7 @@ open class QuazarApp : Application() {
         files = Files(this)
         voices = Voices(this)
         notices = Notices(this)
+        background = Background(this)
         pushes = Pushes(this)
         center = CallCenter(this)
         scope.launch { files.clear() }
@@ -147,6 +149,7 @@ open class QuazarApp : Application() {
                 val previous = leaving
                 scope.launch { previous?.cancel(); previous?.join(); messenger.wake() }
                 updates?.look()
+                background.start()
             }
             override fun onStop(owner: LifecycleOwner) {
                 leaving = scope.launch {
@@ -161,6 +164,7 @@ open class QuazarApp : Application() {
         (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
             .registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
+                    background.line.value?.restart()
                     // Сеть появилась, пока приложение на экране: переподключаемся сразу, не дожидаясь паузы.
                     if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { scope.launch { messenger.wake() }; updates?.look() }
                 }

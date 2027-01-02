@@ -170,6 +170,7 @@ private fun Home(app: QuazarApp, account: Account) {
     LaunchedEffect(Unit) { app.roomAsked.collect { if (account.rooms.now.value != null) push(ROOM) } }
     RoomNews(account, entrance)
     AskForNotices(app, stack.isEmpty() && keys == KeyStatus.Ready)
+    AskForBackground(app, stack.isEmpty() && keys == KeyStatus.Ready)
     val context = LocalContext.current
     var crashed by remember { mutableStateOf(app.reports.fresh) }
     fun sendReport() { crashed = false; app.reports.share(context, app.messenger.session.value, app.updates?.note) }
@@ -285,7 +286,7 @@ private fun Home(app: QuazarApp, account: Account) {
                                 onTab = ::go,
                                 onPasskeys = { push(PASSKEYS) },
                                 onSite = { browser.openUri(BuildConfig.SERVER) },
-                                update = app.updates?.let { updateSetting(it) },
+                                update = app.updates?.let { updateSetting(it) }, background = backgroundSetting(app),
                             )
                         }
                         screen.startsWith(CHAT) -> {

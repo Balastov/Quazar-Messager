@@ -128,22 +128,28 @@ final class Notices: NSObject {
 }
 
 extension Notices: UNUserNotificationCenterDelegate {
+    // Не async: после него система получила бы ответ не на главном потоке и закрыла бы приложение.
+
     /// Приложение на экране: открытая переписка и так перед глазами, стук и приглашения показываем сами.
-    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, willPresent notice: UNNotification) async -> UNNotificationPresentationOptions {
+    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, willPresent notice: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
         let data = notice.request.content.userInfo, target = Self.target(data), kind = data["kind"] as? String
-        if kind == "door" || data["queue"] != nil { return [] }
-        let open = await MainActor.run { desk?.watched }
-        if let target, let open, Self.same(target, open) { return [] }
-        return [.banner, .list, .sound]
+        if kind == "door" || data["queue"] != nil { return done([]) }
+        DispatchQueue.main.async {
+            let open = MainActor.assumeIsolated { self.desk?.watched }
+            if let target, let open, Self.same(target, open) { return done([]) }
+            done([.banner, .list, .sound])
+        }
     }
 
-    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive answer: UNNotificationResponse) async {
+    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive answer: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
         let data = answer.notification.request.content.userInfo
         #if DEBUG
         if ProcessInfo.processInfo.environment["QUAZAR_NOTICES"] != nil { Self.rehearse(data) }
         #endif
-        guard let target = Self.target(data) else { return }
-        await MainActor.run { open(target) }
+        DispatchQueue.main.async {
+            if let target = Self.target(data) { MainActor.assumeIsolated { self.open(target) } }
+            done()
+        }
     }
 
     #if DEBUG

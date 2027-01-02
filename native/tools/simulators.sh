@@ -47,6 +47,18 @@ P
     [[ -f "$shot" ]] || continue
     sips -s format jpeg -s formatOptions 50 -Z 900 "$shot" --out build/failed.jpg > /dev/null && { echo "=== снимок $(basename "$shot")"; base64 -i build/failed.jpg -b 1000; echo "=== конец снимка"; }
   done
+  # Если приложение или расширение упало — где именно. Отчёт система дописывает не сразу.
+  for crash in $(find ~/Library/Logs/DiagnosticReports -name 'Quazar*.ips' -mmin -60 2> /dev/null | sort -u | head -3); do
+    echo "=== падение $(basename "$crash")"
+    python3 - "$crash" <<'P'
+import json, sys
+report = json.loads(open(sys.argv[1]).read().split("\n", 1)[1])
+print(report.get("exception"), report.get("termination"), report.get("asi"))
+images = report.get("usedImages", [])
+frames = report.get("lastExceptionBacktrace") or next((t["frames"] for t in report.get("threads", []) if t.get("triggered")), [])
+for f in frames[:25]: print(" ", images[f["imageIndex"]].get("name") if f.get("imageIndex", -1) < len(images) else "?", f.get("symbol", "?"))
+P
+  done
   # Два симулятора сразу Mac тянет плохо.
   xcrun simctl shutdown "$id" 2> /dev/null || true
 done

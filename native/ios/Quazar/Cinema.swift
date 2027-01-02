@@ -355,7 +355,7 @@ private final class Page: NSObject, WKScriptMessageHandler, WKNavigationDelegate
 
     // «Смотреть на YouTube» и прочие ссылки из плеера — в браузер, а не вместо него.
 
-    func webView(_: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    func webView(_: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         if let frame = action.targetFrame, !frame.isMainFrame { return decisionHandler(.allow) }
         let url = action.request.url
         if action.targetFrame != nil, url?.host() == host || url?.scheme == "about" { return decisionHandler(.allow) }
@@ -366,7 +366,7 @@ private final class Page: NSObject, WKScriptMessageHandler, WKNavigationDelegate
     func webView(_: WKWebView, createWebViewWith _: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures _: WKWindowFeatures) -> WKWebView? { outside(action.request.url); return nil }
     private func outside(_ url: URL?) { if let url, url.scheme == "https" { UIApplication.shared.open(url) } }
 
-    func webView(_: WKWebView, decidePolicyFor answer: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+    func webView(_: WKWebView, decidePolicyFor answer: WKNavigationResponse, decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
         let lost = answer.isForMainFrame && ((answer.response as? HTTPURLResponse)?.statusCode ?? 200) >= 400
         decisionHandler(lost ? .cancel : .allow)
         if lost { onBroken("Плеер не открылся. Попробуйте позже") }

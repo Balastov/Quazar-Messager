@@ -229,9 +229,14 @@ final class Desk {
     private func settle() {
         guard list.loaded else { return }
         let hidden = Latch.on, fresh = list.lines.filter { $0.unread > 0 }
-        Glance.now = Glance(
-            unread: fresh.reduce(0) { $0 + Int($1.unread) }, stars: Int(stars.fresh), chats: fresh.prefix(3).map { Glance.Chat(id: $0.id, name: hidden ? "" : $0.title, count: Int($0.unread)) },
-            meetings: (meetings ?? Glance.now?.meetings ?? []).map { Glance.Meeting(star: $0.star, room: $0.room, title: hidden ? "" : $0.title, place: hidden ? "" : $0.place, starts: $0.starts, ends: $0.ends) }, hidden: hidden)
+        var next = Glance()
+        next.hidden = hidden
+        next.unread = fresh.reduce(0) { $0 + Int($1.unread) }
+        next.stars = Int(stars.fresh)
+        next.chats = fresh.prefix(3).map { Glance.Chat(id: $0.id, name: hidden ? "" : $0.title, count: Int($0.unread)) }
+        next.meetings = meetings ?? Glance.now?.meetings ?? []
+        if hidden { next.meetings = next.meetings.map { Glance.Meeting(star: $0.star, room: $0.room, title: "", place: "", starts: $0.starts, ends: $0.ends) } }
+        Glance.now = next
     }
 
     /// Вернулись к списку.

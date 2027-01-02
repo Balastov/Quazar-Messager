@@ -151,7 +151,7 @@ final class FaceDesk: NSObject, FaceKeys, @unchecked Sendable {
         let request = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: site).createCredentialRegistrationRequest(challenge: challenge, name: name, userID: id)
         request.userVerificationPreference = .required
         if #available(iOS 17.4, *) { request.excludedCredentials = known(ask["excludeCredentials"]) }
-        if #available(iOS 18.0, *), let salt = salt(ask) { request.prf = .inputValues(.init(saltInput1: salt)) }
+        if #available(iOS 18.0, *), let seed = salt(ask) { request.prf = .inputValues(.init(saltInput1: seed)) }
         return request
     }
 
@@ -160,7 +160,7 @@ final class FaceDesk: NSObject, FaceKeys, @unchecked Sendable {
         let request = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: site).createCredentialAssertionRequest(challenge: challenge)
         request.userVerificationPreference = .required
         request.allowedCredentials = known(ask["allowCredentials"])
-        if #available(iOS 18.0, *), let salt = salt(ask) { request.prf = .inputValues(.init(saltInput1: salt)) }
+        if #available(iOS 18.0, *), let seed = salt(ask) { request.prf = .inputValues(.init(saltInput1: seed)) }
         return request
     }
 

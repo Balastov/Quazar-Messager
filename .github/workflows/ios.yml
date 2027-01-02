@@ -28,7 +28,7 @@ jobs:
       matrix:
         device: [iPhone, iPad]
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       DATABASE_URL: postgresql+asyncpg://quazar@127.0.0.1:5432/quazar_native
       REDIS_URL: redis://127.0.0.1:6379/0

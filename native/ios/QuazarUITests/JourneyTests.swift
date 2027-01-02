@@ -759,14 +759,7 @@ final class JourneyTests: XCTestCase {
         signOutIfNeeded()
         type(phone: number)
         app.buttons["Войти по звонку"].tap()
-        // На занятом Mac запрос порой не укладывается в срок, и приложение пишет «Нет связи». Тогда нажимаем ещё раз, как человек;
-        // на один номер сервер звонит раз в минуту, поэтому ждём её.
-        let inside = app.buttons["Настройки"]
-        if !inside.waitForExistence(timeout: 60), app.staticTexts["Нет связи с сервером Quazar"].exists {
-            _ = inside.waitForExistence(timeout: 20)
-            app.buttons["Войти по звонку"].tap()
-        }
-        XCTAssert(inside.waitForExistence(timeout: 60), "вход по звонку не закончился")
+        XCTAssert(app.buttons["Настройки"].waitForExistence(timeout: 60), "вход по звонку не закончился")
     }
 
     private func write(_ text: String) {

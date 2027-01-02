@@ -39,6 +39,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.quazarmsg.core.SiteLink
 import ru.quazarmsg.core.api.ApiException
 import ru.quazarmsg.core.api.Chat
 import ru.quazarmsg.core.api.User
@@ -50,8 +51,6 @@ import ru.quazarmsg.core.chat.ImageRef
 import ru.quazarmsg.core.chat.KeyStatus
 import ru.quazarmsg.core.chat.SessionState
 import ru.quazarmsg.core.chat.VoiceRef
-import ru.quazarmsg.core.guide.Visits
-import ru.quazarmsg.core.star.StarInvite
 import ru.quazarmsg.core.star.StarMessage
 import ru.quazarmsg.next.BuildConfig
 import ru.quazarmsg.next.Invite
@@ -64,7 +63,12 @@ fun Root(app: QuazarApp) = Box(Modifier.fillMaxSize().background(colors.backgrou
     val session by app.messenger.session.collectAsStateWithLifecycle()
     when (val s = session) {
         SessionState.Loading -> {}
-        is SessionState.SignedOut -> LoginRoute(app, viewModel { LoginModel(app.messenger, createSavedStateHandle()) }.login, s.notice)
+        is SessionState.SignedOut -> {
+            // Ученику «Путеводной» аккаунт не нужен: без входа его ссылку открывает сайт.
+            val context = LocalContext.current
+            LaunchedEffect(Unit) { app.link.collect { if (it is SiteLink.Visit && app.openInBrowser(context, "${BuildConfig.SERVER}/visit/${it.code}")) app.link.value = null } }
+            LoginRoute(app, viewModel { LoginModel(app.messenger, createSavedStateHandle()) }.login, s.notice)
+        }
         is SessionState.SignedIn -> key(s.account) { Home(app, s.account) }
     }
 }
@@ -167,6 +171,8 @@ private fun Home(app: QuazarApp, account: Account) {
             }
         }
     } }
+    fun follow(link: SiteLink) = push(when (link) { is SiteLink.Invite -> JOIN + link.code; is SiteLink.Visit -> VISITS + link.code })
+    LaunchedEffect(Unit) { app.link.collect { if (it != null) { app.link.value = null; follow(it) } } }
     LaunchedEffect(Unit) { app.roomAsked.collect { if (account.rooms.now.value != null) push(ROOM) } }
     RoomNews(account, entrance)
     AskForNotices(app, stack.isEmpty() && keys == KeyStatus.Ready)
@@ -190,14 +196,13 @@ private fun Home(app: QuazarApp, account: Account) {
         // Android 15 порой оставляет клавиатуру от закрытого чата: она сжимает следующий экран и прячет низ.
         // Стоит до самого экрана: тот, которому клавиатура нужна сразу (новый чат), откроет её уже после.
         LaunchedEffect(screen) { context.findActivity()?.window?.let { WindowCompat.getInsetsController(it, it.decorView).hide(WindowInsetsCompat.Type.ime()) } }
-        // Приглашение в Звезду открываем сами, остальное — браузер.
+        // Приглашения и ссылки учителей открываем сами, остальное — браузер.
         val browser = LocalUriHandler.current
         val links = remember(browser) {
             object : UriHandler {
                 override fun openUri(uri: String) {
-                    val code = if (uri.startsWith("${BuildConfig.SERVER}/invite/")) StarInvite.code(uri) else null
-                    val teacher = if (uri.startsWith("${BuildConfig.SERVER}/visit/")) Visits.code(uri) else null
-                    if (code != null) push(JOIN + code) else if (teacher != null) push(VISITS + teacher) else browser.openUri(uri)
+                    val link = SiteLink.of(BuildConfig.SERVER, uri)
+                    if (link != null) follow(link) else browser.openUri(uri)
                 }
             }
         }

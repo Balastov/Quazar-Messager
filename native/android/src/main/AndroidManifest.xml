@@ -16,6 +16,11 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <!-- Какой браузер умеет открывать вкладку поверх приложения (QuazarApp.openInBrowser). -->
+    <queries>
+        <intent><action android:name="android.support.customtabs.action.CustomTabsService" /></intent>
+    </queries>
+
     <!-- Копии в облаке нет: ключ хранилища не покидает устройство, без него файлы бесполезны. -->
     <application
         android:name=".QuazarApp"
@@ -46,6 +51,17 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="quazar" android:host="auth" />
+            </intent-filter>
+            <!-- Ссылки, для которых здесь есть экраны (SiteLink): приглашение в Звезду и ссылка учителя «Путеводной».
+                 Гостевые ссылки, подключение устройств и главная остаются браузеру. Сразу, без вопроса, их открывает только
+                 ru.quazarmsg.app: подтверждение адреса в /.well-known/assetlinks.json есть лишь у него. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="quazar-msg.ru" />
+                <data android:pathPrefix="/invite/" />
+                <data android:pathPrefix="/visit/" />
             </intent-filter>
         </activity>
 

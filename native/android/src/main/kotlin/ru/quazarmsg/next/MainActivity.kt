@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ru.quazarmsg.core.SiteLink
 import ru.quazarmsg.core.chat.SessionState
 import ru.quazarmsg.next.ui.QuazarTheme
 import ru.quazarmsg.next.ui.Root
@@ -52,6 +53,8 @@ class MainActivity : ComponentActivity() {
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Shared.of(intent)?.let { (application as QuazarApp).shared.value = it }
         // Возврат из браузера: quazar://auth/yandex или quazar://auth/bitrix24.
         val link = intent.data ?: return
+        // Приглашение или ссылка учителя с сайта. Из списка недавних то же намерение приходит снова, но ссылку уже открыли.
+        if (intent.action == Intent.ACTION_VIEW && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) SiteLink.of(BuildConfig.SERVER, link.toString())?.let { (application as QuazarApp).link.value = it }
         if (intent.action == Intent.ACTION_VIEW && link.scheme == "quazar" && link.host == "auth") (application as QuazarApp).returned(link)
     }
 

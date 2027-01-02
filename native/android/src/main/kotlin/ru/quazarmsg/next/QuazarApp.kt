@@ -8,6 +8,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
 import android.os.Build
+import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.net.toUri
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.quazarmsg.core.SiteLink
 import ru.quazarmsg.core.api.ClientInfo
 import ru.quazarmsg.core.call.CallLines
 import ru.quazarmsg.core.chat.Account
@@ -84,6 +86,19 @@ open class QuazarApp : Application() {
 
     /** Чем поделились из другого приложения и ещё не отдали в чат. */
     val shared = MutableStateFlow<Shared?>(null)
+
+    /** Ссылка с сайта, которую просят открыть; приглашение ждёт, пока человек войдёт. */
+    val link = MutableStateFlow<SiteLink?>(null)
+
+    /**
+     * Страница нашего сайта вкладкой браузера. Браузер называем прямо: иначе Android вернул бы ссылку нам же.
+     * false — браузера с вкладками нет. Проверки подменяют.
+     */
+    var openInBrowser: (Context, String) -> Boolean = { context, url ->
+        val browser = CustomTabsClient.getPackageName(context, null)
+        if (browser != null) CustomTabsIntent.Builder().setShowTitle(true).build().apply { intent.setPackage(browser) }.launchUrl(context, url.toUri())
+        browser != null
+    }
 
     /** Страница входа — вкладкой браузера поверх приложения. Проверки подменяют. */
     var openPage: (Context, String, Int) -> Unit = { context, url, scheme ->

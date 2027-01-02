@@ -35,6 +35,8 @@ struct RoomScreen: View {
     /// Кого попросили крупно; чьи экраны, наоборот, с большого экрана убрали.
     @State private var chosen: String?
     @State private var away: Set<String> = []
+    /// Кто из снимающих говорил последним: его и возьмём с собой, свернув Quazar.
+    @State private var speaker: String?
     /// Касание большого экрана прячет всё остальное.
     @State private var bare = false
     @State private var about: String?
@@ -56,6 +58,8 @@ struct RoomScreen: View {
         let stay = now.stay, souls = people(now), seats = seats(souls, now.pictures)
         let big = seats.first { $0.screen != nil && $0.id == chosen } ?? seats.first { $0.screen == true && !away.contains($0.id) }
         let hidden = bare && big != nil
+        let others = seats.filter { $0.screen == false && !$0.soul.me }, loudest = others.filter(\.soul.speaks).max { $0.soul.level < $1.soul.level }?.id
+        let peep = (big?.soul.me == true ? nil : big) ?? others.first { $0.id == speaker } ?? others.first
         return VStack(spacing: 0) {
             if !hidden { head(now) }
             Group {
@@ -86,6 +90,8 @@ struct RoomScreen: View {
                 dock(now)
             }
         }
+        .background(PeepSpot(reel: peep.flatMap { talking.studio.films?.tracks[$0.id] }.map(Reel.room)))
+        .onChange(of: loudest) { _, now in if let now { speaker = now } }
         .onChange(of: seats.filter { $0.screen != nil }.map(\.id)) { _, films in
             if let old = chosen, !films.contains(old) { chosen = nil }
             away.formIntersection(films)

@@ -40,6 +40,7 @@ private struct LiveCall: View {
         ZStack {
             if seen {
                 Zoomable(onTap: { withAnimation { bare.toggle() } }) { if let track = films?.theirs { CallFilm(track: track, fit: call.peerScreen ? .whole : .near) } }
+                    .background(PeepSpot(reel: films?.theirs.map(Reel.call)))
                     .ignoresSafeArea().opacity(call.lost == nil ? 1 : 0.45).accessibilityElement().accessibilityLabel(call.peerScreen ? "Экран собеседника" : "Видео собеседника")
             }
             VStack(spacing: 0) {

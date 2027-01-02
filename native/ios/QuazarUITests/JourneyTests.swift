@@ -119,8 +119,7 @@ final class JourneyTests: XCTestCase {
         app.buttons["Закрыть"].tap()
         back()
         theme("Светлая")
-        line.tap()
-        XCTAssert(hello.waitForExistence(timeout: 10))
+        XCTAssert(tap(line, until: hello), "чат не открылся")
         sleep(1)
         shot("chat-light")
         back()
@@ -437,6 +436,16 @@ final class JourneyTests: XCTestCase {
         XCTFail("кнопка «\(label)» не нажимается")
     }
 
+    /// Пока уезжает прежний экран, система нажатия не принимает, а на занятом Mac он уезжает долго: нажимаем ещё раз, как сделал бы человек.
+    private func tap(_ button: XCUIElement, until goal: XCUIElement) -> Bool {
+        for _ in 0..<3 {
+            if button.isHittable { button.tap() }
+            if goal.waitForExistence(timeout: 10) { return true }
+            print("нажатие пропало: \(button)")
+        }
+        return false
+    }
+
     /// Докрутить список, чтобы строка вышла из-под нижнего меню.
     private func uncover(_ row: XCUIElement) -> XCUIElement {
         let menu = app.buttons["side-chats"].frame.minY
@@ -628,7 +637,9 @@ final class JourneyTests: XCTestCase {
         for who in ["mila", "oleg"] {
             _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:8000/test/rooms/joined/00000000-0000-4000-8000-00000000c0de/\(who)")!)
         }
-        app.buttons["room-Рубка"].tap()
+        XCTAssert(tap(app.buttons["room-Рубка"], until: app.buttons["Войти в Комнату"]), "Комната не открылась")
+        // Карточка ещё выезжает: нажатие в этот миг попадает мимо кнопки и закрывает её.
+        sleep(1)
         press("Войти в Комнату")
         let state = app.staticTexts["room-state"]
         XCTAssert(allow(until: state), "экран Комнаты не открылся")

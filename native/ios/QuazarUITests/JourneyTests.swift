@@ -10,6 +10,8 @@ final class JourneyTests: XCTestCase {
         continueAfterFailure = false
         app.launchArguments = ["-AppleLanguages", "(ru)", "-AppleLocale", "ru_RU"]
         app.launchEnvironment["QUAZAR_SERVER"] = "http://127.0.0.1:8000"
+        // Сбой в testLock оставляет замок включённым: без этого следующие проверки упрутся в код-пароль.
+        app.launchEnvironment["QUAZAR_LOCK"] = "1"
         XCUIDevice.shared.orientation = .portrait
     }
 
@@ -884,7 +886,8 @@ final class JourneyTests: XCTestCase {
         allow()
         app.buttons["Настройки"].tap()
         app.buttons["Проверить уведомления"].tap()
-        XCTAssert(app.staticTexts["Отправили. Уведомление придёт через несколько секунд"].waitForExistence(timeout: 20), "сервер не отправил уведомление")
+        // Уведомление шлёт simctl, и на занятом Mac ответ приходил позже 20 секунд.
+        XCTAssert(app.staticTexts["Отправили. Уведомление придёт через несколько секунд"].waitForExistence(timeout: 60), "сервер не отправил уведомление")
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let trial = notice(system, "проверка уведомлений")
         XCTAssert(trial.waitForExistence(timeout: 20), "уведомление не показалось")
@@ -984,8 +987,8 @@ final class JourneyTests: XCTestCase {
         // не открылись: на их месте там «Закрыть».
         if !leave.waitForExistence(timeout: 20), settings.isHittable { settings.tap() }
         XCTAssert(leave.waitForExistence(timeout: 20), "настройки не открылись")
-        leave.tap()
-        XCTAssert(sure.waitForExistence(timeout: 20), "нет вопроса о выходе")
+        leave.tap()  // Само докручивает до кнопки, но нажатие во время прокрутки может пропасть.
+        XCTAssert(sure.waitForExistence(timeout: 10) || tap(leave, until: sure), "нет вопроса о выходе")
         sure.tap()
         XCTAssert(phone.waitForExistence(timeout: 30), "после выхода нет экрана входа")
     }

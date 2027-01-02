@@ -43,7 +43,10 @@ final class Notices: NSObject {
         Doorman.notices = self
         #if DEBUG
         // Симулятору без подписи Apple адреса не даёт. Сервер проверок (native/tools/test_server.py) узнаёт этот и шлёт через simctl.
-        if checks["QUAZAR_NOTICES"] != nil { token = String(repeating: "5e", count: 32) }
+        if checks["QUAZAR_NOTICES"] != nil {
+            token = String(repeating: "5e", count: 32)
+            tell()  // didSet внутри init не срабатывает.
+        }
         #endif
     }
 

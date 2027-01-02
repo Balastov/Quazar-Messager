@@ -75,16 +75,16 @@ if [ -n "${UPGRADE:-}" ]; then
   exit 0
 fi
 
-# Wi-Fi эмулятора (netsim) порой не поднимается вместе с системой: тогда не отвечают ни наш сервер, ни Firebase.
-# Ждём сервер; через полминуты без связи перещёлкиваем Wi-Fi. Не помогло — причину видно в журнале сразу.
-online() { [ "$(timeout 10 "$adb" shell 'echo | nc -w 3 10.0.2.2 8000 > /dev/null 2>&1 && echo ok' | tr -d '\r')" = ok ]; }
-linked=
-for try in $(seq 30); do
-  if online; then linked=1; echo "Сервер отвечает эмулятору, попытка $try"; break; fi
-  [ $((try % 10)) -ne 0 ] || { echo "Связи нет, перещёлкиваем Wi-Fi"; "$adb" shell svc wifi disable; sleep 2; "$adb" shell svc wifi enable; }
-  sleep 3
-done
-[ -n "$linked" ] || { echo "Эмулятор так и не увидел сервер"; "$adb" shell ip addr || true; }
+# На новом Android Wi-Fi эмулятора (netsim) порой не поднимается вместе с системой: не отвечают ни наш сервер, ни Firebase.
+# Ждём ответа сервера; через полминуты без связи перещёлкиваем Wi-Fi.
+online() { [[ "$(timeout 8 "$adb" shell 'printf "GET / HTTP/1.0\r\n\r\n" | timeout 5 nc 10.0.2.2 8000' 2>/dev/null)" == HTTP/* ]]; }
+if [ "$api" -ge 35 ]; then
+  for try in $(seq 24); do
+    if online; then echo "Сервер ответил эмулятору, попытка $try"; break; fi
+    [ $((try % 8)) -ne 0 ] || { echo "Связи нет, перещёлкиваем Wi-Fi"; "$adb" shell svc wifi disable || true; sleep 2; "$adb" shell svc wifi enable || true; }
+    sleep 3
+  done
+fi
 
 # Проверки ставим и запускаем сами: Gradle после прогона удаляет приложение вместе со снимками.
 "$adb" install -r -t android/build/outputs/apk/debug/android-debug.apk

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -24,6 +25,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,7 +56,7 @@ enum class Leaving { SignOut, Eject }
 fun SettingsScreen(
     me: User, theme: ThemeChoice, version: String, unread: Int, busy: Boolean, notices: NoticeSetting, hasBackup: Boolean?,
     onTheme: (ThemeChoice) -> Unit, onReport: () -> Unit, onSignOut: (forgetKeys: Boolean) -> Unit, onEject: () -> Unit, onTab: (Tab) -> Unit,
-    onPasskeys: () -> Unit = {}, onSite: () -> Unit = {}, update: NoticeSetting? = null,
+    onPasskeys: () -> Unit = {}, onSite: () -> Unit = {}, update: NoticeSetting? = null, background: BackgroundSetting? = null,
 ) = Column(Modifier.fillMaxSize()) {
     var asking by rememberSaveable { mutableStateOf<Leaving?>(null) }
     val scroll = rememberScrollState()
@@ -79,7 +81,17 @@ fun SettingsScreen(
             Section("Вход")
             Group { Item(Icons.Fingerprint, "Вход по отпечатку или лицу", "Без звонков и кодов. На новом телефоне переписка откроется сама.", onPasskeys) }
             Section("Общение")
-            Group { Item(Icons.Bell, notices.button, notices.hint, notices.onClick) }
+            Group {
+                Item(Icons.Bell, notices.button, notices.hint, notices.onClick)
+                if (background != null) Row(
+                    Modifier.fillMaxWidth().toggleable(background.on, role = Role.Switch, onValueChange = background.onTurn).heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+                    Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+                ) {
+                    Label(Icons.PhoneIn, "Связь в фоне", if (background.on) "Звонки и сообщения приходят, даже когда Quazar свёрнут. Немного расходует батарею." else "Звонки и сообщения приходят, только пока Quazar открыт.", Modifier.weight(1f))
+                    Switch(background.on, null)
+                }
+                background?.fix?.let { Item(Icons.Alert, it.button, it.hint, it.onClick) }
+            }
             Section("Вид")
             Group(Modifier.selectableGroup()) {
                 ThemeChoice.entries.forEach { choice ->
@@ -168,9 +180,12 @@ private fun Group(modifier: Modifier = Modifier, content: @Composable () -> Unit
 private fun Item(icon: ImageVector, title: String, hint: String, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 12.dp),
     Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
-) {
+) { Label(icon, title, hint) }
+
+@Composable
+private fun RowScope.Label(icon: ImageVector, title: String, hint: String, modifier: Modifier = Modifier) {
     Box(Modifier.size(40.dp).background(colors.selected, CircleShape), Alignment.Center) { Icon(icon, null, Modifier.size(20.dp), colors.onSelected) }
-    Column {
+    Column(modifier) {
         Text(title, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
         Text(hint, color = colors.muted, fontSize = 13.sp, lineHeight = 18.sp)
     }

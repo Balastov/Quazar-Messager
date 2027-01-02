@@ -1044,6 +1044,16 @@ class ScreensTest {
     @Test fun settingsDark() = shot("settings-dark") { Settings(ThemeChoice.Dark) }
     @Composable private fun Settings(theme: ThemeChoice) =
         SettingsScreen(me, theme, "4.0.0, сборка 1", 3, false, NoticeSetting("Проверить уведомления", "Включены. Текст сообщений расшифровывает сам телефон.") {}, false, {}, {}, {}, {}, {}, update = updateSetting(Update("4.2.0"), Lookup.Done, true) {})
+    /** Телефон без сервисов Google: своя связь в фоне и что для неё разрешить. */
+    @Test fun settingsBackground() = shot("settings-background", false) {
+        SettingsScreen(me, ThemeChoice.Light, "4.4.0, сборка 1", 3, false, NoticeSetting("Проверить уведомления", "Без Google: Quazar сам держит связь с сервером.") {}, false, {}, {}, {}, {}, {},
+            background = BackgroundSetting(true, {}, fixOf(true, unrestricted = true, startList = true, {}, {})))
+    }
+    @Test fun backgroundAsk() = shot("background-ask") { BackgroundDialog({}, {}) }
+    @Test fun backgroundHints() {
+        assertEquals(listOf(null, "Разрешить работу в фоне", "Открыть «Запуск приложений»", null), listOf(
+            fixOf(false, false, true, {}, {}), fixOf(true, false, true, {}, {}), fixOf(true, true, true, {}, {}), fixOf(true, true, false, {}, {})).map { it?.button })
+    }
     @Test fun settingsUpdate() = shot("settings-update") {
         Column { listOf(updateSetting(null, Lookup.None, true) {}, updateSetting(null, Lookup.Done, true) {}, updateSetting(null, Lookup.Failed, true) {}, updateSetting(Update("4.2.0"), Lookup.Done, false) {}, updateSetting(Update("4.2.0", 40), Lookup.Done, true) {}).forEach { Hint(it.button); Hint(it.hint) } }
     }

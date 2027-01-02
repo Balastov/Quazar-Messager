@@ -3,14 +3,17 @@ package ru.quazarmsg.core.api
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.timeout
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.request.preparePost
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.readRawBytes
 import io.ktor.http.ContentType
@@ -18,6 +21,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
+import io.ktor.utils.io.readUTF8Line
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -512,6 +516,33 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
     suspend fun unregisterPush(address: String) { call(HttpMethod.Post, "/push/fcm/unregister", json { put("token", address) }, anonymous = true) }
     suspend fun testPush(address: String) = post<PushTest>("/push/fcm/test") { put("token", address) }
 
+    /** Долгий запрос своей линии (LiveLine): вернётся, когда соединение закроют. */
+    internal suspend fun live(address: String, onRow: suspend (String) -> Unit) {
+        val sentToken = token ?: return
+        try {
+            http.preparePost("$server/ws/push") {
+                identify()
+                header(HttpHeaders.Authorization, "Bearer $sentToken")
+                contentType(ContentType.Application.Json)
+                setBody(json { put("address", address) }.toString())
+                timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS; socketTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
+            }.execute { response ->
+                if (response.status.value !in 200..299) refuse(response, sentToken)
+                val rows = response.bodyAsChannel()
+                while (true) onRow(rows.readUTF8Line() ?: break)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiException) {
+            throw e
+        } catch (e: Exception) {
+            throw ApiException(0, "Нет связи с сервером Quazar", e)
+        }
+    }
+    internal suspend fun liveReceived(address: String, ids: List<Long>) {
+        call(HttpMethod.Post, "/push/live/received", json { put("address", address); put("ids", QuazarJson.encodeToJsonElement(ids)) }, anonymous = true)
+    }
+
     /** Адреса iPhone или iPad: token — для уведомлений, calls — для звонков. sandbox — сборка из Xcode. */
     suspend fun registerApple(token: String, calls: String?, sandbox: Boolean, version: String) {
         call(HttpMethod.Put, "/push/apns", json { put("token", token); put("voip_token", calls); put("sandbox", sandbox); put("app_version", version) })
@@ -556,8 +587,12 @@ class QuazarApi(engine: HttpClientEngine, val server: String, private val client
         } catch (e: Exception) {
             throw ApiException(0, "Нет связи с сервером Quazar", e)
         }
+        if (response.status.value in 200..299) return response
+        refuse(response, sentToken)
+    }
+
+    private suspend fun refuse(response: HttpResponse, sentToken: String?): Nothing {
         val status = response.status.value
-        if (status in 200..299) return response
         val text = runCatching { response.bodyAsText() }.getOrDefault("")
         if (status == 401 && sentToken != null && sentToken == token) onRejected(errorText(status, text))
         throw ApiException(status, errorText(status, text))

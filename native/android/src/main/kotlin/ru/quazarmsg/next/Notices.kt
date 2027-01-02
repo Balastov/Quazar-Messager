@@ -102,10 +102,15 @@ class Notices(private val app: QuazarApp) {
         is Place.Cabinet -> false
     }
 
-    /** Готовое уведомление, пришедшее, пока приложение на экране: в фоне такое показывает сама система. */
-    suspend fun plain(title: String?, text: String?) = changes.withLock {
-        show("general", base(GENERAL).setContentTitle(title ?: "Quazar").setContentText(text).setAutoCancel(true)
-            .setContentIntent(PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build())
+    /**
+     * Готовое уведомление. Через Firebase сюда попадает, только пока приложение на экране: в фоне такое показывает сама система.
+     * Нажатие ведёт туда же, куда и у неё: данные разбирает MainActivity.
+     */
+    suspend fun plain(title: String, text: String?, channel: String? = null, tag: String? = null, data: Map<String, String> = emptyMap()) = changes.withLock {
+        val open = Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        data.forEach { (key, value) -> open.putExtra(key, value) }
+        show(tag ?: "general", base(channel?.takeIf { manager.getNotificationChannelCompat(it) != null } ?: GENERAL).setContentTitle(title).setContentText(text).setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(app, tag.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build())
     }
 
     /** Ответ из шторки ушёл: показываем его и убираем карточку. Сразу нельзя — система ещё крутит «отправляется». */

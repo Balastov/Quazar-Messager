@@ -3,7 +3,7 @@ import json
 import logging
 import uuid
 from collections import defaultdict
-from typing import Any
+from typing import Any, Callable
 
 from fastapi import WebSocket
 
@@ -40,6 +40,8 @@ class ConnectionManager:
 
     def __init__(self):
         self.user_connections: dict[str, list[WebSocket]] = defaultdict(list)
+        # Кого ещё позвать, когда вход завершили (app/core/live.py): (человек, сеанс, кроме сеанса).
+        self.on_close: list[Callable[[str, str | None, str | None], None]] = []
 
     # --- подключение -------------------------------------------------------------------------
 
@@ -246,6 +248,9 @@ class ConnectionManager:
         await cluster.publish("close", user=user_id, code=code, session=session_id, except_session=except_session, conn=conn)
 
     async def _close_local(self, user_id, code, session_id, except_session, conn) -> None:
+        if conn is None:
+            for tell in self.on_close:
+                tell(user_id, session_id, except_session)
         for ws in list(self.user_connections.get(user_id, [])):
             current = getattr(ws, "_quazar_session_id", None)
             if session_id is not None and current != session_id:

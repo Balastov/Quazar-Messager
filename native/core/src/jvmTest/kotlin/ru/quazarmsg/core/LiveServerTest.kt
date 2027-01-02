@@ -15,6 +15,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -51,7 +52,7 @@ import kotlin.time.Duration.Companion.hours
 class LiveServerTest {
     private val server = System.getenv("QUAZAR_TEST_SERVER")
     private val password = "quazar-test-1"
-    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003", "yana" to "+79990000017", "dasha" to "+79990000004", "egor" to "+79990000005", "zoya" to "+79990000006", "galya" to "+79990000007", "fedor" to "+79990000008", "ira" to "+79990000009", "kirill" to "+79990000010", "lena" to "+79990000011")
+    private val phones = mapOf("alice" to "+79990000001", "bob" to "+79990000002", "carol" to "+79990000003", "yana" to "+79990000017", "dasha" to "+79990000004", "egor" to "+79990000005", "zoya" to "+79990000006", "galya" to "+79990000007", "fedor" to "+79990000008", "ira" to "+79990000009", "kirill" to "+79990000010", "lena" to "+79990000011", "marta" to "+79990000018", "timur" to "+79990000019")
 
     private class MemoryStore : SecretStore {
         val files = ConcurrentHashMap<String, ByteArray>()
@@ -86,6 +87,59 @@ class LiveServerTest {
 
     private suspend fun <T> Flow<T>.until(what: String, test: (T) -> Boolean): T =
         try { withTimeout(15_000) { first(test) } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { fail("не дождались: $what") }
+
+    /** Своя линия для телефонов без Google: приложение спит (соединения /ws нет), а сообщения и звонки доходят. */
+    @Test fun liveLine() = runBlocking {
+        if (server == null) return@runBlocking
+        val caller = Device().signIn("marta")
+        caller.keys.until("ключ Марты") { it == KeyStatus.Ready }
+        val sleeper = Device(awake = false)
+        val asleep = sleeper.signIn("timur")
+        asleep.syncKeys()
+        val chat = caller.openDirect(asleep.myId)
+        val got = kotlinx.coroutines.channels.Channel<LivePush>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        suspend fun next(what: String) = withTimeoutOrNull(15_000) { got.receive() } ?: fail("не дождались: $what")
+        val address = "live:" + "5e".repeat(16)
+        fun line() = asleep.liveLine(address, "4.4.0", System::currentTimeMillis) { got.send(it) }
+        val first = line()
+        val running = sleeper.scope.launch { first.run() }
+        first.connected.until("линия") { it }
+        assertFalse(asleep.connected.value)
+
+        caller.sendText(chat.id, "Спишь?")
+        val message = next("сообщение")
+        assertEquals("message" to chat.id, message.data["kind"] to message.data["chatId"])
+        assertEquals("Спишь?", asleep.incoming(chat.id, message.data.getValue("messageId"))!!.payload)
+
+        caller.calls.start(chat.id, asleep.myId)
+        assertEquals("call", next("звонок").data["kind"])
+        caller.calls.hangUp()
+        assertEquals("call_cancel", next("отмена звонка").data["kind"])
+        // Сменили сеть: линия поднимается снова, подтверждённое второй раз не приходит.
+        first.restart()
+        first.connected.until("линия оборвалась") { !it }
+        first.connected.until("линия вернулась") { it }
+        // Пока телефона не было, сообщение его дождалось.
+        running.cancel(); running.join()
+        caller.sendText(chat.id, "А теперь?")
+        caller.outbox.until("отправлено") { it.isEmpty() }
+        delay(500)
+        val second = line()
+        val resumed = sleeper.scope.launch { second.run() }
+        assertEquals("А теперь?", asleep.incoming(chat.id, next("сообщение из ожидания").data.getValue("messageId"))!!.payload)
+        assertTrue(asleep.testPush(address).ok)
+        assertEquals("general", next("пробное").channel)
+        assertTrue(got.tryReceive().isFailure, "лишнее уведомление")
+        // Сервер забыл телефон: приложение представится снова само.
+        sleeper.messenger.login.unregisterPush(address)
+        second.restart()
+        second.connected.until("линия оборвалась") { !it }
+        second.connected.until("линия после знакомства") { it }
+        // Вход завершили с другого устройства: линия закрывается, и приложение узнаёт об этом сразу.
+        Device().also { it.signIn("timur"); it.messenger.eject() }
+        sleeper.messenger.session.until("выход") { it is SessionState.SignedOut }
+        resumed.cancel()
+    }
 
     /** Ключ доступа на настоящем сервере: добавить, войти им на новом телефоне, открыть переписку. */
     @Test fun passkeys() = runBlocking {

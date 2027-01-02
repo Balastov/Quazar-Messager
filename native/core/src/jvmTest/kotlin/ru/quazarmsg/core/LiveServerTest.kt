@@ -1185,6 +1185,14 @@ class LiveServerTest {
         assertEquals(Message.READ, bob.history(chat.id).until("ответ из шторки") { h -> h.messages.any { it.payload == "Уже еду" } }.messages.single { it.id == asked.id }.status)
         assertEquals("написано без связи", bob.history(chat.id).value.messages.dropLast(1).last().payload)
         assertFalse(pocket.connected.value)
+        // «Поделиться» на iPhone: отправляет само, но в общем хранилище ничего не меняет.
+        val shared = MemoryStore().also { it.files.putAll(phone.store.files) }
+        val before = shared.files.toMap()
+        fun courier(store: SecretStore) = Courier(OkHttp.create(), server!!, ClientInfo("ios-native/test", "QuazarIOS/test"), store, JvmCrypto, CoroutineScope(SupervisorJob()))
+        courier(shared).open().let { assertNull(it.answer(chat.id, "Смотри, что нашёл")); it.sendFile(chat.id, byteArrayOf(1, 2, 3), "план.txt", "text/plain") }
+        bob.history(chat.id).until("присланное из «Поделиться»") { h -> h.messages.any { it.payload == "Смотри, что нашёл" } && "план.txt" in h.messages.last().payload }
+        assertEquals(before, shared.files.toMap())
+        assertFailsWith<KeyException> { courier(MemoryStore()).open() }
         kotlinx.coroutines.delay(1_000)
         asleep.kill()
 

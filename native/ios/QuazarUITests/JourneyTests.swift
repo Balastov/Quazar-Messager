@@ -781,6 +781,41 @@ final class JourneyTests: XCTestCase {
         app.buttons["Закрыть"].firstMatch.tap()
     }
 
+    /// «Поделиться»: расширение само отправляет в чат. Делимся ссылкой-приглашением, в системном листе выбираем Quazar.
+    func testShare() {
+        app.launch()
+        enter(pad ? "9990000013" : "9990000012")
+        app.buttons["Новый чат"].tap()
+        app.buttons["notes"].tap()
+        write("Записная книжка открыта")
+        back()
+        app.buttons["side-stars"].tap()
+        XCTAssert(app.buttons["satellite-мостик"].waitForExistence(timeout: 20), "Звезда не открылась")
+        app.buttons["Участники"].tap()
+        press("Пригласить", starts: true)
+        press("Создать ссылку")
+        let share = app.buttons["share"].firstMatch
+        XCTAssert(share.waitForExistence(timeout: 10), "ссылки нет")
+        share.tap()
+        let quazar = app.cells.matching(NSPredicate(format: "label == 'Quazar'")).firstMatch
+        XCTAssert(quazar.waitForExistence(timeout: 20), "в листе «Поделиться» нет Quazar")
+        quazar.tap()
+        let notes = app.buttons["target-Записная книжка"]
+        XCTAssert(notes.waitForExistence(timeout: 30), "расширение не показало чаты")
+        notes.tap()
+        sleep(1)
+        shot("share")
+        app.buttons["deliver"].tap()
+        XCTAssert(notes.waitForNonExistence(timeout: 20), "не отправилось")
+        app.buttons["Закрыть"].firstMatch.tap()
+        app.buttons["side-chats"].tap()
+        let chat = app.buttons["chat-Записная книжка"]
+        XCTAssert(chat.waitForExistence(timeout: 10))
+        chat.tap()
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '/invite/'")).firstMatch.waitForExistence(timeout: 15), "ссылка не дошла до чата")
+        back()
+    }
+
     /// Сообщение приходит, когда приложение свёрнуто: в уведомлении только имя, текста сервер не кладёт.
     /// Расширение, которое дописывает текст, simctl push не запускает, поэтому его работу после нажатия повторяет приложение.
     func testNotice() async throws {

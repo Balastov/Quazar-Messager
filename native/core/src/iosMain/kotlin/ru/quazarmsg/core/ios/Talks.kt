@@ -198,6 +198,11 @@ class Talks internal constructor(internal val account: Account, internal val sco
     fun retry(key: String) = account.retry(key)
     fun discard(key: String) = account.discard(key)
 
+    /** Отправить сразу и дождаться: очереди у «Поделиться» нет. */
+    fun deliver(chatId: String, text: String, done: (String?) -> Unit) = ship(done) {
+        account.answer(chatId, text)?.let { account.discard(it.clientId); error(it.error ?: "Нет связи с сервером Quazar") }
+    }
+
     // --- вложения; done(null) — ушло ---
 
     fun sendPhotos(chatId: String, shots: List<Shot>, caption: String, replyTo: Message?, done: (String?) -> Unit) =

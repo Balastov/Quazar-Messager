@@ -781,6 +781,34 @@ final class JourneyTests: XCTestCase {
         app.buttons["Закрыть"].firstMatch.tap()
     }
 
+    /// Замок: ушли и вернулись — переписка закрыта. Лица в симуляторе нет, и проверка с `QUAZAR_LOCK` всегда узнаёт.
+    func testLock() {
+        app.launchEnvironment["QUAZAR_LOCK"] = "1"
+        app.launch()
+        if !app.buttons["Настройки"].waitForExistence(timeout: 15) { enter(pad ? "9990000015" : "9990000014") }
+        app.buttons["Настройки"].tap()
+        let lock = app.switches["lock"]
+        XCTAssert(lock.waitForExistence(timeout: 10), "настройки замка нет")
+        for _ in 0..<5 where !lock.isHittable { app.swipeUp(velocity: .slow) }
+        lock.switches.firstMatch.exists ? lock.switches.firstMatch.tap() : lock.tap()
+        XCTAssert(app.staticTexts["Закрывать"].waitForExistence(timeout: 10), "замок не включился")
+        sleep(1)
+        shot("lock-setting")
+        app.terminate()
+        // Теперь открыть замок нечем: остаётся закрытая дверь.
+        app.launchEnvironment["QUAZAR_LOCK"] = "0"
+        app.launch()
+        XCTAssert(app.buttons["Открыть"].waitForExistence(timeout: 20), "замок не закрылся")
+        sleep(1)
+        shot("lock")
+        app.terminate()
+        app.launchEnvironment["QUAZAR_LOCK"] = "1"
+        app.launch()
+        XCTAssert(app.buttons["Настройки"].waitForExistence(timeout: 20), "замок не открылся")
+        XCTAssert(app.buttons["Открыть"].waitForNonExistence(timeout: 10))
+        signOutIfNeeded()
+    }
+
     /// «Поделиться»: расширение само отправляет в чат. Делимся ссылкой-приглашением, в системном листе выбираем Quazar.
     func testShare() {
         app.launch()

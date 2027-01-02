@@ -148,7 +148,7 @@ private struct PhoneStep: View {
         PhoneEntry(state: state, act: act)
         MainButton(title: state.byTelegram ? "Войти с кодом из Telegram" : "Войти по звонку", busy: state.busy, action: act.verify).disabled(state.e164 == nil)
         SecondButton(title: "Получить код в Quazar", action: act.codeLogin).disabled(state.e164 == nil || state.busy)
-        SecondButton(title: "Войти ключом доступа", action: onPasskey) { Image(systemName: FaceDesk.symbol).font(.system(size: 20)).foregroundStyle(Tone.accentText) }.disabled(state.busy)
+        SecondButton(title: "Войти ключом доступа", action: onPasskey) { Image(systemName: "person.badge.key").font(.system(size: 20)).foregroundStyle(Tone.accentText) }.disabled(state.busy)
         if state.providers.yandex || state.providers.bitrix24 {
             HStack(spacing: 12) {
                 Rectangle().fill(Tone.line).frame(height: 1)

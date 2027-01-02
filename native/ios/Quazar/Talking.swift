@@ -309,7 +309,8 @@ private final class Curtain {
         guard let old = window else { return }
         window = nil
         UIView.animate(withDuration: 0.2, animations: { old.alpha = 0 }) { _ in old.isHidden = true }
-        old.windowScene?.windows.first { $0 !== old && $0.windowLevel == .normal }?.makeKey()
+        // Под разговором может быть замок.
+        old.windowScene?.windows.filter { $0 !== old && !$0.isHidden && $0.windowLevel < old.windowLevel }.max { $0.windowLevel < $1.windowLevel }?.makeKey()
     }
 
     func drop() { window?.isHidden = true; window = nil }

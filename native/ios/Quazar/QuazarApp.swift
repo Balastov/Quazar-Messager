@@ -14,8 +14,8 @@ struct QuazarApp: App {
         }
         .onChange(of: phase, initial: true) { _, now in
             switch now {
-            case .active: session.wake()
-            case .background: session.sleep()
+            case .active: Lock.shared.wake(); session.wake()
+            case .background: Lock.shared.hide(); session.sleep()
             default: break
             }
         }
@@ -59,7 +59,7 @@ final class Session {
         desk?.notices = notices
         bell.talking = desk?.talking
         notices.desk = desk
-        if now is SessionStateSignedOut { notices.clear() }
+        if now is SessionStateSignedOut { notices.clear(); Lock.shared.forget() }
         if let link { follow(link) }
     }
 

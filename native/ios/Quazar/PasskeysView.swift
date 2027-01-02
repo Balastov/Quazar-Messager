@@ -1,6 +1,5 @@
 import AuthenticationServices
 import CryptoKit
-import LocalAuthentication
 import QuazarCore
 import SwiftUI
 
@@ -126,12 +125,6 @@ struct PasskeysView: View {
 /// Окно Apple «Войти по Face ID?». К ключам quazar-msg.ru систему пускает файл apple-app-site-association на сайте.
 final class FaceDesk: NSObject, FaceKeys, @unchecked Sendable {
     static let shared = FaceDesk()
-
-    static var symbol: String {
-        let context = LAContext()
-        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
-        return switch context.biometryType { case .faceID: "faceid"; case .touchID: "touchid"; default: "person.badge.key" }
-    }
 
     /// Окно одно: новое закрывает прежнее.
     @MainActor private var current: Window?

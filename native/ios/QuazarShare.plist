@@ -48,6 +48,8 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).ShareController</string>
 	</dict>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Чтобы открывать Quazar могли только вы, если вы включили замок.</string>
 	<key>QuazarServer</key>
 	<string>$(QUAZAR_SERVER)</string>
 	<key>UIAppFonts</key>

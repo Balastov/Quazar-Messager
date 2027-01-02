@@ -33,6 +33,8 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Чтобы вас видели в звонках и Комнатах, а также для кружков и сканирования кода собеседника.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Чтобы открывать Quazar могли только вы, если вы включили замок.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Чтобы вас слышали в звонках и Комнатах, а также для голосовых сообщений и кружков.</string>
 	<key>QuazarServer</key>

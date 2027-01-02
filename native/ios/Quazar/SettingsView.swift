@@ -63,6 +63,7 @@ struct SettingsView: View {
                 Hint(text: "Вход по Face ID или Touch ID вместо звонка. На новом устройстве и переписка откроется сама.")
             }
             .padding(.top, 10)
+            LockSetting().padding(.top, 10)
             if let error { Hint(text: error, center: true, color: Tone.danger) }
             SecondButton(title: "Выйти") { leaving = true }.disabled(busy).padding(.top, 10)
             Button { desk.talks.hasBackup { has in MainActor.assumeIsolated { hasBackup = has.boolValue; ejecting = true } } } label: {

@@ -120,7 +120,7 @@ struct Toast: View {
     var body: some View {
         Text(text).onest(15).foregroundStyle(Tone.text).multilineTextAlignment(.center).padding(.horizontal, 18).padding(.vertical, 12)
             .background(Tone.surfaceHigh, in: .rect(cornerRadius: 18)).overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Tone.line) }
-            .padding(.horizontal, 24).padding(.bottom, 84).onTapGesture(perform: onGone)
+            .padding(.horizontal, 24).padding(.bottom, 84).accessibilityIdentifier("toast").onTapGesture(perform: onGone)
             .task { try? await Task.sleep(for: .seconds(4)); if !Task.isCancelled { onGone() } }
     }
 }

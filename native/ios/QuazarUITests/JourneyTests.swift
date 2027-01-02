@@ -727,7 +727,7 @@ final class JourneyTests: XCTestCase {
         let room = try await teacher.welcome()
         let state = app.staticTexts["room-state"]
         XCTAssert(allow(until: state), "учитель впустил, а Комната не открылась")
-        let board = app.buttons["Доска"]
+        let board = app.buttons["Доска"].firstMatch
         XCTAssert(board.waitForExistence(timeout: 10), "нет доски")
         let inside = NSPredicate(format: "label BEGINSWITH 'Комната'")
         let result = await XCTWaiter().fulfillment(of: [XCTNSPredicateExpectation(predicate: inside, object: state)], timeout: 30)
@@ -735,7 +735,8 @@ final class JourneyTests: XCTestCase {
         sleep(1)
         shot("visit-room")
 
-        board.tap()
+        // Под Комнатой — экран ссылки, и на нём своя «Доска».
+        press("Доска")
         XCTAssert(app.buttons["Рисовать"].waitForExistence(timeout: 30), "рисовать нельзя")
         let slate = app.descendants(matching: .any)["slate"]
         func stroke(_ from: CGVector, _ to: CGVector) { slate.coordinate(withNormalizedOffset: from).press(forDuration: 0.05, thenDragTo: slate.coordinate(withNormalizedOffset: to)) }
@@ -908,6 +909,8 @@ final class JourneyTests: XCTestCase {
         for _ in 0..<15 {
             if sure.exists { sure.tap() }
             if goal.waitForExistence(timeout: 3) { return true }
+            let toast = app.staticTexts["toast"].firstMatch
+            if toast.exists { print("приложение говорит: \(toast.label)") }
         }
         return false
     }

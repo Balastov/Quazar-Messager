@@ -371,9 +371,11 @@ class Visits internal constructor(
     private suspend fun refreshChat(code: String, channelId: String) {
         val me = visit(code).me ?: return
         val feed = flow(place(code, channelId))
+        val before = sent
         try {
             val page = api.visitChat(code, me, channelId, null)
-            if (visit(code).me != me) return
+            // Пока лента шла, мы отправляли: своё сообщение в ней или уже есть, и на экране их было бы два, или ещё нет, и оно бы пропало.
+            if (visit(code).me != me || sending > 0 || sent != before) return
             val fresh = page.messages.map { it.asStar(place(code, channelId), channelId, me) }
             feed.update { shown ->
                 val older = if (page.more && fresh.isNotEmpty()) shown.messages.filter { time(it.createdAt) < time(fresh.first().createdAt) } else emptyList()
@@ -427,9 +429,14 @@ class Visits internal constructor(
         catch (e: CancellationException) { failed("не дождались ответа сервера"); throw e }
     }
 
+    /** Сообщений, на которые сервер ещё не ответил, и сколько ответов было всего. */
+    private var sending = 0
+    private var sent = 0
+
     private suspend fun add(code: String, channelId: String, text: String, file: VisitUpload?) {
         val me = visit(code).me ?: throw ApiException(410, "Откройте свою ссылку ещё раз")
-        val made = api.visitSend(code, me, channelId, text, file).asStar(place(code, channelId), channelId, me)
+        sending++
+        val made = try { api.visitSend(code, me, channelId, text, file).asStar(place(code, channelId), channelId, me) } finally { sending--; sent++ }
         flow(place(code, channelId)).update { f -> if (f.messages.any { it.id == made.id }) f else f.copy(messages = f.messages + made) }
     }
 

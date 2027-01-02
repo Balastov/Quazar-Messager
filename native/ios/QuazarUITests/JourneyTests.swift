@@ -691,7 +691,8 @@ final class JourneyTests: XCTestCase {
         let caller = try await Caller(phone: "+79990000010")
         try await caller.ring(pad ? "pavel" : "rita")
         XCTAssert(app.buttons["Принять"].waitForExistence(timeout: 15), "входящий звонок не показался")
-        XCTAssert(app.staticTexts["Кирилл Дубов"].exists, "не видно, кто звонит")
+        // Чат с ним новый: имя приходит мигом позже самого звонка.
+        XCTAssert(app.staticTexts["Кирилл Дубов"].waitForExistence(timeout: 5), "не видно, кто звонит")
         sleep(1)
         shot("call-incoming")
         wide("call-incoming")
